@@ -74,6 +74,29 @@ td small.up{color:var(--ok)}td small.dn{color:var(--bad)}
 .log .sc{background:color-mix(in srgb,#f5c400 20%,transparent)}.log .out{color:var(--bad)}.log .win,.log .fl{font-weight:700}
 #logf{min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);padding:0 8px;font-size:16px}
 .cmp{width:100%;font-size:14px}.cmp td{white-space:nowrap}.cmp th{background:none;position:static}.cmp tbody th{color:var(--mut);font-weight:600;white-space:nowrap}
+.onboard{position:absolute;inset:0;z-index:540;background:#0b1222;overflow:hidden}
+.onboard canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.onboard .halo{display:none;position:absolute;left:50%;top:-34%;width:min(130%,1500px);height:52%;transform:translateX(-50%);border:clamp(16px,3vw,34px) solid #0e0e12;border-top:0;border-radius:0 0 50% 50%/0 0 100% 100%;pointer-events:none}
+.onboard .halo::after{content:"";position:absolute;left:50%;top:100%;width:clamp(12px,2vw,22px);height:62%;background:linear-gradient(#0e0e12,#1d1d24);transform:translateX(-50%);border-radius:0 0 6px 6px}
+.mapwrap.obopen .leaflet-control-container{display:none}
+.onboard.cockpit .halo{display:block}
+.obtop{position:absolute;top:10px;right:12px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:#fff;font-weight:700;text-shadow:0 1px 3px #000}
+.obtop span{background:rgba(21,21,30,.8);padding:3px 10px;border-radius:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#obmini{position:absolute;right:12px;top:78px;width:120px;height:120px;background:rgba(21,21,30,.55);border-radius:8px}
+.hud{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);display:flex;align-items:flex-end;gap:12px;background:rgba(21,21,30,.85);color:#fff;padding:8px 14px;border-radius:10px}
+.hud .spd,.hud .gear{display:flex;flex-direction:column;align-items:center;line-height:1}
+.hud .spd b{font-size:40px;font-weight:900;min-width:2.3em;text-align:center;font-variant-numeric:tabular-nums}
+.hud .gear b{font-size:40px;font-weight:900;color:#f5c400}
+.hud span{font-size:13px;color:#c8c8d4}
+.pedals{display:flex;gap:4px;height:44px;align-items:flex-end}
+.pedals i{width:10px;height:0;background:#00c060;border-radius:2px}.pedals i+i{background:#e10600}
+.drs{align-self:center;font-weight:900;padding:4px 8px;border-radius:4px;border:2px solid #555;color:#777}
+.drs.on{border-color:#00c060;color:#fff;background:#00a050}
+.obctl{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:linear-gradient(transparent,rgba(0,0,0,.55))}
+.obctl select{min-height:44px;border-radius:6px;border:1px solid #3a3a52;background:#25253a;color:#fff;padding:0 8px;font-size:16px;max-width:100%}
+.obctl .btn:not(.go){background:#25253a;border-color:#3a3a52;color:#fff}
+.obmsg{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#15151e;color:#fff;padding:8px 14px;border-radius:6px;font-weight:600;border-left:4px solid #e10600;max-width:calc(100% - 24px)}
+@media(max-width:860px){.hud{bottom:118px;gap:8px;padding:6px 10px}.hud .spd b,.hud .gear b{font-size:30px}#obmini{width:84px;height:84px;top:72px}.obctl{gap:6px}}
 .tower{position:absolute;z-index:550;left:54px;top:10px;width:186px;background:rgba(21,21,30,.93);color:#fff;border-radius:6px;font-size:13px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 .tower header{display:flex;justify-content:space-between;gap:6px;padding:6px 8px;font-weight:900;background:#e10600}
 .tower header.sc{background:#f5c400;color:#15151e}
@@ -157,6 +180,15 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <div class="mapwrap">
       <div id="map" aria-label="Map"></div>
       <div class="hint">Drag a box over 2–5 km of streets</div>
+      <div class="onboard" id="onboard" hidden>
+        <canvas id="obc" aria-label="Onboard 3D view"></canvas>
+        <div class="halo" aria-hidden="true"></div>
+        <div class="obtop"><span id="oblap">Pole lap 0:00.000</span><span id="obnext"></span></div>
+        <svg id="obmini" viewBox="0 0 150 150" aria-hidden="true"></svg>
+        <div class="hud"><div class="pedals"><i id="obthr"></i><i id="obbrk"></i></div><div class="spd"><b id="obv">0</b><span>km/h</span></div><div class="gear"><b id="obg">N</b><span>gear</span></div><div class="drs" id="obdrs">DRS</div></div>
+        <div class="obctl"><select id="obwho" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><button class="btn" id="obcam">Chase cam</button><button class="btn go" id="obclose">Close</button></div>
+        <div class="obmsg" id="obmsg" hidden></div>
+      </div>
       <div class="tower" id="tower" hidden><header></header><ol></ol><div class="tick"></div></div>
       <div class="busy" id="busy"><div id="busytxt">Working…</div></div>
     </div>
@@ -174,6 +206,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <button class="btn" id="regen" disabled>New layout</button>
         <button class="btn" id="prev" disabled>Previous</button>
         <button class="btn" id="rev" disabled>Reverse direction</button>
+        <button class="btn go" id="onboardBtn" disabled>Onboard lap</button>
       </div>
       <label class="len" for="target"><span>Target lap</span><input type="range" id="target" min="3.5" max="7" step="0.1" value="5.0"><output id="tval">5.0 km</output></label>
       <div class="stats" id="stats"></div>
@@ -190,7 +223,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <div class="tab" id="tab-race" hidden>
         <div><h2 class="big" id="rtitle">Race</h2><p class="sub" id="rsub"></p></div>
         <div class="rp"><button class="btn go" id="rplay">Play</button><select id="rspeed" aria-label="Replay speed"><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="150">150×</option></select><input type="range" id="rlap" min="1" max="50" value="1" aria-label="Jump to lap"><output id="rlapv">Lap 1</output></div>
-        <button class="btn" id="rnew">Run another race</button>
+        <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rnew">Run another race</button></div>
         <div class="stats" id="rstats"></div>
         <section><h2>Where the overtakes happen</h2><p class="sub" id="hotsub"></p><div id="hot"></div></section>
         <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
@@ -265,12 +298,13 @@ function slim(data){ // keep only what the app uses: smaller to store, faster to
     const t=e.tags||{},o={};for(const k of['highway','name','ref','lanes','width','oneway'])if(t[k]!=null)o[k]=t[k];
     const w={type:'way',id:e.id,nodes:e.nodes,tags:o};if(e.geometry)w.geometry=e.geometry.map(g=>g?{lat:g.lat,lon:g.lon}:null);return w})};
 }
+let netSay=t=>busy(t);
 async function fetchOne(url,q,signal,onHeaders){
   const host=new URL(url).hostname;
   const res=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal});
   if(!res.ok)throw new Error('HTTP '+res.status);onHeaders();
   const rd=res.body.getReader(),parts=[];let got=0;
-  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;busy(`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`)}
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;netSay(`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`)}
   const txt=await new Blob(parts).text();
   if(txt.trimStart()[0]!=='{')throw new Error('busy');
   const data=JSON.parse(txt);
@@ -280,7 +314,7 @@ async function fetchOne(url,q,signal,onHeaders){
 function hedged(q,fails){ // ask one server; if it hasn't answered in 6 s, ask the next one too; first good answer wins
   return new Promise((resolve,reject)=>{let started=0,settled=0,done=false;const ctls=[];
     const next=()=>{if(done||started>=ENDPOINTS.length)return;const url=ENDPOINTS[started++],ctl=new AbortController(),host=new URL(url).hostname;ctls.push(ctl);
-      busy(`Asking ${host} for streets…`);const hedge=setTimeout(next,6000),kill=setTimeout(()=>ctl.abort(),50000);
+      netSay(`Asking ${host} for streets…`);const hedge=setTimeout(next,6000),kill=setTimeout(()=>ctl.abort(),50000);
       fetchOne(url,q,ctl.signal,()=>clearTimeout(hedge)).then(d=>{clearTimeout(hedge);clearTimeout(kill);if(done)return;done=true;ctls.forEach(c=>c!==ctl&&c.abort());resolve(d)})
         .catch(err=>{clearTimeout(hedge);clearTimeout(kill);settled++;if(done)return;fails.push(host+': '+(err.name==='AbortError'?'timed out':err.message));
           if(started<ENDPOINTS.length)next();else if(settled>=started){done=true;reject(new Error('all busy'))}})};
@@ -524,7 +558,7 @@ function show(){
   const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
   st.track=r;draw(r);panel(r);resetRace();
   status(`Layout ${st.idx+1} of ${st.cands.length} for this area. ${st.cands.length>1?'Press New layout for another.':''}`);
-  ['regen','prev','rev','copy','geojson','gpx'].forEach(id=>$('#'+id).disabled=false);
+  ['regen','prev','rev','copy','geojson','gpx','onboardBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
   try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&l='+st.target+'&i='+st.idx+'&r='+(st.rev?1:0))}catch(e){}
 }
@@ -781,7 +815,7 @@ function setTab(t){tab=t;['circuit','race','match'].forEach(x=>{$('#tab-'+x).hid
   if(t==='race'){if(!st.race)runRace(false);else{raceLayer.addTo(map);$('#tower').hidden=false;paint(true)}}else{pause();map.removeLayer(raceLayer);$('#tower').hidden=true}
   if(t==='match')renderMatch();if(t==='circuit'){drawOutline();drawTrace()}}
 ['circuit','race','match'].forEach(x=>$('#t-'+x).onclick=()=>setTab(x));
-function resetRace(){st.race=null;st.match=null;pause();raceLayer.clearLayers();$('#tower').hidden=true;['#t-race','#t-match'].forEach(s=>$(s).disabled=!st.track);if(tab==='race')runRace(false);if(tab==='match')renderMatch()}
+function resetRace(){st.race=null;st.match=null;pause();if(typeof ob!=='undefined'&&ob.open)closeOnboard();raceLayer.clearLayers();$('#tower').hidden=true;['#t-race','#t-match'].forEach(s=>$(s).disabled=!st.track);if(tab==='race')runRace(false);if(tab==='match')renderMatch()}
 function getMatch(){if(!st.match&&st.track)st.match=matchTrack(st.track);return st.match}
 function runRace(fresh){
   if(!st.track)return;const r=st.track;if(fresh||!st.raceSeed)st.raceSeed=Math.floor(Math.random()*1e9);
@@ -826,14 +860,14 @@ function idxAt(r,a,b,target){let lo=a,hi=b;while(hi-lo>1){const m=(lo+hi)>>1;if(
 function ptAt(r,fi){const i=Math.floor(fi)%r.N,j=(i+1)%r.N,f=fi-Math.floor(fi);return[r.P[i][0]+(r.P[j][0]-r.P[i][0])*f,r.P[i][1]+(r.P[j][1]-r.P[i][1])*f]}
 function carAt(c,tau){
   const r=st.track,{S,ncp}=st.race.res,X=c.X;
-  if(tau<X[0]){const fi=(r.N-(8*(c.grid-1)+6)/DS)%r.N;return{p:ptAt(r,fi),k:-1,state:'grid'}}
+  if(tau<X[0]){const fi=(r.N-(8*(c.grid-1)+6)/DS)%r.N;return{p:ptAt(r,fi),fi,k:-1,state:'grid'}}
   const last=c.nv-1;
   if(tau>=X[last]){if(c.out)return{p:ptAt(r,last?S.cp[(last-1)%ncp]%r.N:0),k:last,state:'out'};return{p:r.P[0],k:last,state:'fin'}}
   let lo=0,hi=last;while(hi-lo>1){const m=(lo+hi)>>1;if(X[m]<=tau)lo=m;else hi=m}
   const j=lo%ncp,a=j?S.cp[j-1]:0,b=S.cp[j];let t0=X[lo];const pd=c.pits.get(lo);
   if(pd){if(tau<t0+pd){const s0=r.S[0],s1=r.S[1],tl=Math.hypot(s1[0]-s0[0],s1[1]-s0[1])||1,sd=signedArea(r.P)>0?1:-1;return{p:[r.P[0][0]-(s1[1]-s0[1])/tl*22*sd,r.P[0][1]+(s1[0]-s0[0])/tl*22*sd],k:lo,state:'pit'}}t0+=pd}
   const f=clamp((tau-t0)/((X[lo+1]-t0)||1),0,1),target=r.T[a]+f*(r.T[b]-r.T[a]);
-  return{p:ptAt(r,idxAt(r,a,b,target)),k:lo,state:'run'};
+  const fi=idxAt(r,a,b,target);return{p:ptAt(r,fi),fi,rate:(r.T[b]-r.T[a])/((X[lo+1]-t0)||1),k:lo,state:'run'};
 }
 function paint(force){
   if(!st.race)return;const res=st.race.res,tau=rp.t,ncp=res.ncp;
@@ -887,6 +921,175 @@ function renderMatch(){
   $('#mdrv').innerHTML=dl.length?dl.map(d=>`<div class="hrow"><b><span class="chip" style="--c:${d.team.col}"></span></b><span class="hn">${esc(d.name)} <small class="tm">${esc(d.team.name)}</small></span><output></output><span class="hb"><i style="width:${d.score/dl[0].score*100}%;background:${d.team.col}"></i></span><small>${esc(listJoin(d.why))}</small></div>`).join(''):'<p class="empty">No 2026 poles, wins or fastest laps at the closest matches.</p>';
   $('#mref').textContent=listJoin(M.ref.map(s=>`${s.c.c} (${s.pct}%)`));
 }
+
+/* ---------- onboard 3D view ---------- */
+const ob={open:false,ready:false,builtFor:null,mode:'hot',follow:-1,t:0,play:true,speed:1,view:'cockpit',raf:0,last:0,meshes:[],W:null,bldFor:null,ui:0};
+const GEARS=[0,90,120,150,185,220,258,298,999];
+function loadThree(){return window.THREE?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onload=res;s.onerror=()=>rej(new Error('Could not load the 3D engine. Check your connection and try again.'));document.head.appendChild(s)})}
+const obMsg=t=>{$('#obmsg').textContent=t||'';$('#obmsg').hidden=!t};
+function obPos(r,fi,lat){ // world position + heading on the smoothed centreline
+  const N=r.N,i=((Math.floor(fi)%N)+N)%N,j=(i+1)%N,f=fi-Math.floor(fi),a=r.S[i],b=r.S[j],k=r.S[(i+3)%N];
+  const x=a[0]+(b[0]-a[0])*f,y=a[1]+(b[1]-a[1])*f,dx=k[0]-a[0],dy=k[1]-a[1],l=Math.hypot(dx,dy)||1,tx=dx/l,ty=dy/l;
+  return{x:x-ty*lat,z:-(y+tx*lat),dx:tx,dz:-ty,i};
+}
+function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t}
+function carMesh(col){
+  const T=THREE,g=new T.Group(),m=new T.MeshLambertMaterial({color:col}),k=new T.MeshLambertMaterial({color:0x15151a}),box=(w,h,d,x,y,z,mat)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),mat);o.position.set(x,y,z);g.add(o)};
+  box(0.85,0.5,4.4,0,0.42,0.1,m);box(1.55,0.42,1.9,0,0.38,0.35,m);box(0.32,0.22,1.4,0,0.3,-2.6,m);box(1.95,0.06,0.55,0,0.12,-3.25,k);
+  box(1.05,0.06,0.5,0,0.98,2.3,m);box(0.06,0.55,0.55,-0.52,0.75,2.3,k);box(0.06,0.55,0.55,0.52,0.75,2.3,k);box(0.42,0.36,0.75,0,0.85,0.55,m);
+  const wg=new T.CylinderGeometry(0.36,0.36,0.38,14);wg.rotateZ(Math.PI/2);[[-0.86,-1.75],[0.86,-1.75],[-0.86,1.8],[0.86,1.8]].forEach(([x,z])=>{const w=new T.Mesh(wg,k);w.position.set(x,0.36,z);g.add(w)});
+  return g;
+}
+function buildScene(r){
+  const T=THREE,N=r.N,night=dark();
+  if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
+  const sc=ob.scene=new T.Scene(),sky=night?0x0b1222:0xb9d3ea;sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,120,night?650:900);
+  sc.add(new T.HemisphereLight(night?0x8fa3c8:0xffffff,night?0x202028:0x6b6458,night?0.75:0.95));
+  const sun=new T.DirectionalLight(night?0xfff1d6:0xffffff,night?0.35:0.75);sun.position.set(300,500,200);sc.add(sun);
+  ob.cam=new T.PerspectiveCamera(72,1,0.1,2500);
+  const gnd=new T.Mesh(new T.PlaneGeometry(8000,8000),new T.MeshLambertMaterial({color:night?0x2a2b30:0x8d8b86}));gnd.rotation.x=-Math.PI/2;sc.add(gnd);
+  // width per point, smoothed, clamped to something drivable
+  const raw=r.E.map(e=>clamp(st.G.E[e].w,7,22)),W=ob.W=new Float64Array(N);for(let i=0;i<N;i++){let s=0;for(let j=-8;j<=8;j++)s+=raw[(i+j+N)%N];W[i]=s/17}
+  const edge=(i,off)=>{const p=obPos(r,i,off);return[p.x,p.z]};
+  // ribbon helper: strip between two offset functions
+  const strip=(o1,o2,y,col,step=1,colFn)=>{const pos=[],cols=[],c=new T.Color();
+    for(let i=0;i<N;i+=step){const j=Math.min(i+step,N);const a1=edge(i,o1(i)),a2=edge(i,o2(i)),b1=edge(j%N,o1(j%N)),b2=edge(j%N,o2(j%N));
+      pos.push(a1[0],y,a1[1],a2[0],y,a2[1],b1[0],y,b1[1],a2[0],y,a2[1],b2[0],y,b2[1],b1[0],y,b1[1]);c.set(colFn?colFn(i):col);for(let q=0;q<6;q++)cols.push(c.r,c.g,c.b)}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
+    return new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))};
+  sc.add(strip(i=>W[i]/2,i=>-W[i]/2,0.03,0x35353c));
+  sc.add(strip(i=>W[i]/2,i=>W[i]/2-0.25,0.05,0xf2f2f2));sc.add(strip(i=>-W[i]/2,i=>-W[i]/2+0.25,0.05,0xf2f2f2));
+  sc.add(strip(i=>W[i]/2+2.2,i=>W[i]/2,0.025,night?0x3a3a40:0x9c9a95));sc.add(strip(i=>-W[i]/2-2.2,i=>-W[i]/2,0.025,night?0x3a3a40:0x9c9a95));
+  // kerbs: red/white stripes through every corner, both sides
+  const inC=new Uint8Array(N);r.C.forEach(c=>{for(let i=c.i0-6;;i++){const k=(i+N)%N;inC[k]=1;if(k===(c.i1+6)%N)break}});
+  const kerbs=(side)=>{const pos=[],cols=[];for(let i=0;i<N;i++){if(!inC[i])continue;for(let s=0;s<4;s++){const f0=i+s/4,f1=i+(s+1)/4,o0=side*(W[i]/2),o1=side*(W[i]/2+1.1);
+      const p=[obPos(r,f0,o0),obPos(r,f0,o1),obPos(r,f1,o0),obPos(r,f1,o1)];const y=0.07;pos.push(p[0].x,y,p[0].z,p[1].x,y,p[1].z,p[2].x,y,p[2].z,p[1].x,y,p[1].z,p[3].x,y,p[3].z,p[2].x,y,p[2].z);
+      const red=(i*4+s)%2===0;for(let q=0;q<6;q++)cols.push(red?0.86:0.96,red?0.05:0.96,red?0.05:0.96)}}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();return new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))};
+  sc.add(kerbs(1));sc.add(kerbs(-1));
+  // concrete walls and catch fence
+  const wall=(side,y0,y1,mat)=>{const pos=[];for(let i=0;i<N;i++){const a=obPos(r,i,side*(W[i]/2+2.2)),b=obPos(r,i+1,side*(W[(i+1)%N]/2+2.2));pos.push(a.x,y0,a.z,b.x,y0,b.z,a.x,y1,a.z,b.x,y0,b.z,b.x,y1,b.z,a.x,y1,a.z)}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();return new T.Mesh(g,mat)};
+  const conc=new T.MeshLambertMaterial({color:0xd7d7d2,side:T.DoubleSide}),fence=new T.MeshBasicMaterial({color:0x22252b,transparent:true,opacity:0.22,side:T.DoubleSide,depthWrite:false});
+  sc.add(wall(1,0,1.05,conc));sc.add(wall(-1,0,1.05,conc));sc.add(wall(1,1.05,4.2,fence));sc.add(wall(-1,1.05,4.2,fence));
+  // start line, grid slots, gantry
+  const s0=obPos(r,0,0),ang=Math.atan2(-s0.dz,s0.dx);
+  const chk=canvasTex(64,8,(x,w,h)=>{for(let i=0;i<32;i++)for(let j=0;j<4;j++){x.fillStyle=(i+j)%2?'#fff':'#111';x.fillRect(i*2,j*2,2,2)}});
+  const sl=new T.Mesh(new T.PlaneGeometry(W[0],1.6),new T.MeshLambertMaterial({map:chk}));sl.rotation.order='YXZ';sl.rotation.y=ang-Math.PI/2;sl.rotation.x=-Math.PI/2;sl.position.set(s0.x,0.06,s0.z);sc.add(sl);
+  const white=new T.MeshLambertMaterial({color:0xf2f2f2});
+  for(let g=0;g<22;g++){const fi=(N-(8*g+4)/DS)%N,p=obPos(r,fi,(g%2?-1:1)*W[Math.floor(fi)]/5),m=new T.Mesh(new T.BoxGeometry(1.8,0.02,0.15),white);m.position.set(p.x,0.06,p.z);m.rotation.y=Math.atan2(-p.dz,p.dx)-Math.PI/2;sc.add(m)}
+  const gan=new T.Group(),gm=new T.MeshLambertMaterial({color:0x2a2a33});[-1,1].forEach(sd=>{const post=new T.Mesh(new T.BoxGeometry(0.5,7,0.5),gm);post.position.set(sd*(W[0]/2+2.6),3.5,0);gan.add(post)});
+  const beam=new T.Mesh(new T.BoxGeometry(W[0]+5.6,1.1,0.6),gm);beam.position.set(0,7,0);gan.add(beam);
+  ob.lights=[];for(let k=0;k<5;k++){const l=new T.Mesh(new T.SphereGeometry(0.28,10,8),new T.MeshBasicMaterial({color:0x330000}));l.position.set((k-2)*0.9,7,-0.35);gan.add(l);ob.lights.push(l)}
+  gan.position.set(s0.x,0,s0.z);gan.rotation.y=ang-Math.PI/2;sc.add(gan);
+  // turn boards
+  r.C.forEach((c,k)=>{const p=obPos(r,c.ap,(c.ang>0?-1:1)*(W[c.ap]/2+3.2));const tex=canvasTex(128,64,(x,w,h)=>{x.fillStyle='#15151e';x.fillRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,h-8,w,8);x.fillStyle='#fff';x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('T'+(k+1),w/2,h/2-3)});
+    const sp=new T.Sprite(new T.SpriteMaterial({map:tex,fog:true}));sp.scale.set(4,2,1);sp.position.set(p.x,5.2,p.z);sc.add(sp)});
+  // cars
+  ob.cars=[];ob.carGroup=new T.Group();sc.add(ob.carGroup);
+  ob.hot=carMesh(0xe10600);ob.carGroup.add(ob.hot);
+  if(st.race)st.race.res.cars.forEach(c=>{const m=carMesh(new T.Color(c.col));ob.carGroup.add(m);ob.cars[c.id]=m});
+  ob.bldMesh=null;ob.builtFor=r;ob.raceFor=st.race;
+  // mini map
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;r.S.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])});
+  const kk=Math.min(130/(x1-x0||1),130/(y1-y0||1));ob.mm=p=>[10+(p[0]-x0)*kk,140-(p[1]-y0)*kk];
+  let d='';for(let i=0;i<N;i+=3){const q=ob.mm(r.S[i]);d+=(d?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)}
+  $('#obmini').innerHTML=`<path d="${d}Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" opacity=".9"/><circle id="obdot" r="5" fill="#e10600" stroke="#fff" stroke-width="2"/>`;
+  loadBuildings(r);
+}
+async function loadBuildings(r){
+  if(ob.bldFor===r)return;ob.bldFor=r;
+  const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
+  const key='v1:bld:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
+  let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
+  if(!data){obMsg('Loading buildings along the track…');
+    const q=`[out:json][timeout:30];way["building"](around:60,${pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',')});out geom qt;`;
+    const prev=netSay;netSay=t=>obMsg(t.replace('streets','buildings'));
+    try{const raw=await hedged(q,[]);data={elements:(raw.elements||[]).filter(e=>e.type==='way'&&e.geometry).map(e=>({id:e.id,g:e.geometry.map(p=>[+p.lat.toFixed(6),+p.lon.toFixed(6)]),h:(e.tags||{}).height,l:(e.tags||{})['building:levels']}))};idb.set(key,data)}
+    catch(e){netSay=prev;if(ob.bldFor===r)obMsg('Buildings could not load (street servers busy). The track is shown without them.');setTimeout(()=>obMsg(''),5000);return}
+    netSay=prev}
+  cache.set(key,data);if(ob.builtFor!==r)return;
+  const T=THREE,G=st.G,pos=[],cols=[],c=new T.Color(),pal=[0xd9ccb4,0xcfc7ba,0xbdb4a6,0xe2d8c4,0xaaa49b,0xc8b69b,0xb9bfc4],near=new Map();
+  r.S.forEach((p,i)=>{const k=Math.floor(p[0]/30)*100003+Math.floor(p[1]/30);let a=near.get(k);if(!a)near.set(k,a=[]);a.push(i)});
+  const clear=(x,y)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of near.get((cx+dx)*100003+cy+dy)||[]){if(Math.hypot(r.S[i][0]-x,r.S[i][1]-y)<ob.W[i]/2+2.4)return false}return true};
+  let n=0;
+  for(const b of data.elements){
+    const P=b.g.map(([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky]);if(P.length<4)continue;P.pop();
+    if(!P.every(p=>clear(p[0],p[1])))continue;
+    let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1.5:12+(b.id%11)}
+    const v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
+    let tris;try{tris=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
+    const base=pal[b.id%pal.length];
+    c.set(base).multiplyScalar(0.62);for(const t of tris)for(const q of t){pos.push(v2[q].x,h,-v2[q].y);cols.push(c.r,c.g,c.b)}
+    for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length];c.set(base).multiplyScalar(0.85+((i*7+b.id)%5)*0.04);
+      pos.push(a.x,0,-a.y,bb.x,0,-bb.y,bb.x,h,-bb.y,a.x,0,-a.y,bb.x,h,-bb.y,a.x,h,-a.y);for(let q=0;q<6;q++)cols.push(c.r,c.g,c.b)}
+    n++}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
+  ob.bldMesh=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));ob.scene.add(ob.bldMesh);
+  obMsg(n?'':'No buildings mapped along this track.');if(!n)setTimeout(()=>obMsg(''),4000);
+}
+function obWho(){
+  const s=$('#obwho'),res=st.race&&st.race.res;
+  s.innerHTML='<option value="-1">Pole lap (speed model)</option>'+(res?res.order.map(c=>`<option value="${c.id}">${esc(c.code)} · ${esc(c.name)} (race replay)</option>`).join(''):'');
+  s.value=String(ob.follow);
+}
+async function openOnboard(follow){
+  if(!st.track)return;ob.follow=follow??-1;ob.mode=ob.follow>=0?'race':'hot';
+  $('#onboard').hidden=false;$('.mapwrap').classList.add('obopen');ob.open=true;obMsg('Loading the 3D engine…');obWho();
+  try{await loadThree()}catch(e){obMsg(e.message);return}
+  try{if(ob.builtFor!==st.track||ob.raceFor!==st.race)buildScene(st.track)}catch(e){obMsg(e.message);return}
+  if(!$('#obmsg').textContent.startsWith('Loading buildings'))obMsg('');
+  if(ob.mode==='race'){pause();$('#tower').hidden=false}else $('#tower').hidden=true;
+  obSize();ob.play=true;$('#obplay').textContent='Pause';ob.last=0;cancelAnimationFrame(ob.raf);ob.raf=requestAnimationFrame(obFrame);
+}
+function closeOnboard(){ob.open=false;$('.mapwrap').classList.remove('obopen');cancelAnimationFrame(ob.raf);$('#onboard').hidden=true;if(tab!=='race')$('#tower').hidden=true}
+function obSize(){if(!ob.ren)return;const c=$('#obc'),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;ob.ren.setSize(w,h,false);ob.cam.aspect=w/h;ob.cam.updateProjectionMatrix()}
+const obro=new ResizeObserver(()=>obSize());obro.observe($('#obc'));
+function obFrame(ts){
+  if(!ob.open)return;ob.raf=requestAnimationFrame(obFrame);
+  const r=st.track,N=r.N,dt=Math.min(0.1,(ts-(ob.last||ts))/1000);ob.last=ts;
+  let fi,v,lapT,show=true,me=null;
+  if(ob.mode==='hot'){
+    if(ob.play)ob.t=(ob.t+dt*ob.speed)%r.lap;lapT=ob.t;fi=idxAt(r,0,N,ob.t);
+    const i=Math.floor(fi);v=r.v[i]+(r.v[(i+1)%N]-r.v[i])*(fi-i);
+    const p=obPos(r,fi,0);ob.hot.visible=true;ob.hot.position.set(p.x,0,p.z);ob.hot.rotation.y=Math.atan2(-p.dx,-p.dz);
+    ob.cars.forEach(m=>m&&(m.visible=false));ob.lights.forEach(l=>l.material.color.setHex(0x330000));
+  }else{
+    const res=st.race.res;if(ob.play){rp.t=Math.min(rp.end,rp.t+dt*ob.speed);if(rp.t>=rp.end)ob.play=false}
+    paint(false);ob.hot.visible=false;
+    res.cars.forEach((c,idx)=>{const m=ob.cars[c.id];if(!m)return;const s=carAt(c,rp.t);
+      if(s.fi==null){m.visible=c.id===ob.follow&&s.state==='pit';if(m.visible){m.position.set(s.p[0],0,-s.p[1])}if(c.id===ob.follow)me={s,c};return}
+      const lat=c.id===ob.follow?0:((c.id%3)-1)*1.6,p=obPos(r,s.fi,lat);m.visible=true;m.position.set(p.x,0,p.z);m.rotation.y=Math.atan2(-p.dx,-p.dz);if(c.id===ob.follow)me={s,c}});
+    const lit=rp.t<res.cars[0].X[0]?Math.min(5,Math.floor((rp.t+0.01)/0.9)+1):0;ob.lights.forEach((l,k)=>l.material.color.setHex(k<lit&&rp.t<4.6?0xff1a1a:0x330000));
+    if(!me)return;fi=me.s.fi;const i=Math.floor(fi??0);v=me.s.fi!=null?(r.v[i]+(r.v[(i+1)%N]-r.v[i])*(fi-i))*(me.s.rate??0):0;if(me.s.state==='grid'||me.s.state==='fin'||me.s.state==='out')v=me.s.state==='grid'?0:v;
+    const ncp=res.ncp,k=Math.max(me.s.k,0),lapStart=me.c.X[Math.floor(k/ncp)*ncp];lapT=Math.max(0,rp.t-(isNaN(lapStart)?0:lapStart));
+    if(fi==null){fi=0;show=false}
+  }
+  // camera
+  const p=obPos(r,fi,0),cam=ob.view,ah=obPos(r,fi+(cam==='cockpit'?7:4),0);
+  if(cam==='cockpit'){ob.cam.position.set(p.x-p.dx*0.35,1.12,p.z-p.dz*0.35);ob.cam.lookAt(ah.x,0.95,ah.z);ob.cam.fov=78}
+  else{ob.cam.position.set(p.x-p.dx*8.5,3.1,p.z-p.dz*8.5);ob.cam.lookAt(ah.x,0.8,ah.z);ob.cam.fov=62}
+  ob.cam.updateProjectionMatrix();ob.ren.render(ob.scene,ob.cam);
+  // HUD
+  const now=performance.now();if(now-ob.ui<80)return;ob.ui=now;
+  const i=Math.floor(fi)%N,kv=kmh(v);let g=1;while(kv>GEARS[g]&&g<8)g++;
+  const a=(r.v[(i+1)%N]**2-r.v[i]**2)/(2*DS);
+  $('#obv').textContent=kv;$('#obg').textContent=kv<3?'N':g;
+  $('#obthr').style.height=(v<1?0:a>0.3||r.v[i]>=VMAX-0.5?100:a>-0.5?55:0)+'%';$('#obbrk').style.height=(v>1&&a<-0.5?Math.min(100,-a/4.5*100):0)+'%';
+  const drsOn=r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1);$('#obdrs').classList.toggle('on',drsOn&&v>40);
+  let nc=null,nd=1e9;for(let k=0;k<r.C.length;k++){const d=((r.C[k].i0-i+N)%N)*DS;if(d<nd){nd=d;nc=k}}
+  $('#oblap').textContent=(ob.mode==='hot'?'Pole lap ':'Lap time ')+fmtLap(lapT||0);$('#obnext').textContent=nc!=null?`Turn ${nc+1} in ${Math.round(nd)} m`:'';
+  const q=ob.mm(r.S[i]);const dot=$('#obdot');if(dot){dot.setAttribute('cx',q[0]);dot.setAttribute('cy',q[1])}
+  $('#onboard').classList.toggle('cockpit',cam==='cockpit');
+}
+$('#obplay').onclick=()=>{ob.play=!ob.play;$('#obplay').textContent=ob.play?'Pause':'Play'};
+$('#obcam').onclick=()=>{ob.view=ob.view==='cockpit'?'chase':'cockpit';$('#obcam').textContent=ob.view==='cockpit'?'Chase cam':'Cockpit cam'};
+$('#obspd').onchange=e=>ob.speed=+e.target.value;
+$('#obclose').onclick=closeOnboard;
+$('#obwho').onchange=e=>{ob.follow=+e.target.value;ob.mode=ob.follow>=0?'race':'hot';if(ob.mode==='race'){pause();$('#tower').hidden=false;if(ob.raceFor!==st.race)buildScene(st.track)}else if(tab!=='race')$('#tower').hidden=true};
+$('#onboardBtn').onclick=()=>openOnboard(-1);
+$('#rob').onclick=()=>{if(st.race){const lead=st.race.res.order[0];openOnboard(lead.id)}};
+document.addEventListener('keydown',e=>{if(!ob.open||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='Escape')closeOnboard();else if(e.key===' '){e.preventDefault();$('#obplay').click()}else if(e.key==='c'||e.key==='C')$('#obcam').click()});
 
 /* ---------- boot ---------- */
 const h=new URLSearchParams(location.hash.slice(1));

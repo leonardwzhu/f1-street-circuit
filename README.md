@@ -29,11 +29,18 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Overtaking hotspots: each corner's passes per race, averaged over 60 simulated races.
 - Results with points, a lap chart, every driver's tyre strategy, and a race log you can filter.
 
+### Onboard view
+- **Onboard lap** (Circuit tab) rides a pole lap from the driver's seat; **Onboard with the leader** (Race tab) rides along in the race replay with any driver you pick.
+- A 3D scene built with three.js: track walls, catch fences, kerbs, the grid, the start lights, turn markers and real buildings from OpenStreetMap next to the track.
+- Cockpit and chase cameras, a HUD with speed, gear, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
+- Keys: Space plays or pauses, C switches camera, Esc closes.
+
 ### Track match
 - Compares your circuit with the 2026 calendar venues on average speed, corner density, longest straight, length and street character.
 - Ranks which cars and drivers should suit it. This uses 2026 standings plus poles, wins and fastest laps at the closest matching circuits.
 
 ## Data and limits
+- three.js loads from cdnjs only when you open the onboard view.
 - Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
 - 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
