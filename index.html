@@ -470,20 +470,27 @@ function analyze(G,raw,eid,full){
   if(full)finish(G,r);
   return r;
 }
-function racingLine(S,W){ // minimum-curvature line inside the usable width: wide entry, apex, wide exit
-  const n=S.length,F=()=>new Float64Array(n),nx=F(),ny=F(),off=F(),lim=F(),X=F(),Y=F(),ds=F(),tx=F(),ty=F(),kr=F(),H=F();
-  for(let i=0;i<n;i++){const a=S[(i-2+n)%n],b=S[(i+2)%n],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;nx[i]=-dy/l;ny[i]=dx/l;lim[i]=Math.max(0,W[i]/2-1.05);X[i]=S[i][0];Y[i]=S[i][1]}
-  const put=(i,o)=>{o=o>lim[i]?lim[i]:o<-lim[i]?-lim[i]:o;off[i]=o;X[i]=S[i][0]+nx[i]*o;Y[i]=S[i][1]+ny[i]*o};
-  // projected Gauss-Seidel on sum |X[i-k]-2X[i]+X[i+k]|^2, coarse to fine
-  for(const[k,it]of[[16,60],[8,80],[4,100],[2,120],[1,160]])for(let t=0;t<it;t++)for(let i=0;i<n;i++){
+function racingLine(S,W){ // minimum-curvature line inside the usable width: wide entry, apex, wide exit, wheels on the kerbs
+  const n=S.length,F=()=>new Float64Array(n),nx=F(),ny=F(),off=F(),hi=F(),lo=F(),X=F(),Y=F(),ds=F(),tx=F(),ty=F(),kr=F(),H=F(),kb=new Uint8Array(n);
+  for(let i=0;i<n;i++){const a=S[(i-2+n)%n],b=S[(i+2)%n],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;nx[i]=-dy/l;ny[i]=dx/l;hi[i]=lo[i]=Math.max(0,W[i]/2-1.05);X[i]=S[i][0];Y[i]=S[i][1]}
+  const put=(i,o)=>{o=o>hi[i]?hi[i]:o<-lo[i]?-lo[i]:o;off[i]=o;X[i]=S[i][0]+nx[i]*o;Y[i]=S[i][1]+ny[i]*o};
+  const solve=sch=>{for(const[k,it]of sch)for(let t=0;t<it;t++)for(let i=0;i<n;i++){ // projected Gauss-Seidel on sum |X[i-k]-2X[i]+X[i+k]|^2
     const a=(i-k+n)%n,b=(i+k)%n,a2=(i-2*k+2*n)%n,b2=(i+2*k)%n;
     const qx=(4*(X[a]+X[b])-X[a2]-X[b2])/6,qy=(4*(Y[a]+Y[b])-Y[a2]-Y[b2])/6;
-    put(i,off[i]+1.3*((qx-S[i][0])*nx[i]+(qy-S[i][1])*ny[i]-off[i]))}
+    put(i,off[i]+1.3*((qx-S[i][0])*nx[i]+(qy-S[i][1])*ny[i]-off[i]))}};
+  solve([[16,60],[8,80],[4,100],[2,120],[1,160]]);
+  // kerbs go where the line reaches the edge in a corner (apex on the inside, turn-in and exit on the outside)
+  const turn=i=>{const a=S[(i-6+n)%n],b=S[i],c=S[(i+6)%n];let d=Math.atan2(c[1]-b[1],c[0]-b[0])-Math.atan2(b[1]-a[1],b[0]-a[0]);while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return Math.abs(d)};
+  const raw=new Uint8Array(n);for(let i=0;i<n;i++){if(turn(i)<0.1)continue;if(off[i]>=hi[i]-0.2)raw[i]|=1;if(off[i]<=-lo[i]+0.2)raw[i]|=2}
+  for(const bit of[1,2]){for(let i=0;i<n;i++)if(raw[i]&bit)for(let d=-5;d<=5;d++)kb[(i+d+n)%n]|=bit;
+    for(let i=0;i<n;i++){if(!(kb[i]&bit)||kb[(i-1+n)%n]&bit)continue;let j=i,len=0;while(kb[j]&bit&&len<n){j=(j+1)%n;len++}if(len<6)for(let q=0;q<len;q++)kb[(i+q)%n]&=~bit}}
+  for(let i=0;i<n;i++){if(kb[i]&1)hi[i]=Math.max(0,W[i]/2-0.4);if(kb[i]&2)lo[i]=Math.max(0,W[i]/2-0.4)}
+  solve([[4,40],[2,60],[1,100]]);
   for(let i=0;i<n;i++){const j=(i+1)%n;ds[i]=Math.hypot(X[j]-X[i],Y[j]-Y[i])||0.01;H[i]=Math.atan2(Y[j]-Y[i],X[j]-X[i]);
     const a=(i-2+n)%n,b=(i+2)%n,dx=X[b]-X[a],dy=Y[b]-Y[a],l=Math.hypot(dx,dy)||1;tx[i]=dx/l;ty[i]=dy/l}
   const K=F();for(let i=0;i<n;i++){const h=(i-1+n)%n;let d=H[i]-H[h];while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;K[i]=d/((ds[i]+ds[h])/2)}
   for(let i=0;i<n;i++){let s=0;for(let j=-2;j<=2;j++)s+=K[(i+j+n)%n];kr[i]=s/5}
-  return{X,Y,off,nx,ny,lim,ds,tx,ty,kr};
+  return{X,Y,off,nx,ny,hi,lo,kb,ds,tx,ty,kr};
 }
 function finish(G,r){
   let{P,E,S,R,C,N}=r;
@@ -950,7 +957,7 @@ const ob={open:false,ready:false,builtFor:null,mode:'hot',follow:-1,t:0,play:tru
 const TOPS=[0,105,140,172,205,240,275,310,350]; // top speed per gear, km/h
 function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the left of it), smoothed heading, curvature
   const L=r.rl,N=r.N,fl=Math.floor(fi),i=((fl%N)+N)%N,j=(i+1)%N,f=fi-fl;
-  const o0=clamp(L.off[i]+lat,-L.lim[i]-0.4,L.lim[i]+0.4),o1=clamp(L.off[j]+lat,-L.lim[j]-0.4,L.lim[j]+0.4);
+  const o0=clamp(L.off[i]+lat,-L.lo[i]-0.3,L.hi[i]+0.3),o1=clamp(L.off[j]+lat,-L.lo[j]-0.3,L.hi[j]+0.3);
   const x0=r.S[i][0]+L.nx[i]*o0,y0=r.S[i][1]+L.ny[i]*o0,x1=r.S[j][0]+L.nx[j]*o1,y1=r.S[j][1]+L.ny[j]*o1;
   let tx=L.tx[i]+(L.tx[j]-L.tx[i])*f,ty=L.ty[i]+(L.ty[j]-L.ty[i])*f;const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;
   return{x:x0+(x1-x0)*f,z:-(y0+(y1-y0)*f),dx:tx,dz:-ty,i,k:L.kr[i]+(L.kr[j]-L.kr[i])*f,o:o0+(o1-o0)*f};
@@ -991,38 +998,96 @@ function carMesh(col){
   return g;
 }
 function buildScene(r){
-  const T=THREE,N=r.N,night=dark();
+  const T=THREE,N=r.N,night=dark(),L=r.rl,city=(st.city||'Street').toUpperCase();
   if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
-  const sc=ob.scene=new T.Scene(),sky=night?0x0b1222:0xb9d3ea;sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,120,night?650:900);
+  const sc=ob.scene=new T.Scene(),sky=night?0x0b1222:0xb9d3ea;sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,140,night?700:950);
   sc.add(new T.HemisphereLight(night?0x8fa3c8:0xffffff,night?0x202028:0x6b6458,night?0.75:0.95));
   const sun=new T.DirectionalLight(night?0xfff1d6:0xffffff,night?0.35:0.75);sun.position.set(300,500,200);sc.add(sun);
   ob.cam=new T.PerspectiveCamera(72,1,0.25,2500);
-  const gnd=new T.Mesh(new T.PlaneGeometry(8000,8000),new T.MeshLambertMaterial({color:night?0x2a2b30:0x8d8b86,polygonOffset:true,polygonOffsetFactor:8,polygonOffsetUnits:8}));gnd.rotation.x=-Math.PI/2;gnd.position.y=-0.25;sc.add(gnd);
-  // width per point, smoothed, clamped to something drivable
-  const W=ob.W=r.Wd;
-  const edge=(i,off)=>{const p=obPos(r,i,off);return[p.x,p.z]};
-  // ribbon helper: strip between two offset functions
-  const strip=(o1,o2,y,col,step=1,colFn,po=0)=>{const pos=[],cols=[],c=new T.Color();
-    for(let i=0;i<N;i+=step){const j=Math.min(i+step,N);const a1=edge(i,o1(i)),a2=edge(i,o2(i)),b1=edge(j%N,o1(j%N)),b2=edge(j%N,o2(j%N));
-      pos.push(a1[0],y,a1[1],a2[0],y,a2[1],b1[0],y,b1[1],a2[0],y,a2[1],b2[0],y,b2[1],b1[0],y,b1[1]);c.set(colFn?colFn(i):col);for(let q=0;q<6;q++)cols.push(c.r,c.g,c.b)}
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
-    return new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,polygonOffset:!!po,polygonOffsetFactor:po,polygonOffsetUnits:po}))};
-  sc.add(strip(i=>W[i]/2,i=>-W[i]/2,0.03,0x35353c));
-  sc.add(strip(i=>r.rl.off[i]+0.95,i=>r.rl.off[i]-0.95,0.04,night?0x26262b:0x2a2a30,1,null,-2));
-  sc.add(strip(i=>W[i]/2,i=>W[i]/2-0.25,0.05,0xf2f2f2,1,null,-4));sc.add(strip(i=>-W[i]/2,i=>-W[i]/2+0.25,0.05,0xf2f2f2,1,null,-4));
-  sc.add(strip(i=>W[i]/2+2.2,i=>W[i]/2,0.025,night?0x3a3a40:0x9c9a95,1,null,2));sc.add(strip(i=>-W[i]/2-2.2,i=>-W[i]/2,0.025,night?0x3a3a40:0x9c9a95,1,null,2));
-  // kerbs: red/white stripes through every corner, both sides
-  const inC=new Uint8Array(N);r.C.forEach(c=>{for(let i=c.i0-6;;i++){const k=(i+N)%N;inC[k]=1;if(k===(c.i1+6)%N)break}});
-  const kerbs=(side)=>{const pos=[],cols=[];for(let i=0;i<N;i++){if(!inC[i])continue;for(let s=0;s<4;s++){const f0=i+s/4,f1=i+(s+1)/4,o0=side*(W[i]/2),o1=side*(W[i]/2+1.1);
-      const p=[obPos(r,f0,o0),obPos(r,f0,o1),obPos(r,f1,o0),obPos(r,f1,o1)];const y=0.07;pos.push(p[0].x,y,p[0].z,p[1].x,y,p[1].z,p[2].x,y,p[2].z,p[1].x,y,p[1].z,p[3].x,y,p[3].z,p[2].x,y,p[2].z);
-      const red=(i*4+s)%2===0;for(let q=0;q<6;q++)cols.push(red?0.86:0.96,red?0.05:0.96,red?0.05:0.96)}}
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();return new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}))};
-  sc.add(kerbs(1));sc.add(kerbs(-1));
-  // concrete walls and catch fence
-  const wall=(side,y0,y1,mat)=>{const pos=[];for(let i=0;i<N;i++){const a=obPos(r,i,side*(W[i]/2+2.2)),b=obPos(r,i+1,side*(W[(i+1)%N]/2+2.2));pos.push(a.x,y0,a.z,b.x,y0,b.z,a.x,y1,a.z,b.x,y0,b.z,b.x,y1,b.z,a.x,y1,a.z)}
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();return new T.Mesh(g,mat)};
-  const conc=new T.MeshLambertMaterial({color:0xd7d7d2,side:T.DoubleSide}),fence=new T.MeshBasicMaterial({color:0x22252b,transparent:true,opacity:0.22,side:T.DoubleSide,depthWrite:false});
-  sc.add(wall(1,-0.3,1.05,conc));sc.add(wall(-1,-0.3,1.05,conc));sc.add(wall(1,1.05,4.2,fence));sc.add(wall(-1,1.05,4.2,fence));
+  const gnd=new T.Mesh(new T.PlaneGeometry(8000,8000),new T.MeshLambertMaterial({color:night?0x26272c:0x7e7c77}));gnd.rotation.x=-Math.PI/2;gnd.position.y=-0.25;sc.add(gnd);
+  const W=ob.W=r.Wd,fn=v=>typeof v==='function'?v:()=>v,wrap=k=>((k%N)+N)%N,edge=(side,x)=>i=>side*(W[wrap(i)]/2+x);
+  // textures
+  const rtex=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=T.RepeatWrapping;return t};
+  const asph=base=>rtex(256,256,(x,w,h)=>{x.fillStyle=base;x.fillRect(0,0,w,h);for(let k=0;k<9000;k++){const l=Math.random();x.fillStyle=l<0.5?'rgba(0,0,0,.35)':'rgba(255,255,255,.13)';x.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*1.5,1+Math.random()*1.5)}
+    for(let k=0;k<5;k++){x.strokeStyle='rgba(0,0,0,.12)';x.lineWidth=2+Math.random()*4;x.beginPath();const y0=Math.random()*h;x.moveTo(0,y0);x.bezierCurveTo(w/3,y0+20*(Math.random()-.5),2*w/3,y0+20*(Math.random()-.5),w,y0);x.stroke()}});
+  const tRoad=asph(night?'#2c2c31':'#3b3b41'),tRun=asph(night?'#3a3a40':'#5c5c62');
+  const ads=[['#e10600','#fff',city+' GP'],['#f4f4f4','#15151e','STREET CIRCUIT'],['#15151e','#f5c400','GRAND PRIX'],['#1e5bd8','#fff',city+' 2026'],['#f5c400','#15151e','FULL THROTTLE'],['#0b7a4b','#fff','RACE CONTROL']];
+  const tWall=rtex(2048,64,(x,w,h)=>{ads.forEach((a,k)=>{const x0=k*w/ads.length,pw=w/ads.length;x.fillStyle=a[0];x.fillRect(x0,0,pw,h);x.fillStyle=a[1];x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(a[2],x0+pw/2,h/2+2,pw-24);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0,0,3,h)})});
+  const tFence=rtex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.strokeStyle='rgba(40,42,48,.75)';x.lineWidth=1.6;for(let k=-h;k<w;k+=9){x.beginPath();x.moveTo(k,0);x.lineTo(k+h,h);x.stroke();x.beginPath();x.moveTo(k+h,0);x.lineTo(k,h);x.stroke()}x.fillStyle='#2a2c32';x.fillRect(0,0,7,h);x.fillRect(0,0,w,4);x.fillRect(0,h/2-1,w,2)});
+  const tTec=rtex(256,64,(x,w,h)=>{['#d81e28','#1f4fbf','#d81e28','#f2f2f2'].forEach((c,k)=>{x.fillStyle=c;x.fillRect(k*w/4,0,w/4,h);x.fillStyle='rgba(0,0,0,.3)';x.fillRect(k*w/4,0,3,h)})});
+  const tCrowd=rtex(256,256,(x,w,h)=>{x.fillStyle='#24242c';x.fillRect(0,0,w,h);const pal=TEAMS.map(t=>t.col).concat(['#ffffff','#f2d0b0','#c68e6a','#ffffff','#e10600','#f5c400']);
+    for(let y=2;y<h;y+=8){x.fillStyle='#3a3a44';x.fillRect(0,y+6,w,2);for(let xx=1;xx<w;xx+=5){if(Math.random()<0.12)continue;x.fillStyle=pal[(Math.random()*pal.length)|0];x.fillRect(xx,y+1,3,3);x.fillStyle='#e8c4a2';x.fillRect(xx+0.5,y-1.5,2,2.2)}}});
+  // a strip between two edges along the lap: (offset, height) on each edge, as functions of the point index
+  const band=(o1,o2,y1,y2,mat,opt={})=>{o1=fn(o1);o2=fn(o2);y1=fn(y1);y2=fn(y2);const i0=opt.i0??0,i1=opt.i1??N,step=opt.step||1,keep=opt.keep,uvf=opt.uv,col=opt.col;
+    const pos=[],uv=[],cols=[],c=new T.Color();
+    for(let i=i0;i<i1;i+=step){const ii=wrap(i);if(keep&&!keep(ii))continue;const j=Math.min(i+step,i1),jj=wrap(j);
+      const A=obPos(r,ii,o1(ii)),B=obPos(r,ii,o2(ii)),C=obPos(r,jj===0&&j>0?N:jj,o1(jj)),D=obPos(r,jj===0&&j>0?N:jj,o2(jj));
+      const va=[[A,y1(ii),i,o1(ii),0],[B,y2(ii),i,o2(ii),1],[C,y1(jj),j,o1(jj),0],[B,y2(ii),i,o2(ii),1],[D,y2(jj),j,o2(jj),1],[C,y1(jj),j,o1(jj),0]];
+      for(const[q,y,k,o,sd]of va){pos.push(q.x,y,q.z);const t=uvf?uvf(k,o,sd):[o/5,k*DS/5];uv.push(t[0],t[1])}
+      if(col){c.set(col(ii));for(let q=0;q<6;q++)cols.push(c.r,c.g,c.b)}}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));if(col)g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
+    const m=new T.Mesh(g,mat);sc.add(m);return m};
+  const lam=(o)=>new T.MeshLambertMaterial(Object.assign({side:T.DoubleSide},o)),po=k=>({polygonOffset:true,polygonOffsetFactor:k,polygonOffsetUnits:k});
+  const vuv=(len,dir)=>(k,o,sd)=>[dir*k*DS/len,sd];
+  // where the outside of each corner gets painted run-off
+  const paint=new Uint8Array(N);r.C.forEach(c=>{const bit=c.ang>0?2:1;for(let d=-6;d<=14;d++)paint[wrap(c.ap+d)]|=bit});
+  // track surface, run-off, lines, rubber
+  band(edge(1,0),edge(-1,0),0.03,0.03,lam({map:tRoad}));
+  for(const[s,bit]of[[1,1],[-1,2]]){
+    band(edge(s,0),edge(s,2.2),0.025,0.025,lam({map:tRun,...po(2)}),{keep:i=>!(paint[i]&bit)});
+    band(edge(s,0),edge(s,2.2),0.025,0.025,lam({color:night?0x1d5a3a:0x2f8f5b,...po(2)}),{keep:i=>!!(paint[i]&bit),uv:(k,o)=>[0,0]});
+    band(edge(s,0),edge(s,-0.25),0.05,0.05,lam({color:0xf2f2f2,...po(-4)}),{uv:()=>[0,0]});
+  }
+  band(i=>L.off[i]+0.9,i=>L.off[i]-0.9,0.04,0.04,new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.22,depthWrite:false,side:T.DoubleSide,...po(-2)}),{uv:()=>[0,0]});
+  // kerbs where the racing line uses the edge: raised, 1.25 m red/white blocks
+  const kerbM=lam({vertexColors:true,...po(-4)});
+  for(const[s,bit]of[[1,1],[-1,2]]){const pos=[],cols=[];
+    for(let i=0;i<N;i++){if(!(L.kb[i]&bit))continue;const st0=!(L.kb[wrap(i-1)]&bit),en=!(L.kb[wrap(i+1)]&bit);
+      for(let q=0;q<4;q++){const f0=i+q/4,f1=i+(q+1)/4,h0=(st0&&q===0)?0.04:0.11,h1=(en&&q===3)?0.04:0.11,ins=s*(W[i]/2-0.05),out=s*(W[i]/2+1.15);
+        const a=obPos(r,f0,ins),b=obPos(r,f0,out),c=obPos(r,f1,ins),d=obPos(r,f1,out);
+        pos.push(a.x,0.045,a.z,b.x,h0,b.z,c.x,0.045,c.z,b.x,h0,b.z,d.x,h1,d.z,c.x,0.045,c.z);
+        const red=(i*4+q)%2===0;for(let k=0;k<6;k++)cols.push(red?0.86:0.96,red?0.06:0.96,red?0.06:0.96)}}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();sc.add(new T.Mesh(g,kerbM))}
+  // concrete barriers with advertising, debris fence with posts
+  const wallM=[lam({map:tWall}),lam({map:tWall})],fenceM=lam({map:tFence,alphaTest:0.35});
+  for(const s of[1,-1]){band(edge(s,2.2),edge(s,2.2),-0.3,1.1,wallM[s>0?0:1],{uv:(k,o,sd)=>[(s>0?1:-1)*k*DS/48,sd]});
+    band(edge(s,2.25),edge(s,2.25),1.1,4.4,fenceM,{uv:(k,o,sd)=>[k*DS/4,sd]})}
+  // TecPro barriers in front of the wall on the outside of the slow corners
+  const tecM=lam({map:tTec});r.C.forEach(c=>{if(r.v[c.ap]>150/3.6)return;const s=c.ang>0?-1:1;band(edge(s,1.55),edge(s,1.55),0,1.2,tecM,{i0:c.ap-10,i1:c.ap+16,uv:vuv(6,1)});band(edge(s,1.55),edge(s,2.2),1.2,1.2,tecM,{i0:c.ap-10,i1:c.ap+16,uv:()=>[0.1,0.5]})});
+  // spaces next to the track that are clear of other parts of the lap
+  const cell=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=cell.get(k);if(!a)cell.set(k,a=[]);a.push(i)});
+  const clearOf=(x,y,k0)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of cell.get((cx+dx)*100003+cy+dy)||[]){const di=Math.abs(j-k0),dd=Math.min(di,N-di);if(dd>25&&Math.hypot(r.S[j][0]-x,r.S[j][1]-y)<W[j]/2+6)return false}return true};
+  ob.zones=[];const free=(i0,i1,s,a,b)=>{for(let k=i0;k<=i1;k+=2)for(const x of[a,(a+b)/2,b]){const q=obPos(r,wrap(k),s*(W[wrap(k)]/2+x));if(!clearOf(q.x,-q.z,wrap(k)))return false}return true};
+  const claim=(i0,i1,s,a,b)=>{for(let k=i0;k<=i1;k+=2){const q=obPos(r,wrap(k),s*(W[wrap(k)]/2+(a+b)/2));ob.zones.push([q.x,-q.z,(b-a)/2+8])}};
+  // pit lane and garages along the start straight
+  const sd=signedArea(r.P)>0?1:-1,pi0=-Math.min(36,Math.round(r.run/DS)),pi1=Math.min(44,Math.round((r.longest-r.run)/DS));
+  if(free(pi0,pi1,sd,2.5,32)){
+    band(edge(sd,2.25),edge(sd,14),0.03,0.03,lam({map:tRoad}),{i0:pi0,i1:pi1});
+    band(edge(sd,8),edge(sd,8.2),0.05,0.05,lam({color:0xf2f2f2,...po(-4)}),{i0:pi0,i1:pi1,uv:()=>[0,0]});
+    const tGar=rtex(2048,128,(x,w,h)=>{TEAMS.forEach((t,k)=>{const x0=k*w/TEAMS.length,pw=w/TEAMS.length;x.fillStyle='#d9d9de';x.fillRect(x0,0,pw,h);x.fillStyle=t.col;x.fillRect(x0+10,30,pw-20,h-30);x.fillStyle='rgba(0,0,0,.25)';for(let y=36;y<h;y+=9)x.fillRect(x0+10,y,pw-20,2);
+      x.fillStyle='#15151e';x.fillRect(x0,0,pw,26);x.fillStyle='#fff';x.font='800 18px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t.name.toUpperCase(),x0+pw/2,14,pw-10)})});
+    band(edge(sd,14.5),edge(sd,14.5),-0.3,8,lam({map:tGar}),{i0:pi0,i1:pi1,uv:(k,o,s2)=>[(sd>0?1:-1)*k*DS/132,s2]});
+    band(edge(sd,14.5),edge(sd,32),8,8,lam({color:0xb8bcc4}),{i0:pi0,i1:pi1});
+    band(edge(sd,32),edge(sd,32),-0.3,8,lam({color:0x9aa0a8}),{i0:pi0,i1:pi1});
+    band(edge(sd,14.5),edge(sd,13.2),8,9.2,lam({color:0x15151e}),{i0:pi0,i1:pi1});
+    claim(pi0,pi1,sd,2.5,32)}
+  // grandstands: the start straight opposite the pits, and the outside of the slowest corners
+  const crowdM=lam({map:tCrowd}),standM=lam({color:0x5a5f6a}),roofM=lam({color:0xe8e8ec});
+  const stand=(i0,i1,s)=>{const a=3.2,b=19,h=11;if(!free(i0,i1,s,a,b+1))return false;
+    band(edge(s,a),edge(s,a),-0.3,1.8,wallM[s>0?0:1],{i0,i1,uv:(k,o,q)=>[(s>0?1:-1)*k*DS/48,q]});
+    band(edge(s,a),edge(s,b),1.8,h,crowdM,{i0,i1,uv:(k,o,q)=>[k*DS/12,q*3]});
+    band(edge(s,b),edge(s,b),-0.3,h+4,standM,{i0,i1,uv:()=>[0,0]});
+    band(edge(s,a+4),edge(s,b+0.5),h+4,h+4.3,roofM,{i0,i1,uv:()=>[0,0]});
+    claim(i0,i1,s,a,b);return true};
+  stand(-Math.min(30,Math.round(r.run/DS)),Math.min(24,Math.round((r.longest-r.run)/DS)),-sd);
+  let ns=0;r.C.map(c=>c).sort((x,y)=>r.v[x.ap]-r.v[y.ap]).forEach(c=>{if(ns>=4)return;if(stand(c.ap-6,c.ap+16,c.ang>0?-1:1))ns++});
+  // banner gantries across the longer straights
+  const tBan=canvasTex(1024,128,(x,w,h)=>{x.fillStyle='#15151e';x.fillRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,h-14,w,14);x.fillStyle='#fff';x.font='900 72px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(city+' GRAND PRIX',w/2,h/2-6,w-40)});
+  let nb=0;r.C.forEach(c=>{if(nb>=3||c.after<380)return;const m=wrap(c.i1+Math.round(c.after/2/DS));if(m<70||m>N-50)return;
+    const p0=obPos(r,m,0),ang=Math.atan2(-p0.dz,p0.dx),g=new T.Group(),gm=lam({color:0x2a2a33}),wd=W[m]+5.4;
+    [-1,1].forEach(s2=>{const post=new T.Mesh(new T.BoxGeometry(0.6,8,0.6),gm);post.position.set(s2*wd/2,4,0);g.add(post)});
+    const beam=new T.Mesh(new T.BoxGeometry(wd,1.8,0.5),[gm,gm,gm,gm,lam({map:tBan}),lam({map:tBan})]);beam.position.set(0,7.4,0);g.add(beam);
+    g.position.set(p0.x,0,p0.z);g.rotation.y=ang-Math.PI/2;sc.add(g);nb++});
   // start line, grid slots, gantry
   const s0=obPos(r,0,0),ang=Math.atan2(-s0.dz,s0.dx);
   const chk=canvasTex(64,8,(x,w,h)=>{for(let i=0;i<32;i++)for(let j=0;j<4;j++){x.fillStyle=(i+j)%2?'#fff':'#111';x.fillRect(i*2,j*2,2,2)}});
@@ -1067,7 +1132,7 @@ async function loadBuildings(r){
   cache.set(key,data);if(ob.builtFor!==r)return;
   const T=THREE,G=st.G,pos=[],cols=[],c=new T.Color(),pal=[0xd9ccb4,0xcfc7ba,0xbdb4a6,0xe2d8c4,0xaaa49b,0xc8b69b,0xb9bfc4],near=new Map();
   r.S.forEach((p,i)=>{const k=Math.floor(p[0]/30)*100003+Math.floor(p[1]/30);let a=near.get(k);if(!a)near.set(k,a=[]);a.push(i)});
-  const clear=(x,y)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of near.get((cx+dx)*100003+cy+dy)||[]){if(Math.hypot(r.S[i][0]-x,r.S[i][1]-y)<ob.W[i]/2+2.4)return false}return true};
+  const clear=(x,y)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of near.get((cx+dx)*100003+cy+dy)||[]){if(Math.hypot(r.S[i][0]-x,r.S[i][1]-y)<ob.W[i]/2+3)return false}for(const z of ob.zones)if(Math.hypot(x-z[0],y-z[1])<z[2])return false;return true};
   let n=0;
   for(const b of data.elements){
     const P=b.g.map(([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky]);if(P.length<4)continue;P.pop();
@@ -1130,7 +1195,7 @@ function obFrame(ts){
   F.x=p.x;F.z=p.z;F.v+=(v-F.v)*ease(0.1);v=F.v;
   const acc=run?(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]):0;
   F.lat+=(v*v*p.k/g-F.lat)*ease(0.12);F.lon+=(acc/g-F.lon)*ease(0.15);
-  const kerb=v>8&&Math.abs(p.o)>r.rl.lim[i]-0.25&&Math.abs(p.k)>1/400;
+  const ew=r.Wd[i]/2-1.1,kerb=v>8&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2));
   // steering: front wheels turn with the line's curvature
   if(car&&car.userData.fw){const sa=clamp(Math.atan(3.6*p.k)*1.6,-0.45,0.45);car.userData.fw.forEach(w=>w.rotation.y=sa)}
   // camera
