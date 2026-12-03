@@ -20,7 +20,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - Grade 1 rules: lap length 3.5–7 km, longest straight under 2 km, width at least 12 m (15 m on the start straight)
   - design guidelines: the grid fits and there's at least 250 m to Turn 1
 - Draws kerbs, sectors, DRS zones, a pit lane, the start line and numbered turns.
-- Works out a racing line (outside, apex, outside, within the usable road width). A simplified F1 car model then drives it for the speed trace, pole lap time and corner speeds.
+- Works out a minimum-curvature racing line: wide on entry, clipping the apex, wide on exit, within the usable road width. A simplified F1 car model then drives it for the speed trace, pole lap time and corner speeds.
 - Exports the circuit as GeoJSON or GPX.
 
 ### Race

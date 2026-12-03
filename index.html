@@ -470,12 +470,15 @@ function analyze(G,raw,eid,full){
   if(full)finish(G,r);
   return r;
 }
-function racingLine(S,W){ // min-curvature line by constrained relaxation, coarse to fine
+function racingLine(S,W){ // minimum-curvature line inside the usable width: wide entry, apex, wide exit
   const n=S.length,F=()=>new Float64Array(n),nx=F(),ny=F(),off=F(),lim=F(),X=F(),Y=F(),ds=F(),tx=F(),ty=F(),kr=F(),H=F();
-  for(let i=0;i<n;i++){const a=S[(i-2+n)%n],b=S[(i+2)%n],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;nx[i]=-dy/l;ny[i]=dx/l;lim[i]=Math.max(0,W[i]/2-1.25);X[i]=S[i][0];Y[i]=S[i][1]}
+  for(let i=0;i<n;i++){const a=S[(i-2+n)%n],b=S[(i+2)%n],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;nx[i]=-dy/l;ny[i]=dx/l;lim[i]=Math.max(0,W[i]/2-1.05);X[i]=S[i][0];Y[i]=S[i][1]}
   const put=(i,o)=>{o=o>lim[i]?lim[i]:o<-lim[i]?-lim[i]:o;off[i]=o;X[i]=S[i][0]+nx[i]*o;Y[i]=S[i][1]+ny[i]*o};
-  for(const[k,it]of[[24,40],[12,60],[6,60],[3,40]])for(let t=0;t<it;t++)for(let i=0;i<n;i++){const a=(i-k+n)%n,b=(i+k)%n,d=((X[a]+X[b])/2-S[i][0])*nx[i]+((Y[a]+Y[b])/2-S[i][1])*ny[i];put(i,off[i]+0.7*(d-off[i]))}
-  for(let p=0;p<2;p++){const o2=Float64Array.from(off);for(let i=0;i<n;i++){let s=0;for(let j=-3;j<=3;j++)s+=o2[(i+j+n)%n];put(i,s/7)}}
+  // projected Gauss-Seidel on sum |X[i-k]-2X[i]+X[i+k]|^2, coarse to fine
+  for(const[k,it]of[[16,60],[8,80],[4,100],[2,120],[1,160]])for(let t=0;t<it;t++)for(let i=0;i<n;i++){
+    const a=(i-k+n)%n,b=(i+k)%n,a2=(i-2*k+2*n)%n,b2=(i+2*k)%n;
+    const qx=(4*(X[a]+X[b])-X[a2]-X[b2])/6,qy=(4*(Y[a]+Y[b])-Y[a2]-Y[b2])/6;
+    put(i,off[i]+1.3*((qx-S[i][0])*nx[i]+(qy-S[i][1])*ny[i]-off[i]))}
   for(let i=0;i<n;i++){const j=(i+1)%n;ds[i]=Math.hypot(X[j]-X[i],Y[j]-Y[i])||0.01;H[i]=Math.atan2(Y[j]-Y[i],X[j]-X[i]);
     const a=(i-2+n)%n,b=(i+2)%n,dx=X[b]-X[a],dy=Y[b]-Y[a],l=Math.hypot(dx,dy)||1;tx[i]=dx/l;ty[i]=dy/l}
   const K=F();for(let i=0;i<n;i++){const h=(i-1+n)%n;let d=H[i]-H[h];while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;K[i]=d/((ds[i]+ds[h])/2)}
