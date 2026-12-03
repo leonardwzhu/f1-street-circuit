@@ -9,6 +9,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 ## What it does
 
 ### Circuit
+- Search for any city, neighbourhood or address, or type coordinates (`48.85, 2.35`). Pick a result and a circuit is built on the streets around it. You can also draw your own box, use the current map view, or pick from the city list. Press `/` to jump to the search box.
 - Downloads the drivable streets inside your box from OpenStreetMap, using the Overpass API.
 - Tries over a thousand candidate loops per second, using A* routing through the street network, then keeps the best 12.
 - A loop scores higher when it:
@@ -49,6 +50,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 
 ## Data and limits
 - three.js loads from cdnjs only when you open the onboard view.
+- Place search uses OpenStreetMap's Nominatim, with Photon (komoot) as a fallback.
 - Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
 - 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
