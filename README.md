@@ -43,6 +43,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - the side streets, with pavements and centre lines, opening up behind the fences
   - mapped street trees, tree rows, parks, grass, woods and rivers
   - street lamps along the track
+- Real elevation: the road, walls, cars, side streets, buildings and trees sit on the real terrain, so hills and drops show up. The car pitches with the gradient, and the HUD shows height above sea level and the current gradient.
 - The car follows the racing line, and you can see it as a darker rubbered strip on the road. Brake boards stand before the heavy stops.
 - The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
@@ -56,6 +57,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 ## Data and limits
 - three.js loads from cdnjs only when you open the onboard view.
 - Place search uses OpenStreetMap's Nominatim, with Photon (komoot) as a fallback.
+- Elevation comes from the AWS Terrain Tiles open dataset (Mapzen terrarium tiles), about 30 m resolution in most places. It's smoothed along the track, so very short ramps and bridges don't show.
 - Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
 - 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
