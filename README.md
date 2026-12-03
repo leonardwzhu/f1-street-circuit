@@ -49,6 +49,13 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
 - Six cameras: cockpit, T-cam above the airbox, front-wing cam, rear-facing cam, chase cam, and a TV broadcast mode. The broadcast cuts between trackside cameras that pan and zoom with the car and a helicopter shot.
 - Each car is built in code with its team's livery and race number. It has a sculpted nose, a multi-element front wing, sidepods with undercut, a shark fin, a floor and a rear wing. It also has a halo, steering front wheels that spin, sidewalls in the colour of the tyre compound it is on, and a DRS flap that opens in DRS zones.
+- Race replays play out in 3D like a real Grand Prix:
+  - a standing start from a staggered grid, with the five start lights going out;
+  - cars that pull out of the slipstream and run side by side when they're close;
+  - pit stops driven down the pit lane, with a stop in front of the garages;
+  - a safety car with flashing lights that leads the field.
+- The race HUD shows your position, the lap, the gap to the cars ahead and behind, and the tyre compound and its age. A banner shows the safety car, VSC and pit lane.
+- The engine cracks on upshifts and pops on downshifts. Tyres squeal at the grip limit, and the crowd gets louder past the grandstands.
 - A HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
 - Keys: Space plays or pauses, C cycles cameras (Shift+C goes back), M turns sound on or off, Esc closes.
 
