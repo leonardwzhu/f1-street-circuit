@@ -47,8 +47,10 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - The car follows the racing line, and you can see it as a darker rubbered strip on the road. Brake boards stand before the heavy stops.
 - The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
-- Cockpit and chase cameras, and a HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
-- Keys: Space plays or pauses, C switches camera, M turns sound on or off, Esc closes.
+- Six cameras: cockpit, T-cam above the airbox, front-wing cam, rear-facing cam, chase cam, and a TV broadcast mode. The broadcast cuts between trackside cameras that pan and zoom with the car and a helicopter shot.
+- Each car is built in code with its team's livery and race number. It has a sculpted nose, a multi-element front wing, sidepods with undercut, a shark fin, a floor and a rear wing. It also has a halo, steering front wheels that spin, sidewalls in the colour of the tyre compound it is on, and a DRS flap that opens in DRS zones.
+- A HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
+- Keys: Space plays or pauses, C cycles cameras (Shift+C goes back), M turns sound on or off, Esc closes.
 
 ### Track match
 - Compares your circuit with the 2026 calendar venues on average speed, corner density, longest straight, length and street character.
