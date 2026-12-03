@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Street Circuit Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE everyday toy with race-engineer precision
+   IDEA an F1 track-map sheet: the circuit drawn on the city, with the team's data sheet beside it
+   PICTURE the generated circuit on real streets (map) plus its classic sector-coloured outline
+   COLOUR asphalt #15151e, white, F1 red #e10600; sector red / blue / yellow, DRS green
+   TYPE Titillium Web 900 + Titillium Web
+   LAYOUT laptop: map fills left, data sheet right (400px); phone: map on top, sheet below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15151e);--ink:light-dark(#15151e,#f3f3f5);--mut:light-dark(#5d5d6b,#a4a4b4);--line:light-dark(#e4e4ea,#2c2c3a);--panel:light-dark(#f6f6f8,#1c1c28);--red:#e10600;--s1:#e10600;--s2:#1e6bff;--s3:#f5c400;--drs:#00c060;--ok:light-dark(#0a8a3a,#3ddc7a);--warn:light-dark(#b26b00,#ffb547);--bad:light-dark(#c40500,#ff5a52)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Titillium Web",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 16px;background:#15151e;color:#fff;border-bottom:4px solid var(--red)}
+.brand{display:flex;flex-direction:column;line-height:1.1;margin-right:auto}
+.brand b{font-weight:900;font-size:22px;letter-spacing:-.01em}
+.brand span{font-size:14px;color:#c8c8d4}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--ink)}
+.btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--s2);outline-offset:2px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.go{background:var(--red);border-color:var(--red);color:#fff}
+.btn.go:hover{background:#ff1a12}
+.btn.go[aria-pressed=true]{background:#fff;color:var(--red)}
+.top .btn:not(.go){background:#25253a;border-color:#3a3a52;color:#fff}
+.top select{min-height:44px;border-radius:6px;background:#25253a;border:1px solid #3a3a52;color:#fff;padding:0 10px;font-size:16px}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 410px;min-height:0}
+.mapwrap{position:relative;min-height:0}
+#map{position:absolute;inset:0;background:var(--panel)}
+#map.drawing{cursor:crosshair}
+.tabs{display:flex;border-bottom:2px solid var(--line)}
+.tabs button{flex:1;min-height:44px;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;font-weight:700;font-size:16px;cursor:pointer;color:var(--mut)}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--red)}
+.tabs button:disabled{opacity:.4;cursor:default}
+.tab{display:flex;flex-direction:column;gap:18px}
+.tab>*{flex:none}
+[hidden]{display:none!important}
+.big{font-size:26px;line-height:1.1;font-weight:900;margin:0;text-wrap:balance}
+.rp{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.rp select{min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);padding:0 8px;font-size:16px}
+.rp output{font-weight:700;white-space:nowrap}
+.hrow{display:grid;grid-template-columns:40px minmax(0,1fr) auto;column-gap:10px;row-gap:3px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.hrow>b{grid-row:1/span 3;font-weight:900;font-size:16px}
+.hrow .hn{font-weight:600;overflow-wrap:anywhere}
+.hrow output{font-weight:900;white-space:nowrap;text-align:right}
+.hrow .hb{grid-column:2/span 2;height:8px;background:var(--panel);border-radius:4px;overflow:hidden}
+.hrow .hb i{display:block;height:100%;background:var(--red);border-radius:4px}
+.hrow small{grid-column:2/span 2;color:var(--mut);font-size:13px}
+.hrow.hot1{background:color-mix(in srgb,var(--red) 8%,transparent)}
+.tm{color:var(--mut);font-size:13px;font-weight:400}
+.chip{display:inline-block;width:5px;height:15px;border-radius:2px;background:var(--c);margin-right:6px;vertical-align:-2px}
+td small.up{color:var(--ok)}td small.dn{color:var(--bad)}
+.scroll.tall{max-height:none}
+.srow{display:grid;grid-template-columns:38px minmax(0,1fr);gap:8px;align-items:center;font-size:13px;margin-bottom:3px}
+.sbar{display:flex;gap:2px;height:18px}
+.sbar span{background:var(--c);color:#15151e;font-weight:700;font-size:13px;line-height:18px;padding-left:4px;border-radius:2px;overflow:hidden;min-width:0}
+.sbar .dnf{background:repeating-linear-gradient(45deg,var(--line) 0 4px,transparent 4px 8px)}
+#lapchart{height:400px}
+.log{list-style:none;margin:8px 0 0;padding:0;max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;font-size:14px}
+.log li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:5px 10px;border-bottom:1px solid var(--line)}
+.log li b{color:var(--mut);font-weight:600;white-space:nowrap}
+.log .sc{background:color-mix(in srgb,#f5c400 20%,transparent)}.log .out{color:var(--bad)}.log .win,.log .fl{font-weight:700}
+#logf{min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);padding:0 8px;font-size:16px}
+.cmp{width:100%;font-size:14px}.cmp td{white-space:nowrap}.cmp th{background:none;position:static}.cmp tbody th{color:var(--mut);font-weight:600;white-space:nowrap}
+.tower{position:absolute;z-index:550;left:54px;top:10px;width:186px;background:rgba(21,21,30,.93);color:#fff;border-radius:6px;font-size:13px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.tower header{display:flex;justify-content:space-between;gap:6px;padding:6px 8px;font-weight:900;background:#e10600}
+.tower header.sc{background:#f5c400;color:#15151e}
+.tower ol{list-style:none;margin:0;padding:3px 0}
+.tower li{display:grid;grid-template-columns:20px 4px 34px minmax(0,1fr);gap:6px;align-items:center;padding:0 8px;line-height:19px}
+.tower li i{height:13px;background:var(--c)}
+.tower li em{font-style:normal;text-align:right;color:#c8c8d4;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tower li.out{opacity:.45}
+.tower .tick{padding:6px 8px;border-top:1px solid #34344a;color:#e4e4ee;line-height:1.3}
+@media(max-width:860px){.tower{width:170px}.tower li:nth-child(n+7){display:none}.tower .tick{display:none}}
+.hint{position:absolute;z-index:500;left:50%;top:14px;transform:translateX(-50%);background:#15151e;color:#fff;padding:8px 14px;border-radius:6px;font-weight:600;pointer-events:none;display:none;max-width:calc(100% - 32px);text-align:center}
+.drawing~.hint{display:block}
+aside{overflow-y:auto;border-left:1px solid var(--line);padding:16px 18px 28px;display:flex;flex-direction:column;gap:18px}
+aside>*{flex:none}
+#status{font-size:14px;color:var(--mut);min-height:21px}
+#status.err{color:var(--bad);font-weight:600}
+h1{font-size:32px;line-height:1.05;letter-spacing:-.02em;font-weight:900;margin:0;text-wrap:balance}
+.sub{margin:4px 0 0;color:var(--mut);font-size:15px}
+h2{font-size:18px;margin:0 0 8px;font-weight:700}
+.fig{position:relative}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#outline{height:250px;background:var(--panel);border-radius:8px}
+#trace{height:170px}
+svg text{font:600 13px "Titillium Web",sans-serif;fill:var(--ink)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl .btn{flex:1 1 auto}
+.len{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
+.len output{font-weight:700;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--red);height:44px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.stats div{background:var(--bg);padding:8px 10px}
+.stats b{display:block;font-size:22px;font-weight:900;line-height:1.1;white-space:nowrap}
+.stats span{font-size:13px;color:var(--mut)}
+.checks{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.checks li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.checks i{font-style:normal;font-weight:900;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;color:#fff;margin-top:1px}
+.checks .ok i{background:var(--ok)}.checks .warn i{background:var(--warn)}.checks .bad i{background:var(--bad)}
+.checks small{display:block;color:var(--mut);font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut)}
+.legend span::before{content:"";display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
+.scroll{overflow-x:auto;max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--panel);font-weight:700}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.streets{margin:0;padding-left:18px;font-size:15px}
+.note{font-size:13px;color:var(--mut);margin:0}
+.empty{color:var(--mut);font-size:15px}
+.tn{background:#15151e;color:#fff;border:2px solid #fff;border-radius:50%;width:24px!important;height:24px!important;margin:-12px 0 0 -12px!important;display:grid;place-items:center;font:700 12px "Titillium Web",sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.tn.sf{background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/8px 8px;border-color:#15151e;color:transparent}
+.leaflet-container{font-family:"Titillium Web",sans-serif}
+.busy{position:absolute;inset:0;z-index:600;display:none;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent)}
+.busy.on{display:grid}
+.busy div{background:#15151e;color:#fff;padding:14px 18px;border-radius:8px;font-weight:600;border-left:4px solid var(--red);max-width:80%}
+@media(max-width:860px){.main{grid-template-columns:1fr;grid-template-rows:58svh auto;overflow-y:auto}.app{height:auto;min-height:100%}aside{border-left:0;border-top:1px solid var(--line);overflow:visible}.brand span{display:none}}
+@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}h1{font-size:28px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><b>Street Circuit Builder</b><span>Box in a few km of any city. Get a race track on its real streets.</span></div>
+    <div class="tools">
+      <button class="btn go" id="draw" aria-pressed="false">Draw area</button>
+      <button class="btn" id="view">Use this view</button>
+      <select id="preset" aria-label="Jump to a city">
+        <option value="">Try a city…</option>
+        <option value="48.858,2.287,48.878,2.33">Paris · Champs-Élysées</option>
+        <option value="51.497,-0.152,51.517,-0.112">London · Mayfair</option>
+        <option value="41.889,12.468,41.909,12.503">Rome · Centro</option>
+        <option value="40.746,-73.998,40.768,-73.965">New York · Midtown</option>
+        <option value="35.683,139.69,35.703,139.722">Tokyo · Shinjuku</option>
+        <option value="-37.825,144.948,-37.806,144.978">Melbourne · CBD</option>
+        <option value="41.378,2.155,41.398,2.188">Barcelona · Eixample</option>
+        <option value="52.505,13.37,52.525,13.41">Berlin · Mitte</option>
+      </select>
+    </div>
+  </header>
+  <div class="main">
+    <div class="mapwrap">
+      <div id="map" aria-label="Map"></div>
+      <div class="hint">Drag a box over 2–5 km of streets</div>
+      <div class="tower" id="tower" hidden><header></header><ol></ol><div class="tick"></div></div>
+      <div class="busy" id="busy"><div id="busytxt">Working…</div></div>
+    </div>
+    <aside id="panel">
+      <div id="status">Loading map…</div>
+      <div>
+        <h1 id="name">Pick a patch of city</h1>
+        <p class="sub" id="sub">Press Draw area and drag a box, or try one of the cities.</p>
+      </div>
+      <nav class="tabs" role="tablist"><button role="tab" id="t-circuit" aria-selected="true">Circuit</button><button role="tab" id="t-race" aria-selected="false" disabled>Race</button><button role="tab" id="t-match" aria-selected="false" disabled>Track match</button></nav>
+      <div class="tab" id="tab-circuit">
+      <div class="fig" id="outline" role="img" aria-label="Circuit outline"></div>
+      <div class="legend"><span style="--c:var(--s1)">Sector 1</span><span style="--c:var(--s2)">Sector 2</span><span style="--c:var(--s3)">Sector 3</span><span style="--c:var(--drs)">DRS zone</span></div>
+      <div class="ctl">
+        <button class="btn" id="regen" disabled>New layout</button>
+        <button class="btn" id="prev" disabled>Previous</button>
+        <button class="btn" id="rev" disabled>Reverse direction</button>
+      </div>
+      <label class="len" for="target"><span>Target lap</span><input type="range" id="target" min="3.5" max="7" step="0.1" value="5.0"><output id="tval">5.0 km</output></label>
+      <div class="stats" id="stats"></div>
+      <section><h2>FIA checks</h2><ul class="checks" id="checks"><li class="empty">Build a circuit to run the checks.</li></ul></section>
+      <section><h2>Speed trace</h2><div class="fig" id="trace" role="img" aria-label="Speed along the lap"></div></section>
+      <section><h2>Corners</h2><div class="scroll"><table><thead><tr><th>Turn</th><th>Dir</th><th class="n">Angle</th><th class="n">Apex</th><th>Street</th></tr></thead><tbody id="turns"><tr><td colspan="5" class="empty">No circuit yet.</td></tr></tbody></table></div></section>
+      <section><h2>Streets closed for race weekend</h2><ol class="streets" id="streets"><li class="empty">None yet.</li></ol></section>
+      <div class="ctl">
+        <button class="btn" id="copy" disabled>Copy link</button>
+        <button class="btn" id="geojson" disabled>GeoJSON</button>
+        <button class="btn" id="gpx" disabled>GPX</button>
+      </div>
+      </div>
+      <div class="tab" id="tab-race" hidden>
+        <div><h2 class="big" id="rtitle">Race</h2><p class="sub" id="rsub"></p></div>
+        <div class="rp"><button class="btn go" id="rplay">Play</button><select id="rspeed" aria-label="Replay speed"><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="150">150×</option></select><input type="range" id="rlap" min="1" max="50" value="1" aria-label="Jump to lap"><output id="rlapv">Lap 1</output></div>
+        <button class="btn" id="rnew">Run another race</button>
+        <div class="stats" id="rstats"></div>
+        <section><h2>Where the overtakes happen</h2><p class="sub" id="hotsub"></p><div id="hot"></div></section>
+        <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
+        <section><h2>Lap chart</h2><p class="note">Position every lap. Yellow bands are safety car periods; dashed lines are each team's second driver.</p><div class="fig" id="lapchart" role="img" aria-label="Positions by lap"></div></section>
+        <section><h2>Tyre strategies</h2><div id="strat"></div><div class="legend"><span style="--c:#e10600">Soft</span><span style="--c:#f5c400">Medium</span><span style="--c:#c8c8d0">Hard</span></div></section>
+        <section><h2>Race log</h2><select id="logf" aria-label="Filter the race log"><option value="key">Key moments</option><option value="ot">Overtakes</option><option value="pit">Pit stops</option><option value="all">Everything</option></select><ul class="log" id="log"></ul></section>
+        <p class="note">Simulated race: grid pace comes from the Track match tab. Overtakes happen in braking zones, more likely after long straights, with heavy braking, on wide streets and with DRS. The model also covers tyre wear, fuel, dirty air, pit stops, crashes and safety cars. The hotspot ranking averages 60 extra races.</p>
+      </div>
+      <div class="tab" id="tab-match" hidden>
+        <div><h2 class="big" id="mtitle">Track match</h2><p class="sub" id="msub"></p></div>
+        <div class="scroll"><table class="cmp" id="mcmp"></table></div>
+        <section><h2>Closest calendar circuits</h2><div id="msim"></div></section>
+        <section><h2>Cars that suit it</h2><p class="note">Expected gap per lap on this circuit: season pace from 2026 constructors' points, adjusted for poles, wins and fastest laps at the closest matches.</p><div id="mcars"></div></section>
+        <section><h2>Drivers who like this kind of track</h2><p class="note">2026 poles, wins and fastest laps at <span id="mref"></span>, weighted by match.</p><div id="mdrv"></div></section>
+        <p class="note">Data: 2026 pole, fastest lap and winner for rounds 1–21 and the Qatar winner, plus standings after Qatar, from <a href="https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship">the 2026 season page</a>, <a href="https://www.formula1.com/en/results/2026/races">formula1.com results</a> and <a href="https://www.racefans.net/2026/11/29/2026-qatar-grand-prix-race-result-and-championship-points/">RaceFans</a>. Circuit figures and pole-lap speeds are approximate public figures. Teams don't publish car telemetry, so suitability is inferred from results, not measured. Team colours are approximate.</p>
+      </div>
+      <p class="note">Street data © OpenStreetMap contributors (ODbL), via Overpass. Map tiles © Esri. No API keys needed. Widths come from OSM lane and width tags or road class, and lap times from a simplified F1 car model: a fun estimate, not an FIA homologation.</p>
+    </aside>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const g=9.81, DS=5, RC=170;
+const ENDPOINTS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const CLASSF={motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7};
+const CLASSW={motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6};
+const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,target:5000,track:null,city:'',rect:null};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtKm=m=>(m/1000).toFixed(2)+' km';
+const fmtLap=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(3)};
+const kmh=v=>Math.round(v*3.6);
+const status=(t,err)=>{const s=$('#status');s.textContent=t;s.className=err?'err':''};
+const busy=t=>{$('#busy').classList.toggle('on',!!t);if(t)$('#busytxt').textContent=t};
+const tick=()=>new Promise(r=>setTimeout(r,0));
+function rng(seed){let s=(seed%2147483646)+1;return()=>(s=s*16807%2147483647)/2147483647}
+
+/* ---------- map ---------- */
+const mapEl=$('#map');
+const map=L.map('map',{zoomControl:true,preferCanvas:false}).setView([48.866,2.31],14);
+const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const ESRI='https://server.arcgisonline.com/ArcGIS/rest/services/',EATTR='Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors';
+const esri=(path,extra)=>L.tileLayer(ESRI+path+'/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:extra||16,attribution:EATTR});
+const base={'Plain map':null,'Street map':esri('World_Street_Map',18),'Satellite':esri('World_Imagery',18)};
+let plainDark=null,tiles=null;
+function setTiles(){const d=dark();if(plainDark===d&&tiles)return;plainDark=d;const t=esri(d?'Canvas/World_Dark_Gray_Base':'Canvas/World_Light_Gray_Base');
+  const on=!tiles||map.hasLayer(tiles);if(tiles)map.removeLayer(tiles);if(layers)layers.removeLayer(tiles);tiles=t;base['Plain map']=t;if(layers)layers.addBaseLayer(t,'Plain map');if(on)t.addTo(map)}
+let layers=null;setTiles();layers=L.control.layers({'Plain map':tiles,'Street map':base['Street map'],'Satellite':base['Satellite']},null,{position:'topright'}).addTo(map);
+new MutationObserver(setTiles).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',setTiles);
+const trackLayer=L.layerGroup().addTo(map);
+
+/* ---------- area selection ---------- */
+let drawing=false,box=null;
+function setDraw(on){drawing=on;mapEl.classList.toggle('drawing',on);$('#draw').setAttribute('aria-pressed',on);$('#draw').textContent=on?'Cancel':'Draw area';on?map.dragging.disable():map.dragging.enable()}
+$('#draw').onclick=()=>setDraw(!drawing);
+mapEl.addEventListener('pointerdown',e=>{if(!drawing||e.button>0)return;e.preventDefault();e.stopPropagation();mapEl.setPointerCapture(e.pointerId);const a=map.mouseEventToLatLng(e);box={a,r:L.rectangle([a,a],{color:'#e10600',weight:2,dashArray:'6 6',fillOpacity:.06}).addTo(map)}},true);
+mapEl.addEventListener('pointermove',e=>{if(!box)return;e.stopPropagation();box.r.setBounds([box.a,map.mouseEventToLatLng(e)])},true);
+mapEl.addEventListener('pointerup',e=>{if(!box)return;e.stopPropagation();const b=box.r.getBounds();map.removeLayer(box.r);box=null;setDraw(false);start({s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()})},true);
+$('#view').onclick=()=>{const b=map.getBounds();let bb={s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()};if(areaKm2(bb)>30){const c=b.getCenter(),dy=2.2/110.54,dx=2.2/(111.32*Math.cos(c.lat*Math.PI/180));bb={s:c.lat-dy,n:c.lat+dy,w:c.lng-dx,e:c.lng+dx}}start(bb)};
+$('#preset').onchange=e=>{const v=e.target.value;if(!v)return;const[s,w,n,ee]=v.split(',').map(Number);e.target.value='';start({s,w,n,e:ee})};
+function areaKm2(b){return (b.n-b.s)*110.54*(b.e-b.w)*111.32*Math.cos((b.s+b.n)/2*Math.PI/180)}
+
+/* ---------- data ---------- */
+const cache=new Map();
+const idb=(()=>{let dbp=null;const open=()=>dbp||(dbp=new Promise((res,rej)=>{try{const q=indexedDB.open('street-circuit-builder',1);q.onupgradeneeded=()=>q.result.createObjectStore('streets');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}catch(e){rej(e)}}));
+  const req=(mode,fn)=>open().then(db=>new Promise(r=>{try{const q=fn(db.transaction('streets',mode).objectStore('streets'));q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}})).catch(()=>null);
+  return{get:k=>req('readonly',o=>o.get(k)),set:(k,v)=>req('readwrite',o=>o.put({v,t:Date.now()},k)).then(()=>req('readonly',o=>o.getAllKeys())).then(keys=>{if(keys&&keys.length>20)req('readwrite',o=>o.delete(keys[0]))})}})();
+function slim(data){ // keep only what the app uses: smaller to store, faster to parse
+  return{elements:(data.elements||[]).filter(e=>e.type==='node'||(e.type==='way'&&e.nodes)).map(e=>{if(e.type==='node')return{type:'node',id:e.id,lat:e.lat,lon:e.lon};
+    const t=e.tags||{},o={};for(const k of['highway','name','ref','lanes','width','oneway'])if(t[k]!=null)o[k]=t[k];
+    const w={type:'way',id:e.id,nodes:e.nodes,tags:o};if(e.geometry)w.geometry=e.geometry.map(g=>g?{lat:g.lat,lon:g.lon}:null);return w})};
+}
+async function fetchOne(url,q,signal,onHeaders){
+  const host=new URL(url).hostname;
+  const res=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal});
+  if(!res.ok)throw new Error('HTTP '+res.status);onHeaders();
+  const rd=res.body.getReader(),parts=[];let got=0;
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;busy(`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`)}
+  const txt=await new Blob(parts).text();
+  if(txt.trimStart()[0]!=='{')throw new Error('busy');
+  const data=JSON.parse(txt);
+  if(data.remark&&/runtime error|timed out|out of memory/i.test(data.remark)&&!(data.elements||[]).length)throw new Error('server overloaded');
+  return data;
+}
+function hedged(q,fails){ // ask one server; if it hasn't answered in 6 s, ask the next one too; first good answer wins
+  return new Promise((resolve,reject)=>{let started=0,settled=0,done=false;const ctls=[];
+    const next=()=>{if(done||started>=ENDPOINTS.length)return;const url=ENDPOINTS[started++],ctl=new AbortController(),host=new URL(url).hostname;ctls.push(ctl);
+      busy(`Asking ${host} for streets…`);const hedge=setTimeout(next,6000),kill=setTimeout(()=>ctl.abort(),50000);
+      fetchOne(url,q,ctl.signal,()=>clearTimeout(hedge)).then(d=>{clearTimeout(hedge);clearTimeout(kill);if(done)return;done=true;ctls.forEach(c=>c!==ctl&&c.abort());resolve(d)})
+        .catch(err=>{clearTimeout(hedge);clearTimeout(kill);settled++;if(done)return;fails.push(host+': '+(err.name==='AbortError'?'timed out':err.message));
+          if(started<ENDPOINTS.length)next();else if(settled>=started){done=true;reject(new Error('all busy'))}})};
+    next()});
+}
+async function fetchStreets(b){
+  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v3:'+(big?'main:':'all:')+bb;
+  if(cache.has(key))return cache.get(key);
+  const saved=await idb.get(key);if(saved&&saved.v){cache.set(key,saved.v);busy('Using streets saved from an earlier visit…');return saved.v}
+  const cls=big?'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link':'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential';
+  const q=`[out:json][timeout:40];way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});out geom qt;`;
+  const fails=[];
+  for(let round=0;round<3;round++){
+    if(round){for(let w=round*5;w>0;w--){busy(`Street servers are busy. Retrying in ${w} s…`);await new Promise(r=>setTimeout(r,1000))}}
+    try{const data=slim(await hedged(q,fails));cache.set(key,data);idb.set(key,data);return data}catch(e){}
+  }
+  throw new Error('The free OpenStreetMap street servers are all busy right now ('+fails.slice(-ENDPOINTS.length).join('; ')+'). Wait a minute and try again, or draw a smaller box.');
+}
+function wayWidth(t){
+  const w=parseFloat(t.width);if(w>3&&w<60)return w;
+  const l=parseInt(t.lanes);if(l>0)return Math.max(l*3.4,t.oneway==='yes'?l*3.4:6);
+  return CLASSW[t.highway]||6;
+}
+function buildGraph(data,b){
+  const lat0=(b.s+b.n)/2,lon0=(b.w+b.e)/2,kx=111320*Math.cos(lat0*Math.PI/180),ky=110540;
+  const nodes=new Map(),ways=[],use=new Map();
+  for(const el of data.elements){if(el.type==='way'&&el.geometry&&el.nodes)el.nodes.forEach((id,i)=>{const q=el.geometry[i];if(q&&q.lat!=null)nodes.set(id,[(q.lon-lon0)*kx,(q.lat-lat0)*ky])});
+    if(el.type==='node')nodes.set(el.id,[(el.lon-lon0)*kx,(el.lat-lat0)*ky]);else if(el.type==='way'&&el.nodes&&el.nodes.length>1)ways.push(el)}
+  for(const w of ways){w.nodes.forEach((id,i)=>use.set(id,(use.get(id)||0)+(i===0||i===w.nodes.length-1?2:1)))}
+  const vid=new Map(),V=[],E=[];
+  const vert=id=>{let v=vid.get(id);if(v===undefined){v=V.length;vid.set(id,v);V.push(nodes.get(id))}return v};
+  for(const w of ways){
+    const t=w.tags||{},ids=w.nodes.filter(id=>nodes.has(id));if(ids.length<2)continue;
+    let seg=[ids[0]];
+    for(let i=1;i<ids.length;i++){seg.push(ids[i]);if(use.get(ids[i])>1||i===ids.length-1){
+      if(seg[0]!==seg[seg.length-1]){const pts=seg.map(id=>nodes.get(id));let len=0;for(let k=1;k<pts.length;k++)len+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
+        if(len>0.5)E.push({a:vert(seg[0]),b:vert(seg[seg.length-1]),pts,len,cls:t.highway,w:wayWidth(t),name:t.name||t.ref||'',way:w.id})}
+      seg=[ids[i]]}}
+  }
+  const adj=V.map(()=>[]);E.forEach((e,i)=>{adj[e.a].push(i);adj[e.b].push(i)});
+  // keep the largest connected component
+  const comp=new Int32Array(V.length).fill(-1);let best=-1,bestN=0,c=0;
+  for(let s=0;s<V.length;s++){if(comp[s]>=0)continue;const q=[s];comp[s]=c;let n=0;while(q.length){const u=q.pop();n++;for(const ei of adj[u]){const e=E[ei],v=e.a===u?e.b:e.a;if(comp[v]<0){comp[v]=c;q.push(v)}}}if(n>bestN){bestN=n;best=c}c++}
+  const alive=E.map(e=>comp[e.a]===best);
+  const nV=V.length,cs=new Int32Array(nV+1);E.forEach((e,i)=>{if(alive[i]){cs[e.a+1]++;cs[e.b+1]++}});for(let i=0;i<nV;i++)cs[i+1]+=cs[i];
+  const ce=new Int32Array(cs[nV]),ct=new Int32Array(cs[nV]),fill=cs.slice(0,nV);
+  E.forEach((e,i)=>{if(!alive[i])return;ce[fill[e.a]]=i;ct[fill[e.a]++]=e.b;ce[fill[e.b]]=i;ct[fill[e.b]++]=e.a});
+  const vx=Float64Array.from(V,p=>p[0]),vy=Float64Array.from(V,p=>p[1]),elen=Float64Array.from(E,e=>e.len);
+  return {V,E,adj,alive,cs,ce,ct,vx,vy,elen,lat0,lon0,kx,ky,toLL:p=>[p[1]/ky+lat0,p[0]/kx+lon0]};
+}
+
+/* ---------- routing ---------- */
+function dijkstra(G,cost,src,dst,banN,banE,hf){ // A*: hf = lower bound of cost per metre (0 = plain Dijkstra)
+  const n=G.V.length;hf=hf||0;
+  if(!G.buf)G.buf={d:new Float64Array(n),pe:new Int32Array(n),sm:new Uint32Array(n),cur:0,hk:new Float64Array(4096),hv:new Int32Array(4096)};
+  const B=G.buf,cur=++B.cur,d=B.d,pe=B.pe,sm=B.sm,cs=G.cs,ce=G.ce,ct=G.ct,vx=G.vx,vy=G.vy,tx=vx[dst],ty=vy[dst];
+  let hk=B.hk,hv=B.hv,hn=0;
+  const push=(k,v)=>{if(hn===hk.length){const k2=new Float64Array(hn*2),v2=new Int32Array(hn*2);k2.set(hk);v2.set(hv);B.hk=hk=k2;B.hv=hv=v2}
+    let i=hn++;while(i>0){const p=(i-1)>>1;if(hk[p]<=k)break;hk[i]=hk[p];hv[i]=hv[p];i=p}hk[i]=k;hv[i]=v};
+  sm[src]=cur;d[src]=0;pe[src]=-1;push(hf*Math.hypot(vx[src]-tx,vy[src]-ty),src);
+  while(hn){
+    const fk=hk[0],u=hv[0];hn--;
+    if(hn){const lk=hk[hn],lv=hv[hn];let i=0;for(;;){const l=2*i+1;if(l>=hn)break;const m=l+1<hn&&hk[l+1]<hk[l]?l+1:l;if(hk[m]>=lk)break;hk[i]=hk[m];hv[i]=hv[m];i=m}hk[i]=lk;hv[i]=lv}
+    const du=d[u];if(fk>du+hf*Math.hypot(vx[u]-tx,vy[u]-ty)+1e-6)continue;
+    if(u===dst)break;
+    for(let q=cs[u],qe=cs[u+1];q<qe;q++){const ei=ce[q];if(banE&&banE[ei])continue;const v=ct[q];if(banN&&banN[v]&&v!==dst)continue;
+      const nd=du+cost[ei];if(sm[v]!==cur||nd<d[v]){sm[v]=cur;d[v]=nd;pe[v]=ei;push(nd+hf*Math.hypot(vx[v]-tx,vy[v]-ty),v)}}
+  }
+  if(sm[dst]!==cur)return null;
+  const path=[];let u=dst;while(u!==src){const ei=pe[u];path.push(ei);const e=G.E[ei];u=e.a===u?e.b:e.a}
+  return path.reverse();
+}
+function loopPoints(G,edges,startV){
+  const pts=[],eid=[];let cur=startV;
+  for(const ei of edges){const e=G.E[ei];const p=e.a===cur?e.pts:e.pts.slice().reverse();cur=e.a===cur?e.b:e.a;
+    for(let k=0;k<p.length-1;k++){pts.push(p[k]);eid.push(ei)}}
+  return{pts,eid};
+}
+
+/* ---------- geometry & physics ---------- */
+function resample(raw,eid){
+  const P=[],E=[];let carry=0;const n=raw.length;
+  for(let i=0;i<n;i++){const a=raw[i],b=raw[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=carry;
+    while(t<L){P.push([a[0]+(b[0]-a[0])*t/L,a[1]+(b[1]-a[1])*t/L]);E.push(eid[i]);t+=DS}carry=t-L}
+  return{P,E};
+}
+function smooth(A,w,passes){
+  const n=A.length,k=2*w+1;let X=Float64Array.from(A,p=>p[0]),Y=Float64Array.from(A,p=>p[1]);
+  for(let p=0;p<passes;p++){const X2=new Float64Array(n),Y2=new Float64Array(n);let sx=0,sy=0;
+    for(let j=-w;j<=w;j++){const q=(j+n)%n;sx+=X[q];sy+=Y[q]}
+    for(let i=0;i<n;i++){X2[i]=sx/k;Y2[i]=sy/k;const a=(i+w+1)%n,b=(i-w+n)%n;sx+=X[a]-X[b];sy+=Y[a]-Y[b]}X=X2;Y=Y2}
+  const out=new Array(n);for(let i=0;i<n;i++)out[i]=[X[i],Y[i]];return out;
+}
+function curvature(S){
+  const n=S.length,H=new Float64Array(n),K=new Float64Array(n);
+  for(let i=0;i<n;i++){const a=S[i],b=S[(i+1)%n];H[i]=Math.atan2(b[1]-a[1],b[0]-a[0])}
+  for(let i=0;i<n;i++){let d=H[i]-H[(i-1+n)%n];while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;K[i]=d/DS}
+  const K2=new Float64Array(n);for(let i=0;i<n;i++){let s=0;for(let j=-2;j<=2;j++)s+=K[(i+j+n)%n];K2[i]=s/5}
+  return K2;
+}
+// downforce car: lateral grip g*(mu0 + k v^2), flat out above r = 1/(g k) ~ 145 m
+const MU0=1.6,KD=7.05e-4,VMAX=95,MASS=850,POWER=760e3,CD=POWER/VMAX**3;
+const vCorner=r=>r*g*KD>=1?VMAX:Math.min(VMAX,Math.sqrt(r*g*MU0/(1-r*g*KD)));
+const acc=v=>Math.max(0,Math.min(1.45*g,POWER/(MASS*Math.max(v,1)))-CD*v*v/MASS);
+const dec=v=>g*(1.6+3.9e-4*v*v)+CD*v*v/MASS;
+function findCorners(K,R){
+  const N=K.length;let o=0,best=-1;for(let i=0;i<N;i++)if(R[i]>best){best=R[i];o=i}
+  const raw=[];let i=0;
+  while(i<N){if(R[(o+i)%N]<RC){let j=i;while(j<N&&R[(o+j)%N]<RC)j++;
+      let a=i;while(a<j){const sg=Math.sign(K[(o+a)%N]);let b=a,ang=0,rmin=1e9,ap=a;
+        while(b<j&&Math.sign(K[(o+b)%N])===sg){const id=(o+b)%N;ang+=K[id]*DS;if(R[id]<rmin){rmin=R[id];ap=b}b++}
+        raw.push({i0:a,i1:b-1,ap,ang,rmin});a=b}
+      i=j}else i++}
+  const m=[];for(const c of raw){const l=m[m.length-1];if(l&&Math.sign(l.ang)===Math.sign(c.ang)&&c.i0-l.i1<=8){l.i1=c.i1;l.ang+=c.ang;if(c.rmin<l.rmin){l.rmin=c.rmin;l.ap=c.ap}}else m.push({...c})}
+  return m.filter(c=>Math.abs(c.ang)>=20*Math.PI/180).map(c=>({i0:(o+c.i0)%N,i1:(o+c.i1)%N,ap:(o+c.ap)%N,ang:c.ang*180/Math.PI,rmin:c.rmin,v:vCorner(c.rmin)}));
+}
+function segX(a,b,c,d){const o=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return o(a,b,c)*o(a,b,d)<0&&o(c,d,a)*o(c,d,b)<0}
+function analyze(G,raw,eid,full){
+  const{P,E}=resample(raw,eid);const N=P.length;if(N<200)return null;
+  const S=smooth(P,4,3),K=curvature(S),R=Array.from(K,k=>1/Math.max(Math.abs(k),1e-6));
+  const C=findCorners(K,R);if(C.length<4)return null;
+  const L=N*DS;
+  C.forEach((c,k)=>{const nx=C[(k+1)%C.length];c.after=((nx.i0-c.i1+N)%N)*DS});
+  let sk=0;C.forEach((c,k)=>{if(c.after>C[sk].after)sk=k});
+  const longest=C[sk].after;
+  let area=0;for(let i=0;i<N;i++){const a=P[i],b=P[(i+1)%N];area+=a[0]*b[1]-b[0]*a[1]}area/=2;
+  const iso=4*Math.PI*Math.abs(area)/(L*L);
+  // crossings & side-by-side running
+  const D=[];for(let i=0;i<N;i+=4)D.push(P[i]);const M=D.length;let cross=0;
+  {const sg=new Map();for(let i=0;i<M;i++){const a=D[i],b=D[(i+1)%M],x0=Math.floor(Math.min(a[0],b[0])/40),x1=Math.floor(Math.max(a[0],b[0])/40),y0=Math.floor(Math.min(a[1],b[1])/40),y1=Math.floor(Math.max(a[1],b[1])/40);
+    for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){const k=x*100003+y;let c=sg.get(k);if(!c)sg.set(k,c=[]);c.push(i)}}
+   const seen=new Set();for(const c of sg.values())for(let p=0;p<c.length;p++)for(let q=p+1;q<c.length;q++){const i=Math.min(c[p],c[q]),j=Math.max(c[p],c[q]);if(j-i<2||(i===0&&j===M-1))continue;const key=i*M+j;if(seen.has(key))continue;seen.add(key);if(segX(D[i],D[(i+1)%M],D[j],D[(j+1)%M]))cross++}}
+  const cell=new Map(),key=(cx,cy)=>cx*100003+cy;D.forEach((p,i)=>{const k=key(Math.floor(p[0]/25),Math.floor(p[1]/25));let c=cell.get(k);if(!c)cell.set(k,c=[]);c.push(i)});
+  let near=0;D.forEach((p,i)=>{const cx=Math.floor(p[0]/25),cy=Math.floor(p[1]/25);let hit=false;
+    for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++)for(const j of cell.get(key(cx+dx,cy+dy))||[]){const di=Math.min(Math.abs(i-j),M-Math.abs(i-j));if(di>12&&Math.hypot(p[0]-D[j][0],p[1]-D[j][1])<22){hit=true;break}}if(hit)near++});
+  const W=E.map(e=>G.E[e].w);let wsum=0;W.forEach(w=>wsum+=w);const wavg=wsum/N;
+  const wide=W.filter(w=>w>=12).length/N;
+  const slow=C.filter(c=>c.v<120/3.6).length,med=C.filter(c=>c.v>=120/3.6&&c.v<200/3.6).length,fast=C.filter(c=>c.v>=200/3.6).length;
+  const t=st.target;let sc=0;
+  sc-=Math.abs(L-t)/t*60;if(L<3500)sc-=(3500-L)/10;if(L>7000)sc-=(L-7000)/10;
+  if(longest>2000)sc-=(longest-2000)/12;else if(longest<450)sc-=20;else if(longest>=700)sc+=8;
+  sc-=Math.abs(C.length-L/300)*1.2;
+  sc+=(slow?5:0)+(med?5:0)+(fast?5:0);
+  sc+=(Math.min(wavg,14)-8)*3+wide*10;
+  if(iso<0.1)sc-=(0.1-iso)*350;
+  sc-=cross*25+near/M*120;
+  const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,score:sc};
+  if(full)finish(G,r);
+  return r;
+}
+function finish(G,r){
+  let{P,E,S,R,C,N}=r;
+  // start line on the longest straight: grid behind, run to T1 ahead
+  const a=C[r.sk],b=C[(r.sk+1)%C.length],len=r.longest;
+  const run=len>=420?Math.min(Math.max(250,len*0.45),len-170):len*0.6;
+  const s0=((b.i0-Math.round(run/DS))%N+N)%N;
+  const rot=A=>A.slice(s0).concat(A.slice(0,s0));
+  P=rot(P);E=rot(E);S=rot(S);R=rot(R);
+  C=C.map(c=>({...c,i0:(c.i0-s0+N)%N,i1:(c.i1-s0+N)%N,ap:(c.ap-s0+N)%N})).sort((x,y)=>x.i0-y.i0);
+  C.forEach((c,k)=>{const nx=C[(k+1)%C.length];c.after=((nx.i0-c.i1+N)%N)*DS});
+  // lap simulation
+  const vl=Float64Array.from(R,vCorner),v=Float64Array.from(vl);let m=0;for(let i=1;i<N;i++)if(vl[i]<vl[m])m=i;
+  for(let k=0;k<N;k++){const i=(m+k)%N,j=(i+1)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]*v[i]+2*acc(v[i])*DS))}
+  for(let k=0;k<N;k++){const i=(m-k+N)%N,j=(i-1+N)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]*v[i]+2*dec(v[i])*DS))}
+  const T=new Float64Array(N+1);for(let i=0;i<N;i++)T[i+1]=T[i]+2*DS/(v[i]+v[(i+1)%N]);
+  const lap=T[N];const sec=[0,0,0];let s1=0,s2=0;for(let i=0;i<N;i++){if(!s1&&T[i]>=lap/3)s1=i;if(!s2&&T[i]>=2*lap/3)s2=i}
+  C.forEach(c=>c.va=v[c.ap]);
+  // DRS: up to 2 (3 on long laps) straights over 450 m
+  const nd=r.L>5500?3:2;
+  const drs=C.map((c,k)=>({k,len:c.after})).filter(x=>x.len>=450).sort((x,y)=>y.len-x.len).slice(0,nd).map(x=>{const c=C[x.k],nx=C[(x.k+1)%C.length];return[(c.i1+16)%N,(nx.i0-Math.round(110/DS)+N)%N]});
+  let vmax=0;v.forEach(x=>{if(x>vmax)vmax=x});
+  const startW=Math.min(...rot(r.W).slice(N-Math.round(170/DS)),...rot(r.W).slice(0,Math.round(run/DS)));
+  const Wr=rot(r.W);let minW=99;{let i=0;while(i<N){let j=i;while(j<N&&Wr[j]===Wr[i])j++;if((j-i)*DS>=30&&Wr[i]<minW)minW=Wr[i];i=j}}
+  Object.assign(r,{P,E,S,R,C,v,T,lap,s1,s2,drs,vmax,avg:r.L/lap,run,grid:((s0-a.i1+N)%N)*DS,startW,minW});
+}
+function generate(G,target,seed,opt,onProg){
+  if(typeof opt==='number')opt={min:opt,max:opt};
+  const MIN=opt.min??400,MAX=opt.max??1300,QUIET=opt.quiet??350;
+  return new Promise(async res=>{
+    const rand=rng(seed),hubs=[];for(let i=0;i<G.V.length;i++)if(G.cs[i+1]-G.cs[i]>=3)hubs.push(i);
+    if(hubs.length<10)return res([]);
+    const nE=G.E.length,nV=G.V.length,cost=new Float64Array(nE),fac=new Float64Array(nE),banN=new Uint8Array(nV),banE=new Uint8Array(nE);
+    let fmin=1e9;G.E.forEach((e,i)=>{fac[i]=(CLASSF[e.cls]||1.5)*(e.w>=12?0.9:1);if(fac[i]<fmin)fmin=fac[i]});
+    const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
+    const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
+    for(;;){
+      const now=performance.now(),el=now-t0;
+      if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
+      tries++;
+      for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(0.55+rand());
+      const hf=fmin*0.55;
+      const A=hubs[Math.floor(rand()*hubs.length)],way=[A];
+      if(rand()<0.5){const B=pick(A,target/3.8,target/2.5);if(B<0)continue;way.push(B)}
+      else{const B=pick(A,target/4,target/3);if(B<0)continue;const Cc=pick(B,target/4,target/3);if(Cc<0||Math.hypot(G.vx[Cc]-G.vx[A],G.vy[Cc]-G.vy[A])<target/5)continue;way.push(B,Cc)}
+      way.push(A);
+      const edges=[],touchedN=[A];let ok=true,len=0;banN[A]=1;
+      for(let k=0;k<way.length-1&&ok;k++){const p=dijkstra(G,cost,way[k],way[k+1],banN,banE,hf);if(!p||!p.length){ok=false;break}
+        let u=way[k];for(const ei of p){banE[ei]=1;len+=G.elen[ei];const e=G.E[ei];u=e.a===u?e.b:e.a;banN[u]=1;touchedN.push(u)}edges.push(...p);if(len>target*1.45)ok=false}
+      for(const v of touchedN)banN[v]=0;for(const ei of edges)banE[ei]=0;
+      if(!ok||len<target*0.65)continue;
+      const{pts,eid}=loopPoints(G,edges,A);const r=analyze(G,pts,eid,false);if(!r)continue;
+      const set=new Set(edges);r.raw=pts;r.eid=eid;r.set=set;r.len=len;
+      let dup=-1;for(let k=0;k<cands.length;k++){let sh=0;for(const ei of set)if(cands[k].set.has(ei))sh+=G.elen[ei];if(sh>0.7*Math.min(len,cands[k].len)){dup=k;break}}
+      if(dup>=0){if(r.score>cands[dup].score)cands[dup]=r}else cands.push(r);
+      cands.sort((x,y)=>y.score-x.score);if(cands.length>12)cands.length=12;
+      const top=cands.slice(0,5),avg=top.reduce((s,c)=>s+c.score,0)/5;if(avg>bestAvg+0.3){bestAvg=avg;lastImp=performance.now()}
+      if(performance.now()-last>50){onProg(tries,cands.length);await tick();last=performance.now()}
+    }
+    res(cands);
+  });
+}
+
+/* ---------- flow ---------- */
+async function start(b,keep){
+  const a=areaKm2(b);
+  if(a>36){status(`That box is ${a.toFixed(0)} km². Keep it under 36 km² (about 6 × 6 km).`,true);return}
+  if(a<0.8){status(`That box is ${a.toFixed(1)} km². A 3.5 km lap needs at least about 1 km².`,true);return}
+  st.bbox=b;if(!keep){st.seed=Math.floor(Math.random()*1e6);st.idx=0;st.rev=false}
+  if(st.rect)map.removeLayer(st.rect);st.rect=L.rectangle([[b.s,b.w],[b.n,b.e]],{color:'#e10600',weight:1,dashArray:'4 6',fill:false,interactive:false}).addTo(map);
+  map.fitBounds([[b.s,b.w],[b.n,b.e]],{padding:[20,20]});
+  trackLayer.clearLayers();status('Asking OpenStreetMap for the streets…');busy('Asking for streets…');
+  st.city='';cityName(b);
+  try{
+    const data=await fetchStreets(b);busy('Building the street network…');await tick();
+    st.G=buildGraph(data,b);
+    if(st.G.ce.length<80)throw new Error('Not enough connected streets in that box. Try a denser part of town.');
+    await build();
+  }catch(err){busy(false);status(err.message,true)}
+}
+async function build(){
+  busy('Testing layouts…');
+  const cands=await generate(st.G,st.target,st.seed,{},(n,c)=>busy(`Testing layouts… ${n} tried, ${c} good`));
+  busy(false);st.cands=cands;
+  if(!cands.length){status('No loop of that length fits these streets. Draw a bigger box or lower the target lap.',true);return}
+  if(st.idx>=cands.length)st.idx=0;
+  show();
+}
+function show(){
+  const c=st.cands[st.idx];let raw=c.raw,eid=c.eid;
+  if(st.rev){raw=raw.slice().reverse();const n=eid.length;eid=raw.map((_,i)=>c.eid[(n-2-i+n)%n])}
+  const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
+  st.track=r;draw(r);panel(r);resetRace();
+  status(`Layout ${st.idx+1} of ${st.cands.length} for this area. ${st.cands.length>1?'Press New layout for another.':''}`);
+  ['regen','prev','rev','copy','geojson','gpx'].forEach(id=>$('#'+id).disabled=false);
+  $('#prev').disabled=st.idx===0;
+  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&l='+st.target+'&i='+st.idx+'&r='+(st.rev?1:0))}catch(e){}
+}
+function cityName(b){
+  fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&lat=${((b.s+b.n)/2).toFixed(4)}&lon=${((b.w+b.e)/2).toFixed(4)}`).then(r=>r.json()).then(j=>{const a=j.address||{};st.city=a.city||a.town||a.village||a.municipality||a.county||'';if(st.track)$('#name').textContent=trackName(st.track)}).catch(()=>{});
+}
+function streetsOf(r){const m=new Map();r.E.forEach(e=>{const n=st.G.E[e].name||'Unnamed street';m.set(n,(m.get(n)||0)+DS)});return[...m].sort((x,y)=>y[1]-x[1])}
+function trackName(r){const top=streetsOf(r).find(s=>s[0]!=='Unnamed street');return st.city?st.city+' Street Circuit':top?'Circuit '+top[0]:'Street Circuit'}
+
+/* ---------- drawing ---------- */
+function draw(r){
+  const G=st.G,ll=p=>G.toLL(p);trackLayer.clearLayers();
+  const line=(i0,i1)=>{const out=[];for(let i=i0;;i=(i+1)%r.N){out.push(ll(r.P[i]));if(i===i1)break}return out};
+  const all=r.P.map(ll);all.push(all[0]);
+  r.drs.forEach(([a,b])=>L.polyline(line(a,b),{color:'#00c060',weight:24,opacity:.35,lineCap:'butt',interactive:false}).addTo(trackLayer));
+  L.polyline(all,{color:'#ffffff',weight:14,lineJoin:'round'}).addTo(trackLayer);
+  L.polyline(all,{color:'#e10600',weight:14,dashArray:'10 10',lineJoin:'round',interactive:false}).addTo(trackLayer);
+  L.polyline(all,{color:'#22222c',weight:9,lineJoin:'round',interactive:false}).addTo(trackLayer);
+  [[0,r.s1,'#e10600'],[r.s1,r.s2,'#1e6bff'],[r.s2,r.N-1,'#f5c400']].forEach(([a,b,c])=>L.polyline(line(a,b),{color:c,weight:3,interactive:false}).addTo(trackLayer));
+  // pit lane: schematic offset along the main straight, inside the loop
+  const side=r.iso&&signedArea(r.P)>0?1:-1;const pit=[];
+  for(let i=r.N-Math.round(Math.min(r.grid,400)/DS);i<r.N+Math.round(Math.min(r.run,300)/DS);i+=2){const k=((i%r.N)+r.N)%r.N,a=r.S[k],b=r.S[(k+1)%r.N],tl=Math.hypot(b[0]-a[0],b[1]-a[1])||1;pit.push(ll([r.P[k][0]-(b[1]-a[1])/tl*22*side,r.P[k][1]+(b[0]-a[0])/tl*22*side]))}
+  L.polyline(pit,{color:'#ffffff',weight:3,dashArray:'4 5',opacity:.9}).bindTooltip('Pit lane (schematic)').addTo(trackLayer);
+  // start / finish
+  const a=r.S[0],b=r.S[1],tl=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/tl,ny=(b[0]-a[0])/tl;
+  const sf=[ll([r.P[0][0]+nx*14,r.P[0][1]+ny*14]),ll([r.P[0][0]-nx*14,r.P[0][1]-ny*14])];
+  L.polyline(sf,{color:'#fff',weight:7}).addTo(trackLayer);L.polyline(sf,{color:'#000',weight:7,dashArray:'3 3'}).bindTooltip('Start / finish').addTo(trackLayer);
+  L.marker(ll(r.P[0]),{icon:L.divIcon({className:'tn sf',html:'',iconSize:null})}).bindTooltip('Start / finish · grid behind, '+Math.round(r.run)+' m to Turn 1').addTo(trackLayer);
+  r.C.forEach((c,k)=>{const o=outward(r,c,34);L.marker(ll(o),{icon:L.divIcon({className:'tn',html:String(k+1),iconSize:null}),keyboard:false}).bindTooltip(`Turn ${k+1} · ${c.ang>0?'left':'right'} ${Math.abs(Math.round(c.ang))}° · ${kmh(c.va)} km/h`).addTo(trackLayer)});
+  map.fitBounds(L.latLngBounds(all),{padding:[30,30]});
+}
+function signedArea(P){let a=0;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]}return a/2}
+function outward(r,c,d){const i=c.ap,a=r.S[(i-2+r.N)%r.N],b=r.S[(i+2)%r.N],tl=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/tl,ny=(b[0]-a[0])/tl,s=c.ang>0?-1:1;return[r.P[i][0]+nx*d*s,r.P[i][1]+ny*d*s]}
+
+/* ---------- panel ---------- */
+function panel(r){
+  $('#name').textContent=trackName(r);
+  const L_=r.C.filter(c=>c.ang>0).length;
+  $('#sub').textContent=`Layout ${String.fromCharCode(65+st.idx)}${st.rev?' reversed':''} · runs ${signedArea(r.P)>0?'anticlockwise':'clockwise'} · ${L_} left, ${r.C.length-L_} right`;
+  const stats=[[fmtKm(r.L),'Lap length'],[r.C.length,'Turns'],[fmtKm(Math.max(...r.C.map(c=>c.after))),'Longest straight'],[fmtLap(r.lap),'Est. pole lap'],[kmh(r.vmax)+' km/h','Top speed'],[kmh(r.avg)+' km/h','Average speed']];
+  $('#stats').innerHTML=stats.map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  const longest=Math.max(...r.C.map(c=>c.after));
+  const chk=[
+    [r.L>=3500&&r.L<=7000?'ok':'bad','Lap length 3.5–7 km',`${fmtKm(r.L)} · FIA Grade 1 limit`],
+    [longest<=2000?'ok':'bad','Longest straight ≤ 2 km',`${fmtKm(longest)} · FIA Grade 1 limit`],
+    [r.minW>=12?'ok':r.wide>=0.5?'warn':'bad','Track width ≥ 12 m',`narrowest ${Math.round(r.minW)} m, ${Math.round(r.wide*100)}% of lap is 12 m+ · new circuits need 12 m (Monaco and older street tracks are grandfathered)`],
+    [r.startW>=15?'ok':'warn','Start straight ≥ 15 m wide',`about ${Math.round(r.startW)} m on the grid and run to Turn 1`],
+    [r.grid>=160&&r.run>=250?'ok':'warn','Grid fits, 250 m+ to Turn 1',`${Math.round(Math.min(r.grid,9999))} m of grid space, ${Math.round(r.run)} m to the first braking zone · design guideline`],
+    [r.cross===0?'ok':'warn','No level crossings of the track',r.cross?`${r.cross} crossing point(s): needs a bridge, Suzuka-style`:'the lap never crosses itself'],
+    [r.slow&&r.med&&r.fast?'ok':'warn','Mix of slow, medium and fast corners',`${r.slow} slow, ${r.med} medium, ${r.fast} fast · design guideline`]
+  ];
+  $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
+  $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
+  $('#streets').innerHTML=streetsOf(r).slice(0,8).map(([n,m])=>`<li>${esc(n)} <span class="note" style="display:inline">${(m/1000).toFixed(2)} km</span></li>`).join('');
+  drawOutline();drawTrace();
+}
+function drawOutline(){
+  const s=$('#outline'),r=st.track;if(!r){s.innerHTML='';return}
+  const W=s.clientWidth,H=s.clientHeight,pad=30;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;r.S.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])});
+  const k=Math.min((W-2*pad)/(x1-x0||1),(H-2*pad)/(y1-y0||1)),ox=(W-(x1-x0)*k)/2,oy=(H-(y1-y0)*k)/2;
+  const X=p=>ox+(p[0]-x0)*k,Y=p=>H-oy-(p[1]-y0)*k;
+  const path=(a,b)=>{let d='';for(let i=a;i<=b;i+=2)d+=(d?'L':'M')+X(r.S[i%r.N]).toFixed(1)+' '+Y(r.S[i%r.N]).toFixed(1);return d};
+  const full=path(0,r.N);
+  const lab=r.C.map((c,i)=>{const o=outward({...r,P:r.S},c,15/k);return`<circle cx="${X(o)}" cy="${Y(o)}" r="9" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.2"/><text x="${X(o)}" y="${Y(o)+4.5}" text-anchor="middle" style="font-size:11px">${i+1}</text>`}).join('');
+  const a=r.S[0],b=r.S[2],tl=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/tl*9/k,ny=(b[0]-a[0])/tl*9/k;
+  s.innerHTML=`<svg viewBox="0 0 ${W} ${H}"><path d="${full}" fill="none" stroke="var(--ink)" stroke-width="12" stroke-linejoin="round"/>
+  ${[[0,r.s1,'var(--s1)'],[r.s1,r.s2,'var(--s2)'],[r.s2,r.N,'var(--s3)']].map(([p,q,c])=>`<path d="${path(p,q)}" fill="none" stroke="${c}" stroke-width="6" stroke-linejoin="round"/>`).join('')}
+  ${r.drs.map(([p,q])=>`<path d="${path(p,q<p?q+r.N:q)}" fill="none" stroke="var(--drs)" stroke-width="2" stroke-dasharray="5 4"/>`).join('')}
+  <line x1="${X([a[0]+nx,a[1]+ny])}" y1="${Y([a[0]+nx,a[1]+ny])}" x2="${X([a[0]-nx,a[1]-ny])}" y2="${Y([a[0]-nx,a[1]-ny])}" stroke="var(--bg)" stroke-width="4"/>
+  ${lab}</svg>`;
+}
+function drawTrace(){
+  const s=$('#trace'),r=st.track;if(!r){s.innerHTML='';return}
+  const W=s.clientWidth,H=s.clientHeight,ml=34,mr=8,mt=10,mb=24,vm=100;
+  const X=i=>ml+i/r.N*(W-ml-mr),Y=v=>mt+(1-v/vm)*(H-mt-mb);
+  let d='';for(let i=0;i<r.N;i+=3)d+=(d?'L':'M')+X(i).toFixed(1)+' '+Y(r.v[i]).toFixed(1);
+  const ticks=[0,100,200,300].map(k=>`<line x1="${ml}" x2="${W-mr}" y1="${Y(k/3.6)}" y2="${Y(k/3.6)}" stroke="var(--line)"/><text x="${ml-6}" y="${Y(k/3.6)+4}" text-anchor="end" fill="var(--mut)" style="fill:var(--mut);font-size:11px">${k}</text>`).join('');
+  const km=[];for(let m=1000;m<r.L;m+=1000)km.push(`<text x="${X(m/DS)}" y="${H-6}" text-anchor="middle" style="fill:var(--mut);font-size:11px">${m/1000} km</text>`);
+  let lastX=-99;const tl=r.C.map((c,k)=>{const x=X(c.ap);if(x-lastX<18)return'';lastX=x;return`<text x="${x}" y="${Y(c.va)+15}" text-anchor="middle" style="font-size:11px">${k+1}</text>`}).join('');
+  const sec=[r.s1,r.s2].map(i=>`<line x1="${X(i)}" x2="${X(i)}" y1="${mt}" y2="${H-mb}" stroke="var(--mut)" stroke-dasharray="3 3"/>`).join('');
+  s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${ticks}${sec}<path d="${d}" fill="none" stroke="var(--red)" stroke-width="2"/>${tl}${W>420?km.join(''):''}<text x="${ml}" y="${mt-1}" style="fill:var(--mut);font-size:11px" dy="0">km/h</text></svg>`;
+}
+const ro=new ResizeObserver(()=>{drawOutline();drawTrace()});const mro=new ResizeObserver(()=>map.invalidateSize());mro.observe($('.mapwrap'));ro.observe($('#outline'));ro.observe($('#trace'));
+
+/* ---------- controls ---------- */
+$('#regen').onclick=async()=>{if(st.idx<st.cands.length-1){st.idx++;show()}else{st.seed++;st.idx=0;await build()}};
+$('#prev').onclick=()=>{if(st.idx>0){st.idx--;show()}};
+$('#rev').onclick=()=>{st.rev=!st.rev;show()};
+$('#target').oninput=e=>{$('#tval').textContent=(+e.target.value).toFixed(1)+' km'};
+$('#target').onchange=e=>{st.target=Math.round(+e.target.value*1000);if(st.G){st.idx=0;build()}};
+const save=(name,text,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)};
+const fname=()=>trackName(st.track).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'circuit';
+$('#geojson').onclick=()=>{const r=st.track,ll=p=>{const q=st.G.toLL(p);return[+q[1].toFixed(6),+q[0].toFixed(6)]};const line=r.P.map(ll);line.push(line[0]);
+  const fc={type:'FeatureCollection',features:[{type:'Feature',properties:{name:trackName(r),length_m:Math.round(r.L),turns:r.C.length,est_lap_s:+r.lap.toFixed(3)},geometry:{type:'LineString',coordinates:line}},...r.C.map((c,k)=>({type:'Feature',properties:{turn:k+1,dir:c.ang>0?'L':'R',angle:Math.round(Math.abs(c.ang)),apex_kmh:kmh(c.va)},geometry:{type:'Point',coordinates:ll(r.P[c.ap])}}))]};
+  save(fname()+'.geojson',JSON.stringify(fc),'application/geo+json')};
+$('#gpx').onclick=()=>{const r=st.track;const pts=r.P.concat([r.P[0]]).map(p=>{const q=st.G.toLL(p);return`<trkpt lat="${q[0].toFixed(6)}" lon="${q[1].toFixed(6)}"/>`}).join('');
+  save(fname()+'.gpx',`<?xml version="1.0"?><gpx version="1.1" creator="Street Circuit Builder" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(trackName(r))}</name><trkseg>${pts}</trkseg></trk></gpx>`,'application/gpx+xml')};
+$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$('#copy').textContent='Copied'}catch(e){$('#copy').textContent='Copy failed'}setTimeout(()=>$('#copy').textContent='Copy link',1500)};
+
+/* ---------- 2026 grid & calendar (published results; see note in the Track match tab) ---------- */
+const TEAMS=[
+ {id:'MER',name:'Mercedes',col:'#27f4d2',pts:709,d:[['Kimi Antonelli','ANT',427],['George Russell','RUS',282]]},
+ {id:'FER',name:'Ferrari',col:'#e8002d',pts:531,d:[['Charles Leclerc','LEC',256],['Lewis Hamilton','HAM',275]]},
+ {id:'RBR',name:'Red Bull',col:'#3671c6',pts:456,d:[['Max Verstappen','VER',316],['Isack Hadjar','HAD',126]]},
+ {id:'MCL',name:'McLaren',col:'#ff8000',pts:456,d:[['Lando Norris','NOR',274],['Oscar Piastri','PIA',182]]},
+ {id:'RB',name:'Racing Bulls',col:'#6692ff',pts:116,d:[['Liam Lawson','LAW',91],['Arvid Lindblad','LIN',38]]},
+ {id:'ALP',name:'Alpine',col:'#ff87bc',pts:87,d:[['Pierre Gasly','GAS',52],['Franco Colapinto','COL',35]]},
+ {id:'HAA',name:'Haas',col:'#9ea4a8',pts:31,d:[['Oliver Bearman','BEA',23],['Rafael Câmara','CAM',null]]},
+ {id:'AUD',name:'Audi',col:'#5b636b',pts:29,d:[['Nico Hülkenberg','HUL',null],['Gabriel Bortoleto','BOR',null]]},
+ {id:'WIL',name:'Williams',col:'#1868db',pts:16,d:[['Alexander Albon','ALB',null],['Carlos Sainz','SAI',null]]},
+ {id:'AST',name:'Aston Martin',col:'#229971',pts:7,d:[['Fernando Alonso','ALO',null],['Lance Stroll','STR',null]]},
+ {id:'CAD',name:'Cadillac',col:'#c9a227',pts:0,d:[['Sergio Pérez','PER',null],['Valtteri Bottas','BOT',null]]}];
+const TEAM_OF={};TEAMS.forEach(t=>t.d.forEach(d=>TEAM_OF[d[1]]=t));
+const NAME_OF={};TEAMS.forEach(t=>t.d.forEach(d=>NAME_OF[d[1]]=d[0]));
+// r = [pole, fastest lap, winner] as published; geometry figures are approximate public figures
+const CAL=[
+ {gp:'Australian GP',c:'Albert Park',len:5.278,t:14,ls:0.85,v:253,st:.5,r:['RUS','VER','RUS']},
+ {gp:'Chinese GP',c:'Shanghai',len:5.451,t:16,ls:1.17,v:216,st:0,r:['ANT','ANT','ANT']},
+ {gp:'Japanese GP',c:'Suzuka',len:5.807,t:18,ls:0.9,v:240,st:0,r:['ANT','ANT','ANT']},
+ {gp:'Miami GP',c:'Miami',len:5.412,t:19,ls:1.28,v:226,st:.5,r:['ANT','NOR','ANT']},
+ {gp:'Canadian GP',c:'Montréal',len:4.361,t:14,ls:1.1,v:221,st:.5,r:['RUS','ANT','ANT']},
+ {gp:'Monaco GP',c:'Monaco',len:3.337,t:19,ls:0.51,v:171,st:1,r:['ANT','ANT','ANT']},
+ {gp:'Barcelona-Catalunya GP',c:'Barcelona',len:4.657,t:14,ls:1.05,v:234,st:0,r:['RUS','HAM','HAM']},
+ {gp:'Austrian GP',c:'Red Bull Ring',len:4.318,t:10,ls:0.85,v:243,st:0,r:['RUS','ANT','RUS']},
+ {gp:'British GP',c:'Silverstone',len:5.891,t:18,ls:0.77,v:251,st:0,r:['ANT','ANT','LEC']},
+ {gp:'Belgian GP',c:'Spa-Francorchamps',len:7.004,t:19,ls:1.9,v:251,st:0,r:['ANT','NOR','ANT']},
+ {gp:'Hungarian GP',c:'Hungaroring',len:4.381,t:14,ls:0.79,v:209,st:0,r:['NOR','LEC','NOR']},
+ {gp:'Dutch GP',c:'Zandvoort',len:4.259,t:14,ls:0.68,v:223,st:0,r:['NOR','LEC','NOR']},
+ {gp:'Italian GP',c:'Monza',len:5.793,t:11,ls:1.12,v:265,st:0,r:['GAS','ANT','ANT']},
+ {gp:'Spanish GP',c:'Madring, Madrid',len:5.47,t:22,ls:1.0,v:215,st:.7,r:['NOR','RUS','ANT']},
+ {gp:'Azerbaijan GP',c:'Baku',len:6.003,t:20,ls:2.2,v:214,st:1,r:['RUS','RUS','RUS']},
+ {gp:'Bahrain GP (at Sepang)',c:'Sepang',len:5.543,t:15,ls:0.93,v:221,st:0,r:['VER','VER','VER']},
+ {gp:'Singapore GP',c:'Marina Bay',len:4.927,t:19,ls:0.83,v:199,st:1,r:['VER','LEC','VER']},
+ {gp:'United States GP',c:'COTA, Austin',len:5.513,t:20,ls:1.2,v:215,st:0,r:['ANT','LEC','ANT']},
+ {gp:'Mexico City GP',c:'Mexico City',len:4.304,t:17,ls:1.2,v:205,st:0,r:['HAM','HAM','VER']},
+ {gp:'São Paulo GP',c:'Interlagos',len:4.309,t:15,ls:0.95,v:223,st:0,r:['NOR','ANT','NOR']},
+ {gp:'Las Vegas GP',c:'Las Vegas',len:6.201,t:17,ls:1.9,v:240,st:1,r:['VER','LAW','VER']},
+ {gp:'Qatar GP',c:'Lusail',len:5.419,t:16,ls:1.07,v:246,st:0,r:[null,null,'ANT']},
+ {gp:'Abu Dhabi GP',c:'Yas Marina',len:5.281,t:16,ls:1.2,v:231,st:0,r:null}];
+const TY={S:{off:-.0055,deg:.0007,life:16,col:'#e10600',name:'Soft'},M:{off:0,deg:.00045,life:28,col:'#f5c400',name:'Medium'},H:{off:.0045,deg:.00025,life:42,col:'#e4e4ea',name:'Hard'}};
+const PTS=[25,18,15,12,10,8,6,4,2,1];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const gauss=r=>{let u=0;for(let i=0;i<6;i++)u+=r();return(u-3)*1.41421};
+const fmtRace=t=>{const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return h+':'+String(m).padStart(2,'0')+':'+(s<10?'0':'')+s.toFixed(3)};
+const listJoin=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+
+/* ---------- track match ---------- */
+function matchTrack(r){
+  const me={len:r.L/1000,t:r.C.length,ls:Math.max(...r.C.map(c=>c.after))/1000,v:r.avg*3.6,st:1};
+  const F=[['v',18,1.3],['tk',0.7,1],['ls',0.4,0.8],['len',0.9,0.5],['st',0.35,0.8]];
+  const val=(x,k)=>k==='tk'?x.t/x.len:x[k];
+  const sims=CAL.map(c=>{let d2=0;for(const[k,s,w]of F)d2+=w*((val(c,k)-val(me,k))/s)**2;return{c,d2,pct:Math.round(100*Math.exp(-d2/6))}}).sort((a,b)=>a.d2-b.d2);
+  const ref=sims.filter(s=>s.c.r).slice(0,4);
+  const dS={},tS={},dWhy={},tWhy={};
+  ref.forEach(s=>{const w=s.pct/100;s.c.r.forEach((code,i)=>{if(!code)return;const p=[2,1,3][i],t=TEAM_OF[code].id,lab=['pole','fastest lap','win'][i];
+    dS[code]=(dS[code]||0)+w*p;tS[t]=(tS[t]||0)+w*p;(dWhy[code]=dWhy[code]||[]).push(lab+' at '+s.c.c);(tWhy[t]=tWhy[t]||new Set()).add(NAME_OF[code].split(' ').pop()+' '+lab+' at '+s.c.c)})});
+  const mT=Math.max(1e-9,...Object.values(tS)),mD=Math.max(1e-9,...Object.values(dS));
+  const teams=TEAMS.map(t=>{const base=0.0155*(1-Math.sqrt(t.pts/709)),adj=-0.0015*((tS[t.id]||0)/mT);return{...t,base,adj,off:base+adj,score:tS[t.id]||0,why:[...(tWhy[t.id]||[])]}});
+  const minOff=Math.min(...teams.map(t=>t.off));teams.forEach(t=>t.gap=(t.off-minOff)*r.lap);teams.sort((a,b)=>a.off-b.off);
+  const drivers=[];teams.forEach(t=>{const[a,b]=t.d;const pa=a[2],pb=b[2];const sh=pa!=null&&pb!=null&&pa+pb>0?[pa/(pa+pb),pb/(pa+pb)]:[.5,.5];
+    t.d.forEach((d,i)=>drivers.push({name:d[0],code:d[1],pts:d[2],team:t,score:dS[d[1]]||0,why:dWhy[d[1]]||[],off:t.off-0.003*(sh[i]-0.5)-0.0008*((dS[d[1]]||0)/mD)}))});
+  return{me,sims,ref,teams,drivers};
+}
+
+/* ---------- race model ---------- */
+function raceSetup(r){
+  const n=r.C.length,N=r.N,cp=r.C.map(c=>c.i0).concat([N]);
+  const base=cp.map((i,j)=>r.T[i]-(j?r.T[cp[j-1]]:0));
+  const Q=r.C.map((c,k)=>{const pv=r.C[(k-1+n)%n];let ve=0;for(let i=pv.i1;i!==c.i0;i=(i+1)%N)ve=Math.max(ve,r.v[i]);
+    const dv=Math.max(0,ve-c.va),w=Math.min(st.G.E[r.E[c.i0]].w,st.G.E[r.E[c.ap]].w);
+    const fs=clamp((pv.after-100)/900,0,1),fb=clamp(dv/(160/3.6),0,1),fw=clamp((w-4)/10,.2,1.1);
+    return{q:(0.02+0.45*fs*fb+0.12*fb)*fw,drs:r.drs.some(([a,b])=>(c.i0-b+N)%N<60),fw,Ls:pv.after,dv,w,fast:c.va>150/3.6}});
+  const pitLen=Math.min(r.grid,400)+Math.min(r.run,300)+150;
+  return{cp,base,Q,n,pitLen,pitLoss:pitLen/(80/3.6)-pitLen/Math.max(r.v[0],30)+2};
+}
+function simRace(r,S,M,seed,full){
+  const rand=rng(seed),gs=()=>gauss(rand),ncp=S.cp.length,n=S.n,laps=clamp(Math.ceil(305000/r.L),20,90);
+  const cars=M.drivers.map((d,i)=>({id:i,name:d.name,code:d.code,team:d.team.name,col:d.team.col,second:d.team.d[1][1]===d.code,
+    pace:1+d.off+gs()*0.0009,cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6}));
+  cars.forEach(c=>c.q=r.lap*(c.pace-0.012)*(1+gs()*0.0012));
+  [...cars].sort((a,b)=>a.q-b.q).forEach((c,i)=>c.grid=i+1);
+  const plans=laps<=55?[['M','H'],['H','M'],['S','H'],['M','H'],['S','M','H']]:[['M','H'],['S','M','H'],['S','H','M'],['M','H','S'],['H','M'],['M','M','H']];
+  cars.forEach(c=>{const p=plans[Math.floor(rand()*plans.length)],tot=p.reduce((s,x)=>s+TY[x].life,0);let a=0;
+    c.plan=p.map((x,i)=>{if(i===p.length-1)return{c:x,end:laps};a+=Math.round(laps*TY[x].life/tot+gs()*2);return{c:x,end:clamp(a,4,laps-4)}});
+    c.stint=0;c.tyre=p[0];c.age=0;c.stints=[{c:p[0],from:1,to:laps}];c.stops=0;c.out=null;c.E=[];c.lt=[];c.led=0;c.pits=new Map();
+    c.t=Math.sqrt(2*8*(c.grid-1)/11)+Math.abs(gs())*0.12*(1.4-c.cons*.5);
+    if(full){c.X=new Float64Array(laps*ncp+1).fill(NaN);c.X[0]=c.t}});
+  const ev=[],ot=[],pos=[cars.slice().sort((a,b)=>a.grid-b.grid).map(c=>c.id)],scs=[];
+  let sc=null,restart=0;
+  const log=(lap,t,txt,type)=>{if(full)ev.push({lap,t,txt,type})};
+  const pole=cars.find(c=>c.grid===1);log(0,0,`Lights out. ${pole.name} starts from pole.`,'start');
+  const deploy=(lap,k,t,why)=>{if(sc)return;const isSC=rand()<0.65;sc={mode:isSC?'SC':'VSC',from:k,end:lap+(isSC?2+Math.floor(rand()*3):1+Math.floor(rand()*2)),t0:t,l0:lap};
+    log(lap,t,(isSC?'Safety car':'Virtual safety car')+' deployed: '+why+'.','sc')};
+  for(let lap=1;lap<=laps;lap++){
+    const fuel=0.028*(laps-lap)/laps,drsOK=lap>=3&&lap>=restart+2;
+    for(const c of cars){if(c.out)continue;const ty=TY[c.tyre];c.m=c.pace*(1+fuel+ty.off+ty.deg*c.age+0.0035*Math.max(0,c.age-ty.life)+gs()*0.002*(1.4-c.cons*.5));c.ls=c.t}
+    for(let j=0;j<ncp;j++){
+      const K=(lap-1)*ncp+j,neutral=!!(sc&&K>=sc.from),q=j<n?S.Q[j]:null,R=[];
+      const run=cars.filter(c=>!c.out).sort((a,b)=>a.t-b.t);
+      for(const c of run){
+        const prev=R[R.length-1];
+        const mult=neutral?(sc.mode==='SC'?(prev?1.3:1.6):1.4):c.m;
+        let f=c.t+S.base[j]*mult*(1+gs()*0.001)+(lap===1&&j===0?1.0:0);
+        if(!neutral&&prev&&q&&q.fast&&c.t-prev.t0<1.2)f+=S.base[j]*0.004;
+        c.t0=c.t;let attacked=false;
+        if(neutral){if(prev)f=Math.max(f,prev.nt+(sc.mode==='SC'?0.8:0.3));c.nt=f;R.push(c)}
+        else if(!prev||f>=prev.nt+0.25){c.nt=f;R.push(c)}
+        else if(q){
+          const drs=q.drs&&drsOK&&c.t0-prev.t0<1.0,gain=(prev.m-c.m)/c.m*100;
+          const p=clamp((q.q+(drs?0.32*q.fw:0))*clamp(0.5+gain,0.15,3)*c.aggr*(lap===1?2.2:1),0,0.92);
+          const lo=R.length>1?R[R.length-2].nt+0.25:-1e9,nt=Math.max(f,lo);attacked=true;
+          if(nt<prev.nt&&rand()<p){c.nt=nt;prev.nt=Math.max(prev.nt,nt+0.25)+0.05+rand()*0.2;R.splice(R.length-1,0,c);
+            ot.push({lap,k:j,a:c.id,d:prev.id,drs,t:nt});log(lap,nt,`${c.name} passes ${prev.name} into Turn ${j+1}${drs?' with DRS':''}.`,'ot')}
+          else{c.nt=prev.nt+0.25+rand()*0.15;R.push(c)}
+        }else{c.nt=prev.nt+0.25;R.push(c)}
+        if(q&&!neutral){const pc=0.00005*(q.w<10?1.8:1)*(q.fast?1.6:1)*(lap===1&&j<3?8:1)*(attacked?2.5:1)*(1.5-c.cons*.5);
+          if(rand()<pc){if(rand()<0.75){c.out={lap,why:'Crash, Turn '+(j+1),t:c.nt,K};R.splice(R.indexOf(c),1);log(lap,c.nt,`${c.name} crashes out at Turn ${j+1}.`,'out');deploy(lap,K+1,c.nt,'crash at Turn '+(j+1))}
+            else{c.nt+=6+rand()*8;log(lap,c.nt,`${c.name} spins at Turn ${j+1} and drops time.`,'spin')}}}
+      }
+      for(const c of R){c.t=c.nt;if(full)c.X[K+1]=c.t}
+    }
+    const running=cars.filter(c=>!c.out).sort((a,b)=>a.t-b.t);running[0].led++;
+    for(const c of running){c.E[lap]=c.t;c.lt.push({lap,t:c.t-c.ls,neutral:!!sc});c.age++;
+      if(rand()<0.0002){c.out={lap,why:'Mechanical failure',t:c.t,K:lap*ncp};log(lap,c.t,`${c.name} retires with a mechanical failure.`,'out');if(rand()<0.5)deploy(lap,lap*ncp,c.t,'stranded car');continue}
+      const pl=c.plan[c.stint];
+      if(c.stint<c.plan.length-1&&lap<laps&&(pl.end===lap||(sc&&pl.end-lap<=7&&pl.end>=lap&&lap>2))){
+        const slow=rand()<0.04?3+rand()*6:0,dur=(sc?S.pitLoss*(sc.mode==='SC'?0.5:0.65):S.pitLoss)+2.2+Math.abs(gs())*0.25+slow;
+        c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
+        c.pits.set(lap*ncp,dur);log(lap,c.t,`${c.name} pits for ${TY[c.tyre].name.toLowerCase()}s${sc?' under the '+sc.mode:''}${slow?', slow stop ('+(2.2+slow).toFixed(1)+' s)':''}.`,'pit');c.t+=dur}
+    }
+    if(sc&&lap>=sc.end){scs.push({mode:sc.mode,l0:sc.l0,l1:lap,t0:sc.t0,t1:running[0].E[lap]});log(lap,running[0].E[lap],sc.mode==='SC'?'Safety car in. Racing resumes.':'VSC ends. Green flag.','sc');sc=null;restart=lap+1}
+    pos.push(cars.filter(c=>!c.out).sort((a,b)=>a.t-b.t).map(c=>c.id));
+  }
+  const fin=cars.filter(c=>!c.out),Tf=Math.min(...fin.map(c=>c.E[laps]));
+  fin.forEach(c=>{let k=1;while(c.E[k]<Tf)k++;c.done=k;c.ft=c.E[k]});
+  fin.sort((a,b)=>(b.done-a.done)||(a.ft-b.ft));
+  const order=[...fin,...cars.filter(c=>c.out).sort((a,b)=>b.out.t-a.out.t)];
+  order.forEach((c,i)=>{c.pos=i+1;c.pts=c.out?0:(PTS[i]||0)});
+  let fl=null;cars.forEach(c=>c.lt.forEach(l=>{if(!l.neutral&&l.lap>1&&(!fl||l.t<fl.t))fl={c,t:l.t,lap:l.lap}}));
+  if(full){if(fl)log(fl.lap,fin[0]?fin[0].E[fl.lap]:0,`Fastest lap: ${fl.c.name}, ${fmtLap(fl.t)}.`,'fl');log(laps,Tf,`${order[0].name} wins for ${order[0].team}.`,'win');ev.sort((a,b)=>a.t-b.t)}
+  return{laps,cars,order,ot,ev,pos,Tf,fl,scs,ncp,S};
+}
+async function monteCarlo(r,S,M,seed,onProg,alive){
+  const n=S.n,cnt=new Float64Array(n),drs=new Float64Array(n),runs=60;let tot=0,l1=0,wins={},last=performance.now();
+  for(let i=0;i<runs;i++){if(performance.now()-last>40){onProg&&onProg(i,runs);await tick();last=performance.now();if(alive&&!alive())return null}const res=simRace(r,S,M,seed*7919+i*104729+11,false);res.ot.forEach(o=>{cnt[o.k]++;if(o.drs)drs[o.k]++;tot++;if(o.lap===1)l1++});const w=res.order[0].code;wins[w]=(wins[w]||0)+1}
+  return{runs,cnt:Array.from(cnt,x=>x/runs),drs:Array.from(drs,x=>x/runs),tot:tot/runs,l1:l1/runs,wins};
+}
+
+/* ---------- race UI ---------- */
+const raceLayer=L.layerGroup();map.createPane('hot').style.zIndex=390;const hotLayer=L.layerGroup().addTo(raceLayer);
+const rp={t:0,end:1,play:false,speed:30,raf:0,last:0,ui:0,marks:[]};
+let tab='circuit';
+function setTab(t){tab=t;['circuit','race','match'].forEach(x=>{$('#tab-'+x).hidden=x!==t;$('#t-'+x).setAttribute('aria-selected',x===t)});
+  if(t==='race'){if(!st.race)runRace(false);else{raceLayer.addTo(map);$('#tower').hidden=false;paint(true)}}else{pause();map.removeLayer(raceLayer);$('#tower').hidden=true}
+  if(t==='match')renderMatch();if(t==='circuit'){drawOutline();drawTrace()}}
+['circuit','race','match'].forEach(x=>$('#t-'+x).onclick=()=>setTab(x));
+function resetRace(){st.race=null;st.match=null;pause();raceLayer.clearLayers();$('#tower').hidden=true;['#t-race','#t-match'].forEach(s=>$(s).disabled=!st.track);if(tab==='race')runRace(false);if(tab==='match')renderMatch()}
+function getMatch(){if(!st.match&&st.track)st.match=matchTrack(st.track);return st.match}
+function runRace(fresh){
+  if(!st.track)return;const r=st.track;if(fresh||!st.raceSeed)st.raceSeed=Math.floor(Math.random()*1e9);
+  busy('Simulating the race…');pause();
+  setTimeout(async()=>{let race;
+    try{const M=getMatch(),S=raceSetup(r),res=simRace(r,S,M,st.raceSeed,true);race=st.race={res,mc:null,S};busy(false);renderRace()}catch(e){busy(false);status('Race simulation failed: '+e.message,true);return}
+    const mc=await monteCarlo(r,race.S,getMatch(),st.raceSeed,(i,n)=>{$('#hotsub').textContent=`Averaging ${n} simulated races to find the overtaking hotspots… ${i} of ${n}`},()=>st.race===race);
+    if(mc&&st.race===race){race.mc=mc;renderHot()}},20);
+}
+function renderRace(){
+  const{res,S}=st.race,r=st.track,w=res.order[0],city=st.city||'Street';
+  $('#rtitle').textContent=`${w.name} wins the ${city} Grand Prix`;
+  $('#rsub').textContent=`${res.laps} laps · ${(res.laps*r.L/1000).toFixed(1)} km · ${fmtRace(res.Tf)} · simulated with the 2026 grid`;
+  const nOT=res.ot.length,nDRS=res.ot.filter(o=>o.drs).length,stops=res.cars.reduce((s,c)=>s+c.stops,0),outs=res.cars.filter(c=>c.out).length;
+  $('#rstats').innerHTML=[[nOT,'Overtakes'],[nOT?Math.round(nDRS/nOT*100)+'%':'0%','Passes with DRS'],[stops,'Pit stops'],[res.scs.filter(s=>s.mode==='SC').length+' / '+res.scs.filter(s=>s.mode==='VSC').length,'Safety car / VSC'],[outs,'Retirements'],[res.fl?res.fl.c.code:'–',res.fl?'Fastest lap, '+fmtLap(res.fl.t):'Fastest lap']]
+    .map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  $('#hot').innerHTML='';$('#hotsub').textContent='Averaging 60 simulated races to find the overtaking hotspots…';
+  // results
+  $('#res').innerHTML=res.order.map(c=>{const gap=c.out?'DNF':c.pos===1?fmtRace(c.ft):c.done<res.laps?`+${res.laps-c.done} lap${res.laps-c.done>1?'s':''}`:'+'+(c.ft-res.Tf).toFixed(3);const d=c.grid-c.pos;
+    return`<tr><td class="n">${c.pos}</td><td><span class="chip" style="--c:${c.col}"></span>${esc(c.name)} <small class="tm">${esc(c.team)}</small></td><td class="n">${c.grid}${c.out?'':` <small class="${d>0?'up':d<0?'dn':''}">${d>0?'▲'+d:d<0?'▼'+(-d):''}</small>`}</td><td class="n">${gap}</td><td class="n">${c.stops}</td><td class="n">${c.pts||''}</td></tr>`}).join('');
+  // strategies
+  $('#strat').innerHTML=res.order.map(c=>`<div class="srow"><span>${c.code}</span><div class="sbar">${c.stints.map(s=>{const to=c.out?Math.min(s.to,c.out.lap):s.to;if(to<s.from)return'';return`<span style="--c:${TY[s.c].col};flex:${to-s.from+1}" title="${TY[s.c].name}, laps ${s.from}–${to}">${s.c}</span>`}).join('')}${c.out?`<span class="dnf" style="flex:${res.laps-c.out.lap}"></span>`:''}</div></div>`).join('');
+  drawLapChart();renderLog();
+  // map: hotspots + cars
+  raceLayer.clearLayers();hotLayer.clearLayers();hotLayer.addTo(raceLayer);
+  rp.marks=res.cars.map(c=>L.circleMarker(st.G.toLL(r.P[0]),{radius:6,weight:2,color:c.second?'#15151e':'#ffffff',fillColor:c.col,fillOpacity:1}).bindTooltip(c.code).addTo(raceLayer));
+  res.cars.forEach(c=>{let v=c.X.length;while(v>0&&isNaN(c.X[v-1]))v--;c.nv=v});
+  rp.end=Math.max(...res.cars.map(c=>c.X[c.nv-1]))+3;rp.t=0;
+  $('#rlap').max=res.laps;$('#rlap').value=1;
+  if(tab==='race'){raceLayer.addTo(map);$('#tower').hidden=false}
+  paint(true);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&tab==='race')play();
+}
+function renderHot(){
+  if(!st.race||!st.race.mc)return;const{mc,S}=st.race,r=st.track;hotLayer.clearLayers();
+  const tot=mc.cnt.reduce((a,b)=>a+b,0)||1,rows=mc.cnt.map((v,k)=>({k,v,d:mc.drs[k],q:S.Q[k]})).sort((a,b)=>b.v-a.v),top=rows[0],mx=top.v||1;
+  $('#hotsub').textContent=top.v>0?`Turn ${top.k+1} produces the most overtakes: ${top.v.toFixed(1)} per race, ${Math.round(top.v/tot*100)}% of all passes, averaged over ${mc.runs} simulated races (${mc.tot.toFixed(0)} passes per race).`:'Overtaking is almost impossible here: the field stays in grid order.';
+  $('#hot').innerHTML=rows.map(x=>{const c=r.C[x.k];return`<div class="hrow${x===top?' hot1':''}"><b>T${x.k+1}</b><span class="hn">${esc(st.G.E[r.E[c.ap]].name||'Unnamed street')}</span><output>${x.v.toFixed(1)}</output><span class="hb"><i style="width:${(x.v/mx*100).toFixed(1)}%"></i></span><small>${Math.round(x.q.Ls)} m straight before · brakes ${kmh(x.q.dv+c.va)}→${kmh(c.va)} km/h · ${Math.round(x.q.w)} m wide${x.q.drs?' · DRS':''}</small></div>`}).join('');
+  rows.filter(x=>x.v>0).forEach(x=>{const c=r.C[x.k];L.circle(st.G.toLL(r.P[c.ap]),{pane:'hot',radius:25+110*Math.sqrt(x.v/mx),color:'#e10600',weight:2,fillColor:'#e10600',fillOpacity:.22}).bindTooltip(`Turn ${x.k+1}: ${x.v.toFixed(1)} overtakes per race`).addTo(hotLayer)});
+}
+function idxAt(r,a,b,target){let lo=a,hi=b;while(hi-lo>1){const m=(lo+hi)>>1;if(r.T[m]<=target)lo=m;else hi=m}const f=(target-r.T[lo])/((r.T[lo+1]-r.T[lo])||1);return lo+clamp(f,0,1)}
+function ptAt(r,fi){const i=Math.floor(fi)%r.N,j=(i+1)%r.N,f=fi-Math.floor(fi);return[r.P[i][0]+(r.P[j][0]-r.P[i][0])*f,r.P[i][1]+(r.P[j][1]-r.P[i][1])*f]}
+function carAt(c,tau){
+  const r=st.track,{S,ncp}=st.race.res,X=c.X;
+  if(tau<X[0]){const fi=(r.N-(8*(c.grid-1)+6)/DS)%r.N;return{p:ptAt(r,fi),k:-1,state:'grid'}}
+  const last=c.nv-1;
+  if(tau>=X[last]){if(c.out)return{p:ptAt(r,last?S.cp[(last-1)%ncp]%r.N:0),k:last,state:'out'};return{p:r.P[0],k:last,state:'fin'}}
+  let lo=0,hi=last;while(hi-lo>1){const m=(lo+hi)>>1;if(X[m]<=tau)lo=m;else hi=m}
+  const j=lo%ncp,a=j?S.cp[j-1]:0,b=S.cp[j];let t0=X[lo];const pd=c.pits.get(lo);
+  if(pd){if(tau<t0+pd){const s0=r.S[0],s1=r.S[1],tl=Math.hypot(s1[0]-s0[0],s1[1]-s0[1])||1,sd=signedArea(r.P)>0?1:-1;return{p:[r.P[0][0]-(s1[1]-s0[1])/tl*22*sd,r.P[0][1]+(s1[0]-s0[0])/tl*22*sd],k:lo,state:'pit'}}t0+=pd}
+  const f=clamp((tau-t0)/((X[lo+1]-t0)||1),0,1),target=r.T[a]+f*(r.T[b]-r.T[a]);
+  return{p:ptAt(r,idxAt(r,a,b,target)),k:lo,state:'run'};
+}
+function paint(force){
+  if(!st.race)return;const res=st.race.res,tau=rp.t,ncp=res.ncp;
+  const S=res.cars.map(c=>({c,...carAt(c,tau)}));
+  S.forEach(s=>{const m=rp.marks[s.c.id];m.setLatLng(st.G.toLL(s.p));m.setStyle({fillOpacity:s.state==='out'?0.25:1,opacity:s.state==='out'?0.3:1})});
+  const now=performance.now();if(!force&&now-rp.ui<200)return;rp.ui=now;
+  S.sort((a,b)=>{const ao=a.state==='out'||!!(a.c.out&&a.k>=a.c.nv-1),bo=b.state==='out'||!!(b.c.out&&b.k>=b.c.nv-1);if(ao!==bo)return ao?1:-1;if(ao)return b.c.out.t-a.c.out.t;return(b.k-a.k)||(a.c.X[Math.max(a.k,0)]-b.c.X[Math.max(b.k,0)])||(a.c.grid-b.c.grid)});
+  const L0=S[0],lap=clamp(Math.floor(Math.max(L0.k,0)/ncp)+1,1,res.laps);
+  const scNow=res.scs.find(s=>tau>=s.t0&&tau<s.t1);
+  const hd=$('#tower header');hd.className=scNow?'sc':'';hd.innerHTML=`<span>Lap ${lap}/${res.laps}</span><span>${scNow?scNow.mode==='SC'?'Safety car':'VSC':tau>=res.Tf?'Chequered flag':tau<0.5?'Lights out':'Green'}</span>`;
+  $('#tower ol').innerHTML=S.map((s,i)=>{let g='';const c=s.c;
+    if(s.state==='out'||(c.out&&s.k>=c.nv-1))g='OUT';else if(s.state==='pit')g='PIT';else if(i===0)g=s.state==='fin'?'Winner':'Leader';else if(s.k>=0){const lk=L0.k;g=lk-s.k>=ncp?'+'+Math.floor((lk-s.k)/ncp)+' L':'+'+Math.max(0,c.X[s.k]-L0.c.X[s.k]).toFixed(1)}
+    return`<li class="${g==='OUT'?'out':''}"><span>${i+1}</span><i style="--c:${c.col}"></i><b>${c.code}</b><em>${g}</em></li>`}).join('');
+  let e=null;for(const x of res.ev){if(x.t<=tau&&x.type!=='pit')e=x;else if(x.t>tau)break}
+  $('#tower .tick').textContent=e?`Lap ${Math.max(e.lap,1)} · ${e.txt}`:'Formation lap complete.';
+  if(rp.play)$('#rlap').value=lap;$('#rlapv').textContent='Lap '+lap;
+}
+function frame(ts){if(!rp.play)return;const dt=Math.min(0.1,(ts-(rp.last||ts))/1000);rp.last=ts;rp.t+=dt*rp.speed;if(rp.t>=rp.end){rp.t=rp.end;pause()}paint(false);if(rp.play)rp.raf=requestAnimationFrame(frame)}
+function play(){if(!st.race)return;if(rp.t>=rp.end)rp.t=0;rp.play=true;rp.last=0;$('#rplay').textContent='Pause';rp.raf=requestAnimationFrame(frame)}
+function pause(){rp.play=false;cancelAnimationFrame(rp.raf);$('#rplay').textContent='Play';paint(true)}
+$('#rplay').onclick=()=>rp.play?pause():play();
+$('#rspeed').onchange=e=>rp.speed=+e.target.value;
+$('#rlap').oninput=e=>{if(!st.race)return;const res=st.race.res,lp=+e.target.value,ld=res.order[0];rp.t=lp===1?0:ld.X[Math.min((lp-1)*res.ncp,ld.nv-1)];paint(true)};
+$('#rnew').onclick=()=>runRace(true);
+$('#logf').onchange=renderLog;
+function renderLog(){if(!st.race)return;const f=$('#logf').value,ev=st.race.res.ev.filter(e=>f==='all'||(f==='key'?e.type!=='ot'&&e.type!=='pit'||e.lap===1:e.type===f));
+  $('#log').innerHTML=ev.map(e=>`<li class="${e.type}"><b>${e.lap?'Lap '+e.lap:'Start'}</b><span>${esc(e.txt)}</span></li>`).join('')||'<li><span>Nothing of that kind happened.</span></li>'}
+function drawLapChart(){
+  const s=$('#lapchart');if(!st.race||!s.clientWidth){return}const res=st.race.res,n=res.cars.length;
+  const W=s.clientWidth,H=s.clientHeight,ml=40,mr=40,mt=6,mb=22,X=l=>ml+l/res.laps*(W-ml-mr),Y=p=>mt+(p-0.5)/n*(H-mt-mb);
+  const sc=res.scs.map(x=>`<rect x="${X(x.l0-1)}" y="${mt}" width="${Math.max(2,X(x.l1)-X(x.l0-1))}" height="${H-mt-mb}" fill="#f5c400" opacity=".22"/>`).join('');
+  const lines=res.cars.map(c=>{let d='';res.pos.forEach((o,l)=>{const p=o.indexOf(c.id);if(p>=0)d+=(d?'L':'M')+X(l).toFixed(1)+' '+Y(p+1).toFixed(1)});return`<path d="${d}" fill="none" stroke="${c.col}" stroke-width="2" ${c.second?'stroke-dasharray="5 3"':''}><title>${esc(c.name)}</title></path>`}).join('');
+  const lt=res.cars.map(c=>`<text x="${ml-6}" y="${Y(c.grid)+4}" text-anchor="end" style="font-size:11px">${c.code}</text>`).join('')+res.order.filter(c=>!c.out).map(c=>`<text x="${W-mr+6}" y="${Y(c.pos)+4}" style="font-size:11px">${c.code}</text>`).join('');
+  const tk=[];for(let l=10;l<res.laps;l+=10)tk.push(`<text x="${X(l)}" y="${H-6}" text-anchor="middle" style="fill:var(--mut);font-size:11px">Lap ${l}</text>`);
+  s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${sc}${lines}${lt}${W>380?tk.join(''):''}</svg>`;
+}
+const lro=new ResizeObserver(()=>drawLapChart());lro.observe($('#lapchart'));
+
+/* ---------- track match UI ---------- */
+function renderMatch(){
+  const M=getMatch();if(!M)return;const r=st.track,best=M.sims[0],me=M.me;
+  $('#mtitle').textContent=`Most like ${best.c.c}`;
+  $('#msub').textContent=`${best.pct}% match with the ${best.c.gp} venue, on average speed, corner density, longest straight, length and street character.`;
+  const cols=[{n:'This circuit',...me,res:null},...M.sims.slice(0,2).map(s=>({n:s.c.c,...s.c,pct:s.pct}))];
+  const rowsT=[['Match',c=>c.pct!=null?c.pct+'%':'–'],['Length',c=>c.len.toFixed(2)+' km'],['Turns',c=>c.t],['Turns per km',c=>(c.t/c.len).toFixed(1)],['Longest straight',c=>c.ls.toFixed(2)+' km'],['Avg pole-lap speed',c=>Math.round(c.v)+' km/h'],['Street circuit',c=>c.st>=1?'Yes':c.st>0?'Partly':'No'],['2026 winner',c=>c.r?(c.r[2]?NAME_OF[c.r[2]]:'–'):c.n==='This circuit'?'You decide':'Not raced yet']];
+  $('#mcmp').innerHTML=`<thead><tr><th></th>${cols.map(c=>`<th>${esc(c.n)}</th>`).join('')}</tr></thead><tbody>${rowsT.map(([l,f])=>`<tr><th>${l}</th>${cols.map(c=>`<td>${esc(f(c))}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const mxs=M.sims[0].pct||1;
+  $('#msim').innerHTML=M.sims.slice(0,8).map(s=>`<div class="hrow"><b>${s.pct}%</b><span class="hn">${esc(s.c.c)} <small class="tm">${esc(s.c.gp)}</small></span><output></output><span class="hb"><i style="width:${s.pct/mxs*100}%"></i></span><small>${s.c.r&&s.c.r[2]?'2026 winner: '+esc(NAME_OF[s.c.r[2]]):'Not raced yet in 2026'}</small></div>`).join('');
+  $('#mcars').innerHTML=M.teams.map((t,i)=>`<div class="hrow"><b>${i+1}</b><span class="hn"><span class="chip" style="--c:${t.col}"></span>${esc(t.name)}</span><output>${i?'+'+t.gap.toFixed(2)+' s':'Fastest'}</output><span class="hb"><i style="width:${Math.max(4,100-t.gap/(M.teams[M.teams.length-1].gap||1)*92)}%;background:${t.col}"></i></span><small>${t.pts} points this season${t.why.length?' · '+esc(listJoin(t.why.slice(0,3))):''}</small></div>`).join('');
+  const dl=M.drivers.filter(d=>d.score>0).sort((a,b)=>b.score-a.score);
+  $('#mdrv').innerHTML=dl.length?dl.map(d=>`<div class="hrow"><b><span class="chip" style="--c:${d.team.col}"></span></b><span class="hn">${esc(d.name)} <small class="tm">${esc(d.team.name)}</small></span><output></output><span class="hb"><i style="width:${d.score/dl[0].score*100}%;background:${d.team.col}"></i></span><small>${esc(listJoin(d.why))}</small></div>`).join(''):'<p class="empty">No 2026 poles, wins or fastest laps at the closest matches.</p>';
+  $('#mref').textContent=listJoin(M.ref.map(s=>`${s.c.c} (${s.pct}%)`));
+}
+
+/* ---------- boot ---------- */
+const h=new URLSearchParams(location.hash.slice(1));
+if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.target=+h.get('l')||5000;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';$('#target').value=(st.target/1000).toFixed(1);$('#tval').textContent=(st.target/1000).toFixed(1)+' km';start({s,w,n,e},true)}
+else start({s:48.858,w:2.287,n:48.878,e:2.33});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# Street Circuit Builder
+
+Draw a box on any city and get a Formula 1 street circuit built on its real streets. The app checks the circuit against FIA track rules, simulates a full Grand Prix on it with the 2026 grid, and finds the calendar circuit it most resembles.
+
+**Try it:** https://leonardwzhu.github.io/f1-street-circuit/
+
+It's one HTML file with no build step and no API keys. Open `index.html` in a browser, or use the link above.
+
+## What it does
+
+### Circuit
+- Downloads the drivable streets inside your box from OpenStreetMap, using the Overpass API.
+- Tries over a thousand candidate loops per second, using A* routing through the street network, then keeps the best 12.
+- A loop scores higher when it:
+  - is close to your target lap length
+  - uses wide roads
+  - has a mix of slow, medium and fast corners
+  - is a reasonable shape, with no self-crossings
+- FIA checks:
+  - Grade 1 rules: lap length 3.5–7 km, longest straight under 2 km, width at least 12 m (15 m on the start straight)
+  - design guidelines: the grid fits and there's at least 250 m to Turn 1
+- Draws kerbs, sectors, DRS zones, a pit lane, the start line and numbered turns.
+- A simplified F1 car model gives the speed trace, pole lap time and corner speeds.
+- Exports the circuit as GeoJSON or GPX.
+
+### Race
+- A full Grand Prix of about 305 km with the 2026 grid: qualifying, a standing start, tyre wear, fuel load, dirty air, DRS, pit stops, crashes, safety cars and the virtual safety car.
+- An animated replay on the map with a live leaderboard.
+- Overtaking hotspots: each corner's passes per race, averaged over 60 simulated races.
+- Results with points, a lap chart, every driver's tyre strategy, and a race log you can filter.
+
+### Track match
+- Compares your circuit with the 2026 calendar venues on average speed, corner density, longest straight, length and street character.
+- Ranks which cars and drivers should suit it. This uses 2026 standings plus poles, wins and fastest laps at the closest matching circuits.
+
+## Data and limits
+- Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
+- 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
+- Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
+- Lap times, widths and race outcomes come from a simplified model. They're a fun estimate, not an FIA homologation.
+- The free Overpass servers can be busy. The app retries, switches between several servers, and remembers areas you've already loaded.
