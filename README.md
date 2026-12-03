@@ -37,7 +37,12 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - raised red and white kerbs where the racing line uses them, with the car's wheels riding over them
   - concrete barriers covered in advertising, a debris fence with posts, and TecPro barriers at the slow corners
   - grandstands, a pit lane with team garages, banner gantries over the straights
-  - the grid, the start lights, turn markers, brake boards and real buildings from OpenStreetMap next to the track
+  - the grid, the start lights, turn markers and brake boards
+- The real city around the track, from OpenStreetMap:
+  - buildings up to 200 m away, using their mapped footprints, heights, floors and colours, with windows and shopfronts
+  - the side streets, with pavements and centre lines, opening up behind the fences
+  - mapped street trees, tree rows, parks, grass, woods and rivers
+  - street lamps along the track
 - The car follows the racing line, and you can see it as a darker rubbered strip on the road. Brake boards stand before the heavy stops.
 - The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
