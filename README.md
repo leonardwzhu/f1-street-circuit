@@ -20,7 +20,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - Grade 1 rules: lap length 3.5–7 km, longest straight under 2 km, width at least 12 m (15 m on the start straight)
   - design guidelines: the grid fits and there's at least 250 m to Turn 1
 - Draws kerbs, sectors, DRS zones, a pit lane, the start line and numbered turns.
-- A simplified F1 car model gives the speed trace, pole lap time and corner speeds.
+- Works out a racing line (outside, apex, outside, within the usable road width). A simplified F1 car model then drives it for the speed trace, pole lap time and corner speeds.
 - Exports the circuit as GeoJSON or GPX.
 
 ### Race
@@ -32,8 +32,11 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 ### Onboard view
 - **Onboard lap** (Circuit tab) rides a pole lap from the driver's seat; **Onboard with the leader** (Race tab) rides along in the race replay with any driver you pick.
 - A 3D scene built with three.js: track walls, catch fences, kerbs, the grid, the start lights, turn markers and real buildings from OpenStreetMap next to the track.
-- Cockpit and chase cameras, a HUD with speed, gear, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
-- Keys: Space plays or pauses, C switches camera, Esc closes.
+- The car follows the racing line, and you can see it as a darker rubbered strip on the road. Brake boards stand before the heavy stops.
+- The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
+- Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
+- Cockpit and chase cameras, and a HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
+- Keys: Space plays or pauses, C switches camera, M turns sound on or off, Esc closes.
 
 ### Track match
 - Compares your circuit with the 2026 calendar venues on average speed, corner density, longest straight, length and street character.
