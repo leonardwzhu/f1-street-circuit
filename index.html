@@ -988,7 +988,7 @@ function renderMatch(){
 /* ---------- onboard 3D view ---------- */
 const ob={open:false,ready:false,builtFor:null,mode:'hot',follow:-1,t:0,play:true,speed:1,view:'cockpit',raf:0,last:0,meshes:[],W:null,bldFor:null,ui:0,
   mute:localStorage.getItem('obmute')==='1',snd:null,f:null};
-const TOPS=[0,105,140,172,205,240,275,310,350]; // top speed per gear, km/h
+const TOPS=[0,88,125,160,200,238,272,305,345]; // speed at the 12,000 rpm limit in each gear, km/h (1st is for hairpins only)
 function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the left of it), smoothed heading, curvature
   const L=r.rl,N=r.N,fl=Math.floor(fi),i=((fl%N)+N)%N,j=(i+1)%N,f=fi-fl;
   const o0=clamp(L.off[i]+lat,-L.lo[i]-0.3,L.hi[i]+0.3),o1=clamp(L.off[j]+lat,-L.lo[j]-0.3,L.hi[j]+0.3);
@@ -1369,7 +1369,7 @@ function obFrame(ts){
   }
   ob.cam.updateProjectionMatrix();ob.ren.render(ob.scene,ob.cam);
   // gearbox, revs, sound
-  const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*0.985)gr++;while(gr>1&&kv<TOPS[gr-1]*0.88)gr--;F.gear=gr;
+  const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*0.985)gr++;while(gr>1&&kv<TOPS[gr-1]*0.915&&(gr>2||kv<62))gr--;F.gear=gr;
   const rpm=v<0.5?(idle?4200+Math.sin(t*9)*150:4000):clamp(12000*kv/TOPS[gr],4500,12200);
   const thr=v<0.5?(idle?0.25:0):acc>0.3||v>=VMAX-0.5?1:acc>-0.5?0.45:0;
   sndSet(!ob.mute&&ob.play&&(v>0.5||idle),rpm,thr,kerb,v);
