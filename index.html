@@ -105,6 +105,7 @@ td small.up{color:var(--ok)}td small.dn{color:var(--bad)}
 .obctl{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:linear-gradient(transparent,rgba(0,0,0,.55))}
 .obctl select{min-height:44px;border-radius:6px;border:1px solid #3a3a52;background:#25253a;color:#fff;padding:0 8px;font-size:16px;max-width:100%}
 .obctl .btn:not(.go){background:#25253a;border-color:#3a3a52;color:#fff}
+.obmsg .obretry{margin-left:8px;background:none;border:0;color:#fff;text-decoration:underline;font:inherit;font-weight:700;cursor:pointer;padding:0;min-height:0}
 .obmsg{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#15151e;color:#fff;padding:8px 14px;border-radius:6px;font-weight:600;border-left:4px solid #e10600;max-width:calc(100% - 24px)}
 @media(max-width:860px){.hud{bottom:118px;gap:8px;padding:6px 10px}.hud .spd b,.hud .gear b{font-size:30px}#obmini{width:84px;height:84px;top:106px}.obctl{gap:6px}}
 .tower{position:absolute;z-index:550;left:54px;top:10px;width:186px;background:rgba(21,21,30,.93);color:#fff;border-radius:6px;font-size:13px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.35)}
@@ -1198,7 +1199,7 @@ function buildScene(r){
   ob.cars=[];ob.carGroup=new T.Group();sc.add(ob.carGroup);
   ob.hot=carMesh(0xe10600);ob.carGroup.add(ob.hot);
   if(st.race)st.race.res.cars.forEach(c=>{const m=carMesh(new T.Color(c.col));ob.carGroup.add(m);ob.cars[c.id]=m});
-  ob.bldMesh=null;ob.builtFor=r;ob.raceFor=st.race;
+  ob.bldMesh=null;if(ob.builtFor!==r)ob.cityTry=0;ob.builtFor=r;ob.raceFor=st.race;ob.bldFor=null;ob.streetsFor=null;clearTimeout(ob.cityTimer);
   // mini map
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;r.S.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])});
   const kk=Math.min(130/(x1-x0||1),130/(y1-y0||1));ob.mm=p=>[10+(p[0]-x0)*kk,140-(p[1]-y0)*kk];
@@ -1232,9 +1233,17 @@ const ringsOf=rel=>{ // stitch a multipolygon's outer members into closed rings
   while(segs.length){let ring=segs.shift();let grew=true;while(!eq(ring[0],ring[ring.length-1])&&grew){grew=false;for(let k=0;k<segs.length;k++){const s=segs[k],e=ring[ring.length-1];
       if(eq(s[0],e)){ring=ring.concat(s.slice(1));segs.splice(k,1);grew=true;break}if(eq(s[s.length-1],e)){ring=ring.concat(s.slice(0,-1).reverse());segs.splice(k,1);grew=true;break}}}
     if(ring.length>3)out.push(ring)}return out};
+function cityRetry(r){ // the city servers were busy: count down and try again, waiting longer each time
+  ob.cityTry=(ob.cityTry||0)+1;let n=[8,15,30][ob.cityTry-1]||60;
+  const tick=()=>{if(!ob.open||ob.builtFor!==r||ob.bldFor===r)return;
+    if(n<=0){loadBuildings(r);return}
+    $('#obmsg').innerHTML=`The city's map servers are busy. Trying again in ${n} s… <button type="button" class="obretry">Try now</button>`;$('#obmsg').hidden=false;
+    $('#obmsg .obretry').onclick=()=>{clearTimeout(ob.cityTimer);loadBuildings(r)};n--;ob.cityTimer=setTimeout(tick,1000)};
+  tick();
+}
 async function loadBuildings(r){
-  if(ob.bldFor===r)return;ob.bldFor=r;
-  try{drawStreets(r)}catch(e){}
+  if(ob.bldFor===r)return;ob.bldFor=r;clearTimeout(ob.cityTimer);
+  if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){}}
   const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
   const key='v2:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
@@ -1249,9 +1258,9 @@ async function loadBuildings(r){
         if(e.type==='way'&&e.geometry)el.push({k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']});
         else if(e.type==='relation')ringsOf(e).forEach(g=>el.push({k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])}))}
       data={elements:el};idb.set(key,data)}
-    catch(e){netSay=prev;if(ob.bldFor===r)obMsg('The city around the track could not load (servers busy). The track is shown without it.');setTimeout(()=>obMsg(''),5000);return}
+    catch(e){netSay=prev;if(ob.bldFor!==r)return;ob.bldFor=null;cityRetry(r);return}
     netSay=prev}
-  cache.set(key,data);if(ob.builtFor!==r)return;
+  ob.cityTry=0;cache.set(key,data);if(ob.builtFor!==r)return;
   const T=THREE,G=st.G,night=dark(),toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky],near=new Map();
   r.S.forEach((p,i)=>{const k=Math.floor(p[0]/30)*100003+Math.floor(p[1]/30);let a=near.get(k);if(!a)near.set(k,a=[]);a.push(i)});
   const clear=(x,y,m=2.4)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of near.get((cx+dx)*100003+cy+dy)||[]){if(Math.hypot(r.S[i][0]-x,r.S[i][1]-y)<ob.W[i]/2+m)return false}for(const z of ob.zones)if(Math.hypot(x-z[0],y-z[1])<z[2])return false;return true};
@@ -1311,7 +1320,8 @@ async function openOnboard(follow){
   if(!st.track.el&&!st.track.elFail){obMsg('Loading elevation…');try{await loadElev(st.track)}catch(e){st.track.elFail=1}if(!ob.open)return}
   ob.el=st.track.el||null;
   try{if(ob.builtFor!==st.track||ob.raceFor!==st.race||ob.elFor!==ob.el){buildScene(st.track);ob.elFor=ob.el}}catch(e){obMsg(e.message);return}
-  if(!$('#obmsg').textContent.startsWith('Loading buildings'))obMsg('');
+  if(!/Loading the city|Asking|Trying/.test($('#obmsg').textContent))obMsg('');
+  if(ob.builtFor===st.track&&ob.bldFor!==st.track)loadBuildings(st.track);
   if(ob.mode==='race'){pause();$('#tower').hidden=false}else $('#tower').hidden=true;
   ob.f=null;sndInit();obSnd();
   obSize();ob.play=true;$('#obplay').textContent='Pause';ob.last=0;cancelAnimationFrame(ob.raf);ob.raf=requestAnimationFrame(obFrame);
