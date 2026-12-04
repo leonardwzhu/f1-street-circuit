@@ -211,7 +211,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <canvas id="obc" aria-label="Onboard 3D view"></canvas>
         <div class="obtop"><span id="oblap">Pole lap 0:00.000</span><span id="obst" hidden></span><span id="obnext"></span><span id="obel" hidden></span><span id="obtv" hidden>TV</span><svg id="obmini" viewBox="0 0 150 150" aria-hidden="true"></svg></div>
         <div class="hud"><div class="leds" id="obled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pedals"><i id="obthr"></i><i id="obbrk"></i></div><div class="spd"><b id="obv">0</b><span>km/h</span></div><div class="gear"><b id="obg">N</b><span>gear</span></div><div class="gfo"><b id="obgf">0.0</b><span>lateral G</span></div><div class="drs" id="obdrs">DRS</div><div class="rinfo" id="obri" hidden><div><span>Ahead</span><b id="obga">–</b></div><div><span>Behind</span><b id="obgb">–</b></div><div class="tyre"><i id="obty">S</i><span id="obta">New</span></div></div></div><div class="obflag" id="obflag" hidden></div><div class="obcap" id="obcap" hidden><small></small><span></span></div>
-        <div class="obctl"><select id="obwho" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><button class="btn" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn go" id="obclose">Close</button></div>
+        <div class="obctl"><select id="obwho" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn go" id="obclose">Close</button></div>
         <div class="obmsg" id="obmsg" hidden></div>
       </div>
       <div class="tower" id="tower" hidden><header></header><ol></ol><div class="tick"></div></div>
@@ -290,6 +290,8 @@ function rng(seed){let s=(seed%2147483646)+1;return()=>(s=s*16807%2147483647)/21
 /* ---------- map ---------- */
 const mapEl=$('#map');
 const map=L.map('map',{zoomControl:true,preferCanvas:false}).setView([48.866,2.31],14);
+const okCol=c=>!!c&&CSS.supports('color',c);
+const obNight=()=>{const v=localStorage.getItem('obtime');return v==='night'?true:v==='day'?false:dark()};
 const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 const ESRI='https://server.arcgisonline.com/ArcGIS/rest/services/',EATTR='Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors';
 const esri=(path,extra)=>L.tileLayer(ESRI+path+'/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:extra||16,attribution:EATTR});
@@ -1241,7 +1243,7 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
 }
 function setTyre(m,c){if(m.userData.tyre!==c&&TY[c]){m.userData.tyre=c;m.userData.band.color.set(TY[c].col)}}
 function buildScene(r){
-  const T=THREE,N=r.N,night=dark(),L=r.rl,city=(st.city||'Street').toUpperCase();
+  const T=THREE,N=r.N,night=obNight(),L=r.rl,city=(st.city||'Street').toUpperCase();
   if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
   const sc=ob.scene=new T.Scene(),sky=night?0x0b1222:0xc9dae8;sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160,night?700:1100);
   // afternoon sun with soft shadows that follow the camera's car; a sky dome with a bright haze around the sun
@@ -1516,7 +1518,7 @@ function streetSigns(r,inTrack){ // a name plate on a post at every junction wit
   const pole=new T.CylinderGeometry(0.05,0.06,Y+H,6);pole.translate(0,(Y+H)/2,0);const im=new T.InstancedMesh(pole,new T.MeshLambertMaterial({color:0x3a3d44}),list.length),M=new T.Matrix4();
   list.forEach((s,k)=>{M.makeTranslation(s.x,s.y,s.z);im.setMatrixAt(k,M)});ob.scene.add(im);ob.signs=list.length}
 function drawStreets(r){ // the real side streets from the street download, with pavements and centre lines
-  const T=THREE,G=st.G,inTrack=new Set(r.E),night=dark();
+  const T=THREE,G=st.G,inTrack=new Set(r.E),night=obNight();
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;r.S.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
   const C=50,R=6,gx=Math.ceil((x1-x0)/C)+2*R+1,gy=Math.ceil((y1-y0)/C)+2*R+1,near=new Uint8Array(gx*gy),cx=x=>Math.floor((x-x0)/C)+R,cy=y=>Math.floor((y-y0)/C)+R;
   r.S.forEach(q=>{const a=cx(q[0]),b=cy(q[1]);for(let i=-R;i<=R;i++)for(let j=-R;j<=R;j++)if(i*i+j*j<=R*R+1){const u=a+i,v=b+j;if(u>=0&&v>=0&&u<gx&&v<gy)near[v*gx+u]=1}});
@@ -1632,7 +1634,7 @@ async function loadBuildings(r){
     catch(e){netSay=prev;if(ob.bldFor!==r)return;ob.bldFor=null;cityRetry(r);return}
     netSay=prev}
   ob.cityTry=0;cache.set(key,data);if(ob.builtFor!==r)return;
-  const T=THREE,G=st.G,night=dark(),toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky],near=new Map();
+  const T=THREE,G=st.G,night=obNight(),toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky],near=new Map();
   r.S.forEach((p,i)=>{const k=Math.floor(p[0]/30)*100003+Math.floor(p[1]/30);let a=near.get(k);if(!a)near.set(k,a=[]);a.push(i)});
   const clear=(x,y,m=2.4)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of near.get((cx+dx)*100003+cy+dy)||[]){if(Math.hypot(r.S[i][0]-x,r.S[i][1]-y)<ob.W[i]/2+m)return false}for(const z of ob.zones)if(Math.hypot(x-z[0],y-z[1])<z[2])return false;return true};
   const poly=g=>{const P=g.map(toXY);if(P.length>1&&P[0][0]===P[P.length-1][0]&&P[0][1]===P[P.length-1][1])P.pop();return P};
@@ -1661,7 +1663,7 @@ async function loadBuildings(r){
     const mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:0);
     const lmk=plainT(b),tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
     if(lmk){try{c.set(b.c||mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else c.set(night?0x77767a:0xebe7df);c.multiplyScalar(tone);
-    rc.set(night?0x3a3e45:0x8f959e);if(lmk&&b.rc)try{rc.set(b.rc)}catch(e){}
+    rc.set(night?0x3a3e45:0x8f959e);if(lmk&&okCol(b.rc))try{rc.set(b.rc)}catch(e){}
     const v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
     let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
     let gb=1e9;for(const v of v2)gb=Math.min(gb,tH(v.x,v.y));if(!ob.el)gb=0;
@@ -1669,9 +1671,9 @@ async function loadBuildings(r){
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;v2.forEach(v=>{bx0=Math.min(bx0,v.x);by0=Math.min(by0,v.y);bx1=Math.max(bx1,v.x);by1=Math.max(by1,v.y)});
     const mine=parts.length?parts.filter(q=>!q.used&&q.cx>bx0&&q.cx<bx1&&q.cy>by0&&q.cy<by1&&inP(v2,q.cx,q.cy)):[];
     if(mine.length){const plain=plainT(b);let top=0;for(const q of mine){q.used=1;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;let pm=parseFloat(e.mh);if(!(pm>=0))pm=parseFloat(e.ml)>0?parseFloat(e.ml)*3.3:0;if(pm>=ph)continue;top=Math.max(top,ph);
-        if(plain){try{pc.set(e.c||({brick:0xa65a42,stone:0xd6c7a6,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
+        if(plain){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
         const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh;prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);
-        if(rs&&rs!=='flat'){try{rc.set(e.rc||rc)}catch(er){}if(rh>0.2)roofOf({rs,rh,bt:b.bt},q.v,gb+wallTop,ph,rc,extra)}}
+        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:rc)}catch(er){}if(rh>0.2)roofOf({rs,rh,bt:b.bt},q.v,gb+wallTop,ph,rc,extra)}}
       if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,6)});bl.push({id:b.id,v2,gb,h:top||h});n++;continue}
     if(plainT(b)){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});n++;continue}
     for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+h,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
@@ -1858,6 +1860,11 @@ function tvCam(r,p,fi,v,dt){ // broadcast director: trackside cameras that pan w
   ob.cam.position.copy(pos);ob.cam.lookAt(S.aim);ob.cam.fov=S.fov;
 }
 $('#obspd').onchange=e=>ob.speed=+e.target.value;
+// day or night: rebuild the scene in the new light, keeping the race where it is
+{const v=localStorage.getItem('obtime');if(v)$('#obtime').value=v}
+$('#obtime').onchange=e=>{localStorage.setItem('obtime',e.target.value);if(!ob.open||!st.track||!ob.scene)return;
+  const old=ob.scene;try{buildScene(st.track);ob.elFor=ob.el;ob.f=null}catch(err){obMsg(err.message);return}
+  old.traverse(o=>{if(o.geometry)o.geometry.dispose();const m=o.material;(Array.isArray(m)?m:m?[m]:[]).forEach(x=>{x.map&&x.map.dispose();x.dispose()})})};
 $('#obclose').onclick=closeOnboard;
 $('#obwho').onchange=e=>{endReel(false);showCap(null);ob.follow=+e.target.value;ob.mode=ob.follow>=0?'race':'hot';if(ob.mode==='race'){pause();$('#tower').hidden=false;if(ob.raceFor!==st.race)buildScene(st.track)}else if(tab!=='race')$('#tower').hidden=true};
 $('#onboardBtn').onclick=()=>openOnboard(-1);
