@@ -48,21 +48,21 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - grandstands, a pit lane with team garages, banner gantries over the straights
   - the grid, the start lights, turn boards showing the turn number and the real street it is on, and brake boards
 - The real city around the track, from OpenStreetMap:
-  - aerial photos of the real streets laid on the ground around the track (Esri World Imagery): crossings, squares, medians and rooftops sit where they really are
   - buildings up to 200 m away, using their mapped footprints, heights, floors, colours and materials, with windows and shopfronts
   - landmarks in their mapped shape: building parts (arches, towers, spires, domes) and roof shapes such as domes, spires and the pitched roofs of houses. Churches, monuments and other landmarks have plain stone walls and a name floating above them. Attractions and churches up to 500 m away load in the background, so they're on the skyline.
   - the real shops, cafés, restaurants, bars, banks and pharmacies along the track, with their names on signs above their own shopfronts
   - a street-name plate on a post at every junction with a named side street, in the local style (blue and green in France, green in North America, white in the UK)
-  - the side streets, with pavements and centre lines, opening up behind the fences (the aerial photo replaces them once it has loaded)
+  - the side streets, with pavements and centre lines, opening up behind the fences
   - mapped street trees, tree rows, parks, grass, woods and rivers
   - street lamps along the track
-- Real elevation: the road, walls, cars, side streets, buildings and trees sit on the real terrain, so hills and drops show up. The car pitches with the gradient, and the HUD shows height above sea level and the current gradient.
+- Real elevation: the road, walls, cars, side streets, buildings and trees sit on the real terrain, so hills and drops show up. The ground is brought level with the road beside the track, so the circuit never floats; where the land has to fall away (a bridge, or a lower part of the lap alongside) the road stands on a concrete retaining wall. The car pitches with the gradient, and the HUD shows height above sea level and the current gradient.
 - The car follows the racing line, and you can see it as a darker rubbered strip on the road. Brake boards stand before the heavy stops.
 - The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
 - Afternoon sunlight with real-time shadows from cars, walls, fences, buildings and trees, a sky with haze around the sun, and glossy car paint that reflects the sky. If a device can't keep up, shadows switch off automatically.
 - The cockpit, T-cam, front-wing and rear-facing cameras are fixed to the car's body, so they dive, roll and vibrate with it like real onboard footage. In the cockpit view the driver's head also turns towards the apex and is pushed around by g-forces.
 - Six cameras: cockpit, T-cam above the airbox, front-wing cam, rear-facing cam, chase cam, and a TV broadcast mode. The broadcast cuts between trackside cameras that pan and zoom with the car and a helicopter shot.
+- The cars follow a smooth curve through the racing line and take a slip angle in corners: the body points a little into the turn, more at low speed where there's less downforce, and the rear steps out on the throttle out of slow corners, with the front wheels counter-steering.
 - The cars move on their suspension: the nose dives under braking, the body squats under power, rolls in corners, sinks with downforce at speed, and jolts over kerbs. The front wheels steer through the real angle for the corner and the car's 3.6 m wheelbase.
 - Each car is built in code with its team's livery and race number. It has a sculpted nose, a multi-element front wing, sidepods with undercut, a shark fin, a floor and a rear wing. It also has a halo, steering front wheels that spin, sidewalls in the colour of the tyre compound it is on, and a DRS flap that opens in DRS zones.
 - Race replays play out in 3D like a real Grand Prix:
@@ -85,7 +85,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - three.js loads from cdnjs only when you open the onboard view.
 - Place search uses OpenStreetMap's Nominatim, with Photon (komoot) as a fallback.
 - Elevation comes from the AWS Terrain Tiles open dataset (Mapzen terrarium tiles), about 30 m resolution in most places. It's smoothed along the track, so very short ramps and bridges don't show.
-- Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri. Aerial imagery in the onboard view © Esri, Maxar, Earthstar Geographics. It's about 0.5 m per pixel close to the track, so it's soft up close and sharp from a little way off.
+- Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
 - 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
 - The racing line is worked out inside the real road width, so tight junctions are slow corners as they would be on a real street circuit.
