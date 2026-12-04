@@ -21,7 +21,14 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - Grade 1 rules: lap length 3.5–7 km, longest straight under 2 km, width at least 12 m (15 m on the start straight)
   - design guidelines: the grid fits and there's at least 250 m to Turn 1
 - Draws kerbs, sectors, DRS zones, a pit lane, the start line and numbered turns.
-- Works out a minimum-curvature racing line: wide on entry, clipping the apex, wide on exit, within the usable road width. A simplified F1 car model then drives it for the speed trace, pole lap time and corner speeds.
+- Works out a minimum-curvature racing line: wide on entry, clipping the apex, wide on exit, within the usable road width. A 2026-spec car model then drives it for the speed trace, pole lap time and corner speeds:
+  - 800 kg, 700 kW at the wheels;
+  - downforce and drag that grow with speed;
+  - tyres that lose some grip as the load on them rises;
+  - one friction ellipse shared by cornering, braking and traction, so the car can't brake or accelerate fully while it's cornering hard;
+  - DRS cuts drag and downforce on the DRS straights.
+
+  On street layouts this gives average speeds around 195–220 km/h, about 340 km/h at the end of the straights (about 350 with DRS), braking up to about 6 G and cornering up to about 5–6 G.
 - Exports the circuit as GeoJSON or GPX.
 
 ### Race
@@ -48,6 +55,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
 - Six cameras: cockpit, T-cam above the airbox, front-wing cam, rear-facing cam, chase cam, and a TV broadcast mode. The broadcast cuts between trackside cameras that pan and zoom with the car and a helicopter shot.
+- The cars move on their suspension: the nose dives under braking, the body squats under power, rolls in corners, sinks with downforce at speed, and jolts over kerbs. The front wheels steer through the real angle for the corner and the car's 3.6 m wheelbase.
 - Each car is built in code with its team's livery and race number. It has a sculpted nose, a multi-element front wing, sidepods with undercut, a shark fin, a floor and a rear wing. It also has a halo, steering front wheels that spin, sidewalls in the colour of the tyre compound it is on, and a DRS flap that opens in DRS zones.
 - Race replays play out in 3D like a real Grand Prix:
   - a standing start from a staggered grid, with the five start lights going out;

@@ -467,11 +467,17 @@ function curvature(S){
   const K2=new Float64Array(n);for(let i=0;i<n;i++){let s=0;for(let j=-2;j<=2;j++)s+=K[(i+j+n)%n];K2[i]=s/5}
   return K2;
 }
-// downforce car: lateral grip g*(mu0 + k v^2), flat out above r = 1/(g k) ~ 145 m
-const MU0=1.6,KD=7.05e-4,VMAX=95,MASS=850,POWER=760e3,CD=POWER/VMAX**3;
-const vCorner=r=>r*g*KD>=1?VMAX:Math.min(VMAX,Math.sqrt(r*g*MU0/(1-r*g*KD)));
-const acc=v=>Math.max(0,Math.min(1.45*g,POWER/(MASS*Math.max(v,1)))-CD*v*v/MASS);
-const dec=v=>g*(1.6+3.9e-4*v*v)+CD*v*v/MASS;
+// car model (2026-spec, qualifying trim): aero forces grow with v^2, tyre grip falls off with load, and
+// cornering, braking and traction share one friction ellipse
+const MASS=800,RHO=1.2,CLA=4.0,CDA=1.32,CDA_DRS=1.17,CLA_DRS=3.5,PWHEEL=700e3,CRR=0.012,VMAX=95;
+const fz=(v,d)=>MASS*g+0.5*RHO*(d?CLA_DRS:CLA)*v*v;            // vertical load, N
+const muT=F=>1.86*(F/(MASS*g))**-0.11;                          // tyre friction coefficient with load sensitivity
+const ayMax=(v,d)=>{const F=fz(v,d);return muT(F)*F/MASS};       // peak lateral acceleration, m/s^2
+const drag=(v,d)=>0.5*RHO*(d?CDA_DRS:CDA)*v*v+CRR*fz(v,d);       // drag + rolling resistance, N
+const vCorner=(r,d)=>{if(r>4000)return 120;let lo=3,hi=120;if(hi*hi/r<=ayMax(hi,d))return hi;for(let k=0;k<40;k++){const m=(lo+hi)/2;if(m*m/r>ayMax(m,d))hi=m;else lo=m}return lo};
+const ell=(ay,v,d)=>{const A=ayMax(v,d),q=Math.abs(ay)/A;return q>=1?0:Math.sqrt(1-q*q)}; // share of grip left for braking/driving
+const acc=(v,ay=0,d=0)=>{const grip=0.62*ayMax(v,d)*ell(ay,v,d),pw=PWHEEL/Math.max(v,1);return Math.max(0,Math.min(grip,pw/MASS)-drag(v,d)/MASS)}; // rear wheels carry ~62% under power
+const dec=(v,ay=0,d=0)=>0.88*ayMax(v,d)*ell(ay,v,d)+drag(v,d)/MASS; // brakes: a little less than peak lateral grip, plus drag
 function findCorners(K,R){
   const N=K.length;let o=0,best=-1;for(let i=0;i<N;i++)if(R[i]>best){best=R[i];o=i}
   const raw=[];let i=0;
@@ -552,15 +558,19 @@ function finish(G,r){
   // lap simulation on the racing line (outside-inside-outside within the usable road width)
   const Wd=new Float64Array(N);{const raw=rot(r.W).map(w=>clamp(w,7,22));for(let i=0;i<N;i++){let s=0;for(let j=-8;j<=8;j++)s+=raw[(i+j+N)%N];Wd[i]=s/17}}
   const rl=racingLine(S,Wd),ds=rl.ds;
-  const vl=Float64Array.from(rl.kr,k=>vCorner(1/Math.max(Math.abs(k),1e-6))),v=Float64Array.from(vl);let m=0;for(let i=1;i<N;i++)if(vl[i]<vl[m])m=i;
-  for(let k=0;k<N;k++){const i=(m+k)%N,j=(i+1)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]*v[i]+2*acc(v[i])*ds[i]))}
-  for(let k=0;k<N;k++){const i=(m-k+N)%N,j=(i-1+N)%N;v[j]=Math.min(v[j],Math.sqrt(v[i]*v[i]+2*dec(v[i])*ds[j]))}
+  // DRS zones (chosen from the layout alone): up to 2 (3 on long laps) straights over 450 m
+  const nd=r.L>5500?3:2;
+  const drs=C.map((c,k)=>({k,len:c.after})).filter(x=>x.len>=450).sort((x,y)=>y.len-x.len).slice(0,nd).map(x=>{const c=C[x.k],nx=C[(x.k+1)%C.length];return[(c.i1+16)%N,(nx.i0-Math.round(110/DS)+N)%N]});
+  const dz=new Uint8Array(N);drs.forEach(([s0,s1])=>{for(let i=s0;i!==s1;i=(i+1)%N)dz[i]=1});
+  // speed profile: corner limit, then accelerate forwards and brake backwards inside the friction ellipse (twice, so the passes settle)
+  const vl=Float64Array.from(rl.kr,(k,i)=>vCorner(1/Math.max(Math.abs(k),1e-6),dz[i])),v=Float64Array.from(vl);let m=0;for(let i=1;i<N;i++)if(vl[i]<vl[m])m=i;
+  const vf=Float64Array.from(vl),vb=Float64Array.from(vl);
+  for(let k=0;k<2*N;k++){const i=(m+k)%N,j=(i+1)%N;vf[j]=Math.min(vf[j],Math.sqrt(vf[i]*vf[i]+2*acc(vf[i],vf[i]*vf[i]*rl.kr[i],dz[i])*ds[i]))}
+  for(let k=0;k<2*N;k++){const i=(m-k+2*N)%N,j=(i-1+N)%N;vb[j]=Math.min(vb[j],Math.sqrt(vb[i]*vb[i]+2*dec(vb[i],vb[i]*vb[i]*rl.kr[i],dz[i])*ds[j]))}
+  for(let i=0;i<N;i++)v[i]=Math.min(vf[i],vb[i]);
   const T=new Float64Array(N+1);for(let i=0;i<N;i++)T[i+1]=T[i]+2*ds[i]/(v[i]+v[(i+1)%N]);
   const lap=T[N];const sec=[0,0,0];let s1=0,s2=0;for(let i=0;i<N;i++){if(!s1&&T[i]>=lap/3)s1=i;if(!s2&&T[i]>=2*lap/3)s2=i}
   C.forEach(c=>c.va=v[c.ap]);
-  // DRS: up to 2 (3 on long laps) straights over 450 m
-  const nd=r.L>5500?3:2;
-  const drs=C.map((c,k)=>({k,len:c.after})).filter(x=>x.len>=450).sort((x,y)=>y.len-x.len).slice(0,nd).map(x=>{const c=C[x.k],nx=C[(x.k+1)%C.length];return[(c.i1+16)%N,(nx.i0-Math.round(110/DS)+N)%N]});
   let vmax=0;v.forEach(x=>{if(x>vmax)vmax=x});
   const startW=Math.min(...rot(r.W).slice(N-Math.round(170/DS)),...rot(r.W).slice(0,Math.round(run/DS)));
   const Wr=rot(r.W);let minW=99;{let i=0;while(i<N){let j=i;while(j<N&&Wr[j]===Wr[i])j++;if((j-i)*DS>=30&&Wr[i]<minW)minW=Wr[i];i=j}}
@@ -1204,13 +1214,22 @@ function carMesh(key,code,tyre){
   const n=NUM[code];if(n!=null){const tx=numTex(n,key),pg=new T.PlaneGeometry(.36,.22),m=new T.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false});
     [[1,Math.PI/2],[-1,-Math.PI/2]].forEach(([s,ry])=>{const p=new T.Mesh(pg,m);p.position.set(.013*s,.84,1.25);p.rotation.y=ry;g.add(p)});
     const p=new T.Mesh(pg,m);p.rotation.x=-Math.PI/2-.12;p.position.set(0,.445,-2.25);g.add(p)}
+  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o))ch.add(o)});g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g;
 }
-function carPose(m,p,fi,v,drs,dt){ // place, pitch, steer, spin wheels, work the DRS flap
+function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, work the DRS flap; the body moves on its suspension
   m.position.set(p.x,p.y,p.z);m.rotation.set(Math.atan((hAt(fi+0.5)-hAt(fi-0.5))/DS),Math.atan2(-p.dx,-p.dz),0,'YXZ');
-  const u=m.userData;if(!u.spin)return;const sa=clamp(Math.atan(3.6*p.k)*1.6,-0.45,0.45);u.fw.forEach(w=>w.rotation.y=sa);
+  const u=m.userData;if(!u.spin)return;const r=st.track,N=r.N,i=p.i,j=(i+1)%N;
+  const sa=clamp(Math.atan(3.6*p.k)*1.15,-0.4,0.4);u.fw.forEach(w=>w.rotation.y=mode==='pit'||mode==='grid'?0:sa); // wheelbase 3.6 m, a touch of slip angle
   const rot=-(fi*DS)/0.36;u.spin.forEach(s=>s.rotation.x=rot);
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);u.flap.rotation.x=u.flapA;
+  // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
+  const vv=v>0.5?v:mode==='grid'?0:r.v[i]+(r.v[j]-r.v[i])*(fi-Math.floor(fi));
+  let lat=mode==='pit'||mode==='grid'?0:vv*vv*p.k/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
+  const e=1-Math.exp(-Math.max(dt,1e-4)/0.12);u.lg+=(clamp(lat,-6,6)-u.lg)*e;u.og+=(clamp(lon,-6.5,2)-u.og)*e;
+  const ew=r.Wd[i]/2-1.1,kerb=vv>8&&mode!=='pit'&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2)),bump=kerb?(Math.random()-0.5):0;
+  // ~1.3 deg of dive at 5 g braking, a little squat under power, ~1 deg of roll at 5 g, 25 mm of aero squat at top speed
+  const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=-0.025*(vv/VMAX)**2+bump*0.02;
 }
 function setTyre(m,c){if(m.userData.tyre!==c&&TY[c]){m.userData.tyre=c;m.userData.band.color.set(TY[c].col)}}
 function buildScene(r){
@@ -1514,7 +1533,7 @@ function obFrame(ts){
       u.lat=u.lat==null?want:u.lat+(want-u.lat)*(1-Math.exp(-ds2/0.45));
       const p=s.state==='pit'?{...obPos(r,s.fi,s.lat),k:0,o:s.lat,pit:1}:rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;
       const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);
-      carPose(e.m,p,s.fi,0,s.state==='run'&&!s.launch&&inDRS(r,p.i),dt*Math.max(ob.speed,1));u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
+      const fl=Math.floor(s.fi)%N,vAct=(r.v[fl]+(r.v[(fl+1)%N]-r.v[fl])*(s.fi-Math.floor(s.fi)))*(s.rate??1);carPose(e.m,p,s.fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:vAct,s.state==='run'&&!s.launch&&inDRS(r,p.i),dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
     ob.list=list;
     // start lights: one more every 0.9 s, all out at -T0
     const lit=rp.t<-T0?clamp(Math.floor((rp.t-PRE-0.6)/0.9)+1,0,5):0;ob.lights.forEach((l,k)=>l.material.color.setHex(k<lit?0xff1a1a:0x330000));
@@ -1563,7 +1582,7 @@ function obFrame(ts){
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*0.985)gr++;while(gr>1&&kv<TOPS[gr-1]*0.915&&(gr>2||kv<62))gr--;if(gr!==F.gear&&run&&!ob.mute&&kv>20&&ob.speed<=2)sndShift(gr>F.gear);F.gear=gr;
   const rpm=v<0.5?(idle?4200+Math.sin(t*9)*150:4000):clamp(12000*kv/TOPS[gr],4500,12200);
   const thr=v<0.5?(idle?0.25:0):acc>0.3||v>=VMAX-0.5?1:acc>-0.5?0.45:0;
-  const grip=MU0+KD*v*v,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?clamp((load-0.93)/0.07,0,1):0;
+  const grip=ayMax(v,0)/g,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?clamp((load-0.93)/0.07,0,1):0;
   let crowd=0;for(const [a,b] of ob.stands||[]){const d=Math.min(...[a,b].map(x=>Math.abs((((x-i)%N)+N+N/2)%N-N/2)));const inside=(((i-a)%N)+N)%N<=(((b-a)%N)+N)%N;crowd=Math.max(crowd,inside?1:clamp(1-d*DS/90,0,1))}
   if(ob.view==='tv')crowd=Math.max(crowd,0.35);
   sndSet(!ob.mute&&ob.play&&(v>0.5||idle),rpm,thr,kerb,v,squeal,crowd);
