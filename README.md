@@ -40,8 +40,10 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 ### Onboard view
 - **Onboard lap** (Circuit tab) rides a pole lap from the driver's seat; **Onboard with the leader** (Race tab) rides along in the race replay with any driver you pick.
 - A 3D scene built with three.js and dressed like an F1 street circuit:
-  - textured asphalt and run-off, with painted run-off on the outside of corners
-  - raised red and white kerbs where the racing line uses them, with the car's wheels riding over them
+  - the real road: its true corners (only lightly rounded, so a 90° junction stays a junction) and its real width, narrowing and widening with the street
+  - worn city asphalt with repair patches, sealed cracks and manhole covers, and the street's own markings: centre line (double yellow in North America), lane lines from the mapped lane count, and zebra crossings at junctions
+  - kerbstones and paving slabs out to the barriers, opening onto the side streets at every junction
+  - red and white kerbs laid along the road edge where the racing line uses them, with the car's wheels riding over them
   - concrete barriers covered in advertising, a lower, see-through debris fence with posts, and TecPro barriers at the slow corners
   - grandstands, a pit lane with team garages, banner gantries over the straights
   - the grid, the start lights, turn boards showing the turn number and the real street it is on, and brake boards
@@ -86,5 +88,6 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri. Aerial imagery in the onboard view © Esri, Maxar, Earthstar Geographics. It's about 0.5 m per pixel close to the track, so it's soft up close and sharp from a little way off.
 - 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
+- The racing line is worked out inside the real road width, so tight junctions are slow corners as they would be on a real street circuit.
 - Lap times, widths and race outcomes come from a simplified model. They're a fun estimate, not an FIA homologation.
 - The free Overpass servers can be busy. The app retries, switches between several servers, and remembers areas you've already loaded.
