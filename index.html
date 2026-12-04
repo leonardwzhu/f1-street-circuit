@@ -1605,7 +1605,6 @@ async function loadBuildings(r){
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
-  const wallPal=[0xe8dcc4,0xdccfb6,0xcfc4b3,0xeae3d2,0xc9b99c,0xd8d2c8,0xbfc4c9,0xe2d2bc,0xb9a48a,0xd3c6ae],roofPal=[0x6f757d,0x7a7f86,0x5f646b,0x8a8178];
   const wpos=[],wuv=[],wcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
   const inP=(V,x,y)=>{let k=false;for(let i=0,j=V.length-1;i<V.length;j=i++)if(((V[i].y>y)!==(V[j].y>y))&&(x<(V[j].x-V[i].x)*(y-V[i].y)/(V[j].y-V[i].y)+V[i].x))k=!k;return k};
   const parts=[];for(const e of data.elements){if(e.k!=='part')continue;const P=poly(e.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v))v.reverse();let cx=0,cy=0;v.forEach(q=>{cx+=q.x;cy+=q.y});parts.push({e,v,cx:cx/v.length,cy:cy/v.length})}
@@ -1616,8 +1615,9 @@ async function loadBuildings(r){
   for(const b of data.elements){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every(p=>clear(p[0],p[1],2.0)))continue;
     let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:Math.max(4,med*(0.75+((b.id*2654435761)%1000)/1000*0.5))}
     const mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:0);
-    try{c.set(b.c||mc||wallPal[b.id%wallPal.length])}catch(e){c.set(wallPal[b.id%wallPal.length])}if(c.r+c.g+c.b<0.3)c.multiplyScalar(1.6);
-    try{rc.set(b.rc||roofPal[b.id%roofPal.length])}catch(e){rc.set(roofPal[b.id%roofPal.length])}
+    const lmk=plainT(b),tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
+    if(lmk){try{c.set(b.c||mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else c.set(night?0x77767a:0xebe7df);c.multiplyScalar(tone);
+    rc.set(night?0x3a3e45:0x8f959e);if(lmk&&b.rc)try{rc.set(b.rc)}catch(e){}
     const v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
     let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
     let gb=1e9;for(const v of v2)gb=Math.min(gb,tH(v.x,v.y));if(!ob.el)gb=0;
@@ -1625,7 +1625,7 @@ async function loadBuildings(r){
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;v2.forEach(v=>{bx0=Math.min(bx0,v.x);by0=Math.min(by0,v.y);bx1=Math.max(bx1,v.x);by1=Math.max(by1,v.y)});
     const mine=parts.length?parts.filter(q=>!q.used&&q.cx>bx0&&q.cx<bx1&&q.cy>by0&&q.cy<by1&&inP(v2,q.cx,q.cy)):[];
     if(mine.length){const plain=plainT(b);let top=0;for(const q of mine){q.used=1;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;let pm=parseFloat(e.mh);if(!(pm>=0))pm=parseFloat(e.ml)>0?parseFloat(e.ml)*3.3:0;if(pm>=ph)continue;top=Math.max(top,ph);
-        try{pc.set(e.c||({brick:0xa65a42,stone:0xd6c7a6,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
+        if(plain){try{pc.set(e.c||({brick:0xa65a42,stone:0xd6c7a6,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
         const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh;prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);
         if(rs&&rs!=='flat'){try{rc.set(e.rc||rc)}catch(er){}if(rh>0.2)roofOf({rs,rh,bt:b.bt},q.v,gb+wallTop,ph,rc,extra)}}
       if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,6)});bl.push({id:b.id,v2,gb,h:top||h});n++;continue}
@@ -1633,17 +1633,16 @@ async function loadBuildings(r){
     for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+h,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
     roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});
     const g0=h>7?4.2:0;let u=0;
-    for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.88+((i*7+b.id)%5)*0.03;
+    for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.97+((i*7+b.id)%3)*0.015;
       const wall=(arr,uv,col,ya,yb,va,vb)=>{arr.push(a.x,ya,-a.y,bb.x,ya,-bb.y,bb.x,yb,-bb.y,a.x,ya,-a.y,bb.x,yb,-bb.y,a.x,yb,-a.y);uv.push(u,va,u1,va,u1,vb,u,va,u1,vb,u,vb);for(let k=0;k<6;k++)col.push(c.r*sh,c.g*sh,c.b*sh)};
-      wall(wpos,wuv,wcol,g0?gb+g0:gb-1.5,gb+h,0,(h-g0)/3.3);if(g0)wall(spos,suv,scol,gb-1.5,gb+g0,-(1.2/4.2),1);u=u1}
+      wall(wpos,wuv,wcol,g0?gb+g0:gb-1.5,gb+h,0,(h-g0)/3.3);if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}u=u1}
     n++}
-  const tWin=canvasTex(128,128,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);x.fillStyle='#e9e9e9';x.fillRect(0,h-10,w,10);x.fillStyle=night?'#ffd98a':'#3d4b5c';x.fillRect(34,22,60,80);x.fillStyle=night?'#c89a4a':'#5c6c80';x.fillRect(34,22,60,8);x.fillStyle='#f4f4f4';x.fillRect(62,22,4,80);x.fillRect(30,100,68,6)});
-  const tShop=canvasTex(128,128,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);x.fillStyle=night?'#ffe3a0':'#2c3540';x.fillRect(10,34,108,94);x.fillStyle='rgba(255,255,255,.18)';x.fillRect(14,38,40,86);x.fillStyle='#3a3a40';x.fillRect(0,14,w,16);x.fillStyle='#f4f4f4';x.fillRect(62,34,4,94)});
-  [tWin,tShop].forEach(t=>{t.wrapS=t.wrapT=T.RepeatWrapping});
-  if(ppos.length){const m=mesh(ppos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,pcol)}
-  if(extra.length){const m=new T.Mesh(mergeCol(extra),new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));ob.scene.add(m);ob.city.push(m)}
+  // thin dark outlines on every building edge, so each block reads clearly
+  const lineM=new T.LineBasicMaterial({color:night?0x0c0d10:0x3a3d44,transparent:true,opacity:night?0.6:0.55}),outline=m=>{if(!m)return;const ln=new T.LineSegments(new T.EdgesGeometry(m.geometry,30),lineM);ln.userData.noCast=1;ln.userData.noShadow=1;ob.scene.add(ln);ob.city.push(ln)};
+  if(ppos.length)outline(mesh(ppos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,pcol));
+  if(extra.length){const m=new T.Mesh(mergeCol(extra),new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));ob.scene.add(m);ob.city.push(m);outline(m)}
   try{landmarkLabels(marks)}catch(e){console.warn(e)}try{shopSigns(r,data,bl,toXY)}catch(e){console.warn(e)}
-  mesh(wpos,new T.MeshLambertMaterial({map:tWin,vertexColors:true,side:T.DoubleSide}),wuv,wcol);mesh(spos,new T.MeshLambertMaterial({map:tShop,vertexColors:true,side:T.DoubleSide}),suv,scol);mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
+  const wallMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});outline(mesh(wpos,wallMat,null,wcol));outline(mesh(spos,wallMat,null,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
   // trees: mapped street trees, tree rows and planted parks
   for(const e of data.elements){if(e.k==='tree'){const q=toXY(e.p);trees.push([q[0],q[1],(q[0]*131+q[1]*71)|0])}else if(e.k==='trow'){const P=e.g.map(toXY);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<l;d+=8)trees.push([a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l,(d*97+i*13)|0])}}}
   const tv=trees.concat(ptrees).filter(t=>clear(t[0],t[1],3.2)).slice(0,3500);

@@ -48,8 +48,8 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - grandstands, a pit lane with team garages, banner gantries over the straights
   - the grid, the start lights, turn boards showing the turn number and the real street it is on, and brake boards
 - The real city around the track, from OpenStreetMap:
-  - buildings up to 200 m away, using their mapped footprints, heights, floors, colours and materials, with windows and shopfronts
-  - landmarks in their mapped shape: building parts (arches, towers, spires, domes) and roof shapes such as domes, spires and the pitched roofs of houses. Churches, monuments and other landmarks have plain stone walls and a name floating above them. Attractions and churches up to 500 m away load in the background, so they're on the skyline.
+  - buildings up to 200 m away, using their mapped footprints and heights, in one clean architectural-model style: off-white walls with a slightly darker street level, grey roofs and thin outlines on every edge so each building reads clearly
+  - landmarks in their mapped shape: building parts (arches, towers, spires, domes) and roof shapes such as domes, spires and the pitched roofs of houses. Churches, monuments and other landmarks stand out in warm stone (or their mapped colour) and a name floating above them. Attractions and churches up to 500 m away load in the background, so they're on the skyline.
   - the real shops, cafés, restaurants, bars, banks and pharmacies along the track, with their names on signs above their own shopfronts
   - a street-name plate on a post at every junction with a named side street, in the local style (blue and green in France, green in North America, white in the UK)
   - the side streets, with pavements and centre lines, opening up behind the fences
