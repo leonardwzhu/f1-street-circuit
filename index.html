@@ -1281,8 +1281,14 @@ function buildScene(r){
   const tWall=rtex(2048,64,(x,w,h)=>{ads.forEach((a,k)=>{const x0=k*w/ads.length,pw=w/ads.length;x.fillStyle=a[0];x.fillRect(x0,0,pw,h);x.fillStyle=a[1];x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(a[2],x0+pw/2,h/2+2,pw-24);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0,0,3,h)})});
   const tFence=rtex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.strokeStyle='rgba(40,42,48,.55)';x.lineWidth=1.1;for(let k=-h;k<w;k+=24){x.beginPath();x.moveTo(k,0);x.lineTo(k+h,h);x.stroke();x.beginPath();x.moveTo(k+h,0);x.lineTo(k,h);x.stroke()}x.fillStyle='#2a2c32';x.fillRect(0,0,6,h);x.fillRect(0,0,w,4)});
   const tTec=rtex(256,64,(x,w,h)=>{['#d81e28','#1f4fbf','#d81e28','#f2f2f2'].forEach((c,k)=>{x.fillStyle=c;x.fillRect(k*w/4,0,w/4,h);x.fillStyle='rgba(0,0,0,.3)';x.fillRect(k*w/4,0,3,h)})});
-  const tCrowd=rtex(256,256,(x,w,h)=>{x.fillStyle='#24242c';x.fillRect(0,0,w,h);const pal=TEAMS.map(t=>t.col).concat(['#ffffff','#f2d0b0','#c68e6a','#ffffff','#e10600','#f5c400']);
-    for(let y=2;y<h;y+=8){x.fillStyle='#3a3a44';x.fillRect(0,y+6,w,2);for(let xx=1;xx<w;xx+=5){if(Math.random()<0.12)continue;x.fillStyle=pal[(Math.random()*pal.length)|0];x.fillRect(xx,y+1,3,3);x.fillStyle='#e8c4a2';x.fillRect(xx+0.5,y-1.5,2,2.2)}}});
+  // one row of seats with spectators on it (6 m of row per tile), in a stand's seat colour
+  // a row of seated spectators, upper bodies only, on a clear background (about 7 a row per 6 m)
+  const crowdTex=()=>{const t=rtex(512,64,(x,w,h)=>{x.clearRect(0,0,w,h);
+    const shirts=TEAMS.map(t=>t.col).concat(['#f2f2f2','#f2f2f2','#2b2d33','#2b2d33','#e10600','#f5c400','#8a8f99']),skin=['#f1d2b6','#d9a77f','#b07a52','#7d5236','#e8c3a0'],hair=['#2a211b','#4a3626','#1a1a1a','#8a6a3c','#bdb6aa'];
+    for(let px=6;px<w;px+=40){if(Math.random()<0.25)continue;const cx=px+14+Math.random()*8,top=8+Math.random()*6;
+      x.fillStyle=shirts[(Math.random()*shirts.length)|0];x.beginPath();x.moveTo(cx-15,h);x.lineTo(cx-13,top+22);x.quadraticCurveTo(cx,top+15,cx+13,top+22);x.lineTo(cx+15,h);x.fill();
+      x.fillStyle=skin[(Math.random()*skin.length)|0];x.beginPath();x.arc(cx,top+8,8,0,7);x.fill();
+      if(Math.random()<0.7){x.fillStyle=Math.random()<0.4?shirts[(Math.random()*shirts.length)|0]:hair[(Math.random()*hair.length)|0];x.beginPath();x.arc(cx,top+6,8.5,Math.PI,0);x.fill()}}});return t};
   // a strip between two edges along the lap: (offset, height) on each edge, as functions of the point index
   // an edge offset from the centreline, with the loops removed that appear on the inside of corners tighter than the offset
   const tgx=new Float64Array(N),tgz=new Float64Array(N);for(let i=0;i<N;i++){const a=r.S[i],b=r.S[(i+1)%N];tgx[i]=b[0]-a[0];tgz[i]=-(b[1]-a[1])}
@@ -1364,23 +1370,61 @@ function buildScene(r){
   if(free(pi0,pi1,sd,2.5,32)){
     band(edge(sd,2.25),edge(sd,14),0.03,0.03,lam({map:tRoad}),{i0:pi0,i1:pi1});
     band(edge(sd,8),edge(sd,8.2),0.05,0.05,lam({color:0xf2f2f2,...po(-4)}),{i0:pi0,i1:pi1,uv:()=>[0,0]});
-    const tGar=rtex(2048,128,(x,w,h)=>{TEAMS.forEach((t,k)=>{const x0=k*w/TEAMS.length,pw=w/TEAMS.length;x.fillStyle='#d9d9de';x.fillRect(x0,0,pw,h);x.fillStyle=t.col;x.fillRect(x0+10,30,pw-20,h-30);x.fillStyle='rgba(0,0,0,.25)';for(let y=36;y<h;y+=9)x.fillRect(x0+10,y,pw-20,2);
-      x.fillStyle='#15151e';x.fillRect(x0,0,pw,26);x.fillStyle='#fff';x.font='800 18px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t.name.toUpperCase(),x0+pw/2,14,pw-10)})});
-    band(edge(sd,14.5),edge(sd,14.5),-0.3,8,lam({map:tGar}),{i0:pi0,i1:pi1,uv:(k,o,s2)=>[(sd>0?1:-1)*k*DS/132,s2]});
-    band(edge(sd,14.5),edge(sd,32),8,8,lam({color:0xb8bcc4}),{i0:pi0,i1:pi1});
-    band(edge(sd,32),edge(sd,32),-0.3,8,lam({color:0x9aa0a8}),{i0:pi0,i1:pi1});
-    band(edge(sd,14.5),edge(sd,13.2),8,9.2,lam({color:0x15151e}),{i0:pi0,i1:pi1});
+    // the pit building, 12 m of frontage a team: two open garage bays under a team header, a glass hospitality floor above,
+    // a canopy over the working lane, and each team's box painted on the lane in front of its garage
+    const NTm=TEAMS.length,PL=NTm*12,gu=(k,o,q)=>[(sd>0?1:-1)*k*DS/PL,q];
+    const tGar=rtex(2048,128,(x,w,h)=>{const pw=w/NTm;TEAMS.forEach((t,k)=>{const x0=k*pw;x.fillStyle='#cfd1d6';x.fillRect(x0,0,pw,h);
+      x.fillStyle=t.col;x.fillRect(x0,0,pw,22);x.fillStyle=['#27f4d2','#f5c400','#ffffff','#64c4ff','#52e252','#b6babd'].includes(t.col.toLowerCase())?'#15151e':'#fff';
+      x.font='800 15px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t.name.toUpperCase(),x0+pw/2,12,pw-12);
+      for(const d of[0,1]){const dx=x0+8+d*(pw-16)/2,dw=(pw-16)/2-8,g=x.createLinearGradient(0,30,0,h);g.addColorStop(0,'#2a2c33');g.addColorStop(1,'#4b4e57');x.fillStyle=g;x.fillRect(dx+4,30,dw,h-30);
+        x.fillStyle='rgba(255,255,255,.55)';x.fillRect(dx+8,34,dw-8,3);x.fillStyle=t.col;x.globalAlpha=.55;x.fillRect(dx+4,h-26,dw,4);x.globalAlpha=1}});});
+    const tGlass=rtex(256,128,(x,w,h)=>{const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,night?'#2a3550':'#5d7896');g.addColorStop(1,night?'#1a2236':'#2e3e54');x.fillStyle=g;x.fillRect(0,0,w,h);
+      x.fillStyle='rgba(255,255,255,.12)';x.beginPath();x.moveTo(40,0);x.lineTo(110,0);x.lineTo(60,h);x.lineTo(-10,h);x.fill();
+      if(night){x.fillStyle='rgba(255,220,150,.5)';for(let i=0;i<4;i++)x.fillRect(i*64+6,20,52,h-40)}
+      x.fillStyle='#d8dade';for(let i=0;i<=4;i++)x.fillRect(i*64-3,0,6,h);x.fillRect(0,0,w,6);x.fillRect(0,h-8,w,8)});
+    const tBox=rtex(2048,128,(x,w,h)=>{x.clearRect(0,0,w,h);const pw=w/NTm;TEAMS.forEach((t,k)=>{const x0=k*pw;x.strokeStyle='#f2f2f2';x.lineWidth=4;x.strokeRect(x0+14,14,pw-28,h-28);
+      x.fillStyle=t.col;x.globalAlpha=.75;x.fillRect(x0+22,22,pw-44,h-44);x.globalAlpha=1;x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0+pw/2-26,34,52,h-68)})});
+    const white=lam({color:night?0x8a8c92:0xeef0f3}),grey=lam({color:night?0x5a5d63:0xb4b8bf}),dark=lam({color:0x2a2c32});
+    band(edge(sd,8.6),edge(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:pi0,i1:pi1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/PL,q]});
+    band(edge(sd,14.5),edge(sd,14.5),-0.3,4.6,lam({map:tGar}),{i0:pi0,i1:pi1,uv:gu});
+    band(edge(sd,14.5),edge(sd,14.1),4.6,4.6,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});band(edge(sd,14.1),edge(sd,14.1),4.6,5.2,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});
+    band(edge(sd,14.1),edge(sd,14.5),5.2,5.2,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});
+    band(edge(sd,14.5),edge(sd,14.5),5.2,8.6,lam({map:tGlass}),{i0:pi0,i1:pi1,uv:(k,o,q)=>[k*DS/6,q]});
+    band(edge(sd,11.5),edge(sd,32),9.1,9.1,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});band(edge(sd,11.5),edge(sd,14.5),8.85,8.85,grey,{i0:pi0,i1:pi1,uv:()=>[0,0]});
+    band(edge(sd,11.5),edge(sd,11.5),8.6,9.6,wallM[sd>0?0:1],{i0:pi0,i1:pi1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
+    band(edge(sd,32),edge(sd,32),-0.3,9.1,grey,{i0:pi0,i1:pi1,uv:()=>[0,0]});
+    // end walls of the building
+    for(const e of[pi0,pi1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+o));return[q.x,q.y+y,q.z]},pos=[];
+      const quad=(o0,o1,y0,y1)=>pos.push(...P(o0,y0),...P(o1,y0),...P(o1,y1),...P(o0,y0),...P(o1,y1),...P(o0,y1));quad(14.5,32,-0.3,9.1);
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();sc.add(new THREE.Mesh(g,grey))}
+    // pit wall: a low roofed stand for each team's engineers on the strip between the track and the pit lane
+    for(let k=0;k<NTm;k++){const fi=pi0+(k+0.5)*12/DS;if(fi>pi1-1)break;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+2.4)),ang=Math.atan2(-q.dz,q.dx);
+      const m=new THREE.Mesh(new THREE.BoxGeometry(5,0.12,1.3),dark);m.position.set(q.x,q.y+2.6,q.z);m.rotation.y=ang;sc.add(m);
+      const sc2=new THREE.Mesh(new THREE.BoxGeometry(4.6,0.5,0.06),lam({color:new THREE.Color(TEAMS[k].col)}));sc2.position.set(q.x,q.y+2.25,q.z);sc2.rotation.y=ang;sc.add(sc2)}
     claim(pi0,pi1,sd,2.5,32)}
   // grandstands: the start straight opposite the pits, and the outside of the slowest corners
-  ob.stands=[];const crowdM=lam({map:tCrowd}),standM=lam({color:0x5a5f6a}),roofM=lam({color:0xe8e8ec});
-  const stand=(i0,i1,s)=>{const a=3.2,b=13,h=6.5;if(!free(i0,i1,s,a,b+1))return false;
-    band(edge(s,a),edge(s,a),-0.3,1.8,wallM[s>0?0:1],{i0,i1,uv:(k,o,q)=>[(s>0?1:-1)*k*DS/48,q]});
-    band(edge(s,a),edge(s,b),1.8,h,crowdM,{i0,i1,uv:(k,o,q)=>[k*DS/12,q*3]});
-    band(edge(s,b),edge(s,b),-0.3,h+3,standM,{i0,i1,uv:()=>[0,0]});
-    band(edge(s,a+3),edge(s,b+0.5),h+3,h+3.3,roofM,{i0,i1,uv:()=>[0,0]});
-    claim(i0,i1,s,a,b);ob.stands.push([i0,i1]);return true};
+  // a stepped stand: eight rows of seats behind a sponsor fascia, closed ends, a back wall and a roof cantilevered from it
+  ob.stands=[];const seats=['#1f4fa0','#b3122a','#0b6e46','#2f3440'],concM=lam({color:night?0x55575c:0xc9c9c6}),roofM=lam({color:night?0x6a6c72:0xf2f2f4}),roofU=lam({color:night?0x3a3c42:0x8d9099});
+  const stand=(i0,i1,s)=>{const a=3.2,NT=8,dep=1.2,rise=0.55,y0=1.8,b=a+NT*dep,top=y0+NT*rise,rh=top+3.2;if(!free(i0,i1,s,a,b+1))return false;
+    const col=seats[ob.stands.length%seats.length],sM=lam({color:new THREE.Color(col)}),rM=lam({color:new THREE.Color(col).multiplyScalar(0.55)}),cM=lam({map:crowdTex(),transparent:true,alphaTest:0.5,side:THREE.DoubleSide});
+    band(edge(s,a),edge(s,a),-0.3,y0+0.35,wallM[s>0?0:1],{i0,i1,uv:(k,o,q)=>[(s>0?1:-1)*k*DS/48,q]});
+    for(let t=0;t<NT;t++){const o0=a+t*dep,o1=o0+dep,yt=y0+t*rise;
+      band(edge(s,o0),edge(s,o1),yt,yt,sM,{i0,i1,uv:()=>[0,0]});
+      if(t>0)band(edge(s,o0),edge(s,o0),yt-rise,yt,rM,{i0,i1,uv:()=>[0,0]});
+      band(edge(s,o0+0.45),edge(s,o0+0.45),yt,yt+0.95,cM,{i0,i1,uv:(k,o,q)=>[k*DS/6+t*0.37,q]})}
+    band(edge(s,b),edge(s,b),-0.3,rh,concM,{i0,i1,uv:()=>[0,0]});
+    band(edge(s,a+1.2),edge(s,b+0.4),rh,rh,roofM,{i0,i1,uv:()=>[0,0]});band(edge(s,a+1.2),edge(s,b+0.4),rh-0.25,rh-0.25,roofU,{i0,i1,uv:()=>[0,0]});
+    band(edge(s,a+1.2),edge(s,a+1.2),rh-0.9,rh,wallM[s>0?0:1],{i0,i1,uv:(k,o,q)=>[(s>0?1:-1)*k*DS/48,q]});
+    // end walls, following the steps
+    for(const e of[i0,i1]){const ii=wrap(e),pos=[],P=(o,y)=>{const q=obPos(r,ii,s*(W[ii]/2+o));return[q.x,q.y+y,q.z]};
+      const prof=[[a,-0.3],[a,y0]];for(let t=0;t<NT;t++){prof.push([a+t*dep,y0+t*rise],[a+(t+1)*dep,y0+t*rise])}prof.push([b,rh],[b,-0.3]);
+      for(let k=1;k<prof.length-1;k++){pos.push(...P(b,-0.3),...P(prof[k][0],prof[k][1]),...P(prof[k+1][0],prof[k+1][1]))}
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();sc.add(new THREE.Mesh(g,concM))}
+    claim(i0,i1,s,a,b);ob.stands.push([i0,i1,s]);return true};
+  // keep corner stands off the tightest part of the bend, where a deep stand would fan out
+  const straightish=(i0,i1)=>{for(let i=i0;i<=i1;i++)if(r.R[wrap(i)]<45)return false;return true};
   stand(-Math.min(30,Math.round(r.run/DS)),Math.min(24,Math.round((r.longest-r.run)/DS)),-sd);
-  let ns=0;r.C.map(c=>c).sort((x,y)=>r.v[x.ap]-r.v[y.ap]).forEach(c=>{if(ns>=2)return;if(stand(c.ap-4,c.ap+12,c.ang>0?-1:1))ns++});
+  let ns=0;r.C.map(c=>c).sort((x,y)=>r.v[x.ap]-r.v[y.ap]).forEach(c=>{if(ns>=2)return;for(let sh=0;sh<=12;sh+=3){const i0=c.i1+sh,i1=i0+14;if(straightish(i0,i1)&&stand(i0,i1,c.ang>0?-1:1)){ns++;break}}});
   // banner gantries across the longer straights
   const tBan=canvasTex(1024,128,(x,w,h)=>{x.fillStyle='#15151e';x.fillRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,h-14,w,14);x.fillStyle='#fff';x.font='900 72px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(city+' GRAND PRIX',w/2,h/2-6,w-40)});
   let nb=0;r.C.forEach(c=>{if(nb>=3||c.after<380)return;const m=wrap(c.i1+Math.round(c.after/2/DS));if(m<70||m>N-50)return;

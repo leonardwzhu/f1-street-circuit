@@ -45,7 +45,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - kerbstones and paving slabs out to the barriers, opening onto the side streets at every junction
   - red and white kerbs laid along the road edge where the racing line uses them, with the car's wheels riding over them
   - concrete barriers covered in advertising, a lower, see-through debris fence with posts, and TecPro barriers at the slow corners
-  - grandstands, a pit lane with team garages, banner gantries over the straights
+  - roofed, stepped grandstands with seated crowds; a two-storey pit building with open garages under team headers, a glass upper floor, painted pit boxes and pit-wall stands; banner gantries over the straights
   - the grid, the start lights, turn boards showing the turn number and the real street it is on, and brake boards
 - The real city around the track, from OpenStreetMap:
   - buildings up to 200 m away, using their mapped footprints and heights, in one clean architectural-model style: off-white walls with a slightly darker street level, grey roofs and thin outlines on every edge so each building reads clearly
