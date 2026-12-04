@@ -54,6 +54,8 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - cars that pull out of the slipstream and run side by side when they're close;
   - pit stops driven down the pit lane, with a stop in front of the garages;
   - a safety car with flashing lights that leads the field.
+- Watch any race moment: click an entry in the race log, an overtake marker on the map (⇄ with the number of passes at that corner) or a dot on the lap chart. The replay jumps to just before it and plays it on the TV cameras.
+- Watch highlights: a reel of the start, the best overtakes, crashes, safety cars and the finish, played back to back with captions. Next moment skips ahead.
 - The race HUD shows your position, the lap, the gap to the cars ahead and behind, and the tyre compound and its age. A banner shows the safety car, VSC and pit lane.
 - The engine cracks on upshifts and pops on downshifts. Tyres squeal at the grip limit, and the crowd gets louder past the grandstands.
 - A HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
