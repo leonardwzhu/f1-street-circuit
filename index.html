@@ -1193,7 +1193,7 @@ function carParts(){ // shared geometries for wheels, halo, flap
   carKit.halo=mergeCol([{g:new T.TubeGeometry(hp,24,.03,6),c:'#1c1d22'},{g:new T.TubeGeometry(pil,8,.03,6),c:'#1c1d22'}]);
   carKit.helmet=new T.SphereGeometry(.125,14,10);
   const f=new T.BoxGeometry(1.02,.02,.2);f.translate(0,0,-.1);carKit.flap=f;
-  carKit.mat=new T.MeshPhongMaterial({vertexColors:true,shininess:55,specular:0x2a2a2a});
+  carKit.mat=new T.MeshStandardMaterial({vertexColors:true,metalness:0.3,roughness:0.34,envMapIntensity:1.1});carKit.wmat=new T.MeshStandardMaterial({vertexColors:true,metalness:0.05,roughness:0.85});
   carKit.numTex={};
 }
 function numTex(n,key){const id=n+key;if(carKit.numTex[id])return carKit.numTex[id];const[B,A]=LIV[key]||LIV.F1;
@@ -1208,15 +1208,20 @@ function carMesh(key,code,tyre){
   g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S'};
   [[-.82,-1.75,.32],[.82,-1.75,.32],[-.8,1.8,.4],[.8,1.8,.4]].forEach(([x,z,w])=>{
     const steer=new T.Group();steer.position.set(x,.36,z);const spin=new T.Group();steer.add(spin);
-    spin.add(new T.Mesh(z<0?carKit.wheelF:carKit.wheelR,carKit.mat));
+    spin.add(new T.Mesh(z<0?carKit.wheelF:carKit.wheelR,carKit.wmat));
     const b=new T.Mesh(carKit.band,bandMat);b.rotation.y=x>0?Math.PI/2:-Math.PI/2;b.position.x=(x>0?1:-1)*(w/2+.008);spin.add(b);
     g.add(steer);g.userData.spin.push(spin);if(z<0)g.userData.fw.push(steer)});
   const n=NUM[code];if(n!=null){const tx=numTex(n,key),pg=new T.PlaneGeometry(.36,.22),m=new T.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false});
     [[1,Math.PI/2],[-1,-Math.PI/2]].forEach(([s,ry])=>{const p=new T.Mesh(pg,m);p.position.set(.013*s,.84,1.25);p.rotation.y=ry;g.add(p)});
     const p=new T.Mesh(pg,m);p.rotation.x=-Math.PI/2-.12;p.position.set(0,.445,-2.25);g.add(p)}
-  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o))ch.add(o)});g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
+  if(!carKit.blob)carKit.blob=new T.MeshBasicMaterial({map:canvasTex(64,128,(x,w,h)=>{const gr=x.createRadialGradient(w/2,h/2,4,w/2,h/2,h/2);gr.addColorStop(0,'rgba(0,0,0,.55)');gr.addColorStop(0.6,'rgba(0,0,0,.35)');gr.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=gr;x.save();x.scale(1,1);x.fillRect(0,0,w,h);x.restore()}),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  {const b=new T.Mesh(new T.PlaneGeometry(2.5,6.2),carKit.blob);b.rotation.x=-Math.PI/2;b.position.set(0,0.035,0.05);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
+  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow)ch.add(o)});g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g;
 }
+function shadowFlags(root){ // everything receives shadows; anything standing up casts them; see-through fences cast their mesh, not a slab
+  root.traverse(o=>{if(!o.isMesh||o.userData.shF||o.userData.noShadow)return;o.userData.shF=1;o.receiveShadow=true;const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const bb=g.boundingBox,h=bb.max.y-bb.min.y,flat=o.userData.noCast!=null?o.userData.noCast:h<0.5;
+    if(!flat)o.castShadow=true;const m=Array.isArray(o.material)?o.material[0]:o.material;if(o.castShadow&&m&&m.alphaTest>0&&m.map)o.customDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:m.map,alphaTest:m.alphaTest})})}
 function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, work the DRS flap; the body moves on its suspension
   m.position.set(p.x,p.y,p.z);m.rotation.set(Math.atan((hAt(fi+0.5)-hAt(fi-0.5))/DS),Math.atan2(-p.dx,-p.dz),0,'YXZ');
   const u=m.userData;if(!u.spin)return;const r=st.track,N=r.N,i=p.i,j=(i+1)%N;
@@ -1235,14 +1240,25 @@ function setTyre(m,c){if(m.userData.tyre!==c&&TY[c]){m.userData.tyre=c;m.userDat
 function buildScene(r){
   const T=THREE,N=r.N,night=dark(),L=r.rl,city=(st.city||'Street').toUpperCase();
   if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
-  const sc=ob.scene=new T.Scene(),sky=night?0x0b1222:0xb9d3ea;sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,140,night?700:950);
-  sc.add(new T.HemisphereLight(night?0x8fa3c8:0xffffff,night?0x202028:0x6b6458,night?0.75:0.95));
-  const sun=new T.DirectionalLight(night?0xfff1d6:0xffffff,night?0.35:0.75);sun.position.set(300,500,200);sc.add(sun);
+  const sc=ob.scene=new T.Scene(),sky=night?0x0b1222:0xc9dae8;sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160,night?700:1100);
+  // afternoon sun with soft shadows that follow the camera's car; a sky dome with a bright haze around the sun
+  const sunDir=ob.sunDir=new T.Vector3(0.52,0.6,0.6).normalize();
+  sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x5e584e,night?0.75:0.5));
+  const sun=ob.sun=new T.DirectionalLight(night?0xfff1d6:0xfff0dc,night?0.35:1.2);sun.position.copy(sunDir).multiplyScalar(500);sc.add(sun);sc.add(sun.target);
+  ob.ren.shadowMap.enabled=!night;ob.ren.shadowMap.type=T.PCFShadowMap;ob.perf={n:0,t:0,done:false};
+  if(!night){sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);const c=sun.shadow.camera;c.left=c.bottom=-95;c.right=c.top=95;c.near=50;c.far=1100;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.04}
+  {const R=2200,g=new T.SphereGeometry(R,40,20),pa=g.attributes.position,col=[],top=new T.Color(night?0x02040c:0x2f6fc6),hor=new T.Color(sky),glow=new T.Color(night?0x1a2238:0xfff6e0),c=new T.Color(),v=new T.Vector3();
+    for(let i=0;i<pa.count;i++){v.set(pa.getX(i),pa.getY(i),pa.getZ(i)).normalize();c.copy(hor).lerp(top,Math.pow(clamp(v.y,0,1),0.55));if(v.y<0)c.copy(hor);const d=Math.max(0,v.dot(sunDir));c.lerp(glow,Math.pow(d,24)*0.9+Math.pow(d,4)*0.18);col.push(c.r,c.g,c.b)}
+    g.setAttribute('color',new T.Float32BufferAttribute(col,3));ob.sky=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,side:T.BackSide,fog:false,depthWrite:false}));ob.sky.renderOrder=-1;ob.sky.userData.noShadow=1;sc.add(ob.sky);
+    // the same sky, blurred, is what the car paint reflects
+    if(!ob.env){const es=new T.Scene();es.add(new T.Mesh(g,ob.sky.material));const gm=new T.Mesh(new T.PlaneGeometry(4000,4000),new T.MeshBasicMaterial({color:night?0x15161a:0x55534f}));gm.rotation.x=-Math.PI/2;gm.position.y=-30;es.add(gm);const pm=new T.PMREMGenerator(ob.ren);ob.env=pm.fromScene(es,0.02).texture;pm.dispose()}
+    carParts();carKit.mat.envMap=ob.env;carKit.mat.needsUpdate=true}
+  ob.shN=-1;
   ob.cam=new T.PerspectiveCamera(72,1,0.25,2500);
   const gcol=night?0x26272c:0x7e7c77,gnd=new T.Mesh(new T.PlaneGeometry(9000,9000),new T.MeshLambertMaterial({color:gcol}));gnd.rotation.x=-Math.PI/2;gnd.position.y=-0.25;sc.add(gnd);
   if(ob.el){const e=ob.el,pos=new Float32Array(e.nx*e.ny*3),idx=[];let mn=1e9;for(let j=0;j<e.ny;j++)for(let i=0;i<e.nx;i++){const k=j*e.nx+i,h=e.Hg[k];mn=Math.min(mn,h);pos[k*3]=e.x0+i*e.step;pos[k*3+1]=h-0.25;pos[k*3+2]=-(e.y0+j*e.step)}
     for(let j=0;j<e.ny-1;j++)for(let i=0;i<e.nx-1;i++){const a=j*e.nx+i;idx.push(a,a+1,a+e.nx,a+1,a+e.nx+1,a+e.nx)}
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();sc.add(new T.Mesh(g,new T.MeshLambertMaterial({color:gcol,side:T.DoubleSide})));gnd.position.y=mn-2}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();const tm=new T.Mesh(g,new T.MeshLambertMaterial({color:gcol,side:T.DoubleSide}));tm.userData.noCast=1;sc.add(tm);gnd.position.y=mn-2}
   const W=ob.W=r.Wd,fn=v=>typeof v==='function'?v:()=>v,wrap=k=>((k%N)+N)%N,edge=(side,x)=>i=>side*(W[wrap(i)]/2+x);
   // textures
   const rtex=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=T.RepeatWrapping;return t};
@@ -1269,14 +1285,14 @@ function buildScene(r){
       for(let k=L+1;k<=R;k++){X[wrap(k)]=hit[0];Z[wrap(k)]=hit[1]}}
     return{X,Z}};
   const band=(o1,o2,y1,y2,mat,opt={})=>{o1=fn(o1);o2=fn(o2);y1=fn(y1);y2=fn(y2);const E1=edgeOf(o1),E2=o1===o2?E1:edgeOf(o2),at=(E,k)=>({x:E.X[k],z:E.Z[k]});const i0=opt.i0??0,i1=opt.i1??N,step=opt.step||1,keep=opt.keep,uvf=opt.uv,col=opt.col;
-    const pos=[],uv=[],cols=[],c=new T.Color();
-    for(let i=i0;i<i1;i+=step){const ii=wrap(i);if(keep&&!keep(ii))continue;const j=Math.min(i+step,i1),jj=wrap(j);
+    const pos=[],uv=[],cols=[],c=new T.Color();let mxh=-1e9;
+    for(let i=i0;i<i1;i+=step){const ii=wrap(i);if(keep&&!keep(ii))continue;mxh=Math.max(mxh,y1(ii),y2(ii));const j=Math.min(i+step,i1),jj=wrap(j);
       const A=at(E1,ii),B=at(E2,ii),C=at(E1,jj),D=at(E2,jj);
       const va=[[A,y1(ii),i,o1(ii),0],[B,y2(ii),i,o2(ii),1],[C,y1(jj),j,o1(jj),0],[B,y2(ii),i,o2(ii),1],[D,y2(jj),j,o2(jj),1],[C,y1(jj),j,o1(jj),0]];
       for(const[q,y,k,o,sd]of va){pos.push(q.x,y+hAt(k),q.z);const t=uvf?uvf(k,o,sd):[o/5,k*DS/5];uv.push(t[0],t[1])}
       if(col){c.set(col(ii));for(let q=0;q<6;q++)cols.push(c.r,c.g,c.b)}}
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));if(col)g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
-    const m=new T.Mesh(g,mat);sc.add(m);return m};
+    const m=new T.Mesh(g,mat);m.userData.noCast=mxh<0.5;sc.add(m);return m};
   const lam=(o)=>new T.MeshLambertMaterial(Object.assign({side:T.DoubleSide},o)),po=k=>({polygonOffset:true,polygonOffsetFactor:k,polygonOffsetUnits:k});
   const vuv=(len,dir)=>(k,o,sd)=>[dir*k*DS/len,sd];
   // where the outside of each corner gets painted run-off
@@ -1559,17 +1575,20 @@ function obFrame(ts){
   const ah=p.pit?obPos(r,fi+(14+v*0.45)/DS,p.o):rlPos(r,fi+(14+v*0.45)/DS,ob.me?ob.me.m.userData.lat||0:0);let lx=ah.x-p.x,lz=ah.z-p.z;const ll=Math.hypot(lx,lz)||1;lx=p.dx*0.62+lx/ll*0.38;lz=p.dz*0.62+lz/ll*0.38;
   F.lx+=(lx-F.lx)*ease(0.08);F.lz+=(lz-F.lz)*ease(0.08);
   ob.cam.up.set(0,1,0);
-  if(cam==='cockpit'){
-    const n1=Math.sin(t*61)*0.6+Math.sin(t*37.3)*0.4,n2=Math.sin(t*53.7)*0.5+Math.sin(t*29.1)*0.5;
-    const hx=p.x+p.dx*0.1-p.dz*F.lat*0.012,hz=p.z+p.dz*0.1+p.dx*F.lat*0.012;
-    const gy=hAt(fi-0.07),gyA=hAt(fi+30/DS);ob.cam.position.set(hx+n2*shake,gy+1.04+n1*shake,hz);ob.cam.lookAt(hx+F.lx*30,gy+0.9+(gyA-gy)+n1*shake*0.5,hz+F.lz*30);
-    ob.cam.rotateZ(clamp(F.lat*0.011,-0.07,0.07));ob.cam.rotateX(clamp(F.lon*0.006,-0.035,0.02));
-    F.fov+=(72+16*vr*vr-F.fov)*ease(0.25);ob.cam.fov=F.fov;
-  }else if(cam==='tcam'||cam==='wing'||cam==='rear'){ // cameras bolted to the car
-    const W=(f,u,sd)=>[p.x+p.dx*f-p.dz*sd,hAt(fi+f/DS)+u,p.z+p.dz*f+p.dx*sd],n1=Math.sin(t*71)*shake*0.6;
-    const [pf,pu,ps,lf,lu,fv]=cam==='tcam'?[-0.35,1.32,0,16,-0.35,60]:cam==='wing'?[2.9,0.44,0.2,30,0.35,76]:[0.0,1.2,0,-24,0.55,64];
-    const a=W(pf,pu,ps),b=W(lf,lu,cam==='wing'?0.2:0);ob.cam.position.set(a[0],a[1]+n1,a[2]);ob.cam.lookAt(b[0],b[1]+n1,b[2]);ob.cam.rotateZ(clamp((cam==='rear'?-1:1)*F.lat*0.004,-0.03,0.03));
-    F.fov+=(fv+8*vr*vr-F.fov)*ease(0.25);ob.cam.fov=F.fov;
+  if((cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear')&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
+    const T=THREE,ch=car.userData.ch;car.updateMatrixWorld(true);
+    const [pos,tgt,fv,fw]={cockpit:[[0,1.0,-0.12],[0,0.86,-30],70,15],tcam:[[0,1.32,0.35],[0,0.95,-16],58,6],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
+    let px=pos[0],pz=pos[2],tx=tgt[0],tz=tgt[2];
+    if(cam==='cockpit'){ // the driver's head: turns towards the apex, is pushed outwards by cornering g and forwards under braking
+      const q=ch.worldToLocal(new T.Vector3(ah.x,hAt(fi+(14+v*0.45)/DS),ah.z));const want=clamp(Math.atan2(-q.x,-q.z)*0.55,-0.35,0.35);F.hy=(F.hy||0)+(want-(F.hy||0))*ease(0.18);
+      px+=clamp(F.lat*0.007,-0.045,0.045);pz+=clamp(-F.lon*0.004,-0.01,0.025);tx=px-30*Math.sin(F.hy);tz=pz-30*Math.cos(F.hy)}
+    const P=ch.localToWorld(new T.Vector3(px,pos[1],pz)),Q=ch.localToWorld(new T.Vector3(tx,tgt[1],tz)),wq=new T.Quaternion();ch.getWorldQuaternion(wq);
+    ob.cam.up.set(0,1,0).applyQuaternion(wq);ob.cam.position.copy(P);ob.cam.lookAt(Q);
+    // vibration: fine buzz that grows with speed, bigger hits over kerbs; the nose camera gets it worst
+    const amp=(0.0011+0.0042*vr*vr+(kerb?0.014:0))*(run?1:0)*(cam==='wing'?1.7:cam==='cockpit'?1:0.8);
+    const n1=Math.sin(t*83.1)*0.5+Math.sin(t*127.3)*0.3+Math.sin(t*41.7)*0.2,n2=Math.sin(t*97.9)*0.5+Math.sin(t*151.1)*0.3+Math.sin(t*33.3)*0.2;
+    ob.cam.rotateX(n1*amp);ob.cam.rotateZ(n2*amp*0.7);ob.cam.translateY(n2*amp*0.4);
+    F.fov+=(fv+fw*vr*vr-F.fov)*ease(0.25);ob.cam.fov=F.fov;
   }else if(cam==='tv')tvCam(r,p,fi,v,dt);
   else{
     const tx=p.x-p.dx*8.5,tz=p.z-p.dz*8.5;F.cx+=(tx-F.cx)*ease(0.22);F.cz+=(tz-F.cz)*ease(0.22);
@@ -1577,6 +1596,10 @@ function obFrame(ts){
     const cy=hAt(fi-8.5/DS);F.cy=F.cy==null?cy:F.cy+(cy-F.cy)*ease(0.15);ob.cam.position.set(F.cx,F.cy+2.9+shake*8*Math.sin(t*47),F.cz);ob.cam.lookAt(p.x+F.lx*6,hAt(fi+6/DS)+0.9,p.z+F.lz*6);ob.cam.rotateZ(clamp(F.lat*0.006,-0.04,0.04));
     F.fov+=(60+10*vr*vr-F.fov)*ease(0.25);ob.cam.fov=F.fov;
   }
+  if(ob.sun){const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;ob.sun.target.position.set(sx,p.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
+  if(ob.sky)ob.sky.position.copy(ob.cam.position);
+  if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
+  if(ob.perf&&!ob.perf.done&&ob.sun&&ob.sun.castShadow){const P=ob.perf;P.n++;P.t+=dt;if(P.t>3.5){P.done=true;if(P.n/P.t<28){ob.sun.castShadow=false;ob.ren.setPixelRatio(Math.min(devicePixelRatio,1.25));obSize();obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
   ob.cam.updateProjectionMatrix();ob.ren.render(ob.scene,ob.cam);
   // gearbox, revs, sound
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*0.985)gr++;while(gr>1&&kv<TOPS[gr-1]*0.915&&(gr>2||kv<62))gr--;if(gr!==F.gear&&run&&!ob.mute&&kv>20&&ob.speed<=2)sndShift(gr>F.gear);F.gear=gr;

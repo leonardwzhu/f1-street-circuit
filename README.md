@@ -54,6 +54,8 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - The car follows the racing line, and you can see it as a darker rubbered strip on the road. Brake boards stand before the heavy stops.
 - The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
+- Afternoon sunlight with real-time shadows from cars, walls, fences, buildings and trees, a sky with haze around the sun, and glossy car paint that reflects the sky. If a device can't keep up, shadows switch off automatically.
+- The cockpit, T-cam, front-wing and rear-facing cameras are fixed to the car's body, so they dive, roll and vibrate with it like real onboard footage. In the cockpit view the driver's head also turns towards the apex and is pushed around by g-forces.
 - Six cameras: cockpit, T-cam above the airbox, front-wing cam, rear-facing cam, chase cam, and a TV broadcast mode. The broadcast cuts between trackside cameras that pan and zoom with the car and a helicopter shot.
 - The cars move on their suspension: the nose dives under braking, the body squats under power, rolls in corners, sinks with downforce at speed, and jolts over kerbs. The front wheels steer through the real angle for the corner and the car's 3.6 m wheelbase.
 - Each car is built in code with its team's livery and race number. It has a sculpted nose, a multi-element front wing, sidepods with undercut, a shark fin, a floor and a rear wing. It also has a halo, steering front wheels that spin, sidewalls in the colour of the tyre compound it is on, and a DRS flap that opens in DRS zones.
