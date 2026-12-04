@@ -42,12 +42,16 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - A 3D scene built with three.js and dressed like an F1 street circuit:
   - textured asphalt and run-off, with painted run-off on the outside of corners
   - raised red and white kerbs where the racing line uses them, with the car's wheels riding over them
-  - concrete barriers covered in advertising, a debris fence with posts, and TecPro barriers at the slow corners
+  - concrete barriers covered in advertising, a lower, see-through debris fence with posts, and TecPro barriers at the slow corners
   - grandstands, a pit lane with team garages, banner gantries over the straights
-  - the grid, the start lights, turn markers and brake boards
+  - the grid, the start lights, turn boards showing the turn number and the real street it is on, and brake boards
 - The real city around the track, from OpenStreetMap:
-  - buildings up to 200 m away, using their mapped footprints, heights, floors and colours, with windows and shopfronts
-  - the side streets, with pavements and centre lines, opening up behind the fences
+  - aerial photos of the real streets laid on the ground around the track (Esri World Imagery): crossings, squares, medians and rooftops sit where they really are
+  - buildings up to 200 m away, using their mapped footprints, heights, floors, colours and materials, with windows and shopfronts
+  - landmarks in their mapped shape: building parts (arches, towers, spires, domes) and roof shapes such as domes, spires and the pitched roofs of houses. Churches, monuments and other landmarks have plain stone walls and a name floating above them. Attractions and churches up to 500 m away load in the background, so they're on the skyline.
+  - the real shops, cafés, restaurants, bars, banks and pharmacies along the track, with their names on signs above their own shopfronts
+  - a street-name plate on a post at every junction with a named side street, in the local style (blue and green in France, green in North America, white in the UK)
+  - the side streets, with pavements and centre lines, opening up behind the fences (the aerial photo replaces them once it has loaded)
   - mapped street trees, tree rows, parks, grass, woods and rivers
   - street lamps along the track
 - Real elevation: the road, walls, cars, side streets, buildings and trees sit on the real terrain, so hills and drops show up. The car pitches with the gradient, and the HUD shows height above sea level and the current gradient.
@@ -68,7 +72,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Watch highlights: a reel of the start, the best overtakes, crashes, safety cars and the finish, played back to back with captions. Next moment skips ahead.
 - The race HUD shows your position, the lap, the gap to the cars ahead and behind, and the tyre compound and its age. A banner shows the safety car, VSC and pit lane.
 - The engine cracks on upshifts and pops on downshifts. Tyres squeal at the grip limit, and the crowd gets louder past the grandstands.
-- A HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time and distance to the next turn, plus a mini-map.
+- A HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time, the street you're on and the distance to the next turn, plus a mini-map.
 - Keys: Space plays or pauses, C cycles cameras (Shift+C goes back), M turns sound on or off, Esc closes.
 
 ### Track match
@@ -79,7 +83,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - three.js loads from cdnjs only when you open the onboard view.
 - Place search uses OpenStreetMap's Nominatim, with Photon (komoot) as a fallback.
 - Elevation comes from the AWS Terrain Tiles open dataset (Mapzen terrarium tiles), about 30 m resolution in most places. It's smoothed along the track, so very short ramps and bridges don't show.
-- Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
+- Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri. Aerial imagery in the onboard view © Esri, Maxar, Earthstar Geographics. It's about 0.5 m per pixel close to the track, so it's soft up close and sharp from a little way off.
 - 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
 - Lap times, widths and race outcomes come from a simplified model. They're a fun estimate, not an FIA homologation.
