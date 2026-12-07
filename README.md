@@ -21,7 +21,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - Grade 1 rules: lap length 3.5–7 km, longest straight under 2 km, width at least 12 m (15 m on the start straight)
   - design guidelines: the grid fits and there's at least 250 m to Turn 1
 - Draws kerbs, sectors, DRS zones, a pit lane, the start line and numbered turns.
-- Works out a minimum-curvature racing line: wide on entry, clipping the apex, wide on exit, within the usable road width. A 2026-spec car model then drives it for the speed trace, pole lap time and corner speeds:
+- Works out a minimum-curvature racing line: wide on entry, the inside kerb at the apex, wide on exit, using the whole of the real road. The line is solved around a smoothed reference path and measured against the actual road edges, so at a square junction it cuts across the inside corner as a driver would. Hairpins tighter than an F1 car can steer (about 9 m radius) are widened, as organisers do, and layouts with near-reversals at street forks are avoided. A 2026-spec car model then drives it for the speed trace, pole lap time and corner speeds:
   - 800 kg, 700 kW at the wheels;
   - downforce and drag that grow with speed;
   - tyres that lose some grip as the load on them rises;
@@ -43,7 +43,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - A 3D scene built with three.js and dressed like an F1 street circuit:
   - the real road: its true corners (only lightly rounded, so a 90° junction stays a junction) and its real width, narrowing and widening with the street
   - worn city asphalt with repair patches, sealed cracks and manhole covers, and the street's own markings: centre line (double yellow in North America), lane lines from the mapped lane count, and zebra crossings at junctions
-  - no pavements on the track: flush asphalt run-off out to the barriers with white track-limit lines; the pavements stay on the side streets, behind the walls
+  - no pavements on the track: flush asphalt run-off with white track-limit lines, and concrete walls 1 m off the road edge, so the car brushes them on the way out of a corner; the pavement runs behind the walls
   - red and white kerbs laid along the road edge where the racing line uses them, with the car's wheels riding over them
   - concrete barriers covered in advertising, a lower, see-through debris fence with posts, and TecPro barriers at the slow corners
   - roofed, stepped grandstands with seated crowds; a two-storey pit building with open garages under team headers, a glass upper floor, painted pit boxes and pit-wall stands; banner gantries over the straights

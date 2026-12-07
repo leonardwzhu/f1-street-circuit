@@ -478,7 +478,7 @@ const drag=(v,d)=>0.5*RHO*(d?CDA_DRS:CDA)*v*v+CRR*fz(v,d);       // drag + rolli
 const vCorner=(r,d)=>{if(r>4000)return 120;let lo=3,hi=120;if(hi*hi/r<=ayMax(hi,d))return hi;for(let k=0;k<40;k++){const m=(lo+hi)/2;if(m*m/r>ayMax(m,d))hi=m;else lo=m}return lo};
 const ell=(ay,v,d)=>{const A=ayMax(v,d),q=Math.abs(ay)/A;return q>=1?0:Math.sqrt(1-q*q)}; // share of grip left for braking/driving
 const acc=(v,ay=0,d=0)=>{const grip=0.62*ayMax(v,d)*ell(ay,v,d),pw=PWHEEL/Math.max(v,1);return Math.max(0,Math.min(grip,pw/MASS)-drag(v,d)/MASS)}; // rear wheels carry ~62% under power
-const dec=(v,ay=0,d=0)=>0.88*ayMax(v,d)*ell(ay,v,d)+drag(v,d)/MASS; // brakes: a little less than peak lateral grip, plus drag
+const dec=(v,ay=0,d=0)=>0.95*ayMax(v,d)*ell(ay,v,d)+drag(v,d)/MASS; // brakes: a little less than peak lateral grip, plus drag
 function findCorners(K,R){
   const N=K.length;let o=0,best=-1;for(let i=0;i<N;i++)if(R[i]>best){best=R[i];o=i}
   const raw=[];let i=0;
@@ -520,31 +520,57 @@ function analyze(G,raw,eid,full){
   sc+=(Math.min(wavg,14)-8)*3+wide*10;
   if(iso<0.1)sc-=(0.1-iso)*350;
   sc-=cross*25+near/M*120;
+  // a near-reversal in a few metres (a fork in the streets, a U-turn round a traffic island) is no corner an F1 car can take
+  {let rev=0,last=-99;for(let i=0;i<N;i++){const a=S[(i-4+N)%N],b=S[(i-3+N)%N],c=S[(i+3)%N],d=S[(i+4)%N],h1=Math.atan2(b[1]-a[1],b[0]-a[0]),h2=Math.atan2(d[1]-c[1],d[0]-c[0]);let dh=Math.abs(h2-h1);if(dh>Math.PI)dh=2*Math.PI-dh;
+    if(dh>125*Math.PI/180){if(i-last>8)rev++;last=i}}sc-=rev*45}
   const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,score:sc};
   if(full)finish(G,r);
   return r;
 }
-function racingLine(S,W){ // minimum-curvature line inside the usable width: wide entry, apex, wide exit, wheels on the kerbs
+function racingLine(S,W){ // minimum-curvature line inside the real road: wide entry, apex on the inside kerb, wide exit
+  // The line is solved around a smoothed reference path, not the street's centreline: at a sharp junction the centreline's
+  // normals cross on the inside of the corner, so a line drawn along them can't cut the corner. The room either side of
+  // the reference is measured against the real road (centreline and width), less half a car.
   const n=S.length,F=()=>new Float64Array(n),nx=F(),ny=F(),off=F(),hi=F(),lo=F(),X=F(),Y=F(),ds=F(),tx=F(),ty=F(),kr=F(),H=F(),kb=new Uint8Array(n);
-  for(let i=0;i<n;i++){const a=S[(i-2+n)%n],b=S[(i+2)%n],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;nx[i]=-dy/l;ny[i]=dx/l;hi[i]=lo[i]=Math.max(0,W[i]/2-1.05);X[i]=S[i][0];Y[i]=S[i][1]}
-  const put=(i,o)=>{o=o>hi[i]?hi[i]:o<-lo[i]?-lo[i]:o;off[i]=o;X[i]=S[i][0]+nx[i]*o;Y[i]=S[i][1]+ny[i]*o};
+  const qx=F(),qy=F(),qnx=F(),qny=F(),qo=F(),mn=F(),mx=F(),HC=1.05;
+  for(let i=0;i<n;i++){const a=S[(i-2+n)%n],b=S[(i+2)%n],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;nx[i]=-dy/l;ny[i]=dx/l;hi[i]=lo[i]=Math.max(0,W[i]/2-HC);qx[i]=S[i][0];qy[i]=S[i][1]}
+  for(let it=0;it<36;it++){const ax=Float64Array.from(qx),ay=Float64Array.from(qy);for(let i=0;i<n;i++){const p=(i-1+n)%n,q=(i+1)%n;qx[i]=(ax[p]+2*ax[i]+ax[q])/4;qy[i]=(ay[p]+2*ay[i]+ay[q])/4}}
+  for(let i=0;i<n;i++){const a=(i-2+n)%n,b=(i+2)%n,dx=qx[b]-qx[a],dy=qy[b]-qy[a],l=Math.hypot(dx,dy)||1;qnx[i]=-dy/l;qny[i]=dx/l}
+  // how far a point is inside the road: the margin to the nearest stretch of street within 150 m along the lap
+  const inside=(i,x,y,hc=HC)=>{let best=-1e9;for(let d=-30;d<30;d++){const j=(i+d+n)%n,k=(j+1)%n,ax=S[j][0],ay=S[j][1],vx=S[k][0]-ax,vy=S[k][1]-ay,L2=vx*vx+vy*vy||1;
+    let t=((x-ax)*vx+(y-ay)*vy)/L2;t=t<0?0:t>1?1:t;const m=(W[j]+(W[k]-W[j])*t)/2-hc-Math.hypot(x-ax-vx*t,y-ay-vy*t);if(m>best)best=m}return best};
+  const bounds=(i,hc,t0)=>{const ok=t=>inside(i,qx[i]+qnx[i]*t,qy[i]+qny[i]*t,hc)>=0;
+    if(t0==null){for(let s=0;s<=60&&t0==null;s++)for(const t of s?[s*0.5,-s*0.5]:[0])if(ok(t)){t0=t;break}}
+    if(t0==null||!ok(t0))return null;
+    const edgeAt=(dir)=>{let a=t0,b=t0;while(Math.abs(b-t0)<40&&ok(b+dir*0.5))b+=dir*0.5;a=b;b=b+dir*0.5;for(let k=0;k<6;k++){const m=(a+b)/2;if(ok(m))a=m;else b=m}return a};
+    return[edgeAt(-1),edgeAt(1)]};
+  for(let i=0;i<n;i++){const b=bounds(i,HC);if(b){mn[i]=b[0];mx[i]=b[1]}else mn[i]=mx[i]=0}
+  const put=(i,o)=>{o=o>mx[i]?mx[i]:o<mn[i]?mn[i]:o;qo[i]=o;X[i]=qx[i]+qnx[i]*o;Y[i]=qy[i]+qny[i]*o};
+  for(let i=0;i<n;i++)put(i,0);
   const solve=sch=>{for(const[k,it]of sch)for(let t=0;t<it;t++)for(let i=0;i<n;i++){ // projected Gauss-Seidel on sum |X[i-k]-2X[i]+X[i+k]|^2
     const a=(i-k+n)%n,b=(i+k)%n,a2=(i-2*k+2*n)%n,b2=(i+2*k)%n;
-    const qx=(4*(X[a]+X[b])-X[a2]-X[b2])/6,qy=(4*(Y[a]+Y[b])-Y[a2]-Y[b2])/6;
-    put(i,off[i]+1.3*((qx-S[i][0])*nx[i]+(qy-S[i][1])*ny[i]-off[i]))}};
+    const px=(4*(X[a]+X[b])-X[a2]-X[b2])/6,py=(4*(Y[a]+Y[b])-Y[a2]-Y[b2])/6;
+    put(i,qo[i]+1.3*((px-qx[i])*qnx[i]+(py-qy[i])*qny[i]-qo[i]))}};
   solve([[16,60],[8,80],[4,100],[2,120],[1,160]]);
+  const toS=()=>{for(let i=0;i<n;i++)off[i]=(X[i]-S[i][0])*nx[i]+(Y[i]-S[i][1])*ny[i]};toS();
   // kerbs go where the line reaches the edge in a corner (apex on the inside, turn-in and exit on the outside)
   const turn=i=>{const a=S[(i-6+n)%n],b=S[i],c=S[(i+6)%n];let d=Math.atan2(c[1]-b[1],c[0]-b[0])-Math.atan2(b[1]-a[1],b[0]-a[0]);while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return Math.abs(d)};
-  const raw=new Uint8Array(n);for(let i=0;i<n;i++){if(turn(i)<0.1)continue;if(off[i]>=hi[i]-0.2)raw[i]|=1;if(off[i]<=-lo[i]+0.2)raw[i]|=2}
+  const raw=new Uint8Array(n);for(let i=0;i<n;i++){if(turn(i)<0.1)continue;if(qo[i]>=mx[i]-0.2)raw[i]|=1;if(qo[i]<=mn[i]+0.2)raw[i]|=2}
   for(const bit of[1,2]){for(let i=0;i<n;i++)if(raw[i]&bit)for(let d=-5;d<=5;d++)kb[(i+d+n)%n]|=bit;
     for(let i=0;i<n;i++){if(!(kb[i]&bit)||kb[(i-1+n)%n]&bit)continue;let j=i,len=0;while(kb[j]&bit&&len<n){j=(j+1)%n;len++}if(len<6)for(let q=0;q<len;q++)kb[(i+q)%n]&=~bit}}
-  for(let i=0;i<n;i++){if(kb[i]&1)hi[i]=Math.max(0,W[i]/2-0.4);if(kb[i]&2)lo[i]=Math.max(0,W[i]/2-0.4)}
+  // and the wheels ride up on them: a little more room there
+  for(let i=0;i<n;i++){if(!kb[i])continue;const b=bounds(i,0.45,qo[i]);if(!b)continue;if(kb[i]&1){mx[i]=Math.max(mx[i],b[1]);hi[i]=Math.max(0,W[i]/2-0.45)}if(kb[i]&2){mn[i]=Math.min(mn[i],b[0]);lo[i]=Math.max(0,W[i]/2-0.45)}}
   solve([[4,40],[2,60],[1,100]]);
+  // the line between two points must not cut across the inside corner of a junction: where a midpoint would, pull the bound in and solve again
+  for(let pass=0;pass<4;pass++){let any=false;for(let i=0;i<n;i++){const j=(i+1)%n,m=inside(i,(X[i]+X[j])/2,(Y[i]+Y[j])/2,0.4);if(m>=0)continue;any=true;
+      for(const k of[i,j]){if(qo[k]>(mn[k]+mx[k])/2)mx[k]=Math.max(mn[k],mx[k]+m-0.1);else mn[k]=Math.min(mx[k],mn[k]-m+0.1)}}
+    if(!any)break;solve([[2,40],[1,80]])}
+  toS();
   for(let i=0;i<n;i++){const j=(i+1)%n;ds[i]=Math.hypot(X[j]-X[i],Y[j]-Y[i])||0.01;H[i]=Math.atan2(Y[j]-Y[i],X[j]-X[i]);
     const a=(i-2+n)%n,b=(i+2)%n,dx=X[b]-X[a],dy=Y[b]-Y[a],l=Math.hypot(dx,dy)||1;tx[i]=dx/l;ty[i]=dy/l}
   const K=F();for(let i=0;i<n;i++){const h=(i-1+n)%n;let d=H[i]-H[h];while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;K[i]=d/((ds[i]+ds[h])/2)}
   for(let i=0;i<n;i++){let s=0;for(let j=-2;j<=2;j++)s+=K[(i+j+n)%n];kr[i]=s/5}
-  return{X,Y,off,nx,ny,hi,lo,kb,ds,tx,ty,kr};
+  return{X,Y,off,nx,ny,hi,lo,kb,ds,tx,ty,kr,qx,qy,qnx,qny,qo,mn,mx};
 }
 function finish(G,r){
   let{P,E,S,R,C,N}=r;
@@ -558,7 +584,11 @@ function finish(G,r){
   C.forEach((c,k)=>{const nx=C[(k+1)%C.length];c.after=((nx.i0-c.i1+N)%N)*DS});
   // lap simulation on the racing line (outside-inside-outside within the usable road width)
   const Wd=new Float64Array(N);{const raw=rot(r.W).map(w=>clamp(w,7,22));for(let i=0;i<N;i++){let s=0;for(let j=-3;j<=3;j++)s+=raw[(i+j+N)%N];Wd[i]=s/7}}
-  const rl=racingLine(S,Wd),ds=rl.ds;
+  // an F1 car can't turn tighter than about 9 m: where the street would make it, widen the road there, as organisers do at hairpins
+  let rl;for(let pass=0;pass<5;pass++){rl=racingLine(S,Wd);const add=new Float64Array(N);let any=false;
+    for(let i=0;i<N;i++)if(Math.abs(rl.kr[i])>1/9){any=true;for(let d=-7;d<=7;d++){const q=(i+d+N)%N;add[q]=Math.max(add[q],2.5*(1-Math.abs(d)/8))}}
+    if(!any)break;for(let i=0;i<N;i++)Wd[i]=Math.min(28,Wd[i]+add[i])}
+  const ds=rl.ds;
   // DRS zones (chosen from the layout alone): up to 2 (3 on long laps) straights over 450 m
   const nd=r.L>5500?3:2;
   const drs=C.map((c,k)=>({k,len:c.after})).filter(x=>x.len>=450).sort((x,y)=>y.len-x.len).slice(0,nd).map(x=>{const c=C[x.k],nx=C[(x.k+1)%C.length];return[(c.i1+16)%N,(nx.i0-Math.round(110/DS)+N)%N]});
@@ -1046,7 +1076,7 @@ const ob={open:false,ready:false,builtFor:null,mode:'hot',follow:-1,t:0,play:tru
 const TOPS=[0,88,125,160,200,238,272,305,345]; // speed at the 12,000 rpm limit in each gear, km/h (1st is for hairpins only)
 function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the left of it), heading and curvature; a smooth curve through the line's points
   const L=r.rl,N=r.N,fl=Math.floor(fi),i=((fl%N)+N)%N,f=fi-fl;
-  const P=k=>{k=((k%N)+N)%N;const o=clamp(L.off[k]+lat,-L.lo[k]-0.3,L.hi[k]+0.3);return[r.S[k][0]+L.nx[k]*o,r.S[k][1]+L.ny[k]*o,o]};
+  const P=k=>{k=((k%N)+N)%N;const o=clamp(L.qo[k]+lat,L.mn[k]-0.3,L.mx[k]+0.3);return[L.qx[k]+L.qnx[k]*o,L.qy[k]+L.qny[k]*o,L.off[k]+(o-L.qo[k])]};
   const a=P(i-1),b=P(i),c=P(i+1),d=P(i+2),f2=f*f,f3=f2*f,cr=q=>0.5*(2*b[q]+(-a[q]+c[q])*f+(2*a[q]-5*b[q]+4*c[q]-d[q])*f2+(-a[q]+3*b[q]-3*c[q]+d[q])*f3),
     dr=q=>0.5*((-a[q]+c[q])+2*(2*a[q]-5*b[q]+4*c[q]-d[q])*f+3*(-a[q]+3*b[q]-3*c[q]+d[q])*f2);
   let tx=dr(0),ty=dr(1);const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;const j=(i+1)%N;
@@ -1324,7 +1354,7 @@ function buildScene(r){
       junc.push({i:bi,side,hw});const m=Math.round((hw+1.5)/DS);for(let d=-m;d<=m;d++)mouth[wrap(bi+d)]|=side>0?1:2}});
   ob.junc=junc;
   // the road itself, and flush asphalt run-off out to the barriers: on a circuit the pavements are behind the walls, not on the track
-  band(edge(1,2.2),edge(-1,2.2),0.03,0.03,lam({map:tRoad}),{uv:(k,o)=>[o/16,k*DS/16]});
+  band(edge(1,1.0),edge(-1,1.0),0.03,0.03,lam({map:tRoad}),{uv:(k,o)=>[o/16,k*DS/16]});
   // white track-limit lines along the edge of the road
   for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:night?0x9a9a9a:0xf0f0f0,...po(-3)}),{uv:()=>[0,0]});
   band(i=>L.off[i]+0.9,i=>L.off[i]-0.9,0.04,0.04,new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.14,depthWrite:false,side:T.DoubleSide,...po(-2)}),{uv:()=>[0,0]});
@@ -1349,13 +1379,15 @@ function buildScene(r){
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();sc.add(new T.Mesh(g,kerbM))}
   // concrete barriers with advertising, debris fence with posts
   const wallM=[lam({map:tWall}),lam({map:tWall})],fenceM=lam({map:tFence,alphaTest:0.35});
-  for(const s of[1,-1]){band(edge(s,2.2),edge(s,2.2),-0.3,1.1,wallM[s>0?0:1],{uv:(k,o,sd)=>[(s>0?1:-1)*k*DS/48,sd]});
-    band(edge(s,2.45),edge(s,2.45),-0.3,1.1,wallM[s>0?0:1],{uv:(k,o,sd)=>[(s>0?-1:1)*k*DS/48,sd]}); // the back, reading the right way from across a hairpin
-    band(edge(s,2.2),edge(s,2.45),1.1,1.1,lam({color:0xb8b8b4}),{uv:()=>[0,0]});
-    band(edge(s,2.45),edge(s,2.45),-6,-0.3,lam({color:night?0x4a4945:0x9a968e}),{uv:()=>[0,0]}); // retaining wall: wherever the land falls away, the road stands on concrete, not on air
-    band(edge(s,2.25),edge(s,2.25),1.1,3.4,fenceM,{uv:(k,o,sd)=>[k*DS/3,sd]})}
+  // concrete walls 1 m off the road edge, as on a real street circuit: the car brushes them on the way out of a corner
+  const BW=ob.BW=1.0;
+  for(const s of[1,-1]){band(edge(s,BW),edge(s,BW),-0.3,1.1,wallM[s>0?0:1],{uv:(k,o,sd)=>[(s>0?1:-1)*k*DS/48,sd]});
+    band(edge(s,BW+0.25),edge(s,BW+0.25),-0.3,1.1,wallM[s>0?0:1],{uv:(k,o,sd)=>[(s>0?-1:1)*k*DS/48,sd]}); // the back, reading the right way from across a hairpin
+    band(edge(s,BW),edge(s,BW+0.25),1.1,1.1,lam({color:0xb8b8b4}),{uv:()=>[0,0]});
+    band(edge(s,BW+0.25),edge(s,BW+0.25),-6,-0.3,lam({color:night?0x4a4945:0x9a968e}),{uv:()=>[0,0]}); // retaining wall: wherever the land falls away, the road stands on concrete, not on air
+    band(edge(s,BW+0.05),edge(s,BW+0.05),1.1,3.4,fenceM,{uv:(k,o,sd)=>[k*DS/3,sd]})}
   // TecPro barriers in front of the wall on the outside of the slow corners
-  const tecM=lam({map:tTec});r.C.forEach(c=>{if(r.v[c.ap]>150/3.6)return;const s=c.ang>0?-1:1;band(edge(s,1.55),edge(s,1.55),0,1.2,tecM,{i0:c.ap-10,i1:c.ap+16,uv:vuv(6,1)});band(edge(s,1.55),edge(s,2.2),1.2,1.2,lam({color:0x3a3c42}),{i0:c.ap-10,i1:c.ap+16,uv:()=>[0,0]})});
+  const tecM=lam({map:tTec});r.C.forEach(c=>{if(r.v[c.ap]>150/3.6)return;const s=c.ang>0?-1:1;band(edge(s,BW-0.25),edge(s,BW-0.25),0,1.2,tecM,{i0:c.ap-10,i1:c.ap+16,uv:vuv(6,1)});band(edge(s,BW-0.25),edge(s,BW),1.2,1.2,lam({color:0x3a3c42}),{i0:c.ap-10,i1:c.ap+16,uv:()=>[0,0]})});
   // spaces next to the track that are clear of other parts of the lap
   const cell=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=cell.get(k);if(!a)cell.set(k,a=[]);a.push(i)});
   const clearOf=(x,y,k0)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of cell.get((cx+dx)*100003+cy+dy)||[]){const di=Math.abs(j-k0),dd=Math.min(di,N-di);if(dd>25&&Math.hypot(r.S[j][0]-x,r.S[j][1]-y)<W[j]/2+6)return false}return true};
@@ -1363,8 +1395,8 @@ function buildScene(r){
   const claim=(i0,i1,s,a,b)=>{for(let k=i0;k<=i1;k+=2){const q=obPos(r,wrap(k),s*(W[wrap(k)]/2+(a+b)/2));ob.zones.push([q.x,-q.z,(b-a)/2+8])}};
   // pit lane and garages along the start straight
   const sd=signedArea(r.P)>0?1:-1,pi0=-Math.min(36,Math.round(r.run/DS)),pi1=Math.min(44,Math.round((r.longest-r.run)/DS));
-  if(free(pi0,pi1,sd,2.5,32)){
-    band(edge(sd,2.25),edge(sd,14),0.03,0.03,lam({map:tRoad}),{i0:pi0,i1:pi1});
+  ob.pitOn=false;if(free(pi0,pi1,sd,2.5,32)){ob.pitOn=true;
+    band(edge(sd,BW+0.25),edge(sd,14),0.03,0.03,lam({map:tRoad}),{i0:pi0,i1:pi1});
     band(edge(sd,8),edge(sd,8.2),0.05,0.05,lam({color:0xf2f2f2,...po(-4)}),{i0:pi0,i1:pi1,uv:()=>[0,0]});
     // the pit building, 12 m of frontage a team: two open garage bays under a team header, a glass hospitality floor above,
     // a canopy over the working lane, and each team's box painted on the lane in front of its garage
@@ -1394,7 +1426,7 @@ function buildScene(r){
       const quad=(o0,o1,y0,y1)=>pos.push(...P(o0,y0),...P(o1,y0),...P(o1,y1),...P(o0,y0),...P(o1,y1),...P(o0,y1));quad(14.5,32,-0.3,9.1);
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();sc.add(new THREE.Mesh(g,grey))}
     // pit wall: a low roofed stand for each team's engineers on the strip between the track and the pit lane
-    for(let k=0;k<NTm;k++){const fi=pi0+(k+0.5)*12/DS;if(fi>pi1-1)break;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+2.4)),ang=Math.atan2(-q.dz,q.dx);
+    for(let k=0;k<NTm;k++){const fi=pi0+(k+0.5)*12/DS;if(fi>pi1-1)break;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+BW+0.12)),ang=Math.atan2(-q.dz,q.dx);
       const m=new THREE.Mesh(new THREE.BoxGeometry(5,0.12,1.3),dark);m.position.set(q.x,q.y+2.6,q.z);m.rotation.y=ang;sc.add(m);
       const sc2=new THREE.Mesh(new THREE.BoxGeometry(4.6,0.5,0.06),lam({color:new THREE.Color(TEAMS[k].col)}));sc2.position.set(q.x,q.y+2.25,q.z);sc2.rotation.y=ang;sc.add(sc2)}
     claim(pi0,pi1,sd,2.5,32)}
@@ -1421,6 +1453,14 @@ function buildScene(r){
   const straightish=(i0,i1)=>{for(let i=i0;i<=i1;i++)if(r.R[wrap(i)]<45)return false;return true};
   stand(-Math.min(30,Math.round(r.run/DS)),Math.min(24,Math.round((r.longest-r.run)/DS)),-sd);
   let ns=0;r.C.map(c=>c).sort((x,y)=>r.v[x.ap]-r.v[y.ap]).forEach(c=>{if(ns>=2)return;for(let sh=0;sh<=12;sh+=3){const i0=c.i1+sh,i1=i0+14;if(straightish(i0,i1)&&stand(i0,i1,c.ang>0?-1:1)){ns++;break}}});
+  // the pavement, behind the walls: paving slabs out to a kerb, on concrete where the land falls away; not across side streets, the pit lane or the stands
+  {const tPave=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#55534f':'#b4b0a8';x.fillRect(0,0,w,h);for(let k=0;k<4000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.08)':'rgba(255,255,255,.1)';x.fillRect(Math.random()*w,Math.random()*h,2,2)}
+      x.strokeStyle='rgba(60,58,54,.35)';x.lineWidth=2;for(let q=0;q<=4;q++){x.beginPath();x.moveTo(q*w/4,0);x.lineTo(q*w/4,h);x.stroke();x.beginPath();x.moveTo(0,q*h/4);x.lineTo(w,q*h/4);x.stroke()}}),
+    pM=lam({map:tPave}),kM=lam({color:night?0x5d5c58:0xb3b0a8}),PO=3.8,
+    block=s2=>{const b=new Uint8Array(N);const mark=(i0,i1)=>{for(let i=i0-1;i<=i1+1;i++)b[wrap(i)]=1};if(s2===sd&&ob.pitOn)mark(pi0,pi1);ob.stands.forEach(([i0,i1,ss])=>{if(ss===s2)mark(i0,i1)});for(let i=0;i<N;i++)if(mouth[i]&(s2>0?1:2))b[i]=1;return b};
+    for(const s of[1,-1]){const b=block(s),keep=i=>!b[i]&&!b[wrap(i+1)];
+      band(edge(s,BW+0.25),edge(s,PO),0.14,0.14,pM,{keep,uv:(k,o)=>[o/4,k*DS/4]});
+      band(edge(s,PO),edge(s,PO),-6,0.14,kM,{keep,uv:()=>[0,0]})}}
   // banner gantries across the longer straights
   const tBan=canvasTex(1024,128,(x,w,h)=>{x.fillStyle='#15151e';x.fillRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,h-14,w,14);x.fillStyle='#fff';x.font='900 72px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(city+' GRAND PRIX',w/2,h/2-6,w-40)});
   let nb=0;r.C.forEach(c=>{if(nb>=3||c.after<380)return;const m=wrap(c.i1+Math.round(c.after/2/DS));if(m<70||m>N-50)return;
