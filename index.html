@@ -1619,6 +1619,97 @@ function cityRetry(r){ // the city servers were busy: count down and try again, 
     $('#obmsg .obretry').onclick=()=>{clearTimeout(ob.cityTimer);loadBuildings(r)};n--;ob.cityTimer=setTimeout(tick,1000)};
   tick();
 }
+let quietN=0,loudSay=null;
+async function quiet(q){ // a background download that leaves the status line alone
+  if(!quietN++){loudSay=netSay;netSay=()=>{}}
+  try{return await hedged(q,[])}finally{if(!--quietN)netSay=loudSay}}
+function driveLeft(){const G=st.G,la=G.lat0,lo=G.lon0,in_=(a,b,c,d)=>la>a&&la<b&&lo>c&&lo<d;
+  return in_(49.8,61,-11,1.8)||in_(24,46,122,146)||in_(-44,-10,112,154)||in_(-48,-34,166,179)||in_(6,36,68,90)||in_(-1.5,7.5,99,120)||in_(22.1,22.6,113.8,114.5)||in_(-35,-22,16,33)||in_(5.5,20.5,97.3,105.7)}
+function cityPalette(){ // facade colours that fit the region, for buildings the map gives no colour
+  const G=st.G,la=G.lat0,lo=G.lon0,in_=(a,b,c,d)=>la>a&&la<b&&lo>c&&lo<d;
+  if(in_(15,72,-170,-50))return{roof:0x7d828a,c:[0x9b5442,0x8a4a3a,0xb06a52,0x7d5a48,0xd9cfb9,0xc9c3b4,0xb9bab6,0xe6e0d2,0xa8957c]};
+  if(in_(49.8,61,-11,1.8))return{roof:0x5d636c,c:[0xa45a45,0x8e4e3c,0xb7826a,0x9a5f48,0xf0ece2,0xe8e2d4,0xd7c29a,0xc9b48c]};
+  if(in_(42,51.2,-5,8.3))return{roof:0x7c8794,c:[0xe6dcc5,0xddd0b4,0xe9e1cf,0xd8c8a8,0xcfc6b8,0xe2d6bd,0xd4c3a0]};
+  if(in_(35,46,-10,20)||in_(35,42,20,30))return{roof:0xa65a3c,c:[0xd9a75e,0xc77a56,0xe6cf8f,0xe0a487,0xebdcbc,0xd6b07a,0xc99a6e,0xf0e4cc]};
+  if(in_(46,60,5.8,30))return{roof:0x6e5a50,c:[0xe8dcc0,0xd9c7a1,0xc9b8a4,0xcfccc5,0xe9d9a0,0xb9a08c,0xdccfb8,0xc3cbc4]};
+  if(lo>95)return{roof:0x6d7279,c:[0xd8d3c8,0xbfbab0,0xe6e3dc,0x9ea3a8,0xa08a74,0xcfd3d6,0xb3aea4]};
+  return{roof:0x7d828a,c:[0xe3d7bf,0xd2b48c,0xc98d6c,0xe6dcc8,0xb9b5ad,0xd9c79e,0xa9b8c4]}}
+function facade(c,b,h,mc,pal){ // the mapped colour or material if there is one, else a regional colour; towers in glass and concrete
+  if(okCol(b.c)){c.set(b.c);return}if(mc){c.set(mc);return}
+  const k=((b.id*2654435761)>>>0)%997;if(h>45){c.set([0x8ea6bd,0x9fb0bf,0xb8bcc0,0x6f8396,0xc5c8c6][k%5]);return}c.set(pal.c[k%pal.c.length])}
+const winCache={};
+function winTex(night){ // a clean grid of windows, 4 bays by 4 floors per tile; at night some are lit
+  if(winCache[night])return winCache[night];
+  const mk=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t},lit=[];
+  for(let i=0;i<16;i++)lit.push(Math.random()<0.38);
+  const win=(x,lt,mask)=>{for(let i=0;i<16;i++){const cx=(i%4)*128,cy=Math.floor(i/4)*128;
+    if(mask){x.fillStyle=lt[i]?['#ffd58a','#ffe7b8','#f6c27a'][i%3]:'#000';x.fillRect(cx+38,cy+22,52,74);continue}
+    x.fillStyle='rgba(0,0,0,.16)';x.fillRect(cx+34,cy+96,60,6);
+    const g=x.createLinearGradient(0,cy+22,0,cy+96);g.addColorStop(0,'#7f93a6');g.addColorStop(1,'#3e4c5c');x.fillStyle=g;x.fillRect(cx+38,cy+22,52,74);
+    x.fillStyle='rgba(255,255,255,.85)';x.fillRect(cx+62,cy+22,4,74);x.fillRect(cx+38,cy+50,52,3);
+    if(i%5===2){x.fillStyle='#d9d2c4';x.fillRect(cx+38,cy+22,52,30)}}};
+  const day=mk(512,512,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);win(x,lit,false)}),litT=mk(512,512,(x,w,h)=>{x.fillStyle='#000';x.fillRect(0,0,w,h);win(x,lit,true)});
+  day.repeat.set(0.25,0.25);litT.repeat.set(0.25,0.25);
+  const shopD=(x,w,h,mask)=>{x.fillStyle=mask?'#000':'#fff';x.fillRect(0,0,w,h);if(mask){x.fillStyle='#ffdca0';x.fillRect(10,30,108,90);return}
+    x.fillStyle='#2c2f36';x.fillRect(6,18,116,6);const g=x.createLinearGradient(0,30,0,120);g.addColorStop(0,'#6f8396');g.addColorStop(1,'#2d3846');x.fillStyle=g;x.fillRect(10,30,108,90);
+    x.fillStyle='rgba(255,255,255,.8)';x.fillRect(62,30,4,90)};
+  const shop=mk(128,128,(x,w,h)=>shopD(x,w,h,false)),shopLit=mk(128,128,(x,w,h)=>shopD(x,w,h,true));
+  return winCache[night]={day,lit:litT,shop,shopLit}}
+function furnEls(raw){ // traffic lights and the road signs we can draw, from a node download
+  const out=[];for(const e of raw.elements||[]){if(e.type!=='node')continue;const t=e.tags||{},ts=String(t.traffic_sign||''),p=[+e.lat.toFixed(6),+e.lon.toFixed(6)];
+    if(t.highway==='traffic_signals'||t.crossing==='traffic_signals'){out.push({k:'sig',p});continue}
+    let k=t.highway==='stop'||/stop|:206\b|AB4\b|601\.1|R1-1\b/i.test(ts)?'stop':t.highway==='give_way'||/give_way|yield|:205\b|AB3a|602\b|R1-2\b/i.test(ts)?'give':/no_entry|:267\b|B1\b|616\b|R5-1\b/i.test(ts)?'noentry':/maxspeed|:274|B14|670\b|R2-1\b/i.test(ts)?'speed':/:350|C20|544\b|crossing|R1-5/i.test(ts)?'cross':'';
+    if(!k)continue;const o={k,p};if(k==='speed'){const m=(ts.match(/\[(\d+)\]/)||[])[1]||String(t.maxspeed||'').match(/\d+/)?.[0];if(!m)continue;o.v=m}
+    if(t.direction)o.d=t.direction;out.push(o)}
+  return out}
+let sigT=[];
+function sigTick(ts){ // circuit lights flash amber; side-street lights run red, amber, green
+  if(!ob.sig)return;const s=ob.sig,on=(c,b)=>c.color.setHex(b?c.userData.on:c.userData.off);const f=(ts/1000)%1<0.5,ph=(ts/1000)%16;
+  on(s.t[0],false);on(s.t[1],f);on(s.t[2],false);on(s.s[0],ph>=10);on(s.s[1],ph>=8&&ph<10);on(s.s[2],ph<8)}
+function streetFurniture(r,furn,clear){ // place each light and sign at the kerb of the road it stands on, facing the traffic it is for
+  const T=THREE,G=st.G,N=r.N,W=r.Wd,inTrack=new Set(r.E),left=driveLeft(),toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky];
+  const tc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/25)*100003+Math.floor(q[1]/25);let a=tc.get(k);if(!a)tc.set(k,a=[]);a.push(i)});
+  const nearT=(x,y)=>{let bd=1e9,bi=-1;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of tc.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y);if(d<bd){bd=d;bi=i}}return[bi,bd]};
+  const sc=new Map();G.E.forEach((e,k)=>{if(inTrack.has(k))return;for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],key=Math.floor((a[0]+b[0])/80)*100003+Math.floor((a[1]+b[1])/80);let l=sc.get(key);if(!l)sc.set(key,l=[]);l.push([e,a,b])}});
+  const nearS=(x,y)=>{let best=null,bd=16;const cx=Math.floor(x/40),cy=Math.floor(y/40);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const[e,a,b]of sc.get((cx+dx)*100003+cy+dy)||[]){
+    const vx=b[0]-a[0],vy=b[1]-a[1],L=Math.hypot(vx,vy)||1,ux=vx/L,uy=vy/L,t=clamp((x-a[0])*ux+(y-a[1])*uy,0,L),px=a[0]+ux*t,py=a[1]+uy*t,d=Math.hypot(x-px,y-py);if(d<bd){bd=d;best={e,px,py,ux,uy,lat:(x-px)*-uy+(y-py)*ux}}}return best};
+  const items=[],seen=[];
+  for(const f of furn){const[x,y]=toXY(f.p);let it=null;const [i,d]=nearT(x,y);
+    if(i>=0&&d<W[i]/2+8){const j=(i+1)%N,tx=r.S[j][0]-r.S[i][0],ty=r.S[j][1]-r.S[i][1],tl=Math.hypot(tx,ty)||1,lat=((x-r.S[i][0])*-ty+(y-r.S[i][1])*tx)/tl;
+      const side=Math.abs(lat)>1.5?Math.sign(lat):(left?1:-1),q=obPos(r,i,side*(W[i]/2+2.9));
+      if(ob.zones.some(z=>Math.hypot(q.x-z[0],-q.z-z[1])<z[2]))continue;it={x:q.x,y:q.y,z:q.z,nx:-q.dx,nz:-q.dz,track:1}}
+    else{const s=nearS(x,y);if(!s)continue;const w=clamp(s.e.w,5,30)/2,side=Math.abs(s.lat)>1?Math.sign(s.lat):(left?1:-1),px=s.px+(-s.uy)*side*(w+0.9),py=s.py+s.ux*side*(w+0.9);
+      if(!clear(px,py,2.6))continue;const fwd=(side<0)!==left?1:-1;it={x:px,y:tH(px,py),z:-py,nx:-s.ux*fwd,nz:s.uy*fwd}}
+    if(seen.some(o=>o.k===f.k&&Math.hypot(o.x-it.x,o.z-it.z)<7))continue;it.k=f.k;it.v=f.v;seen.push(it);items.push(it)}
+  const sigs=items.filter(o=>o.k==='sig').slice(0,180),signs=items.filter(o=>o.k!=='sig').slice(0,160);ob.furn={sigs:sigs.length,signs:signs.length,at:items.slice(0,40).map(o=>[o.x,o.y,o.z,o.k,o.nx,o.nz,o.track||0])};
+  const add=m=>{m.userData.noShadow=1;ob.scene.add(m);ob.city.push(m)},M=new T.Matrix4(),L=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler(),S1=new T.Vector3(1,1,1),V=new T.Vector3();
+  const place=(list,geo,mat,off)=>{if(!list.length)return;const im=new T.InstancedMesh(geo,mat,list.length);list.forEach((o,k)=>{Q.setFromEuler(E.set(0,Math.atan2(o.nx,o.nz),0));M.compose(V.set(o.x,o.y,o.z),Q,S1);if(off)M.multiply(L.makeTranslation(...off));im.setMatrixAt(k,M)});add(im)};
+  const poleM=new T.MeshLambertMaterial({color:0x3a3d44});
+  // traffic lights: a pole, a black head with a backboard, three lenses
+  if(sigs.length){const pg=new T.CylinderGeometry(0.06,0.07,3.4,6);pg.translate(0,1.7,0);place(sigs,pg,poleM);
+    const hg=new T.BoxGeometry(0.34,0.98,0.26);hg.translate(0,2.85,0.08);place(sigs,hg,new T.MeshLambertMaterial({color:0x16171a}));
+    const bg=new T.BoxGeometry(0.56,1.18,0.03);bg.translate(0,2.85,-0.06);place(sigs,bg,new T.MeshLambertMaterial({color:0x1d1e22}));
+    const mk=(on,off)=>{const m=new T.MeshBasicMaterial({color:off});m.userData={on,off};return m},lm=()=>[mk(0xff2a1a,0x3a1210),mk(0xffb000,0x3a2a0c),mk(0x2bff6a,0x0f2a18)];
+    ob.sig={t:lm(),s:lm()};const lg=new T.CircleGeometry(0.11,14);
+    [3.17,2.85,2.53].forEach((yy,k)=>{const g=lg.clone();g.translate(0,yy,0.215);place(sigs.filter(o=>o.track),g,ob.sig.t[k]);place(sigs.filter(o=>!o.track),g,ob.sig.s[k])})}
+  // road signs: a post and a printed face from an atlas, grey on the back
+  if(signs.length){const pg=new T.CylinderGeometry(0.035,0.035,2.6,6);pg.translate(0,1.3,0);place(signs,pg,poleM);
+    const NA=st.G.lat0>15&&st.G.lon0<-50&&st.G.lon0>-170,keys=[...new Set(signs.map(o=>o.k==='speed'?'speed'+o.v:o.k))].slice(0,16),cv=canvasTex(1024,1024,(x)=>{
+      keys.forEach((k,n)=>{const ox=(n%4)*256,oy=Math.floor(n/4)*256,cx=ox+128,cy=oy+128;x.save();x.textAlign='center';x.textBaseline='middle';
+        if(k==='stop'){x.beginPath();for(let a=0;a<8;a++){const t=Math.PI/8+a*Math.PI/4;x.lineTo(cx+118*Math.cos(t),cy+118*Math.sin(t))}x.closePath();x.fillStyle='#fff';x.fill();x.beginPath();for(let a=0;a<8;a++){const t=Math.PI/8+a*Math.PI/4;x.lineTo(cx+106*Math.cos(t),cy+106*Math.sin(t))}x.closePath();x.fillStyle='#c8102e';x.fill();x.fillStyle='#fff';x.font='800 68px Arial,sans-serif';x.fillText('STOP',cx,cy+4)}
+        else if(k==='give'){x.beginPath();x.moveTo(ox+8,oy+30);x.lineTo(ox+248,oy+30);x.lineTo(cx,oy+240);x.closePath();x.fillStyle='#c8102e';x.fill();x.beginPath();x.moveTo(ox+44,oy+52);x.lineTo(ox+212,oy+52);x.lineTo(cx,oy+196);x.closePath();x.fillStyle='#fff';x.fill();if(NA){x.fillStyle='#c8102e';x.font='800 34px Arial';x.fillText('YIELD',cx,oy+92)}}
+        else if(k==='noentry'){x.beginPath();x.arc(cx,cy,118,0,7);x.fillStyle='#c8102e';x.fill();x.fillStyle='#fff';x.fillRect(cx-86,cy-20,172,40)}
+        else if(k==='cross'){x.fillStyle='#1f4fa0';x.fillRect(ox+14,oy+14,228,228);x.beginPath();x.moveTo(cx,oy+36);x.lineTo(ox+222,oy+214);x.lineTo(ox+34,oy+214);x.closePath();x.fillStyle='#fff';x.fill();x.fillStyle='#15151e';x.beginPath();x.arc(cx+4,oy+102,13,0,7);x.fill();x.fillRect(cx-6,oy+118,18,44);x.fillRect(cx-26,oy+160,14,40);x.fillRect(cx+14,oy+160,14,40);x.fillStyle='#15151e';for(let i=0;i<4;i++)x.fillRect(ox+70+i*32,oy+200,18,8)}
+        else if(k.startsWith('speed')){const v=k.slice(5);if(NA){x.fillStyle='#15151e';x.fillRect(ox+34,oy+6,188,244);x.fillStyle='#fff';x.fillRect(ox+40,oy+12,176,232);x.fillStyle='#15151e';x.font='800 34px Arial';x.fillText('SPEED',cx,oy+52);x.fillText('LIMIT',cx,oy+90);x.font='800 92px Arial';x.fillText(v,cx,oy+176)}
+          else{x.beginPath();x.arc(cx,cy,118,0,7);x.fillStyle='#c8102e';x.fill();x.beginPath();x.arc(cx,cy,92,0,7);x.fillStyle='#fff';x.fill();x.fillStyle='#15151e';x.font=`800 ${v.length>2?78:100}px Arial`;x.fillText(v,cx,cy+6)}}
+        x.restore()})});
+    cv.anisotropy=8;const pos=[],uv=[],back=[];signs.forEach(o=>{const k=o.k==='speed'?'speed'+o.v:o.k,n=keys.indexOf(k);if(n<0)return;const wd=k.startsWith('speed')&&NA?0.6:0.75,hh=0.75,y0=o.y+2.6-hh,Rx=o.nz,Rz=-o.nx;
+      const P=(a,yy,d)=>[o.x+Rx*a+o.nx*d,yy,o.z+Rz*a+o.nz*d],A=P(-0.375,y0,0.05),B=P(0.375,y0,0.05),C=P(0.375,y0+hh,0.05),D=P(-0.375,y0+hh,0.05);
+      const u0=(n%4)/4,v1=1-Math.floor(n/4)/4,u1=u0+0.25,v0=v1-0.25,du=(0.75-wd)/0.75/8;pos.push(...A,...B,...C,...A,...C,...D);uv.push(u0+du,v0,u1-du,v0,u1-du,v1,u0+du,v0,u1-du,v1,u0+du,v1);
+      const a=P(-0.36,y0+0.02,0.04),b=P(0.36,y0+0.02,0.04),c=P(0.36,y0+hh-0.02,0.04),d=P(-0.36,y0+hh-0.02,0.04);back.push(...a,...c,...b,...a,...d,...c)});
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+    add(new T.Mesh(g,new T.MeshLambertMaterial({map:cv,transparent:true,alphaTest:0.5})));
+    const gb=new T.BufferGeometry();gb.setAttribute('position',new T.Float32BufferAttribute(back,3));gb.computeVertexNormals();add(new T.Mesh(gb,new T.MeshLambertMaterial({color:0x8a8d93})))}}
 async function loadBuildings(r){
   if(ob.bldFor===r)return;ob.bldFor=r;clearTimeout(ob.cityTimer);
   if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){console.warn(e)}}
@@ -1651,7 +1742,7 @@ async function loadBuildings(r){
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
-  const wpos=[],wuv=[],wcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
+  const pal=cityPalette(),wpos=[],wuv=[],wcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
   const inP=(V,x,y)=>{let k=false;for(let i=0,j=V.length-1;i<V.length;j=i++)if(((V[i].y>y)!==(V[j].y>y))&&(x<(V[j].x-V[i].x)*(y-V[i].y)/(V[j].y-V[i].y)+V[i].x))k=!k;return k};
   const parts=[];for(const e of data.elements){if(e.k!=='part')continue;const P=poly(e.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v))v.reverse();let cx=0,cy=0;v.forEach(q=>{cx+=q.x;cy+=q.y});parts.push({e,v,cx:cx/v.length,cy:cy/v.length})}
   const plainT=b=>!!b.hi||/^(church|cathedral|chapel|mosque|temple|synagogue|shrine|triumphal_arch|monument|tower|castle|palace|bell_tower|ruins)$/.test(b.bt||'');
@@ -1662,8 +1753,8 @@ async function loadBuildings(r){
     let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:Math.max(4,med*(0.75+((b.id*2654435761)%1000)/1000*0.5))}
     const mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:0);
     const lmk=plainT(b),tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
-    if(lmk){try{c.set(b.c||mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else c.set(night?0x77767a:0xebe7df);c.multiplyScalar(tone);
-    rc.set(night?0x3a3e45:0x8f959e);if(lmk&&okCol(b.rc))try{rc.set(b.rc)}catch(e){}
+    if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else facade(c,b,h,mc,pal);c.multiplyScalar(tone);if(night)c.multiplyScalar(0.5);
+    rc.set(pal.roof);if(night)rc.multiplyScalar(0.45);if(okCol(b.rc))try{rc.set(b.rc);if(night)rc.multiplyScalar(0.45)}catch(e){}
     const v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
     let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
     let gb=1e9;for(const v of v2)gb=Math.min(gb,tH(v.x,v.y));if(!ob.el)gb=0;
@@ -1678,17 +1769,18 @@ async function loadBuildings(r){
     if(plainT(b)){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});n++;continue}
     for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+h,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
     roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});
-    const g0=h>7?4.2:0;let u=0;
+    const g0=h>7?4.2:0,vo=((b.id>>>3)%4);let u=(b.id%7);
     for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.97+((i*7+b.id)%3)*0.015;
       const wall=(arr,uv,col,ya,yb,va,vb)=>{arr.push(a.x,ya,-a.y,bb.x,ya,-bb.y,bb.x,yb,-bb.y,a.x,ya,-a.y,bb.x,yb,-bb.y,a.x,yb,-a.y);uv.push(u,va,u1,va,u1,vb,u,va,u1,vb,u,vb);for(let k=0;k<6;k++)col.push(c.r*sh,c.g*sh,c.b*sh)};
-      wall(wpos,wuv,wcol,g0?gb+g0:gb-1.5,gb+h,0,(h-g0)/3.3);if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}u=u1}
+      wall(wpos,wuv,wcol,g0?gb+g0:gb-1.5,gb+h,vo+(g0?0:-0.45),vo+(h-g0+(g0?0:1.5))/3.3-(g0?0:0.45));if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}u=u1}
     n++}
   // thin dark outlines on every building edge, so each block reads clearly
   const lineM=new T.LineBasicMaterial({color:night?0x0c0d10:0x3a3d44,transparent:true,opacity:night?0.6:0.55}),outline=m=>{if(!m)return;const ln=new T.LineSegments(new T.EdgesGeometry(m.geometry,30),lineM);ln.userData.noCast=1;ln.userData.noShadow=1;ob.scene.add(ln);ob.city.push(ln)};
   if(ppos.length)outline(mesh(ppos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,pcol));
   if(extra.length){const m=new T.Mesh(mergeCol(extra),new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));ob.scene.add(m);ob.city.push(m);outline(m)}
   try{landmarkLabels(marks)}catch(e){console.warn(e)}try{shopSigns(r,data,bl,toXY)}catch(e){console.warn(e)}
-  const wallMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});outline(mesh(wpos,wallMat,null,wcol));outline(mesh(spos,wallMat,null,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
+  const wt=winTex(night),wallMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.lit:null}),shopMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.shop,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.shopLit:null});
+  outline(mesh(wpos,wallMat,wuv,wcol));outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
   // trees: mapped street trees, tree rows and planted parks
   for(const e of data.elements){if(e.k==='tree'){const q=toXY(e.p);trees.push([q[0],q[1],(q[0]*131+q[1]*71)|0])}else if(e.k==='trow'){const P=e.g.map(toXY);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<l;d+=8)trees.push([a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l,(d*97+i*13)|0])}}}
   const tv=trees.concat(ptrees).filter(t=>clear(t[0],t[1],3.2)).slice(0,3500);
@@ -1698,10 +1790,15 @@ async function loadBuildings(r){
       const gy=tH(x,y);M.compose(V.set(x,gy,-y),Q,S.set(1,ht*0.62,1));tm.setMatrixAt(k,M);M.compose(V.set(x,gy+ht*0.62+cr*0.7,-y),Q,S.set(cr,cr*0.9,cr));cm.setMatrixAt(k,M);
       col.setHSL(0.24+(Math.abs(hh)%9)/100,0.38+(Math.abs(hh>>2)%15)/100,night?0.16:0.27+(Math.abs(hh>>4)%10)/100);cm.setColorAt(k,col)});
     ob.scene.add(cm);ob.scene.add(tm);ob.city.push(cm,tm)}
-  if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(','),prev=netSay,mute=()=>{};netSay=mute;
-    hedged(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|mosque|temple|synagogue|stadium)$"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P}););out geom qt;`,[])
+  if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+    quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|mosque|temple|synagogue|stadium)$"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P}););out geom qt;`)
       .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
-      .catch(()=>{}).finally(()=>{if(netSay===mute)netSay=prev})}
+      .catch(()=>{})}
+  // the real traffic lights and road signs, fetched once in the background and kept with the city
+  if(data.furn){try{streetFurniture(r,data.furn,clear)}catch(e){console.warn(e)}}
+  else if(ob.furnFor!==r){ob.furnFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+    quiet(`[out:json][timeout:30];(node["highway"~"^(traffic_signals|stop|give_way)$"](around:160,${P});node["traffic_sign"](around:160,${P});node["crossing"="traffic_signals"](around:160,${P}););out qt;`)
+      .then(raw=>{data.furn=furnEls(raw);idb.set(key,data);if(ob.builtFor===r&&ob.bldFor===r)try{streetFurniture(r,data.furn,clear)}catch(e){console.warn(e)}}).catch(()=>{})}
   obMsg(n||tv.length?'':'Nothing is mapped around this track beyond the streets.');if(!n&&!tv.length)setTimeout(()=>obMsg(''),4000);
 }
 function obWho(){
@@ -1728,7 +1825,7 @@ function obSize(){if(!ob.ren)return;const c=$('#obc'),w=c.clientWidth,h=c.client
 const obro=new ResizeObserver(()=>obSize());obro.observe($('#obc'));
 function obFrame(ts){
   if(!ob.open)return;ob.raf=requestAnimationFrame(obFrame);
-  const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;
+  const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;sigTick(ts);
   let fi,v,lapT,me=null,car=ob.hot,idle=false,myP=null;ob.me=null;ob.flag='';
   if(ob.mode==='hot'){
     if(ob.play)ob.t=(ob.t+dt*ob.speed)%r.lap;lapT=ob.t;fi=idxAt(r,0,N,ob.t);
