@@ -31,6 +31,12 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   On street layouts this gives average speeds around 195–220 km/h, about 340 km/h at the end of the straights (about 350 with DRS), braking up to about 6 G and cornering up to about 5–6 G.
 - Exports the circuit as GeoJSON or GPX.
 
+### Real F1 circuits
+- Pick any 2026 calendar venue, or Bahrain and Jeddah, from **Real F1 circuits…**. You get the real layout with its real start line and pit side, plus the lap model, race simulation and onboard view.
+- Street circuits (Monaco, Baku, Singapore, Las Vegas and others) keep walls right at the track edge. Permanent circuits get grass, asphalt run-off on the outside of corners, and walls set further back. The pit straight keeps its pit wall close to the track.
+- Track match compares a real circuit with its own calendar entry, so race predictions use that venue's 2026 results.
+- Links to a real circuit look like `#c=mc-1929`.
+
 ### Race
 - A full Grand Prix of about 305 km with the 2026 grid: qualifying, a standing start, tyre wear, fuel load, dirty air, DRS, pit stops, crashes, safety cars and the virtual safety car.
 - An animated replay on the map with a live leaderboard.
@@ -88,6 +94,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Place search uses OpenStreetMap's Nominatim, with Photon (komoot) as a fallback.
 - Elevation comes from the AWS Terrain Tiles open dataset (Mapzen terrarium tiles), about 30 m resolution in most places. It's smoothed along the track, so very short ramps and bridges don't show.
 - Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
+- Real circuit outlines come from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT licence, Copyright (c) 2019-2025 Tomislav Bacinger. Start lines and pit sides were taken from OpenStreetMap raceway data. The model gives each circuit one typical width, so it is not surveyed corner by corner.
 - 2026 results and standings come from published sources, current to the Qatar GP: the 2026 season page on Wikipedia, formula1.com and RaceFans. Circuit figures are approximate public numbers.
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
 - The racing line is worked out inside the real road width, so tight junctions are slow corners as they would be on a real street circuit.
