@@ -1277,8 +1277,6 @@ function buildScene(r){
     x.strokeStyle='rgba(12,12,14,.28)';x.lineCap='round';for(let k=0;k<6;k++){x.lineWidth=R(1,2);x.beginPath();let px=R(0,w),py=R(0,h),a=R(0,6.3);x.moveTo(px,py);for(let q=0;q<10;q++){a+=R(-0.5,0.5);px+=Math.cos(a)*R(8,16);py+=Math.sin(a)*R(8,16);x.lineTo(px,py)}x.stroke()}
     {const cx=R(150,w-150),cy=R(150,h-150),rr=24;x.fillStyle='#2a2826';x.beginPath();x.arc(cx,cy,rr+4,0,7);x.fill();x.fillStyle='#46413c';x.beginPath();x.arc(cx,cy,rr,0,7);x.fill();x.strokeStyle='#2a2826';x.lineWidth=2;for(let q=-rr;q<rr;q+=7){x.beginPath();x.moveTo(cx+q,cy-Math.sqrt(rr*rr-q*q));x.lineTo(cx+q,cy+Math.sqrt(rr*rr-q*q));x.stroke()}}});
   const tRoad=cityRoad(night?'#2e2e33':'#45454a'),tRun=asph(night?'#3a3a40':'#5c5c62');
-  const tWalk=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#5a5853':'#a19d95';x.fillRect(0,0,w,h);for(let k=0;k<6000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.12)':'rgba(255,255,255,.12)';x.fillRect(Math.random()*w,Math.random()*h,2,2)}
-    x.strokeStyle='rgba(40,38,34,.45)';x.lineWidth=2;for(let q=0;q<=4;q++){x.beginPath();x.moveTo(q*w/4,0);x.lineTo(q*w/4,h);x.stroke();x.beginPath();x.moveTo(0,q*h/4);x.lineTo(w,q*h/4);x.stroke()}});ob.tRoad=tRoad;
   const ads=[['#e10600','#fff',city+' GP'],['#f4f4f4','#15151e','STREET CIRCUIT'],['#15151e','#f5c400','GRAND PRIX'],['#1e5bd8','#fff',city+' 2026'],['#f5c400','#15151e','FULL THROTTLE'],['#0b7a4b','#fff','RACE CONTROL']];
   const tWall=rtex(2048,64,(x,w,h)=>{ads.forEach((a,k)=>{const x0=k*w/ads.length,pw=w/ads.length;x.fillStyle=a[0];x.fillRect(x0,0,pw,h);x.fillStyle=a[1];x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(a[2],x0+pw/2,h/2+2,pw-24);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0,0,3,h)})});
   const tFence=rtex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.strokeStyle='rgba(40,42,48,.55)';x.lineWidth=1.1;for(let k=-h;k<w;k+=24){x.beginPath();x.moveTo(k,0);x.lineTo(k+h,h);x.stroke();x.beginPath();x.moveTo(k+h,0);x.lineTo(k,h);x.stroke()}x.fillStyle='#2a2c32';x.fillRect(0,0,6,h);x.fillRect(0,0,w,4)});
@@ -1325,14 +1323,10 @@ function buildScene(r){
       if(Math.abs(tx*ux+ty*uy)/(Math.hypot(tx,ty)*Math.hypot(ux,uy)||1)>0.9)continue; // a street carrying straight on is not a side opening
       junc.push({i:bi,side,hw});const m=Math.round((hw+1.5)/DS);for(let d=-m;d<=m;d++)mouth[wrap(bi+d)]|=side>0?1:2}});
   ob.junc=junc;
-  // the road itself, then kerbstones and paving slabs out to the barriers (asphalt where a side street opens)
-  band(edge(1,0),edge(-1,0),0.03,0.03,lam({map:tRoad}),{uv:(k,o)=>[o/16,k*DS/16]});
-  const kerbS=lam({color:night?0x5d5c58:0xb3b0a8}),walkM=lam({map:tWalk});
-  for(const[s,bit]of[[1,1],[-1,2]]){const open=i=>!!(mouth[i]&bit);
-    band(edge(s,0),edge(s,0),0.03,0.15,kerbS,{keep:i=>!open(i),uv:()=>[0,0]});
-    band(edge(s,0),edge(s,0.3),0.15,0.15,kerbS,{keep:i=>!open(i),uv:()=>[0,0]});
-    band(edge(s,0.3),edge(s,2.2),0.15,0.15,walkM,{keep:i=>!open(i),uv:(k,o)=>[o/5,k*DS/5]});
-    band(edge(s,0),edge(s,2.2),0.03,0.03,lam({map:tRoad}),{keep:open,uv:(k,o)=>[o/16,k*DS/16]})}
+  // the road itself, and flush asphalt run-off out to the barriers: on a circuit the pavements are behind the walls, not on the track
+  band(edge(1,2.2),edge(-1,2.2),0.03,0.03,lam({map:tRoad}),{uv:(k,o)=>[o/16,k*DS/16]});
+  // white track-limit lines along the edge of the road
+  for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:night?0x9a9a9a:0xf0f0f0,...po(-3)}),{uv:()=>[0,0]});
   band(i=>L.off[i]+0.9,i=>L.off[i]-0.9,0.04,0.04,new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.14,depthWrite:false,side:T.DoubleSide,...po(-2)}),{uv:()=>[0,0]});
   // the street's own markings: centre line, lane lines and zebra crossings (none over the grid)
   {const us=G.lat0>15&&G.lon0<-50&&G.lon0>-170,pos=[],cols=[],wh=[0.88,0.88,0.86],ye=[0.93,0.72,0.12],gridZ=i=>i>N-Math.round(190/DS)||i<Math.round(15/DS);

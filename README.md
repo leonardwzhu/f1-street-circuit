@@ -43,7 +43,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - A 3D scene built with three.js and dressed like an F1 street circuit:
   - the real road: its true corners (only lightly rounded, so a 90° junction stays a junction) and its real width, narrowing and widening with the street
   - worn city asphalt with repair patches, sealed cracks and manhole covers, and the street's own markings: centre line (double yellow in North America), lane lines from the mapped lane count, and zebra crossings at junctions
-  - kerbstones and paving slabs out to the barriers, opening onto the side streets at every junction
+  - no pavements on the track: flush asphalt run-off out to the barriers with white track-limit lines; the pavements stay on the side streets, behind the walls
   - red and white kerbs laid along the road edge where the racing line uses them, with the car's wheels riding over them
   - concrete barriers covered in advertising, a lower, see-through debris fence with posts, and TecPro barriers at the slow corners
   - roofed, stepped grandstands with seated crowds; a two-storey pit building with open garages under team headers, a glass upper floor, painted pit boxes and pit-wall stands; banner gantries over the straights
