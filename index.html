@@ -916,10 +916,12 @@ function draw(r){
   L.polyline(all,{color:'#e10600',weight:14,dashArray:'10 10',lineJoin:'round',interactive:false}).addTo(trackLayer);
   L.polyline(all,{color:'#22222c',weight:9,lineJoin:'round',interactive:false}).addTo(trackLayer);
   [[0,r.s1,'#e10600'],[r.s1,r.s2,'#1e6bff'],[r.s2,r.N-1,'#f5c400']].forEach(([a,b,c])=>L.polyline(line(a,b),{color:c,weight:3,interactive:false}).addTo(trackLayer));
-  // pit lane: schematic offset along the main straight, inside the loop
-  const side=pitSd(r);const pit=[];
-  for(let i=r.N-Math.round(Math.min(r.grid,400)/DS);i<r.N+Math.round(Math.min(r.run,300)/DS);i+=2){const k=((i%r.N)+r.N)%r.N,a=r.S[k],b=r.S[(k+1)%r.N],tl=Math.hypot(b[0]-a[0],b[1]-a[1])||1;pit.push(ll([r.P[k][0]-(b[1]-a[1])/tl*22*side,r.P[k][1]+(b[0]-a[0])/tl*22*side]))}
-  L.polyline(pit,{color:'#ffffff',weight:3,dashArray:'4 5',opacity:.9}).bindTooltip('Pit lane (schematic)').addTo(trackLayer);
+  // pit lane: where the real one is, as the 3D road and the cars have it: leaving the track's edge at the pit entry, along the garages (the 80 km/h lane in yellow)
+  // and back onto the track at the exit, shaped as its entry and exit roads are; drawn 18 m out from the edge rather than 5, so the track's line doesn't cover it
+  {const PL=pitLane(r),N=r.N,pit=[],fast=[];for(let k=0;k<=PL.L;k+=0.5){const fi=PL.i0+k,i=((Math.floor(fi)%N)+N)%N,q=ll(mapPt(r,fi,PL.sd*(r.Wd[i]/2+18*clamp((PL.c(k)+2)/7,0,1))));pit.push(q);if(fi>=PL.b0&&fi<=PL.b1)fast.push(q)}
+    L.polyline(pit,{color:'#ffffff',weight:7,lineJoin:'round',opacity:.95}).bindTooltip('Pit lane').addTo(trackLayer);
+    L.polyline(pit,{color:'#5a5c66',weight:4,lineJoin:'round',interactive:false}).addTo(trackLayer);
+    L.polyline(fast,{color:'#f5c400',weight:2,dashArray:'4 4',interactive:false}).addTo(trackLayer)}
   // start / finish
   const a=r.S[0],b=r.S[1],tl=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/tl,ny=(b[0]-a[0])/tl;
   const sf=[ll([r.P[0][0]+nx*14,r.P[0][1]+ny*14]),ll([r.P[0][0]-nx*14,r.P[0][1]-ny*14])];
