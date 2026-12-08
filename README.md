@@ -21,7 +21,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - flows: corners that link into each other (esses, chicanes, one corner feeding the next), fast sweepers, and heavy braking zones at the end of long straights for overtaking
   - avoids a lap of city blocks: too many right-angle junction corners, or brake–short burst–brake sequences round a block
   - has a mix of slow, medium and fast corners, and both left and right turns
-  - has no self-crossings
+  - has no self-crossings (a real circuit that crosses itself, like Suzuka, gets a flyover)
 - The scoring is tuned against the real circuits in the app. Scored at their own lengths, Singapore, Jeddah, Madrid, Las Vegas and the rest come out above a typical generated lap. On six test cities, the top layouts went from 15% to 19% of the lap in corners, from 3 to 5 medium or fast corners, and from 68% to 58% on long straights. The real street circuits average 23%, 6 and 60%.
 - Junction corners on generated laps are rounded across the whole junction, as a street circuit's kerbs and run-off do, rather than following the kerb line. Buildings on the inside of a corner are left out of the 3D view.
 - Now and then it routes through a patch of side streets for a short technical section (several corners close together). It avoids long runs of side streets, side streets with no corners, and single-lane alleys.
@@ -75,6 +75,14 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - mapped street trees, tree rows, parks, grass, woods and rivers
   - street lamps along the track
 - Real elevation: the road, walls, cars, side streets, buildings and trees sit on the real terrain, so hills and drops show up. The ground is brought level with the road beside the track, so the circuit never floats; where the land has to fall away (a bridge, or a lower part of the lap alongside) the road stands on a concrete retaining wall. The car pitches with the gradient, and the HUD shows height above sea level and the current gradient.
+- A clean track, always: nothing from the city ever shows on the racing surface.
+  - The ground, parks, grass, water and side streets are cut away along the whole track corridor out to the barriers, so no grass, pavement or kerb pokes through the asphalt, even where the terrain or a park polygon would rise above the road.
+  - Buildings are kept off the track along every wall, not just at their corners, and turn boards, street lamps and the pavement behind the barriers are left out wherever another part of the circuit runs close by.
+  - Where the lap runs back alongside itself (the two carriageways of one avenue, as at Baku), each side is narrowed just enough that a single barrier line fits between them.
+- Bridges, flyovers and tunnels:
+  - Mapped bridges on the lap are held level between their ends, with a deck edge, an underside and piers down to the ground or river below. Rivers and lakes lie level at their lowest bank.
+  - Where a lap crosses itself, the straighter road is lifted onto a 7.5 m flyover with ramps no steeper than 7%, so the other part of the track runs underneath, as at Suzuka.
+  - A side-street bridge that crosses the track is carried over it at a safe height; tunnels and underground roads are never used for the lap.
 - The car follows the racing line, and you can see it as a darker rubbered strip on the road. Brake boards stand before the heavy stops.
 - The camera moves with the car: it leans with cornering G, dips under braking, widens its view with speed, and shakes over the kerbs.
 - Engine sound made in the browser, with revs and gear changes, kerb rumble and wind noise.
