@@ -1161,11 +1161,13 @@ function renderMatch(){
 const ob={open:false,ready:false,builtFor:null,mode:'hot',follow:-1,t:0,play:true,speed:1,view:'cockpit',raf:0,last:0,meshes:[],W:null,bldFor:null,ui:0,
   mute:localStorage.getItem('obmute')==='1',snd:null,f:null};
 const TOPS=[0,88,125,160,200,238,272,305,345]; // speed at the 12,000 rpm limit in each gear, km/h (1st is for hairpins only)
+function latRoom(r,k){ // how far a car may sit left/right of the racing line at point k: the line's own room, less a margin in hairpins
+  const L=r.rl,e=Math.min(0.8,0.15+5.8*Math.abs(L.kr[k])),q0=L.qo[k],a0=Math.max(L.mn[k],q0-L.lo[k]-L.off[k])+e,b0=Math.min(L.mx[k],q0+L.hi[k]-L.off[k])-e;return[Math.min(a0,q0)-q0,Math.max(b0,q0)-q0]}
 function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the left of it), heading and curvature; a smooth curve through the line's points
   // a car off the line (alongside another) gets no more room than the line itself has, so it can't clip the wall;
   // in a hairpin a bit less, as the nose and tail of a 5.6 m car swing out past its middle
   const L=r.rl,N=r.N,fl=Math.floor(fi),i=((fl%N)+N)%N,f=fi-fl;
-  const P=k=>{k=((k%N)+N)%N;const e=Math.min(0.8,0.15+5.8*Math.abs(L.kr[k])),q0=L.qo[k],a0=Math.max(L.mn[k],q0-L.lo[k]-L.off[k])+e,b0=Math.min(L.mx[k],q0+L.hi[k]-L.off[k])-e,o=clamp(q0+lat,Math.min(a0,q0),Math.max(b0,q0));return[L.qx[k]+L.qnx[k]*o,L.qy[k]+L.qny[k]*o,L.off[k]+(o-L.qo[k])]};
+  const P=k=>{k=((k%N)+N)%N;const q0=L.qo[k],rm=latRoom(r,k),o=q0+clamp(lat,rm[0],rm[1]);return[L.qx[k]+L.qnx[k]*o,L.qy[k]+L.qny[k]*o,L.off[k]+(o-L.qo[k])]};
   const a=P(i-1),b=P(i),c=P(i+1),d=P(i+2),f2=f*f,f3=f2*f,cr=q=>0.5*(2*b[q]+(-a[q]+c[q])*f+(2*a[q]-5*b[q]+4*c[q]-d[q])*f2+(-a[q]+3*b[q]-3*c[q]+d[q])*f3),
     dr=q=>0.5*((-a[q]+c[q])+2*(2*a[q]-5*b[q]+4*c[q]-d[q])*f+3*(-a[q]+3*b[q]-3*c[q]+d[q])*f2);
   let tx=dr(0),ty=dr(1);const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;const j=(i+1)%N;
@@ -1382,10 +1384,17 @@ function buildScene(r){
     carParts();carKit.mat.envMap=ob.env;carKit.mat.needsUpdate=true}
   ob.shN=-1;ob.terr=null;
   ob.cam=new T.PerspectiveCamera(72,1,0.25,2500);
-  const gcol=night?0x26272c:0x7e7c77,gnd=new T.Mesh(new T.PlaneGeometry(9000,9000),new T.MeshLambertMaterial({color:gcol}));gnd.rotation.x=-Math.PI/2;gnd.position.y=-0.25;sc.add(gnd);
+  // open ground: in a city it's paved (squares, forecourts, the gaps between buildings), at a permanent circuit it's grass; one tile is 8 m
+  const tG=(()=>{const t=canvasTex(256,256,(x,w,h)=>{const R=(a,b)=>a+Math.random()*(b-a);if(st.G.real&&!st.G.real.street){x.fillStyle=night?'#22331e':'#55803f';x.fillRect(0,0,w,h);for(let k=0;k<9000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.10)':'rgba(255,255,200,.08)';x.fillRect(R(0,w),R(0,h),1,R(2,4))}return}
+    x.fillStyle=night?'#3a3936':'#8e8b84';x.fillRect(0,0,w,h);for(let k=0;k<30;k++){const cx=R(0,w),cy=R(0,h),rr=R(20,90),g=x.createRadialGradient(cx,cy,0,cx,cy,rr);g.addColorStop(0,`rgba(0,0,0,${R(0.03,0.07)})`);g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(cx-rr,cy-rr,2*rr,2*rr)}
+    for(let k=0;k<7000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.08)':'rgba(255,255,255,.07)';x.fillRect(R(0,w),R(0,h),2,2)}
+    x.strokeStyle='rgba(50,48,44,.22)';x.lineWidth=1.5;for(let q=0;q<=8;q++){x.beginPath();x.moveTo(q*w/8,0);x.lineTo(q*w/8,h);x.stroke();x.beginPath();x.moveTo(0,q*h/8);x.lineTo(w,q*h/8);x.stroke()}});t.wrapS=t.wrapT=T.RepeatWrapping;return t})();
+  tG.repeat.set(9000/8,9000/8);
+  const gcol=0xffffff,gnd=new T.Mesh(new T.PlaneGeometry(9000,9000),new T.MeshLambertMaterial({map:tG}));gnd.rotation.x=-Math.PI/2;gnd.position.y=-0.25;sc.add(gnd);
   if(ob.el){const e=ob.el,pos=new Float32Array(e.nx*e.ny*3),idx=[];let mn=1e9;for(let j=0;j<e.ny;j++)for(let i=0;i<e.nx;i++){const k=j*e.nx+i,h=e.Hg[k];mn=Math.min(mn,h);pos[k*3]=e.x0+i*e.step;pos[k*3+1]=h-0.25;pos[k*3+2]=-(e.y0+j*e.step)}
     for(let j=0;j<e.ny-1;j++)for(let i=0;i<e.nx-1;i++){const a=j*e.nx+i;idx.push(a,a+1,a+e.nx,a+1,a+e.nx+1,a+e.nx)}
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();const tm=new T.Mesh(g,new T.MeshLambertMaterial({color:gcol,side:T.DoubleSide}));tm.userData.noCast=1;sc.add(tm);ob.terr=tm;gnd.position.y=mn-2}
+    const uv=new Float32Array(e.nx*e.ny*2);for(let k=0;k<e.nx*e.ny;k++){uv[k*2]=pos[k*3]/8;uv[k*2+1]=-pos[k*3+2]/8}const tG2=tG.clone();tG2.needsUpdate=true;tG2.repeat.set(1,1);
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();const tm=new T.Mesh(g,new T.MeshLambertMaterial({map:tG2,side:T.DoubleSide}));tm.userData.noCast=1;sc.add(tm);ob.terr=tm;gnd.position.y=mn-2}
   const W=ob.W=r.Wd,fn=v=>typeof v==='function'?v:()=>v,wrap=k=>((k%N)+N)%N,edge=(side,x)=>i=>side*(W[wrap(i)]/2+(typeof x==='function'?x(wrap(i)):x));
   const REAL=st.G.real,PERM=!!REAL&&!REAL.street; // a real circuit; a permanent one has grass and run-off, not streets
   // textures
@@ -1399,7 +1408,7 @@ function buildScene(r){
     for(let k=0;k<26000;k++){const l=Math.random();x.fillStyle=l<0.5?'rgba(0,0,0,.32)':'rgba(255,255,255,.12)';x.fillRect(R(0,w),R(0,h),R(1,3),R(1,3))}
     x.strokeStyle='rgba(12,12,14,.28)';x.lineCap='round';for(let k=0;k<6;k++){x.lineWidth=R(1,2);x.beginPath();let px=R(0,w),py=R(0,h),a=R(0,6.3);x.moveTo(px,py);for(let q=0;q<10;q++){a+=R(-0.5,0.5);px+=Math.cos(a)*R(8,16);py+=Math.sin(a)*R(8,16);x.lineTo(px,py)}x.stroke()}
     {const cx=R(150,w-150),cy=R(150,h-150),rr=24;x.fillStyle='#2a2826';x.beginPath();x.arc(cx,cy,rr+4,0,7);x.fill();x.fillStyle='#46413c';x.beginPath();x.arc(cx,cy,rr,0,7);x.fill();x.strokeStyle='#2a2826';x.lineWidth=2;for(let q=-rr;q<rr;q+=7){x.beginPath();x.moveTo(cx+q,cy-Math.sqrt(rr*rr-q*q));x.lineTo(cx+q,cy+Math.sqrt(rr*rr-q*q));x.stroke()}}});
-  const tRoad=cityRoad(night?'#2e2e33':'#45454a'),tRun=asph(night?'#3a3a40':'#5c5c62');
+  const tRoad=ob.tRoad=cityRoad(night?'#2e2e33':'#45454a'),tRun=asph(night?'#3a3a40':'#5c5c62');
   const ads=[['#e10600','#fff',city+' GP'],['#f4f4f4','#15151e',PERM?'GRAND PRIX':'STREET CIRCUIT'],['#15151e','#f5c400','GRAND PRIX'],['#1e5bd8','#fff',city+' 2026'],['#f5c400','#15151e','FULL THROTTLE'],['#0b7a4b','#fff','RACE CONTROL']];
   const tWall=rtex(2048,64,(x,w,h)=>{ads.forEach((a,k)=>{const x0=k*w/ads.length,pw=w/ads.length;x.fillStyle=a[0];x.fillRect(x0,0,pw,h);x.fillStyle=a[1];x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(a[2],x0+pw/2,h/2+2,pw-24);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0,0,3,h)})});
   const tFence=rtex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.strokeStyle='rgba(40,42,48,.55)';x.lineWidth=1.1;for(let k=-h;k<w;k+=24){x.beginPath();x.moveTo(k,0);x.lineTo(k+h,h);x.stroke();x.beginPath();x.moveTo(k+h,0);x.lineTo(k,h);x.stroke()}x.fillStyle='#2a2c32';x.fillRect(0,0,6,h);x.fillRect(0,0,w,4)});
@@ -1656,21 +1665,78 @@ function streetSigns(r,inTrack){ // a name plate on a post at every junction wit
   const m=new T.Mesh(g,new T.MeshLambertMaterial({map:tex}));ob.scene.add(m);
   const pole=new T.CylinderGeometry(0.05,0.06,Y+H,6);pole.translate(0,(Y+H)/2,0);const im=new T.InstancedMesh(pole,new T.MeshLambertMaterial({color:0x3a3d44}),list.length),M=new T.Matrix4();
   list.forEach((s,k)=>{M.makeTranslation(s.x,s.y,s.z);im.setMatrixAt(k,M)});ob.scene.add(im);ob.signs=list.length}
-function drawStreets(r){ // the real side streets from the street download, with pavements and centre lines
-  const T=THREE,G=st.G,inTrack=new Set(r.E),night=obNight();
+function drawStreets(r){ // the real side streets from the street download: asphalt and markings, raised pavements with kerbs, junctions, crossings, parked cars
+  const T=THREE,G=st.G,inTrack=new Set(r.E),night=obNight(),N=r.N,W=r.Wd;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;r.S.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
   const C=50,R=6,gx=Math.ceil((x1-x0)/C)+2*R+1,gy=Math.ceil((y1-y0)/C)+2*R+1,near=new Uint8Array(gx*gy),cx=x=>Math.floor((x-x0)/C)+R,cy=y=>Math.floor((y-y0)/C)+R;
   r.S.forEach(q=>{const a=cx(q[0]),b=cy(q[1]);for(let i=-R;i<=R;i++)for(let j=-R;j<=R;j++)if(i*i+j*j<=R*R+1){const u=a+i,v=b+j;if(u>=0&&v>=0&&u<gx&&v<gy)near[v*gx+u]=1}});
   const ok=q=>{const u=cx(q[0]),v=cy(q[1]);return u>=0&&v>=0&&u<gx&&v<gy&&near[v*gx+u]};
-  const road=[],ruv=[],walk=[],dash=[];
-  const quad=(arr,a,b,o1,o2,y,uv)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,nx=-dy/l,ny=dx/l,P=(p,o)=>{const x=p[0]+nx*o,yy=p[1]+ny*o;return[x,y+tH(x,yy),-yy]};
-    const A=P(a,o1),B=P(a,o2),Cc=P(b,o1),D=P(b,o2);arr.push(...A,...B,...Cc,...B,...D,...Cc);if(uv)uv.push(o1/5,0,o2/5,0,o1/5,l/5,o2/5,0,o2/5,l/5,o1/5,l/5)};
-  G.E.forEach((e,k)=>{if(inTrack.has(k)||!e.pts.some(ok))return;const w=clamp(e.w,5,30)/2;
-    const pts=[e.pts[0]];for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/12));for(let k=1;k<=n;k++)pts.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n])}
-    for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];quad(road,a,b,w,-w,-0.04,ruv);quad(walk,a,b,w+2.8,w,-0.07);quad(walk,a,b,-w,-w-2.8,-0.07);
-      if(w>=4.5){const l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=1.5;d+3<l;d+=9){const f0=d/l,f1=(d+3)/l;quad(dash,[a[0]+(b[0]-a[0])*f0,a[1]+(b[1]-a[1])*f0],[a[0]+(b[0]-a[0])*f1,a[1]+(b[1]-a[1])*f1],0.08,-0.08,-0.03)}}}});
-  const mk=(pos,mat,uv)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));if(uv)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();const m=new T.Mesh(g,mat);ob.scene.add(m);return m};
-  ob.flat=[mk(road,new T.MeshLambertMaterial({map:ob.tRoad,side:T.DoubleSide}),ruv),mk(walk,new T.MeshLambertMaterial({color:night?0x4a4a50:0xb9b5ad,side:T.DoubleSide})),mk(dash,new T.MeshLambertMaterial({color:0xeeeeee,side:T.DoubleSide}))];
+  // how far a point is outside the track's barriers (negative = on the track side of them)
+  const tc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=tc.get(k);if(!a)tc.set(k,a=[]);a.push(i)});
+  const out=(x,y)=>{let m=99;const a=Math.floor(x/30),b=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of tc.get((a+dx)*100003+b+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-1.4);return m};
+  const tPave=canvasTex(256,256,(x,w,h)=>{x.fillStyle=night?'#57554f':'#bdb8ae';x.fillRect(0,0,w,h);for(let k=0;k<5000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.08)':'rgba(255,255,255,.1)';x.fillRect(Math.random()*w,Math.random()*h,2,2)}
+    x.strokeStyle='rgba(60,58,54,.3)';x.lineWidth=2;for(let q=0;q<=4;q++){x.beginPath();x.moveTo(q*w/4,0);x.lineTo(q*w/4,h);x.stroke();x.beginPath();x.moveTo(0,q*h/4);x.lineTo(w,q*h/4);x.stroke()}});tPave.wrapS=tPave.wrapT=T.RepeatWrapping;
+  const B={road:[[],[]],pave:[[],[]],kerb:[[],[]],paint:[[],null]},Y=(x,y,h)=>h+tH(x,y);
+  const tri=(bk,uvk,a,b,c,ua,ub,uc)=>{bk.push(...a,...b,...c);if(uvk&&ua)uvk.push(...ua,...ub,...uc)};
+  const qd=(k,A,Bq,Cq,D,uv)=>{const b=B[k];tri(b[0],b[1],A,Bq,Cq,uv&&uv[0],uv&&uv[1],uv&&uv[2]);tri(b[0],b[1],Bq,D,Cq,uv&&uv[1],uv&&uv[3],uv&&uv[2])};
+  const P=(x,y,h)=>[x,Y(x,y,h),-y];
+  // the streets drawn, and at each junction the pavement corners between neighbouring streets
+  const used=[],inc=new Map(),onTrack=new Set();r.E.forEach(k=>{const e=G.E[k];if(e){onTrack.add(e.a);onTrack.add(e.b)}});
+  const dens=e=>{const pts=[e.pts[0]];for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/8));for(let q=1;q<=n;q++)pts.push([a[0]+(b[0]-a[0])*q/n,a[1]+(b[1]-a[1])*q/n])}return pts};
+  const PW=w=>w>=6?3.5:2.6,HW=e=>clamp(e.w,5,30)/2;
+  G.E.forEach((e,k)=>{if(inTrack.has(k)||!e.pts.some(ok)||e.pts.length<2)return;used.push(k);
+    for(const end of['a','b']){const v=e[end],P0=end==='a'?e.pts:e.pts.slice().reverse();let q=P0[P0.length-1];for(const p of P0)if(Math.hypot(p[0]-P0[0][0],p[1]-P0[0][1])>4){q=p;break}
+      const dx=q[0]-P0[0][0],dy=q[1]-P0[0][1],l=Math.hypot(dx,dy)||1;let L=inc.get(v);if(!L)inc.set(v,L=[]);L.push({k,end,d:[dx/l,dy/l],w:HW(e),pw:PW(HW(e)),ang:Math.atan2(dy,dx)})}});
+  const trim=new Map(),corners=[],key=(k,end,sd)=>k+end+sd; // trim: how far from the junction a pavement side starts
+  const meet=(p,d,q,f)=>{const den=d[0]*f[1]-d[1]*f[0];if(Math.abs(den)<1e-6)return null;const t=((q[0]-p[0])*f[1]-(q[1]-p[1])*f[0])/den,u=((q[0]-p[0])*d[1]-(q[1]-p[1])*d[0])/den;return{t,u,x:p[0]+d[0]*t,y:p[1]+d[1]*t}};
+  for(const[v,L]of inc){if(onTrack.has(v)||L.length<2)continue;const deg=G.cs?G.cs[v+1]-G.cs[v]:L.length;if(deg<3&&L.length<3)continue;
+    const V=[G.vx[v],G.vy[v]];L.sort((x,y)=>x.ang-y.ang);
+    for(let i=0;i<L.length;i++){const A=L[i],Bn=L[(i+1)%L.length];let da=Bn.ang-A.ang;if(i===L.length-1)da+=2*Math.PI;if(L.length===1)continue;
+      const nA=[-A.d[1],-(-A.d[0])],nAl=[-A.d[1],A.d[0]],nBr=[Bn.d[1],-Bn.d[0]];
+      if(da>Math.PI*0.95||da<0.15){trim.set(key(A.k,A.end,1),Math.max(trim.get(key(A.k,A.end,1))||0,0));continue}
+      const K=meet([V[0]+nAl[0]*A.w,V[1]+nAl[1]*A.w],A.d,[V[0]+nBr[0]*Bn.w,V[1]+nBr[1]*Bn.w],Bn.d),Ko=meet([V[0]+nAl[0]*(A.w+A.pw),V[1]+nAl[1]*(A.w+A.pw)],A.d,[V[0]+nBr[0]*(Bn.w+Bn.pw),V[1]+nBr[1]*(Bn.w+Bn.pw)],Bn.d);
+      if(!K||!Ko||K.t<0||K.u<0||K.t>30||K.u>30||Ko.t>40||Ko.u>40)continue;
+      trim.set(key(A.k,A.end,1),K.t);trim.set(key(Bn.k,Bn.end,-1),K.u);
+      corners.push([[K.x,K.y],[K.x+nAl[0]*A.pw,K.y+nAl[1]*A.pw],[Ko.x,Ko.y],[K.x+nBr[0]*Bn.pw,K.y+nBr[1]*Bn.pw]])}}
+  // side +1 at end a is the edge's own left; at end b its right
+  const tr=(k,end,sdEdge)=>trim.get(key(k,end,end==='a'?sdEdge:-sdEdge))||0,isJ=(k,end)=>{const e=G.E[k],v=e[end];return !onTrack.has(v)&&(inc.get(v)||[]).length>=2&&(G.cs?G.cs[v+1]-G.cs[v]:3)>=3};
+  const parked=[],RD=0.02,PV=0.15;
+  for(const k of used){const e=G.E[k],w=HW(e),pw=PW(w),pts=dens(e),n=pts.length;if(n<2)continue;
+    const s=[0];for(let i=1;i<n;i++)s.push(s[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));const len=s[n-1];
+    const nm=pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;return[-dy/l,dx/l]});
+    const jA=isJ(k,'a'),jB=isJ(k,'b'),cl={},ce={};for(const sd of[1,-1]){cl[sd]=jA?tr(k,'a',sd):0;ce[sd]=jB?len-tr(k,'b',sd):len}
+    const at=(sv,o)=>{let i=0;while(i<n-2&&s[i+1]<sv)i++;const f=(sv-s[i])/((s[i+1]-s[i])||1),nx=nm[i][0]+(nm[i+1][0]-nm[i][0])*f,ny=nm[i][1]+(nm[i+1][1]-nm[i][1])*f,l=Math.hypot(nx,ny)||1;
+      return[pts[i][0]+(pts[i+1][0]-pts[i][0])*f+nx/l*o,pts[i][1]+(pts[i+1][1]-pts[i][1])*f+ny/l*o]};
+    for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]);if(oT<-1)continue; // under the track
+      const v0=s[i]/16,v1=s[i+1]/16;
+      qd('road',P(...at(s[i],w),RD),P(...at(s[i],-w),RD),P(...at(s[i+1],w),RD),P(...at(s[i+1],-w),RD),[[w/16,v0],[-w/16,v0],[w/16,v1],[-w/16,v1]]);
+      if(oT<1.5)continue; // the track's barrier line stays open
+      for(const sd of[1,-1]){const a0=Math.max(s[i],cl[sd]),a1=Math.min(s[i+1],ce[sd]);if(a1-a0<0.05)continue;
+        const a=at(a0,sd*w),b=at(a1,sd*w),c=at(a0,sd*(w+pw)),d=at(a1,sd*(w+pw));
+        qd('pave',P(...a,PV),P(...c,PV),P(...b,PV),P(...d,PV),[[0,a0/4],[pw/4,a0/4],[0,a1/4],[pw/4,a1/4]]);
+        qd('kerb',P(...a,RD),P(...a,PV),P(...b,RD),P(...b,PV));qd('kerb',P(...c,PV),P(...c,-0.4),P(...d,PV),P(...d,-0.4))}
+      // markings: a dashed centre line, not through the junctions
+      if(w>=3.2){const lo=jA?Math.max(cl[1],cl[-1])+4:0,hi=jB?Math.min(ce[1],ce[-1])-4:len;for(let d=Math.ceil(s[i]/6)*6;d<s[i+1];d+=6){if(d<lo||d+3>hi)continue;const d1=Math.min(d+3,s[i+1]);
+        qd('paint',P(...at(d,0.07),RD+0.01),P(...at(d,-0.07),RD+0.01),P(...at(d1,0.07),RD+0.01),P(...at(d1,-0.07),RD+0.01))}}}
+    // zebra crossings just short of each junction
+    if(w>=2.5)for(const end of['a','b']){if(!(end==='a'?jA:jB))continue;const tj=end==='a'?Math.max(cl[1],cl[-1]):len-Math.min(ce[1],ce[-1]),d0=end==='a'?tj+0.6:len-tj-0.6-3;if(d0<0||d0+3>len)continue;
+      const c=at(d0+1.5,0);if(out(c[0],c[1])<2)continue;for(let o=-w+0.4;o<w-0.5;o+=1.1)qd('paint',P(...at(d0,o),RD+0.012),P(...at(d0,o+0.55),RD+0.012),P(...at(d0+3,o),RD+0.012),P(...at(d0+3,o+0.55),RD+0.012))}
+    // parked cars in the parking lane of wider streets, clear of the junctions and crossings
+    if(w>=4.8){const lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of[1,-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(k*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
+      const q=at(d,sd*(w-1.15)),q2=at(d+1,sd*(w-1.15));if(out(q[0],q[1])<4)continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0]),h])}}}
+  // the pavement corners at each junction, with their kerbs
+  for(const[K,A,Ko,Bc]of corners){if(out(K[0],K[1])<1.5)continue;qd('pave',P(...K,PV),P(...A,PV),P(...Bc,PV),P(...Ko,PV),[[0,0],[0.8,0],[0,0.8],[0.8,0.8]]);
+    qd('kerb',P(...A,PV),P(...A,-0.4),P(...Ko,PV),P(...Ko,-0.4));qd('kerb',P(...Ko,PV),P(...Ko,-0.4),P(...Bc,PV),P(...Bc,-0.4))}
+  const mk=(b,mat)=>{if(!b[0].length)return null;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(b[0],3));if(b[1]&&b[1].length)g.setAttribute('uv',new T.Float32BufferAttribute(b[1],2));g.computeVertexNormals();const m=new T.Mesh(g,mat);ob.scene.add(m);return m};
+  const po=o=>({polygonOffset:true,polygonOffsetFactor:o,polygonOffsetUnits:o});
+  ob.flat=[mk(B.road,new T.MeshLambertMaterial({map:ob.tRoad,side:T.DoubleSide,...po(1)})),mk(B.pave,new T.MeshLambertMaterial({map:tPave,side:T.DoubleSide})),mk(B.kerb,new T.MeshLambertMaterial({color:night?0x5d5c58:0xa9a59c,side:T.DoubleSide})),
+    mk(B.paint,new T.MeshLambertMaterial({color:night?0xbdbdbd:0xf2f2f2,side:T.DoubleSide,...po(-2)}))].filter(Boolean);
+  // parked cars: a body and a glasshouse, in everyday colours
+  if(parked.length){const pk=parked.slice(0,1800),body=new T.BoxGeometry(4.3,0.85,1.78);body.translate(0,0.62,0);const cab=new T.BoxGeometry(2.3,0.62,1.6);cab.translate(-0.2,1.35,0);
+    const cols=['#e8e8e8','#1d1f24','#8a8d93','#b9bcc2','#7a1f22','#1f3d6b','#2f4a36','#c9b99a','#f2f2f2','#3a3c42'],M=new T.Matrix4(),Q=new T.Color();
+    const bi=new T.InstancedMesh(body,new T.MeshLambertMaterial({color:0xffffff}),pk.length),ci=new T.InstancedMesh(cab,new T.MeshLambertMaterial({color:night?0x15181d:0x2a3038}),pk.length);
+    pk.forEach(([x,y,a,h],k)=>{M.makeRotationY(a);M.setPosition(x,tH(x,y),-y);bi.setMatrixAt(k,M);ci.setMatrixAt(k,M);bi.setColorAt(k,Q.set(cols[Math.floor(h*97)%cols.length]))});
+    if(bi.instanceColor)bi.instanceColor.needsUpdate=true;ob.scene.add(bi,ci);ob.flat.push(bi,ci)}
   streetSigns(r,inTrack);
   // street lamps behind the fence, both sides
   const lamps=[];if(!(G.real&&!G.real.street))for(let i=0;i<r.N;i+=6)for(const sd of[1,-1]){const p=obPos(r,i,sd*(r.Wd[i]/2+3.3));if(ob.zones.some(z=>Math.hypot(p.x-z[0],-p.z-z[1])<z[2]))continue;lamps.push([p.x,p.z,Math.atan2(-sd*p.dz,sd*p.dx),p.y])}
@@ -1992,8 +2058,8 @@ function obFrame(ts){
     list.forEach(e=>{const u=e.m.userData;u.lat=u.lat==null?e.want:u.lat+(e.want-u.lat)*(1-Math.exp(-ds2/0.3))});
     // never let two cars overlap: when one is alongside another, keep them at least a car's width apart
     for(let n=1;n<list.length;n++){const e=list[n],A=list[n-1];if(e.s.state!=='run'||A.s.state!=='run'||e.s.launch||A.s.launch||A.D-e.D>5.6)continue;
-      const ue=e.m.userData,ua=A.m.userData,i=Math.floor(e.s.fi)%N,lim=r.Wd[i]/2-1.05,off=r.rl.off[i],d=ue.lat-ua.lat;if(Math.abs(d)>=2.3)continue;
-      const sd=d>=0?1:-1,need=2.3-Math.abs(d),c=x=>clamp(x,-lim-off,lim-off);const ne=c(ue.lat+sd*need);ue.lat=ne;const left=2.3-Math.abs(ne-ua.lat);if(left>0)ua.lat=c(ua.lat-sd*left)}
+      const ue=e.m.userData,ua=A.m.userData,i=Math.floor(e.s.fi)%N,rm=latRoom(r,i),d=ue.lat-ua.lat;if(Math.abs(d)>=2.3)continue;
+      const sd=d>=0?1:-1,need=2.3-Math.abs(d),c=x=>clamp(x,rm[0],rm[1]);const ne=c(ue.lat+sd*need);ue.lat=ne;const left=2.3-Math.abs(ne-ua.lat);if(left>0)ua.lat=c(ua.lat-sd*left)}
     list.forEach(e=>{const u=e.m.userData,s=e.s;
       const p=s.state==='pit'?{...obPos(r,s.fi,s.lat),k:0,o:s.lat,pit:1}:rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;
       const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);

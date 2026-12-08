@@ -64,7 +64,8 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - landmarks in their mapped shape: building parts (arches, towers, spires, domes) and roof shapes such as domes, spires and the pitched roofs of houses. Churches, monuments and other landmarks stand out in warm stone (or their mapped colour) and a name floating above them. Attractions and churches up to 500 m away load in the background, so they're on the skyline.
   - the real shops, cafés, restaurants, bars, banks and pharmacies along the track, with their names on signs above their own shopfronts
   - a street-name plate on a post at every junction with a named side street, in the local style (blue and green in France, green in North America, white in the UK)
-  - the side streets, with pavements and centre lines, opening up behind the fences
+  - the side streets that aren't part of the track, still as ordinary streets: asphalt with centre lines, raised pavements with kerbs that turn the corner at each junction, zebra crossings, and cars parked along the wider ones
+  - paved ground between the streets and buildings in a city, grass at a permanent circuit
   - mapped street trees, tree rows, parks, grass, woods and rivers
   - street lamps along the track
 - Real elevation: the road, walls, cars, side streets, buildings and trees sit on the real terrain, so hills and drops show up. The ground is brought level with the road beside the track, so the circuit never floats; where the land has to fall away (a bridge, or a lower part of the lap alongside) the road stands on a concrete retaining wall. The car pitches with the gradient, and the HUD shows height above sea level and the current gradient.
