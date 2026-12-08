@@ -2352,12 +2352,12 @@ function buildScene(r){
     // the entry and exit roads: a 6 m lane branching off the edge, walled on its outer side, with the white line drivers must keep to the right of
     for(const[r0,r1]of[[pi0,b0],[b1,pi1]]){
       band(edge(sd,i=>Math.max(1.0,cc(i)-3)),edge(sd,i=>Math.max(1.05,cc(i)+3)),0.036,0.036,laneM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0||cc(wrap(i+1))+3>1.0,uv:(k,o)=>[o/16,k*DS/16]});
-      band(edge(sd,i=>cc(i)-3),edge(sd,i=>cc(i)-2.8),0.05,0.05,lineM,{i0:r0,i1:r1,uv:()=>[0,0]});
+      band(edge(sd,i=>Math.max(0,cc(i)-3)),edge(sd,i=>Math.max(0.15,cc(i)-2.8)),0.05,0.05,lineM,{i0:r0,i1:r1,keep:i=>cc(i)-3>-1.5&&cc(wrap(i+1))-3>-1.5,uv:()=>[0,0]}); // the line drivers keep to: it leaves and rejoins the track along the edge line, never across the racing surface
       band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.3)),-0.3,1.1,pwM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
       band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.55)),1.1,1.1,capW,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:()=>[0,0]})}
     // the pit lane speed-limit lines across the fast lane where the 80 km/h zone begins and ends, and the light at the end of the pit lane
     // (FIA: cars may leave only on green), on a post at the pit wall facing the cars coming out
-    for(const e of[b0,b1]){const P=(f,x)=>{const i=wrap(Math.floor(f)),q=obPos(r,f,sd*(W[i]/2+x));return[q.x,q.y+0.052,q.z]},pos=[...P(e,BW+0.3),...P(e,14),...P(e+0.1,BW+0.3),...P(e,14),...P(e+0.1,14),...P(e+0.1,BW+0.3)];
+    for(const e of[b0,b1]){const P=(f,x)=>{const i=wrap(Math.floor(f)),q=obPos(r,f,sd*(W[i]/2+x));return[q.x,q.y+0.052,q.z]},pos=[...P(e,BW+0.3),...P(e,7.9),...P(e+0.1,BW+0.3),...P(e,7.9),...P(e+0.1,7.9),...P(e+0.1,BW+0.3)];
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();const m=new T.Mesh(g,lineM);m.name='pit speed line';sc.add(m)}
     {const i=wrap(b1-1),q=obPos(r,b1-1,sd*(W[i]/2+BW+0.12)),yaw=Math.atan2(q.dx,q.dz),G=new T.Group();G.position.set(q.x,q.y+1.1,q.z); /* on top of the pit wall, out of the fast lane */G.rotation.y=yaw;G.name='pit exit light';
       G.add(Object.assign(new T.Mesh(new T.BoxGeometry(0.14,2.4,0.14).translate(0,1.2,0),lam({color:0x2a2c30}))));
@@ -2368,7 +2368,7 @@ function buildScene(r){
       const ii=wrap(k0),q=obPos(r,ii,sd*(W[ii]/2+1.2)),m=new T.Mesh(new T.BoxGeometry(1.6,1.15,3.4),[tecM,tecM,capM,capM,tecM,tecM]);m.position.set(q.x,q.y+0.58,q.z);m.rotation.y=Math.atan2(q.dx,q.dz);m.name='pit wall nose';sc.add(m)}
     // the fast lane and the boxes in front of the garages, with the line between them
     const k0in=i=>{const d=((i-g0)%N+N)%N;return d<((g1-g0)%N+N)%N};
-    band(edge(sd,BW+0.25),edge(sd,i=>k0in(i)?8:14),0.036,0.036,laneM,{i0:b0,i1:b1,uv:(k,o)=>[o/16,k*DS/16]});
+    band(edge(sd,BW+0.25),edge(sd,i=>k0in(i)?8:Math.min(14,8+6*sm(Math.min(((i-b0)%N+N)%N,((b1-i)%N+N)%N)/3.5))),0.036,0.036,laneM,{i0:b0,i1:b1,uv:(k,o)=>[o/16,k*DS/16]}); // widening from the 6 m road to the full lane over the first 17 m, not in a square step
     band(edge(sd,8),edge(sd,14.5),0.036,0.036,apM,{i0:b0,i1:b1,keep:k0in,uv:(k,o)=>[o/8,k*DS/8]}); // the working lane: concrete in front of the garages
     band(edge(sd,4.75),edge(sd,4.9),0.05,0.05,lineM,{i0:b0,i1:b1,uv:()=>[0,0]}); // FIA: the fast lane, next to the pit wall, no more than 3.5 m wide; the inner lane beyond it, to the garages
     // short walls closing the box area off from the entry and exit roads
