@@ -1745,11 +1745,21 @@ function obPos(r,fi,lat){ // world position + heading on the smoothed centreline
   const x=a[0]+(b[0]-a[0])*f,y=a[1]+(b[1]-a[1])*f,ux=t0[0]+(t1[0]-t0[0])*f,uy=t0[1]+(t1[1]-t0[1])*f,l=Math.hypot(ux,uy)||1,tx=ux/l,ty=uy/l;
   return{x:x-ty*lat,z:-(y+tx*lat),dx:tx,dz:-ty,i,y:hAt(fi)};
 }
+// depth precision lives near the camera's near plane: a near plane a few centimetres out leaves too little for the road 300 m away, so
+// distant cars sink into the tarmac and the grass beneath shows through it (worse on phones, whose depth buffers are coarser).
+// Outside cameras push the near plane out towards the car they follow; the cameras on the car draw the world beyond 2.5 m first,
+// then the cars alone (the cockpit, the halo, the mirrors, anyone alongside) in a second pass with its own depth range.
+function obRender(dCar){const c=ob.cam,R=ob.ren,n0=c.near,f0=c.far;
+  if(dCar>0){c.near=clamp(dCar*0.2,n0,2.5);c.updateProjectionMatrix();R.render(ob.scene,c)}
+  else{const SP=2.5;c.near=SP;c.updateProjectionMatrix();R.render(ob.scene,c);const au=R.autoClear,su=R.shadowMap.autoUpdate;R.autoClear=false;R.shadowMap.autoUpdate=false;R.clearDepth();
+    c.near=n0;c.far=SP+0.1;c.updateProjectionMatrix();const keep=new Set((ob.cars||[]).concat(ob.hot)),hid=[];for(const o of ob.scene.children)if(o.visible&&!o.isLight&&!keep.has(o)){o.visible=false;hid.push(o)}const bg=ob.scene.background;ob.scene.background=null;R.render(ob.scene,c);ob.scene.background=bg;for(const o of hid)o.visible=true;R.autoClear=au;R.shadowMap.autoUpdate=su}
+  c.near=n0;c.far=f0;c.updateProjectionMatrix()}
 function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t}
 // ---- detailed procedural F1 car (metres; forward is -z, right is +x) ----
 const LIV={MER:['#1b1d20','#27f4d2'],FER:['#e8002d','#f2f2f2'],RBR:['#1b2650','#e4002b'],MCL:['#ff8000','#16181c'],RB:['#f2f3f5','#2f5bd8'],ALP:['#ff87bc','#0a4fb0'],HAA:['#e9eaec','#c8102e'],AUD:['#8c9298','#d4001a'],WIL:['#1868db','#0d2350'],AST:['#0b5e4a','#cedc00'],CAD:['#141414','#c9a227'],F1:['#e10600','#f2f2f2']};
 const NUM={NOR:1,PIA:81,VER:3,HAD:6,ANT:12,RUS:63,LEC:16,HAM:44,LAW:30,LIN:41,GAS:10,COL:43,BEA:87,HUL:27,BOR:5,ALB:23,SAI:55,ALO:14,STR:18,PER:11,BOT:77};
 const carKit={geo:{},tex:null,mat:null};
+const CARLIFT=0.06; // the tyres stand on the road surface and its paint (laid 3-5 cm above the ground line), not sunk into them
 function loft(S,M=20){ // sections {z,cx,w,yb,yt,n}: superellipse rings joined into a closed hull
   const T=THREE,p=[],idx=[];
   S.forEach(s=>{for(let m=0;m<M;m++){const a=m/M*Math.PI*2,c=Math.cos(a),sn=Math.sin(a),e=2/s.n;p.push((s.cx||0)+s.w*Math.sign(c)*Math.abs(c)**e,(s.yb+s.yt)/2+(s.yt-s.yb)/2*Math.sign(sn)*Math.abs(sn)**e,s.z)}});
@@ -1860,7 +1870,7 @@ function carMesh(key,code,tyre){
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col,map:carKit.bandTex,alphaTest:.5,side:T.DoubleSide});
   g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key};
   [[-.82,-1.75,.32],[.82,-1.75,.32],[-.8,1.8,.4],[.8,1.8,.4]].forEach(([x,z,w])=>{
-    const steer=new T.Group();steer.position.set(x,.36,z);const spin=new T.Group();steer.add(spin);
+    const steer=new T.Group();steer.position.set(x,.36+CARLIFT,z);const spin=new T.Group();steer.add(spin);
     spin.add(new T.Mesh(z<0?carKit.wheelF:carKit.wheelR,carKit.wmat));
     const b=new T.Mesh(carKit.band,bandMat);b.rotation.y=x>0?Math.PI/2:-Math.PI/2;b.position.x=(x>0?1:-1)*(w/2+.008);spin.add(b);
     g.add(steer);g.userData.spin.push(spin);if(z<0)g.userData.fw.push(steer)});
@@ -1868,8 +1878,8 @@ function carMesh(key,code,tyre){
     [[1,Math.PI/2],[-1,-Math.PI/2]].forEach(([s,ry])=>{const p=new T.Mesh(pg,m);p.position.set(.013*s,.84,1.25);p.rotation.y=ry;g.add(p)});
     const p=new T.Mesh(pg,m);p.rotation.x=-Math.PI/2-.12;p.position.set(0,.445,-2.25);g.add(p)}
   carBlob();
-  {const b=new T.Mesh(new T.PlaneGeometry(2.5,6.2),carKit.blob);b.rotation.x=-Math.PI/2;b.position.set(0,0.035,0.05);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
-  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow)ch.add(o)});g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
+  {const b=new T.Mesh(new T.PlaneGeometry(2.5,6.2),carKit.blob);b.rotation.x=-Math.PI/2;b.position.set(0,CARLIFT+0.005,0.05);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
+  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow)ch.add(o)});ch.position.y=CARLIFT;g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g;
 }
 function carBlob(){const T=THREE;if(!carKit.blob)carKit.blob=new T.MeshBasicMaterial({map:canvasTex(64,128,(x,w,h)=>{const gr=x.createRadialGradient(w/2,h/2,4,w/2,h/2,h/2);gr.addColorStop(0,'rgba(0,0,0,.55)');gr.addColorStop(0.6,'rgba(0,0,0,.35)');gr.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=gr;x.save();x.scale(1,1);x.fillRect(0,0,w,h);x.restore()}),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});return carKit.blob}
@@ -1908,13 +1918,13 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
     const a=q.geo.attributes.position;let cx=0,cy=0,cz=0;for(let i=0;i<a.count;i++){cx+=a.getX(i);cy+=a.getY(i);cz+=a.getZ(i)}
     const gl=new T.Sprite(carKit.glow);gl.position.set(cx/a.count,cy/a.count,cz/a.count+0.03);gl.scale.set(0.55,0.55,1);gl.visible=false;gl.userData.noShadow=0;g.add(gl);
     g.userData.light={m:lm,gl,on:false}}}{const h=carGPiece('halo',key);if(h)halo.add(new T.Mesh(h,carKit.mat))}
-  ['wFL','wFR','wRL','wRR'].forEach(nm=>{const q=parts.find(x=>x.name===nm);if(!q)return;const steer=new T.Group();steer.position.set(q.t[0],q.t[1],q.t[2]);const spin=new T.Group();steer.add(spin);g.add(steer);
+  ['wFL','wFR','wRL','wRR'].forEach(nm=>{const q=parts.find(x=>x.name===nm);if(!q)return;const steer=new T.Group();steer.position.set(q.t[0],q.t[1]+CARLIFT,q.t[2]);const spin=new T.Group();steer.add(spin);g.add(steer);
     spin.add(new T.Mesh(carGPiece(nm,key),carKit.mat));if(nm[1]==='F')spin.scale.x=0.8;parts.filter(x=>x.name===nm&&x.mat==='tyre type colour').forEach(x=>spin.add(new T.Mesh(x.geo,bandMat)));
     g.userData.spin.push(spin);if(nm[1]==='F')g.userData.fw.push(steer)});
   const n=NUM[code];if(n!=null){const tx=numTex(n,key),pg=new T.PlaneGeometry(.36,.22),m=new T.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false});
     const p=new T.Mesh(pg,m);p.rotation.x=-Math.PI/2-.12;p.position.set(0,carKit.noseY+.012,-2.25);g.add(p)}
-  {const b=new T.Mesh(new T.PlaneGeometry(2.5,6.2),carBlob());b.rotation.x=-Math.PI/2;b.position.set(0,0.035,0.05);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
-  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow&&!o.userData.unsprung)ch.add(o)});g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
+  {const b=new T.Mesh(new T.PlaneGeometry(2.5,6.2),carBlob());b.rotation.x=-Math.PI/2;b.position.set(0,CARLIFT+0.005,0.05);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
+  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow&&!o.userData.unsprung)ch.add(o)});ch.position.y=CARLIFT;g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g}
 /* ---------- the steering wheel in the cockpit view: it turns with the car, its lights, screen, paddles and buttons work ---------- */
 function wheelMake(){
@@ -2021,7 +2031,7 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
     const sl=(u.slide||0)*Math.sign(lg||1);u.pslip=(u.pslip||0)+(pw+sl-(u.pslip||0))*e;u.slip=(u.slip||0)+(want+sl-(u.slip||0))*e}
   if(u.light){const L=u.light,want=(mode==='pit'&&v>0.05)||(mode!=='grid'&&u.og<-0.8&&vv>15),on=want&&Math.floor(performance.now()/100)%2===0; // flashes five times a second
     if(on!==L.on){L.on=on;L.m.color.setHex(on?0xff2a1a:0x2a0606);L.gl.visible=on}}
-  const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=-0.025*(vv/VMAX)**2+bump*0.02;
+  const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=CARLIFT-0.025*(vv/VMAX)**2+bump*0.02;
 }
 // ---- sparks and tyre smoke: one pool each, points with their own size and fade, stepped in race time ----
 const FX={};
@@ -2134,10 +2144,6 @@ function buildScene(r){
   const tPaint=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#244a30':'#3f7f50';x.fillRect(0,0,w,h);grain(x,w,h,12000,.22,.1,2)});
   const tGrass=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#22361d':'#4d8538';x.fillRect(0,0,w/2,h);x.fillStyle=night?'#1e3019':'#447a31';x.fillRect(w/2,0,w/2,h);
     for(let k=0;k<9000;k++){x.fillStyle=Math.random()<0.5?'rgba(20,50,10,.3)':'rgba(170,210,110,.18)';x.fillRect(Math.random()*w,Math.random()*h,1,2+Math.random()*3)}});
-  const tPitL=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#45464c':'#6b6c72';x.fillRect(0,0,w,h);grain(x,w,h,14000,.2,.08,1.3)});
-  const tApron=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#6c6d6a':'#aeafab';x.fillRect(0,0,w,h);grain(x,w,h,9000,.12,.12,1.6);
-    for(let k=0;k<5;k++){const cx=Math.random()*w,cy=Math.random()*h,rr=8+Math.random()*22,g=x.createRadialGradient(cx,cy,0,cx,cy,rr);g.addColorStop(0,'rgba(30,28,25,.22)');g.addColorStop(1,'rgba(30,28,25,0)');x.fillStyle=g;x.fillRect(cx-rr,cy-rr,2*rr,2*rr)}
-    x.fillStyle='rgba(40,40,40,.45)';x.fillRect(0,0,w,2);x.fillRect(0,h/2,w,2);x.fillRect(0,0,2,h);x.fillRect(w/2,0,2,h)}); // 4 m slabs: the tile is 8 m
   const ads=[['#e10600','#fff',city+' GP'],['#f4f4f4','#15151e',PERM?'GRAND PRIX':'STREET CIRCUIT'],['#15151e','#f5c400','GRAND PRIX'],['#1e5bd8','#fff',city+' 2026'],['#f5c400','#15151e','FULL THROTTLE'],['#0b7a4b','#fff','RACE CONTROL']];
   const tWall=rtex(2048,64,(x,w,h)=>{ads.forEach((a,k)=>{const x0=k*w/ads.length,pw=w/ads.length;x.fillStyle=a[0];x.fillRect(x0,0,pw,h);x.fillStyle=a[1];x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(a[2],x0+pw/2,h/2+2,pw-24);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0,0,3,h)})});
   const tFence=rtex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.strokeStyle='rgba(40,42,48,.55)';x.lineWidth=1.1;for(let k=-h;k<w;k+=24){x.beginPath();x.moveTo(k,0);x.lineTo(k+h,h);x.stroke();x.beginPath();x.moveTo(k+h,0);x.lineTo(k,h);x.stroke()}x.fillStyle='#2a2c32';x.fillRect(0,0,6,h);x.fillRect(0,0,w,4)});
@@ -2255,6 +2261,8 @@ function buildScene(r){
   // escape roads: on a street circuit, where a side street carries straight on from the outside of a slow corner's braking zone,
   // the wall opens and the street becomes the run-off, walled along its kerbs and ending in an impact barrier (as at Baku, Singapore, Monaco's Ste Devote)
   const GAP=[new Uint8Array(N),new Uint8Array(N)],escZ=[];ob.esc=escZ;
+  // the ground the pit lane and garages take (circles along it, map coordinates): no escape road may run into it
+  const pitArea=(()=>{const P=pitLane(r),o=[];for(let i=P.i0;i<=P.i1;i+=1){const ii=wrap(i),ins=i>=P.b0-2&&i<=P.b1+2,c=P.c(P.k(i)),lat=P.sd*(W[ii]/2+(ins?14:c+1)),q=obPos(r,ii,lat);o.push([q.x,-q.z,ins?17:6])}return o})(),inPit=(x,y,m)=>pitArea.some(z=>Math.hypot(x-z[0],y-z[1])<z[2]+m);
   if(!PERM&&G&&G.E){const nT=(x,y)=>{let m=1e9;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of jc.get((cx+dx)*100003+cy+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2);return m};
     const used=new Set(),wM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),cM=lam({color:night?0x6e6d69:0xb8b8b4});
     const strip=(P,y0,y1,mat,L=48)=>{const pos=[],uv=[];let acc=0;for(let k=0;k<P.length-1;k++){const A=P[k],Bq=P[k+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]),u0=acc/L,u1=(acc+l)/L;acc+=l;
@@ -2274,6 +2282,7 @@ function buildScene(r){
       let acc=0,out=false;
       for(let q=0;q<P0.length-1&&acc<want;q++){const A=P0[q],Bq=P0[q+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]);for(let t=0;t<l&&acc<want;t+=2){const x=A[0]+(Bq[0]-A[0])*t/l,y=A[1]+(Bq[1]-A[1])*t/l,dT=nT(x,y);if(dT>hw+4){out=true;acc+=2}else if(out&&dT<hw+6){acc=1e9;break}C2.push([x,y,(Bq[0]-A[0])/l,(Bq[1]-A[1])/l])}}
       while(C2.length&&nT(C2[C2.length-1][0],C2[C2.length-1][1])<hw+6)C2.pop();
+      if(C2.some(q=>inPit(q[0],q[1],hw+1)))return; // it would end in the pit lane
       if(C2.length<8||!out)return;if(J)used.add(J);const si=so>0?0:1;
       // the wall opens wherever the escape road crosses its line
       for(let i=c.i0-14;i<=c.ap+14;i++){const ii=wrap(i),w0=obPos(r,ii,so*(W[ii]/2+1)),w1=obPos(r,wrap(ii+1),so*(W[wrap(ii+1)]/2+1));for(const[x,y]of C2){const dx=w1.x-w0.x,dy=-w1.z+w0.z,L2=dx*dx+dy*dy||1,t=clamp(((x-w0.x)*dx+(y+w0.z)*dy)/L2,0,1);if(Math.hypot(w0.x+dx*t-x,-w0.z+dy*t-y)<hw-0.3){GAP[si][ii]=1;break}}}
@@ -2342,7 +2351,8 @@ function buildScene(r){
   const sd=pitSd(r),pi0=PLn.i0,pi1=PLn.i1;
   // always a pit lane (the race uses it); the building is as deep as the space behind it allows
   const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),DB=free(pi0,pi1,sd,2.5,32)?32:free(pi0,pi1,sd,2.5,24)?24:16;ob.pitOn=true;{
-  {const laneM=lam({map:tPitL,...fl(tPitL)}),apM=lam({map:tApron,...fl(tApron,0xffffff,0.9)}),lineM=lam({color:0xf2f2f2,...po(-4)}),pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
+  {const laneM=raceM,apM=raceM, // the pit lane is laid in the track's own asphalt, its roads, fast lane and working lane alike
+    lineM=lam({color:0xf2f2f2,...po(-4)}),pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
     // the entry and exit roads: a 6 m lane branching off the edge, walled on its outer side, with the white line drivers must keep to the right of
     for(const[r0,r1]of[[pi0,b0],[b1,pi1]]){
       band(edge(sd,i=>Math.max(1.0,cc(i)-3)),edge(sd,i=>Math.max(1.05,cc(i)+3)),0.036,0.036,laneM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0||cc(wrap(i+1))+3>1.0,uv:(k,o)=>[o/16,k*DS/16]});
@@ -3060,7 +3070,7 @@ function obFrame(ts){
   if(ob.mode==='hot'&&ob.hs&&car&&!/cockpit|tcam|wing|rear/.test(cam)&&(/garage|parked|push/.test(ob.hs.ph)||ob.hs.ph==='out'&&ob.hs.li===0)){const PLh=pitLane(r),kG=ob.kG??0,f=kG+3.6/DS,ii=((Math.floor(f)%N)+N)%N,q=obPos(r,f,PLh.sd*(r.Wd[ii]/2+14));
     // just inside the door, up at head height and to one side: the car, its blankets, cooling ducts and the crew all in view
     ob.cam.up.set(0,1,0);ob.cam.position.set(q.x,q.y+2.7,q.z);ob.cam.lookAt(car.position.x,car.position.y+0.3,car.position.z);ob.cam.fov=64;ob.cam.near=0.25}
-  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n?0.45:1;ob.wDir.intensity=n?0.25:0.7;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
+  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}obRender(car&&!/cockpit|tcam|wing|rear/.test(cam)?ob.cam.position.distanceTo(car.position):0);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n?0.45:1;ob.wDir.intensity=n?0.25:0.7;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   // gearbox, revs, sound
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*UPS)gr++;while(gr>1&&kv<TOPS[gr-1]*DNS&&(gr>2||kv<62))gr--;if(gr!==F.gear&&run&&!ob.mute&&kv>20&&ob.speed<=2)sndShift(gr>F.gear);F.gear=gr;
   const rpm=v<0.5?(idle?4200+Math.sin(t*9)*150:4000):clamp(12000*kv/TOPS[gr],4500,12200);
