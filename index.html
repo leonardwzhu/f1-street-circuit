@@ -1403,12 +1403,12 @@ function pitGeo(r){ // a real circuit's lane runs where it really does (entry an
 // itself is the 80 km/h zone past the garages, and the pit exit road leads from its end back to the track. Their lengths are sized from the car:
 // - the entry road lets a car brake, off the racing line, from the speed at which it leaves the track down to 80 km/h at 2 g, with 25 m to spare
 // - the exit road lets it get back up to the speed of the cars it rejoins (about 1.1 g on average from 80 km/h), with 25 m to spare
-// - the pit lane is the garages (12 m of frontage for each team, up to 340 m on a long real lane) with 20 m either side, centred on the start line where it fits
+// - the pit lane is the garages (10 m of frontage for each team, up to 340 m on a long real lane) with 20 m either side, centred on the start line where it fits
 // Where a real lane is too short for all of that, the entry and exit roads give way in proportion, but never shorter than the bend off the track.
 function pitTime(r){ // time down the whole pit road with a stop of no length: braking into the middle box and pulling away from it, as pitRoute drives it
   const R=pitRoute(r,TEAMS.length/2-0.5),P=pitPlan(R,R.vIn);return P.TI+P.TO}
 // which box is team ti's: the painted boxes repeat every 12 m along the garages, in team order (as their texture lays them out)
-function pitBox(r,ti){const PL=pitLane(r),per=TEAMS.length*12/DS,c=(ti+0.5)*12/DS*(PL.sd>0?1:-1);return PL.g0+(((c-PL.g0)%per)+per)%per}
+function pitBox(r,ti){return pitLane(r).slot(ti)}
 // the path a car takes down the pit road into team ti's box and out again, and the fastest it can go along it: the same car as on the lap,
 // so through every bend (off the track, into the lane, across into the box, out of it, back onto the track) no faster than its grip allows,
 // and 80 km/h at most between the pit lane lines. Sampled every 2.5 m: plain arrays, so a race on a background thread can drive it too
@@ -1438,15 +1438,19 @@ function pitPlan(R,v0){const IN=pitProf(R,0,R.jb,Math.min(v0,R.vIn),0),OUT=pitPr
 function profAt(w,F,t){ // [metres along the pit road (in track points), speed] t seconds along a profile, accelerating evenly between samples
   const T=F.t,m=T.length-1;if(t<=0)return[F.j0*w.h,F.v[0]];if(t>=T[m])return[(F.j0+m)*w.h,F.v[m]];let lo=0,hi=m;while(hi-lo>1){const q=(lo+hi)>>1;if(T[q]<=t)lo=q;else hi=q}
   const dt=T[lo+1]-T[lo],a=(F.v[lo+1]-F.v[lo])/(dt||1),u=t-T[lo],d=F.v[lo]*u+a*u*u/2,L=w.ds[F.j0+lo];return[(F.j0+lo+clamp(d/L,0,1))*w.h,F.v[lo]+a*u]}
+const GARW=10; // metres of pit lane each team gets: its garage and its box
 function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,N=r.N,w=i=>((i%N)+N)%N,PV=80/3.6;
-  const vE=r.v[w(g.i0)],vX=r.v[w(g.i1)],GL=Math.ceil(TEAMS.length*12/DS)+8;
+  const vE=r.v[w(g.i0)],vX=r.v[w(g.i1)],GL=Math.ceil(TEAMS.length*GARW/DS)+8;
   // the bends off and back onto the track: long enough that a car taking them at the track's speed there pulls no more than 1.5 g sideways
   // (a 7 m sideways move along a smooth S over a length l peaks at 42 v^2 / l^2)
   const Re=clamp(Math.ceil(1.67*vE/DS),3,Math.max(3,Math.floor(L/4))),Rx=clamp(Math.ceil(1.67*vX/DS),3,Math.max(3,Math.floor(L/4))),R=Math.max(Re,Rx);
   let E=Math.max(Re,Math.ceil(((vE*vE-PV*PV)/(2*20)+25)/DS)),X=Math.max(Rx,Math.ceil(((vX*vX-PV*PV)/(2*11)+25)/DS));
   if(E+X>L-GL){const f=Math.max(0,L-GL)/(E+X);E=Math.max(Re,Math.floor(E*f));X=Math.max(Rx,Math.floor(X*f))}
   const lane=Math.max(Math.min(GL,L-Re-Rx),Math.min(76,L-E-X)),b0=Math.round(clamp(-lane/2,g.i0+E,g.i1-X-lane)),b1=b0+lane,g0=b0+4,g1=b1-4;
-  return{...g,L,R,Re,Rx,b0,b1,g0,g1,entry:(b0-g.i0)*DS,exit:(g.i1-b1)*DS,
+  // each team's garage and box: GARW wide (a whole number of track points, so a garage's open door lines up with it), in team order along the lane
+  // (reversed on a left-hand pit lane, as the boxes' and headers' textures run), centred along the garages; slot(t) is the middle of team t's
+  const SP=GARW/DS,nT=TEAMS.length,gS=g0+Math.max(0,Math.floor((g1-g0-nT*SP)/2)),slot=t=>gS+((g.sd>0?t:nT-1-t)+0.5)*SP;
+  return{...g,L,R,Re,Rx,b0,b1,g0,g1,gS,slot,entry:(b0-g.i0)*DS,exit:(g.i1-b1)*DS,
     c:k=>{const u=clamp(k<L/2?k/Re:(L-k)/Rx,0,1);return -2+7*u*u*(3-2*u)}, // the roads' centre beyond the road edge (m), k points past the entry: from 2 m inside the edge out to 5 m beyond it
     // where the cars drive: down the roads' centre, and in the pit lane the middle of the fast lane (pit wall 1.0-1.25 m beyond the edge, fast lane 1.25-4.75 m:
     // FIA, no more than 3.5 m wide, next to the pit wall), easing 2 m across over the first and last 25 m of the lane
@@ -2422,9 +2426,9 @@ function buildScene(r){
     for(const e of[g0,g1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+o));return[q.x,q.y+y,q.z]},pos=[],uv=[];
       pos.push(...P(8.3,-0.3),...P(14.5,-0.3),...P(14.5,1.1),...P(8.3,-0.3),...P(14.5,1.1),...P(8.3,1.1));uv.push(0,0,0.13,0,0.13,1,0,0,0.13,1,0,1);
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();sc.add(new THREE.Mesh(g,pwM))}}
-    // the pit building, 12 m of frontage a team: two open garage bays under a team header, a glass hospitality floor above,
+    // the pit building, 10 m of frontage a team: two open garage bays under a team header, a glass hospitality floor above,
     // a canopy over the working lane, and each team's box painted on the lane in front of its garage
-    const NTm=TEAMS.length,PL=NTm*12,gu=(k,o,q)=>[(sd>0?1:-1)*k*DS/PL,q];
+    const NTm=TEAMS.length,PL=NTm*GARW,PLn=pitLane(r),gS=PLn.gS,gu=(k,o,q)=>[(sd>0?1:-1)*(k-gS)*DS/PL,q];
     const tGar=rtex(2048,128,(x,w,h)=>{const pw=w/NTm;TEAMS.forEach((t,k)=>{const x0=k*pw;x.fillStyle='#cfd1d6';x.fillRect(x0,0,pw,h);
       x.fillStyle=t.col;x.fillRect(x0,0,pw,22);x.fillStyle=['#27f4d2','#f5c400','#ffffff','#64c4ff','#52e252','#b6babd'].includes(t.col.toLowerCase())?'#15151e':'#fff';
       x.font='800 15px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t.name.toUpperCase(),x0+pw/2,12,pw-12);
@@ -2437,11 +2441,12 @@ function buildScene(r){
     const tBox=rtex(2048,128,(x,w,h)=>{x.clearRect(0,0,w,h);const pw=w/NTm;TEAMS.forEach((t,k)=>{const x0=k*pw;x.strokeStyle='#f2f2f2';x.lineWidth=4;x.strokeRect(x0+14,14,pw-28,h-28);
       x.fillStyle=t.col;x.globalAlpha=.75;x.fillRect(x0+22,22,pw-44,h-44);x.globalAlpha=1;x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0+pw/2-26,34,52,h-68)})});
     const white=lam({color:night?0x8a8c92:0xeef0f3}),grey=lam({color:night?0x5a5d63:0xb4b8bf}),dark=lam({color:0x2a2c32});
-    band(edge(sd,8.6),edge(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:g0,i1:g1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/PL,q]});
-    const kG=ob.kG=Math.round((g0+g1)/2),gOpen=i=>{const d=((i-kG)%N+N)%N;return d===N-1||d===0}; // the hot-lap car's garage, open, 10 m wide
+    band(edge(sd,8.6),edge(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:gS,i1:Math.min(g1,gS+Math.round(PL/DS)),uv:gu});
+    // the hot-lap car's garage, open: the team whose garage is nearest the middle
+    const tG=TEAMS.map((_,t)=>t).sort((a,b)=>Math.abs(PLn.slot(a)-(g0+g1)/2)-Math.abs(PLn.slot(b)-(g0+g1)/2))[0],kG=ob.kG=Math.round(PLn.slot(tG)),gOpen=i=>{const d=((i-kG)%N+N)%N;return d===N-1||d===0}; // the hot-lap car's garage, open, 10 m wide
     band(edge(sd,14.5),edge(sd,14.5),-0.3,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:i=>!gOpen(i),uv:gu});
     band(edge(sd,14.5),edge(sd,14.5),3.75,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:gOpen,uv:(k,o,q)=>[gu(k,o,q)[0],0.83+0.17*q]});
-    {const u=((sd>0?1:-1)*kG*DS/PL%1+1)%1;ob.gTeam=Math.min(NTm-1,Math.floor(u*NTm));buildGarage(sc,r,kG,sd,ob.gTeam,night)} // fitted out for whichever team's garage this is
+    ob.gTeam=tG;buildGarage(sc,r,kG,sd,tG,night); // fitted out for that team
     band(edge(sd,14.5),edge(sd,14.1),4.6,4.6,white,{i0:g0,i1:g1,uv:()=>[0,0]});band(edge(sd,14.1),edge(sd,14.1),4.6,5.2,white,{i0:g0,i1:g1,uv:()=>[0,0]});
     band(edge(sd,14.1),edge(sd,14.5),5.2,5.2,white,{i0:g0,i1:g1,uv:()=>[0,0]});
     band(edge(sd,14.5),edge(sd,14.5),5.2,8.6,lam({map:tGlass}),{i0:g0,i1:g1,uv:(k,o,q)=>[k*DS/6,q]});
@@ -2454,9 +2459,9 @@ function buildScene(r){
         const g=x.createLinearGradient(0,h*0.14,0,h*0.36);g.addColorStop(0,night?'#3a4a66':'#5b7593');g.addColorStop(1,night?'#22304a':'#34465c');x.fillStyle=g;x.fillRect(x0+6,h*0.14,pw-12,h*0.22);
         x.fillStyle='rgba(255,255,255,.5)';for(let q=x0+6;q<x0+pw-6;q+=pw/8)x.fillRect(q,h*0.14,2,h*0.22);x.fillStyle=TEAMS[k].col;x.fillRect(x0+pw*0.4,h*0.42,pw*0.2,h*0.08)}
       x.fillStyle='rgba(0,0,0,.25)';x.fillRect(0,h*0.5,w,2)});
-    band(edge(sd,DB),edge(sd,DB),-0.3,9.1,lam({map:tBack}),{i0:g0,i1:g1,uv:(k,o,q)=>[(sd>0?-1:1)*k*DS/PL,q]});
+    band(edge(sd,DB),edge(sd,DB),-0.3,9.1,lam({map:tBack}),{i0:g0,i1:g1,uv:gu});
     // plant on the roof: air-handling units every team's width
-    {const un=[];for(let k=0;k<NTm;k++){const fi=g0+(k+0.5)*12/DS;if(fi>g1-1)break;const ii=wrap(Math.round(fi)),q=obPos(r,ii,sd*(W[ii]/2+(11.5+DB)/2+2));un.push([q.x,q.y+9.1,q.z,Math.atan2(-q.dz,q.dx)])}
+    {const un=[];for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const ii=wrap(Math.round(fi)),q=obPos(r,ii,sd*(W[ii]/2+(11.5+DB)/2+2));un.push([q.x,q.y+9.1,q.z,Math.atan2(-q.dz,q.dx)])}
       if(un.length){const im=new T.InstancedMesh(new T.BoxGeometry(3.2,1.3,2.2).translate(0,0.65,0),lam({color:night?0x6a6d73:0x9ea2a9}),un.length),M=new T.Matrix4(),Q=new T.Quaternion(),Y=new T.Vector3(0,1,0),V=new T.Vector3(),one=new T.Vector3(1,1,1);
         un.forEach(([x,y,z,a],k)=>{Q.setFromAxisAngle(Y,a);im.setMatrixAt(k,M.compose(V.set(x,y,z),Q,one))});im.name='roof plant';sc.add(im)}}
     // end walls of the building
@@ -2464,9 +2469,9 @@ function buildScene(r){
       const quad=(o0,o1,y0,y1)=>pos.push(...P(o0,y0),...P(o1,y0),...P(o1,y1),...P(o0,y0),...P(o1,y1),...P(o0,y1));quad(14.5,DB,-0.3,9.1);
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();sc.add(new THREE.Mesh(g,grey))}
     // pit wall: a low roofed stand for each team's engineers on the strip between the track and the pit lane
-    for(let k=0;k<NTm;k++){const fi=g0+(k+0.5)*12/DS;if(fi>g1-1)break;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+BW+0.12)),ang=Math.atan2(-q.dz,q.dx);
+    for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+BW+0.12)),ang=Math.atan2(-q.dz,q.dx);
       const m=new THREE.Mesh(new THREE.BoxGeometry(5,0.12,1.3),dark);m.position.set(q.x,q.y+2.6,q.z);m.rotation.y=ang;sc.add(m);
-      const sc2=new THREE.Mesh(new THREE.BoxGeometry(4.6,0.5,0.06),lam({color:new THREE.Color(TEAMS[k].col)}));sc2.position.set(q.x,q.y+2.25,q.z);sc2.rotation.y=ang;sc.add(sc2)}
+      const sc2=new THREE.Mesh(new THREE.BoxGeometry(4.2,0.5,0.06),lam({color:new THREE.Color(TEAMS[k].col)}));sc2.position.set(q.x,q.y+2.25,q.z);sc2.rotation.y=ang;sc.add(sc2)}
     claim(pi0,pi1,sd,2.5,DB);
     ob.inPit=(x,y)=>{let bi=-1,bd=1e9;const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of cell.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y);if(d<bd){bd=d;bi=i}}
       if(bi<0||PQ.k(bi)>PQ.L)return false;const j=(bi+1)%N,side=(r.S[j][0]-r.S[bi][0])*(y-r.S[bi][1])-(r.S[j][1]-r.S[bi][1])*(x-r.S[bi][0])>0?1:-1;return side===sd&&bd<W[bi]/2+DB+3}}
@@ -2548,6 +2553,9 @@ function buildScene(r){
   // cars
   ob.cars=[];ob.carGroup=new T.Group();sc.add(ob.carGroup);
   ob.hot=carMesh(ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].id:'F1','','S');ob.carGroup.add(ob.hot);fxInit(sc);
+  // the other teams' cars out in the same session, one from each team (not the onboard car's own)
+  {ob.tfM=[];const M=getMatch(),seen=new Set([ob.gTeam]);for(const d of M.drivers){const ti=TEAMS.findIndex(t=>t.name===d.team.name);if(ti<0||seen.has(ti)||ob.tfM.length>=7)continue;seen.add(ti);
+    const m=carMesh(TEAMS[ti].id,d.code,'S');m.visible=false;m.userData.code=d.code;ob.carGroup.add(m);ob.tfM.push(m)}ob.tf=null}
   {const g=new T.Group(),bm=new T.MeshPhongMaterial({color:0xc8ccd2,shininess:70}),dm=new T.MeshPhongMaterial({color:0x111216,shininess:90}),gm=new T.MeshLambertMaterial({color:0x101012}),B=(w,h,d,x,y,z,m)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o);return o};
     B(1.95,0.62,4.6,0,0.6,0,bm);B(1.7,0.5,2.1,0,1.15,0.35,dm);B(1.72,0.06,1.6,0,1.42,0.45,bm);B(1.9,0.05,0.3,0,1.0,2.35,dm);
     const wg=new T.CylinderGeometry(0.36,0.36,0.3,14);wg.rotateZ(Math.PI/2);[[-0.86,-1.45],[0.86,-1.45],[-0.86,1.45],[0.86,1.45]].forEach(([x,z])=>{const w=new T.Mesh(wg,gm);w.position.set(x,0.36,z);g.add(w)});
@@ -3004,10 +3012,13 @@ function obFrame(ts){
     carPose(car,H.p,H.fi,v,H.drs,dt*Math.max(ob.speed,1),H.mode);car.userData.halo.visible=car.userData.helmet.visible=ob.view!=='cockpit';
     {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0,j=(i+1)%N;if(fdt>0){if(H.fx)fxCar(car,v,(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]),fi,fdt,{});fxStep(fdt)}}
     ob.cars.forEach(m=>m&&(m.visible=false));ob.sc&&(ob.sc.visible=false);ob.lights.forEach(l=>l.material.color.setHex(0x330000));
+    {const Hs=ob.hs,onT=H.mode!=='pit'&&(Hs.ph==='fly'||Hs.ph==='out'||Hs.ph==='in');let me=null; // the onboard car, where it's on the track, for the others to keep clear of
+      if(onT){const q=obPos(r,fi,0),ii=Math.floor(fi)%N,o=(H.p.x-q.x)*q.dz-(H.p.z-q.z)*q.dx;me={fi:((fi%N)+N)%N,lat:o-(r.rl.off[ii]+(r.rl.off[(ii+1)%N]-r.rl.off[ii])*(fi-Math.floor(fi))),v}}
+      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,dt*Math.max(ob.speed,1))}
   }else{
     const res=st.race.res;if(ob.play){rp.t=Math.min(rp.end,rp.t+dt*ob.speed);if(rp.t>=rp.end)ob.play=false}
     if(ob.cap&&(rp.t>=ob.cap.t0+ob.cap.dur||rp.t<ob.cap.t0-1)){if(ob.reel)reelNext();else showCap(null)}
-    paint(false);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;
+    paint(false);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;(ob.tfM||[]).forEach(m=>m.visible=false);
     const LL=res.S.Lr,list=[],ds2=Math.max(dt*ob.speed,1e-4);
     res.cars.forEach(c=>{const m=ob.cars[c.id];if(!m)return;const s=carAt(c,rp.t);if(c.id===ob.follow)me={s,c};
       if(s.fi==null){m.visible=false;return}
@@ -3217,6 +3228,54 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   if(H.ph==='box'){leg=L.inn(0)[1];s=leg.len}
   const P=legPose(leg,s),md=leg.modeAt?leg.modeAt(s):leg.mode;
   return{...P,fs:(H.odo=(H.odo||0)+H.v*h/DS),v:H.v,lapT:0,mode:md,drs:false,fx:md===''?1:0}}
+// the rest of the session around the onboard qualifying run: other cars on flying laps and on cool-down laps, driven on the lap's own speed profile
+// with the same car (a flying lap at the profile, give or take a few tenths; a cool-down lap at about 60% of it, building back up to speed on the
+// last straight before the next flying lap). A slow car moves off the racing line when a faster one comes up behind it, and stays over until it has
+// gone by; a car that catches another goes by alongside where there is room, or backs off and follows where there isn't
+function tfInit(r){const N=r.N,L=ob.tfM||[],rnd=rng(N*31+7),lc=r.C.length?r.C[r.C.length-1]:null;
+  ob.tfPrep=lc&&lc.i1>N/2?lc.i1:Math.round(N*0.9);
+  ob.tf=L.map((m,k)=>{const push=rnd()<0.4,fi=(N*(k+0.5)/L.length+rnd()*N/(3*L.length))%N,pace=1-0.004-rnd()*0.008,v=r.v[Math.floor(fi)]*(push?pace:0.6);
+    return{m,id:100+k,fi,v,a:0,ph:push?'push':'cool',n:1,pace,lat:0,lv:0,side:0}})}
+function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, lat off the racing line, v}), or null
+  if(!ob.tf)tfInit(r);const T=ob.tf,N=r.N,L=rlRoom(r),RL=r.rl,vAt=f=>{const i=Math.floor(f)%N;return r.v[i]+(r.v[(i+1)%N]-r.v[i])*(f-Math.floor(f))},gapOf=(a,b)=>((b-a)%N+N)%N*DS;
+  const room=f=>{const i=Math.floor(f)%N;let lo=-1e9,hi=1e9;for(let k=0;k<=3;k++){const m=(i+k)%N;lo=Math.max(lo,L.rmL[m]);hi=Math.min(hi,L.rmR[m])}return[lo,hi]};
+  while(h>1e-6){const q=Math.min(h,0.05);h-=q;
+    const all=T.map(e=>({fi:e.fi,lat:e.lat,v:e.v,e}));if(me)all.push({fi:me.fi,lat:me.lat,v:me.v,e:null});
+    for(const e of T){const i=Math.floor(e.fi)%N,vl=vAt(e.fi),[lo,hi]=room(e.fi);
+      let vt=e.ph==='push'?vl*e.pace:Math.min(vl*0.6,52);
+      // caught from behind by something faster: over to whichever side has room for it to go by over the next 150 m, and stay there until it has;
+      // where neither has (a narrow street), keep going at full speed until a place that does, rather than block it in a corner
+      let P=null;for(const o of all){if(o.e===e)continue;const g=gapOf(o.fi,e.fi),cv=o.v-e.v;if(g>0.5&&g<500&&cv>1.5&&g/cv<15&&(!P||g<P.g))P={...o,g}}
+      if(P){let rl=1e9,rr=1e9;for(let k=0;k<=30;k++){const m=(i+k)%N;rl=Math.min(rl,-L.rmL[m]);rr=Math.min(rr,L.rmR[m])}const fitR=rr-P.lat>=2.7,fitL=P.lat+rl>=2.7;
+        if(e.side&&!(e.side>0?fitR:fitL)&&P.g>25)e.side=0;if(!e.side&&P.g>12)e.side=fitR&&(!fitL||rr>=rl)?1:fitL?-1:0;
+        if(!e.side){vt=Math.max(vt,vl*1.005);if(P.g<10&&Math.abs(P.lat-e.lat)<2.4)e.v=Math.max(e.v,P.v)}}
+      else if(e.side&&e.ph==='push')e.side=0;
+      let want=e.side?(e.side>0?hi:lo)*0.88:e.ph==='cool'?(hi>-lo?hi:lo)*0.4:0;
+      // catching the car ahead: alongside if there's room, otherwise sit behind it
+      let best=null,bg=1e9;for(const o of all){if(o.e===e)continue;const g=gapOf(e.fi,o.fi);if(g>0.5&&g<200&&g<bg){bg=g;best=o}}
+      if(best&&Math.abs(best.lat-e.lat)<2.6&&e.v>best.v-0.5){const sdp=best.lat>(lo+hi)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,lo,hi);
+        if(Math.abs(tgt-best.lat)>=2.6&&e.v>best.v+2&&bg<60)want=tgt;else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
+      // speed: up inside the grip that cornering leaves, down as hard as the brakes allow
+      const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]);if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*q);else e.v=Math.max(vt,v0-(e.ph==='push'?dec(v0,ay):dec(v0,ay)*0.5)*q);
+      e.a=(e.v-v0)/q;
+      // steering across, as in the race: a couple of metres a second at most
+      want=clamp(want,lo,hi);const vmax=Math.min(2.4,0.3+0.04*e.v),ac=clamp(9*(want-e.lat)-6*e.lv,-4.5,4.5);e.lv=clamp(e.lv+ac*q,-vmax,vmax);e.lat=clamp(e.lat+e.lv*q,lo-0.3,hi+0.3);
+      const f0=e.fi;e.fi=(e.fi+e.v*q/(RL.ds[i]||DS))%N;
+      const cr=x=>f0<x&&e.fi>=x||f0>e.fi&&(x>f0||x<=e.fi); // crossed track point x this step
+      if(cr(ob.tfPrep)&&e.ph==='cool'&&e.n<=0){e.ph='push';e.n=2+(Math.random()<0.5?1:0);e.side=0} // counted at the line: the one just ahead starts the first flying lap
+      if(f0>e.fi){if(e.ph==='push'){if(--e.n<=0){e.ph='cool';e.n=1}}else e.n--}}
+    // and never through each other: a car within a length of another it isn't clear of beside is held a length behind it (or, ahead of the onboard car, kept ahead of it)
+    // (side by side, it is eased sideways instead, out to 2.3 m apart where the road allows). Compared where the cars really are, the road's edge included
+    const offAt=f=>{const i=Math.floor(f)%N;return RL.off[i]+(RL.off[(i+1)%N]-RL.off[i])*(f-Math.floor(f))},LEN=5.8/DS;
+    const C=T.map(e=>({e,fi:e.fi,o:rlPos(r,e.fi,e.lat).o}));if(me)C.push({e:null,fi:me.fi,o:me.lat+offAt(me.fi)});
+    for(let pass=0;pass<2;pass++)for(const A of C)for(const B of C){if(A===B)continue;const d=((B.fi-A.fi)%N+N)%N;if(d<=0||d>=LEN||Math.abs(A.o-B.o)>=2.3)continue;
+      const X=A.e?A:B,Y=X===A?B:A;if(!X.e)continue;const[lo,hi]=room(X.fi),sg=X.o>=Y.o?1:-1,o2=Y.o+sg*2.3,l2=X.e.lat+(o2-X.o);
+      if(d<LEN*0.7&&l2>=lo-0.2&&l2<=hi+0.2){X.e.lat=l2;X.e.lv=0;X.o=o2;continue}
+      if(A.e){A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v)}else{B.e.fi=B.fi=(A.fi+LEN)%N;B.e.v=Math.max(B.e.v,me.v)}}}}
+function tfDraw(r,dt){if(!ob.tf)return;const N=r.N;ob.list=[];
+  for(const e of ob.tf){const m=e.m,u=m.userData,p=rlPos(r,e.fi,e.lat),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.lvS=(u.lvS||0)+(e.lv-(u.lvS||0))*(1-Math.exp(-dt/0.15));u.yaw=Math.atan2(u.lvS,Math.max(e.v,3));u.slide=0;
+    carPose(m,p,e.fi,Math.max(e.v,0.01),e.ph==='push'&&inDRS(r,i)&&e.v>40/3.6,dt,'');u.halo.visible=u.helmet.visible=true;
+    ob.list.push({c:{id:e.id},m,s:{state:'run',v:e.v,a:e.a}})}}
 function hotBtn(){const b=$('#obbox');if(!b)return;const H=ob.hs;b.hidden=ob.mode!=='hot'||!H;if(!H)return;
   const t={garage:['Leave the garage',false],out:[H.box?'Boxing this lap':'Box',false],fly:[H.box?'Boxing this lap':'Box',false],in:['In the pit lane',true],box:['In the box',true],push:['Into the garage',true],parked:['Go out again',false]}[H.ph];
   b.textContent=t[0];b.disabled=t[1];b.setAttribute('aria-pressed',String(!!H.box))}
