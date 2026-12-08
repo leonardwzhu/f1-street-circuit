@@ -2037,8 +2037,28 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
 function shadowFlags(root){ // everything receives shadows; anything standing up casts them; see-through fences cast their mesh, not a slab
   root.traverse(o=>{if(!o.isMesh||o.userData.shF||o.userData.noShadow)return;o.userData.shF=1;o.receiveShadow=true;const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const bb=g.boundingBox,h=bb.max.y-bb.min.y,flat=o.userData.noCast!=null?o.userData.noCast:h<0.5;
     if(!flat)o.castShadow=true;const m=Array.isArray(o.material)?o.material[0]:o.material;if(o.castShadow&&m&&m.alphaTest>0&&m.map)o.customDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:m.map,alphaTest:m.alphaTest})})}
+function surfH(r,x,z,fi0){ // height of the road (or the kerb on it) at world point x,z, near track point fi0: the road is laid at the height of
+  // the centreline point beside it, so find that by projecting onto the centreline (a car off it, in a corner, is level with a different point than its own fi)
+  const N=r.N,S=r.S,mx=x,my=-z,b=Math.floor(fi0);let best=1e18,f=fi0,lat=0;
+  for(let k=b-3;k<=b+3;k++){const i=((k%N)+N)%N,a=S[i],c=S[(i+1)%N],tx=c[0]-a[0],ty=c[1]-a[1],l2=tx*tx+ty*ty||1,t=clamp(((mx-a[0])*tx+(my-a[1])*ty)/l2,0,1),
+    px=a[0]+tx*t,py=a[1]+ty*t,d=(mx-px)**2+(my-py)**2;if(d<best){best=d;f=k+t}}
+  // then onto the side directions the road's edges are laid along (obPos's, blended between points), where the road mesh is exactly at hAt
+  for(let it=0;it<3;it++){const q=obPos(r,f,0),i=((Math.floor(f)%N)+N)%N,a=S[i],c=S[(i+1)%N],l=Math.hypot(c[0]-a[0],c[1]-a[1])||1;f+=((x-q.x)*q.dx+(z-q.z)*q.dz)/l;
+    if(it===2){const q2=obPos(r,f,0);lat=(x-q2.x)*q2.dz-(z-q2.z)*q2.dx}}
+  // the height of the road mesh itself: one quad per track point, edge to edge, cut into two triangles along its diagonal (in a tight corner on a slope
+  // the diagonal tilts the surface across the road, so a car's wheels on the inside and the outside sit at different heights)
+  let h=hAt(f);const tri=(P,Q,R2,hp,hq,hr)=>{const d=(Q.z-R2.z)*(P.x-R2.x)+(R2.x-Q.x)*(P.z-R2.z);if(Math.abs(d)<1e-9)return null;const a=((Q.z-R2.z)*(x-R2.x)+(R2.x-Q.x)*(z-R2.z))/d,b=((R2.z-P.z)*(x-R2.x)+(P.x-R2.x)*(z-R2.z))/d,c=1-a-b;
+    return a>=-1e-6&&b>=-1e-6&&c>=-1e-6?a*hp+b*hq+c*hr:null};
+  for(const k of[Math.floor(f),Math.floor(f)-1,Math.floor(f)+1]){const i0=((k%N)+N)%N,i1=(i0+1)%N,w0=r.Wd[i0]/2+1,w1=r.Wd[i1]/2+1,A=obPos(r,i0,w0),B=obPos(r,i0,-w0),C=obPos(r,k+1,w1),D=obPos(r,k+1,-w1),h0=hAt(k),h1=hAt(k+1);
+    const q=tri(A,B,C,h0,h0,h1)??tri(B,D,C,h0,h1,h1);if(q!=null){h=q;break}}
+  const i=((Math.floor(f)%N)+N)%N,kb=r.rl.kb[i],w=r.Wd[i]/2,al=Math.abs(lat);let up=0.03; // the racing surface is laid 3 cm up
+  if(kb&&al>w-1.1&&al<w&&(kb&(lat>0?1:2)))up=Math.max(up,0.045+0.065*clamp((al-(w-1.1))/1.08,0,1)); // the kerb: 4.5 cm at its inner edge, 11 cm at the outer
+  return h+up}
 function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, work the DRS flap; the body moves on its suspension
-  const u=m.userData;m.position.set(p.x,p.y,p.z);m.rotation.set(Math.atan((hAt(fi+0.5)-hAt(fi-0.5))/DS),Math.atan2(-p.dx,-p.dz)+(u.slip||0)+(u.yaw||0),0,'YXZ');
+  const u=m.userData,yaw=Math.atan2(-p.dx,-p.dz)+(u.slip||0)+(u.yaw||0);
+  // stood on its four wheels: each on the surface under it, so up and down hills, over crests and dips, and up onto kerbs, the car sits on the road and tilts with it
+  {const r=st.track,sy=Math.sin(yaw),cy=Math.cos(yaw),H=(a,b)=>surfH(r,p.x-a*sy+b*cy,p.z-a*cy-b*sy,fi),fl=H(1.8,0.8),fr=H(1.8,-0.8),rl=H(-1.8,0.8),rr=H(-1.8,-0.8);
+    m.position.set(p.x,(fl+fr+rl+rr)/4,p.z);m.rotation.set(Math.atan((fl+fr-rl-rr)/2/3.6),yaw,Math.atan((fl+rl-fr-rr)/2/1.6),'YXZ')}
   if(!u.spin)return;const r=st.track,N=r.N,i=p.i,j=(i+1)%N;
   const sa=clamp(Math.atan(3.6*p.k)*1.15-1.6*(u.pslip||0),-0.4,0.4);u.fw.forEach(w=>w.rotation.y=mode==='pit'||mode==='grid'?0:sa); // wheelbase 3.6 m; counter-steer when the rear steps out
   {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);u.spin.forEach(s=>s.rotation.x=u.wrot)}
