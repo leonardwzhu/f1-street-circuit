@@ -2118,8 +2118,10 @@ function buildScene(r){
     if(EV)band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-1.5,-0.3,lam({color:night?0x55575c:0xa8a7a2}),{keep:KEEP(si,i=>EV[i]),uv:()=>[0,0]}); // on a bridge or flyover: the deck's edge
     band(edge(s,bw(s,0.05)),edge(s,bw(s,0.05)),1.1,PERM?3.9:3.4,fenceM,{keep:KEEP(si),uv:(k,o,sd)=>[k*DS/3,sd]})}
   // energy-absorbing barriers in front of the wall where an overshooting car would hit it: TecPro at the slow corners, strapped tyre walls at the faster ones
-  for(const s of[1,-1]){const si=s>0?0:1,IM=IMP[si];for(const t of[1,2]){const dep=t===1?1.0:1.4,M=t===1?tecM:tyreM,keep=KEEP(si,i=>IM[i]===t);
-    band(edge(s,bw(s,-dep)),edge(s,bw(s,-dep)),0,1.15,M,{keep,uv:vuv(6,1)});band(edge(s,bw(s,-dep)),edge(s,bw(s,0)),1.15,1.15,capM,{keep,uv:()=>[0,0]})}}
+  // never closer than 0.75 m to the road edge, where the cars run: on a street circuit, where the wall itself is 1 m off, that leaves a thin layer of TecPro
+  const DEP=IMP.map((a,si)=>Float32Array.from(a,(t,i)=>t?Math.max(0.2,Math.min(t===1?1.0:1.4,RO[si][i]-0.75)):0));ob.IMPd=DEP; // how far each barrier stands out from the wall
+  for(const s of[1,-1]){const si=s>0?0:1,IM=IMP[si],dp=DEP[si];for(const t of[1,2]){const M=t===1?tecM:tyreM,keep=KEEP(si,i=>IM[i]===t),o=i=>BWs(s)[i]-dp[i];
+    band(edge(s,o),edge(s,o),0,1.15,M,{keep,uv:vuv(6,1)});band(edge(s,o),edge(s,bw(s,0)),1.15,1.15,capM,{keep,uv:()=>[0,0]})}}
   // marshal posts every 250 m or so, each with a digital flag panel on a post above the barrier, angled towards the oncoming cars
   {const pts=[];for(let i=3,k=0;i<N;i+=Math.round(250/DS),k++){const s=k%2?1:-1,si=s>0?0:1;if(GAP[si][i])continue;const q=obPos(r,i,s*(W[i]/2+RO[si][i]+0.6)),yaw=Math.atan2(-q.dx,-q.dz)+s*0.35;pts.push([q.x,q.y,q.z,yaw])}
     if(pts.length){const post=new T.InstancedMesh(new T.BoxGeometry(0.12,3.2,0.12).translate(0,1.6,0),lam({color:0x2a2c30}),pts.length),pan=new T.InstancedMesh(new T.BoxGeometry(0.9,0.62,0.12),lam({color:0x0d0d10}),pts.length),
