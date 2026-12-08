@@ -14,6 +14,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Tries over a thousand candidate loops per second, using A* routing through the street network, then keeps the best 12.
 - A loop scores higher when it:
   - is close to your target lap length
+  - has the number of turns you set with the **Turns** slider (8–24; *Any* lets the streets decide, about one corner every 300 m). Asking for more turns than the length usually brings sends more laps through side-street districts; asking for fewer keeps them on the main roads. The FIA checks show how close the chosen layout came. The setting is saved in the link (`&t=`), and greyed out for real circuits
   - mostly uses main roads
   - flows: corners that link into each other (esses, chicanes, one corner feeding the next), fast sweepers, and heavy braking zones at the end of long straights for overtaking
   - avoids a lap of city blocks: too many right-angle junction corners, or brake–short burst–brake sequences round a block
@@ -50,6 +51,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 ### Onboard view
 - **Onboard lap** (Circuit tab) rides a pole lap from the driver's seat; **Onboard with the leader** (Race tab) rides along in the race replay with any driver you pick.
 - **Day or night**: a picker in the onboard controls sets the time of day, or matches the light/dark theme. The scene is rebuilt in the new light without stopping the replay, and the choice is remembered.
+- **Floodlit night races**: at night the circuit is lit like Singapore, Las Vegas or Bahrain. Floodlight poles every 20 m on both sides carry lamp banks over the track, with a glow around each one. The track, kerbs, lines and barriers are lit far brighter than the city, and a light above the camera's car keeps the cars bright too. The side streets, pavements and buildings stay dark, apart from their street lamps and lit windows, so the track stands out.
 - A 3D scene built with three.js and dressed like an F1 street circuit:
   - the real road: its true corners (only lightly rounded, so a 90° junction stays a junction) and its real width, narrowing and widening with the street
   - worn city asphalt with repair patches, sealed cracks and manhole covers, and the street's own markings: centre line (double yellow in North America), lane lines from the mapped lane count, and zebra crossings at junctions

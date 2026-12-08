@@ -31,6 +31,7 @@ button,select,input{font:inherit;color:inherit}
 .btn:hover{border-color:var(--ink)}
 .btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--s2);outline-offset:2px}
 .btn:disabled{opacity:.45;cursor:default}
+.len:has(input:disabled){opacity:.45}
 .btn.go{background:var(--red);border-color:var(--red);color:#fff}
 .btn.go:hover{background:#ff1a12}
 .btn.go[aria-pressed=true]{background:#fff;color:var(--red)}
@@ -148,8 +149,9 @@ h2{font-size:18px;margin:0 0 8px;font-weight:700}
 svg text{font:600 13px "Titillium Web",sans-serif;fill:var(--ink)}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ctl .btn{flex:1 1 auto}
-.len{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
-.len output{font-weight:700;white-space:nowrap}
+.lens{display:grid;gap:14px}
+.len{display:grid;grid-template-columns:84px minmax(0,1fr) 72px;gap:10px;align-items:center;font-size:15px}
+.len output{font-weight:700;white-space:nowrap;text-align:right}
 input[type=range]{width:100%;accent-color:var(--red);height:44px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .stats div{background:var(--bg);padding:8px 10px}
@@ -283,7 +285,10 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <button class="btn" id="rev" disabled>Reverse direction</button>
         <button class="btn go" id="onboardBtn" disabled>Onboard lap</button>
       </div>
-      <label class="len" for="target"><span>Target lap</span><input type="range" id="target" min="3.5" max="7" step="0.1" value="5.0"><output id="tval">5.0 km</output></label>
+      <div class="lens">
+        <label class="len" for="target"><span>Target lap</span><input type="range" id="target" min="3.5" max="7" step="0.1" value="5.0"><output id="tval">5.0 km</output></label>
+        <label class="len" for="nturn" title="How many corners the generator aims for. Any lets the streets decide."><span>Turns</span><input type="range" id="nturn" min="7" max="24" step="1" value="7"><output id="nval">Any</output></label>
+      </div>
       <div class="stats" id="stats"></div>
       <section><h2>FIA checks</h2><ul class="checks" id="checks"><li class="empty">Build a circuit to run the checks.</li></ul></section>
       <section><h2>Speed trace</h2><div class="fig" id="trace" role="img" aria-label="Speed along the lap"></div></section>
@@ -334,7 +339,7 @@ const g=9.81, DS=5, RC=170;
 const ENDPOINTS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 const CLASSF={motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7};
 const CLASSW={motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6};
-const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,target:5000,track:null,city:'',rect:null};
+const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,target:5000,turns:0,track:null,city:'',rect:null};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtKm=m=>(m/1000).toFixed(2)+' km';
 const fmtLap=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(3)};
@@ -573,7 +578,8 @@ function analyze(G,raw,eid,full){
   // FIA Grade 1 limits are close to hard rules: 3.5-7 km, no straight over 2 km, room for a grid and a run to Turn 1, no level crossing
   sc-=Math.abs(L-t)/t*130;if(L<3500)sc-=(3500-L)/2;if(L>7000)sc-=(L-7000)/2;
   if(longest>2000)sc-=(longest-2000)/3;else if(longest<450)sc-=40;else if(longest>=700)sc+=8;
-  sc-=Math.abs(C.length-L/300)*1.2;
+  // the number of corners: about one per 300 m on its own, or as near as the streets allow to the number asked for
+  sc-=st.turns?Math.abs(C.length-st.turns)*9:Math.abs(C.length-L/300)*1.2;
   sc+=(slow?5:0)+(med?5:0)+(fast?5:0);
   sc+=(Math.min(wavg,14)-8)*1.5+wide*6;
   if(iso<0.1)sc-=(0.1-iso)*350;
@@ -696,6 +702,8 @@ function generate(G,target,seed,opt,onProg){
     const nE=G.E.length,nV=G.V.length,cost=new Float64Array(nE),fac=new Float64Array(nE),banN=new Uint8Array(nV),banE=new Uint8Array(nE);
     let fmin=1e9;G.E.forEach((e,i)=>{fac[i]=(CLASSF[e.cls]||1.5)*(e.w>=12?0.9:1);if(fac[i]<fmin)fmin=fac[i]});
     const mx=new Float64Array(nE),my=new Float64Array(nE),side=new Uint8Array(nE);G.E.forEach((e,i)=>{mx[i]=(G.vx[e.a]+G.vx[e.b])/2;my[i]=(G.vy[e.a]+G.vy[e.b])/2;side[i]=/^(residential|unclassified|tertiary|tertiary_link)$/.test(e.cls)&&e.w>=5.5?1:0});
+    // more turns than the length usually brings: dive into side-street districts more often; fewer: keep to the main roads
+    const twisty=st.turns?clamp(0.3+(st.turns-target/300)*0.06,0.05,0.75):0.3;
     const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
@@ -704,7 +712,7 @@ function generate(G,target,seed,opt,onProg){
       tries++;
       for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(0.55+rand());
       // now and then, a district where the side streets are as cheap as main roads, so the lap dives in for a few technical corners
-      if(rand()<0.3){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
+      if(rand()<twisty){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
         for(let i=0;i<nE;i++)if(side[i]&&Math.hypot(mx[i]-zx,my[i]-zy)<zr)cost[i]=G.elen[i]*fmin*(0.55+rand())}
       const hf=fmin*0.55;
       const A=hubs[Math.floor(rand()*hubs.length)],way=[A];
@@ -761,7 +769,7 @@ function show(){
   status(`Layout ${st.idx+1} of ${st.cands.length} for this area. ${st.cands.length>1?'Press New layout for another.':''}`);
   ['regen','prev','rev','copy','geojson','gpx','onboardBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
-  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&l='+st.target+'&i='+st.idx+'&r='+(st.rev?1:0))}catch(e){}
+  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&l='+st.target+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:''))}catch(e){}
 }
 /* Real circuit outlines: github.com/bacinger/f1-circuits, MIT licence, Copyright (c) 2019-2025 Tomislav Bacinger.
    Coordinates in 1e-5 degrees, each point stored as the change from the one before. */
@@ -854,7 +862,7 @@ function outward(r,c,d){const i=c.ap,a=r.S[(i-2+r.N)%r.N],b=r.S[(i+2)%r.N],tl=Ma
 function panel(r){
   $('#name').textContent=trackName(r);
   const L_=r.C.filter(c=>c.ang>0).length;
-  const RL=st.G.real;$('#sub').textContent=`${RL?RL.gp+' · '+RL.city:'Layout '+String.fromCharCode(65+st.idx)+(st.rev?' reversed':'')} · runs ${signedArea(r.P)>0?'anticlockwise':'clockwise'} · ${L_} left, ${r.C.length-L_} right`;
+  const RL=st.G.real;$('#nturn').disabled=$('#target').disabled=!!RL;$('#sub').textContent=`${RL?RL.gp+' · '+RL.city:'Layout '+String.fromCharCode(65+st.idx)+(st.rev?' reversed':'')} · runs ${signedArea(r.P)>0?'anticlockwise':'clockwise'} · ${L_} left, ${r.C.length-L_} right`;
   const stats=[[fmtKm(r.L),'Lap length'],[r.C.length,'Turns'],[fmtKm(Math.max(...r.C.map(c=>c.after))),'Longest straight'],[fmtLap(r.lap),'Est. pole lap'],[kmh(r.vmax)+' km/h','Top speed'],[kmh(r.avg)+' km/h','Average speed']];
   $('#stats').innerHTML=stats.map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   const longest=Math.max(...r.C.map(c=>c.after));
@@ -868,7 +876,8 @@ function panel(r){
     [r.cross===0?'ok':'warn','No level crossings of the track',r.cross?`${r.cross} crossing point(s): needs a bridge, Suzuka-style`:'the lap never crosses itself'],
     [r.slow&&r.med&&r.fast?'ok':'warn','Mix of slow, medium and fast corners',`${r.slow} slow, ${r.med} medium, ${r.fast} fast · design guideline`],
     ...(r.flow?[[r.flow.linked>=2&&r.flow.stopgo<=2?'ok':'warn','Flow',`${r.flow.linked} linked corner sequences, ${r.flow.sweep} fast sweepers, ${r.flow.brakes} heavy braking zones for overtaking, ${r.flow.stopgo} stop-start city blocks`]]:[]),
-    ...(r.flow&&r.flow.tech?[['ok','Technical section',`${r.flow.tech} corners in a run through narrower side streets`]]:[])
+    ...(r.flow&&r.flow.tech?[['ok','Technical section',`${r.flow.tech} corners in a run through narrower side streets`]]:[]),
+    ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow at this length: try another target lap or a bigger box':'')]]:[])
   ];
   $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
   $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.real?'':st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
@@ -910,6 +919,8 @@ $('#prev').onclick=()=>{if(st.idx>0){st.idx--;show()}};
 $('#rev').onclick=()=>{st.rev=!st.rev;show()};
 $('#target').oninput=e=>{$('#tval').textContent=(+e.target.value).toFixed(1)+' km'};
 $('#target').onchange=e=>{st.target=Math.round(+e.target.value*1000);if(st.G&&!st.G.real){st.idx=0;build()}};
+const nturnTxt=v=>v<8?'Any':v+' turns';$('#nturn').oninput=e=>{$('#nval').textContent=nturnTxt(+e.target.value)};
+$('#nturn').onchange=e=>{const v=+e.target.value;st.turns=v<8?0:v;if(st.G&&!st.G.real){st.idx=0;build()}};
 const save=(name,text,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)};
 const fname=()=>trackName(st.track).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'circuit';
 $('#geojson').onclick=()=>{const r=st.track,ll=p=>{const q=st.G.toLL(p);return[+q[1].toFixed(6),+q[0].toFixed(6)]};const line=r.P.map(ll);line.push(line[0]);
@@ -1444,8 +1455,10 @@ function buildScene(r){
   const sc=ob.scene=new T.Scene(),sky=night?0x0b1222:0xc9dae8;sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160,night?700:1100);
   // afternoon sun with soft shadows that follow the camera's car; a sky dome with a bright haze around the sun
   const sunDir=ob.sunDir=new T.Vector3(0.52,0.6,0.6).normalize();
-  sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x5e584e,night?0.75:0.5));
+  sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x5e584e,night?0.5:0.5));
   const sun=ob.sun=new T.DirectionalLight(night?0xfff1d6:0xfff0dc,night?0.35:1.2);sun.position.copy(sunDir).multiplyScalar(500);sc.add(sun);sc.add(sun.target);
+  // under the floodlights the cars are lit from above as brightly as the track: a light over the camera's car keeps it (and its neighbours) out of the dark
+  ob.flood=null;if(night){ob.flood=new T.PointLight(0xfff4e2,1.1,38,1);sc.add(ob.flood)}
   ob.ren.shadowMap.enabled=!night;ob.ren.shadowMap.type=T.PCFShadowMap;ob.perf={n:0,t:0,done:false};
   if(!night){sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);const c=sun.shadow.camera;c.left=c.bottom=-95;c.right=c.top=95;c.near=50;c.far=1100;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.04}
   {const R=2200,g=new T.SphereGeometry(R,40,20),pa=g.attributes.position,col=[],top=new T.Color(night?0x02040c:0x2f6fc6),hor=new T.Color(sky),glow=new T.Color(night?0x1a2238:0xfff6e0),c=new T.Color(),v=new T.Vector3();
@@ -1528,9 +1541,11 @@ function buildScene(r){
       junc.push({i:bi,side,hw});const m=Math.round((hw+1.5)/DS);for(let d=-m;d<=m;d++)mouth[wrap(bi+d)]|=side>0?1:2}});
   ob.junc=junc;
   // the road itself, and flush asphalt run-off out to the barriers: on a circuit the pavements are behind the walls, not on the track
-  band(edge(1,1.0),edge(-1,1.0),0.03,0.03,lam({map:PERM?tRun:tRoad}),{uv:(k,o)=>[o/16,k*DS/16]});
+  // at a night race the floodlights make the circuit far brighter than the streets around it: its own surfaces are lit, the city stays dark
+  const fl=(map,c=0xe4ebf5,k=1.3)=>night?{emissive:c,emissiveIntensity:k,emissiveMap:map||null}:{};ob.fl=fl;
+  band(edge(1,1.0),edge(-1,1.0),0.03,0.03,lam({map:PERM?tRun:tRoad,...fl(PERM?tRun:tRoad)}),{uv:(k,o)=>[o/16,k*DS/16]});
   // white track-limit lines along the edge of the road
-  for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:night?0x9a9a9a:0xf0f0f0,...po(-3)}),{uv:()=>[0,0]});
+  for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:0xf0f0f0,...fl(null,0xffffff,0.55),...po(-3)}),{uv:()=>[0,0]});
   band(i=>L.off[i]+0.9,i=>L.off[i]-0.9,0.04,0.04,new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.14,depthWrite:false,side:T.DoubleSide,...po(-2)}),{uv:()=>[0,0]});
   // the street's own markings: centre line, lane lines and zebra crossings (none over the grid)
   if(!REAL){const us=G.lat0>15&&G.lon0<-50&&G.lon0>-170,pos=[],cols=[],wh=[0.88,0.88,0.86],ye=[0.93,0.72,0.12],gridZ=i=>i>N-Math.round(190/DS)||i<Math.round(15/DS);
@@ -1543,7 +1558,7 @@ function buildScene(r){
     if(pos.length){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
       const m=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,opacity:0.85,...po(-4)}));m.userData.noCast=1;sc.add(m)}}
   // kerbs where the racing line uses the edge: raised, 1.25 m red/white blocks
-  const kerbM=lam({vertexColors:true,...po(-4)});
+  const kerbM=night?new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:0xd8d8d8,...po(-4)}):lam({vertexColors:true,...po(-4)});
   for(const[s,bit]of[[1,1],[-1,2]]){const pos=[],cols=[],KI=edgeOf(i=>s*(W[i]/2-1.1)),KO=edgeOf(i=>s*(W[i]/2-0.02)),lp=(E,f)=>{const i=Math.floor(f)%N,j=(i+1)%N,t=f-Math.floor(f);return{x:E.X[i]+(E.X[j]-E.X[i])*t,z:E.Z[i]+(E.Z[j]-E.Z[i])*t}};
     for(let i=0;i<N;i++){if(!(L.kb[i]&bit))continue;const st0=!(L.kb[wrap(i-1)]&bit),en=!(L.kb[wrap(i+1)]&bit);
       for(let q=0;q<4;q++){const f0=i+q/4,f1=i+(q+1)/4,h0=(st0&&q===0)?0.04:0.11,h1=(en&&q===3)?0.04:0.11;
@@ -1552,7 +1567,7 @@ function buildScene(r){
         const red=(i*4+q)%2===0;for(let k=0;k<6;k++)cols.push(red?0.86:0.96,red?0.06:0.96,red?0.06:0.96)}}
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();sc.add(new T.Mesh(g,kerbM))}
   // concrete barriers with advertising, debris fence with posts
-  const wallM=[lam({map:tWall}),lam({map:tWall})],fenceM=lam({map:tFence,alphaTest:0.35});
+  const wallM=[lam({map:tWall,...fl(tWall,0xffffff,0.7)}),lam({map:tWall,...fl(tWall,0xffffff,0.7)})],fenceM=lam({map:tFence,alphaTest:0.35});
   // concrete walls 1 m off the road edge, as on a real street circuit: the car brushes them on the way out of a corner
   // on a permanent circuit the walls stand back behind grass and run-off, except along the pit wall and where another part of the lap is close
   const RO=[1,-1].map(s=>{const o=new Float64Array(N).fill(1.0);if(!PERM)return o;const pr=pitSd(r)===s;
@@ -1563,17 +1578,17 @@ function buildScene(r){
       o[i]=Math.max(1.0,x)}
     const m=Float64Array.from(o);for(let i=0;i<N;i++){let v=1e9;for(let d=-6;d<=6;d++)v=Math.min(v,o[wrap(i+d)]);m[i]=v}
     for(let i=0;i<N;i++){let a=0;for(let d=-3;d<=3;d++)a+=m[wrap(i+d)];o[i]=a/7}return o});
-  const BWs=s=>RO[s>0?0:1],BW=1.0,bw=(s,d)=>i=>BWs(s)[i]+d;ob.BW=1.0;ob.xr=PERM?6:0;
-  if(PERM){const gM=lam({color:night?0x23361f:0x4c7d38}),rM=lam({map:tRun});
+  ob.RO=RO;const BWs=s=>RO[s>0?0:1],BW=1.0,bw=(s,d)=>i=>BWs(s)[i]+d;ob.BW=1.0;ob.xr=PERM?6:0;
+  if(PERM){const gM=lam({color:night?0x23361f:0x4c7d38,...fl(null,0x2c4a24,1)}),rM=lam({map:tRun,...fl(tRun)});
     for(const s of[1,-1]){band(edge(s,1.0),edge(s,bw(s,0)),0.025,0.025,gM,{uv:()=>[0,0]});
       r.C.forEach(c=>{if(r.v[c.ap]>230/3.6)return;const so=c.ang>0?-1:1;if(so!==s)return;band(edge(s,1.0),edge(s,bw(s,-0.1)),0.028,0.028,rM,{i0:c.i0-6,i1:c.i1+14,uv:(k,o)=>[o/16,k*DS/16]})})}}
   for(const s of[1,-1]){band(edge(s,bw(s,0)),edge(s,bw(s,0)),-0.3,1.1,wallM[s>0?0:1],{uv:(k,o,sd)=>[(s>0?1:-1)*k*DS/48,sd]});
     band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-0.3,1.1,wallM[s>0?0:1],{uv:(k,o,sd)=>[(s>0?-1:1)*k*DS/48,sd]}); // the back, reading the right way from across a hairpin
-    band(edge(s,bw(s,0)),edge(s,bw(s,0.25)),1.1,1.1,lam({color:0xb8b8b4}),{uv:()=>[0,0]});
+    band(edge(s,bw(s,0)),edge(s,bw(s,0.25)),1.1,1.1,lam({color:0xb8b8b4,...fl(null,0x8a8a88,1)}),{uv:()=>[0,0]});
     band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-6,-0.3,lam({color:night?0x4a4945:0x9a968e}),{uv:()=>[0,0]}); // retaining wall: wherever the land falls away, the road stands on concrete, not on air
     band(edge(s,bw(s,0.05)),edge(s,bw(s,0.05)),1.1,3.4,fenceM,{uv:(k,o,sd)=>[k*DS/3,sd]})}
   // TecPro barriers in front of the wall on the outside of the slow corners
-  const tecM=lam({map:tTec});r.C.forEach(c=>{if(r.v[c.ap]>150/3.6)return;const s=c.ang>0?-1:1;band(edge(s,bw(s,-0.25)),edge(s,bw(s,-0.25)),0,1.2,tecM,{i0:c.ap-10,i1:c.ap+16,uv:vuv(6,1)});band(edge(s,bw(s,-0.25)),edge(s,bw(s,0)),1.2,1.2,lam({color:0x3a3c42}),{i0:c.ap-10,i1:c.ap+16,uv:()=>[0,0]})});
+  const tecM=lam({map:tTec,...fl(tTec,0xffffff,0.7)});r.C.forEach(c=>{if(r.v[c.ap]>150/3.6)return;const s=c.ang>0?-1:1;band(edge(s,bw(s,-0.25)),edge(s,bw(s,-0.25)),0,1.2,tecM,{i0:c.ap-10,i1:c.ap+16,uv:vuv(6,1)});band(edge(s,bw(s,-0.25)),edge(s,bw(s,0)),1.2,1.2,lam({color:0x3a3c42}),{i0:c.ap-10,i1:c.ap+16,uv:()=>[0,0]})});
   // spaces next to the track that are clear of other parts of the lap
   const cell=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=cell.get(k);if(!a)cell.set(k,a=[]);a.push(i)});
   const clearOf=(x,y,k0)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of cell.get((cx+dx)*100003+cy+dy)||[]){const di=Math.abs(j-k0),dd=Math.min(di,N-di);if(dd>25&&Math.hypot(r.S[j][0]-x,r.S[j][1]-y)<W[j]/2+6)return false}return true};
@@ -1811,10 +1826,14 @@ function drawStreets(r){ // the real side streets from the street download: asph
     if(bi.instanceColor)bi.instanceColor.needsUpdate=true;ob.scene.add(bi,ci);ob.flat.push(bi,ci)}
   streetSigns(r,inTrack);
   // street lamps behind the fence, both sides
-  const lamps=[];if(!(G.real&&!G.real.street))for(let i=0;i<r.N;i+=6)for(const sd of[1,-1]){const p=obPos(r,i,sd*(r.Wd[i]/2+3.3));if(ob.zones.some(z=>Math.hypot(p.x-z[0],-p.z-z[1])<z[2]))continue;lamps.push([p.x,p.z,Math.atan2(-sd*p.dz,sd*p.dx),p.y])}
-  const pole=new T.CylinderGeometry(0.09,0.13,9,6);pole.translate(0,4.5,0);const arm=new T.BoxGeometry(2.2,0.12,0.12);arm.translate(-1.1,8.9,0);const head=new T.BoxGeometry(0.7,0.18,0.35);head.translate(-2.1,8.8,0);
-  const lm=new T.MeshLambertMaterial({color:0x34363c}),hm=new T.MeshBasicMaterial({color:night?0xfff2c4:0xdedede}),M=new T.Matrix4();
+  // at night these become the race's floodlights: taller poles every 20 m on both sides, each arm carrying a bank of lamps over the track (as at Singapore or Las Vegas)
+  const lamps=[],perm=G.real&&!G.real.street,step=night?4:6;if(!perm||night)for(let i=0;i<r.N;i+=step)for(const sd of[1,-1]){const ro=ob.RO?ob.RO[sd>0?0:1][i]:1,p=obPos(r,i,sd*(r.Wd[i]/2+ro+2.3));if(ob.zones.some(z=>Math.hypot(p.x-z[0],-p.z-z[1])<z[2]))continue;lamps.push([p.x,p.z,Math.atan2(-sd*p.dz,sd*p.dx),p.y])}
+  const H=night?12:9,AL=night?3.2:2.2,pole=new T.CylinderGeometry(0.09,0.13,H,6);pole.translate(0,H/2,0);const arm=new T.BoxGeometry(AL,0.12,0.12);arm.translate(-AL/2,H-0.1,0);const head=night?new T.BoxGeometry(1.6,0.22,0.9):new T.BoxGeometry(0.7,0.18,0.35);head.translate(-AL+0.1,H-0.25,0);
+  const lm=new T.MeshLambertMaterial({color:0x34363c}),hm=new T.MeshBasicMaterial({color:night?0xffffff:0xdedede}),M=new T.Matrix4();
   [[pole,lm],[arm,lm],[head,hm]].forEach(([g,m])=>{const im=new T.InstancedMesh(g,m,lamps.length);lamps.forEach((q,k)=>{M.makeRotationY(q[2]);M.setPosition(q[0],q[3],q[1]);im.setMatrixAt(k,M)});ob.scene.add(im)});
+  if(night&&lamps.length){const gl=canvasTex(64,64,(x,w,h)=>{const g=x.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(0.18,'rgba(255,246,225,.75)');g.addColorStop(0.5,'rgba(255,236,200,.18)');g.addColorStop(1,'rgba(255,236,200,0)');x.fillStyle=g;x.fillRect(0,0,w,h)});
+    const pos=[];lamps.forEach(q=>{const d=-AL+0.1;pos.push(q[0]+d*Math.cos(q[2]),q[3]+H-0.45,q[1]-d*Math.sin(q[2]))});const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    const pts=new T.Points(g,new T.PointsMaterial({map:gl,size:9,sizeAttenuation:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,color:0xfff6e6,fog:true}));pts.userData.noCast=1;pts.renderOrder=5;ob.scene.add(pts)}
 }
 function roofOf(b,v2,y,h,rc,out){ // the mapped roof shape: domes, spires and pitched roofs on houses
   const T=THREE,P=v2;let A=0,cx=0,cy=0;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],f=p.x*q.y-q.x*p.y;A+=f;cx+=(p.x+q.x)*f;cy+=(p.y+q.y)*f}A/=2;if(Math.abs(A)<4)return;cx/=6*A;cy/=6*A;A=Math.abs(A);
@@ -2182,7 +2201,7 @@ function obFrame(ts){
     const cy=hAt(fi-8.5/DS);F.cy=F.cy==null?cy:F.cy+(cy-F.cy)*ease(0.15);ob.cam.position.set(F.cx,F.cy+2.9+shake*8*Math.sin(t*47),F.cz);ob.cam.lookAt(p.x+F.lx*6,hAt(fi+6/DS)+0.9,p.z+F.lz*6);ob.cam.rotateZ(clamp(F.lat*0.006,-0.04,0.04));
     F.fov+=(60+10*vr*vr-F.fov)*ease(0.25);ob.cam.fov=F.fov;
   }
-  if(ob.sun){const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;ob.sun.target.position.set(sx,p.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
+  if(ob.flood)ob.flood.position.set(p.x,p.y+13,p.z);if(ob.sun){const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;ob.sun.target.position.set(sx,p.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   if(ob.perf&&!ob.perf.done&&ob.sun&&ob.sun.castShadow){const P=ob.perf;P.n++;P.t+=dt;if(P.t>3.5){P.done=true;if(P.n/P.t<28){ob.sun.castShadow=false;ob.ren.setPixelRatio(Math.min(devicePixelRatio,1.25));obSize();obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
@@ -2284,7 +2303,7 @@ $('#lapchart').addEventListener('click',e=>{const d=e.target.closest('circle[dat
 /* ---------- boot ---------- */
 const h=new URLSearchParams(location.hash.slice(1));
 if(h.get('c')&&F1C.some(c=>c[0]===h.get('c')))loadCircuit(h.get('c'));
-else if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.target=+h.get('l')||5000;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';$('#target').value=(st.target/1000).toFixed(1);$('#tval').textContent=(st.target/1000).toFixed(1)+' km';start({s,w,n,e},true)}
+else if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.target=+h.get('l')||5000;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';st.turns=clamp(+h.get('t')||0,0,24);if(st.turns&&st.turns<8)st.turns=0;$('#nturn').value=st.turns||7;$('#nval').textContent=st.turns?st.turns+' turns':'Any';$('#target').value=(st.target/1000).toFixed(1);$('#tval').textContent=(st.target/1000).toFixed(1)+' km';start({s,w,n,e},true)}
 else start({s:48.858,w:2.287,n:48.878,e:2.33});
 }
 </script>
