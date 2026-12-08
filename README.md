@@ -15,11 +15,15 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - A loop scores higher when it:
   - is close to your target lap length
   - has the number of turns you set with the **Turns** slider (8–24; *Any* lets the streets decide, about one corner every 300 m). Asking for more turns than the length usually brings sends more laps through side-street districts; asking for fewer keeps them on the main roads. The FIA checks show how close the chosen layout came. The setting is saved in the link (`&t=`), and greyed out for real circuits
-  - mostly uses main roads
+  - mostly uses main roads, and prefers ones that curve: a bending road makes the medium and fast corners that a grid of junctions can't
+  - is interesting to drive: about a quarter of the lap spent cornering, plenty of medium and fast corners, and not much more than 60% of the lap on long straights
+  - has a real circuit's shape: one that folds back on itself, rather than a convex blob or triangle of boulevards (the lap's area against its convex outline: Monaco is about a third, Singapore a half, a boulevard triangle nearly all)
   - flows: corners that link into each other (esses, chicanes, one corner feeding the next), fast sweepers, and heavy braking zones at the end of long straights for overtaking
   - avoids a lap of city blocks: too many right-angle junction corners, or brake–short burst–brake sequences round a block
   - has a mix of slow, medium and fast corners, and both left and right turns
-  - is a reasonable shape, with no self-crossings
+  - has no self-crossings
+- The scoring is tuned against the real circuits in the app. Scored at their own lengths, Singapore, Jeddah, Madrid, Las Vegas and the rest come out above a typical generated lap. On six test cities, the top layouts went from 15% to 19% of the lap in corners, from 3 to 5 medium or fast corners, and from 68% to 58% on long straights. The real street circuits average 23%, 6 and 60%.
+- Junction corners on generated laps are rounded across the whole junction, as a street circuit's kerbs and run-off do, rather than following the kerb line. Buildings on the inside of a corner are left out of the 3D view.
 - Now and then it routes through a patch of side streets for a short technical section (several corners close together). It avoids long runs of side streets, side streets with no corners, and single-lane alleys.
 - FIA rules are applied, not just checked:
   - Grade 1 limits are close to hard rules in the scoring: lap length 3.5–7 km, longest straight under 2 km, no level crossings.

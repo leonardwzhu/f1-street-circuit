@@ -555,7 +555,8 @@ function findCorners(K,R){
 function segX(a,b,c,d){const o=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return o(a,b,c)*o(a,b,d)<0&&o(c,d,a)*o(c,d,b)<0}
 function analyze(G,raw,eid,full){
   const{P,E}=resample(raw,eid);const N=P.length;if(N<200)return null;
-  const S=smooth(P,2,2),K=curvature(S),R=Array.from(K,k=>1/Math.max(Math.abs(k),1e-6));
+  // a generated lap rounds its junction corners across the whole junction box, as a street circuit's kerbs and run-off do (a surveyed real circuit is already smooth)
+  const S=smooth(P,G.real?2:3,2),K=curvature(S),R=Array.from(K,k=>1/Math.max(Math.abs(k),1e-6));
   const C=findCorners(K,R);if(C.length<4)return null;
   const L=N*DS;
   C.forEach((c,k)=>{const nx=C[(k+1)%C.length];c.after=((nx.i0-c.i1+N)%N)*DS});
@@ -576,12 +577,12 @@ function analyze(G,raw,eid,full){
   const slow=C.filter(c=>c.v<120/3.6).length,med=C.filter(c=>c.v>=120/3.6&&c.v<200/3.6).length,fast=C.filter(c=>c.v>=200/3.6).length;
   const t=st.target;let sc=0;
   // FIA Grade 1 limits are close to hard rules: 3.5-7 km, no straight over 2 km, room for a grid and a run to Turn 1, no level crossing
-  sc-=Math.abs(L-t)/t*130;if(L<3500)sc-=(3500-L)/2;if(L>7000)sc-=(L-7000)/2;
-  if(longest>2000)sc-=(longest-2000)/3;else if(longest<450)sc-=40;else if(longest>=700)sc+=8;
+  sc-=Math.abs(L-t)/t*130+Math.max(0,Math.abs(L-t)/t-0.05)*450;if(L<3500)sc-=(3500-L)/2;if(L>7000)sc-=(L-7000)/2;
+  if(longest>2000)sc-=(longest-2000)/3;else if(longest<450)sc-=40;else if(longest>=700)sc+=4;
   // the number of corners: about one per 300 m on its own, or as near as the streets allow to the number asked for
-  sc-=st.turns?Math.abs(C.length-st.turns)*9:Math.abs(C.length-L/300)*1.2;
+  sc-=st.turns?Math.abs(C.length-st.turns)*15:Math.abs(C.length-L/300)*1.2;
   sc+=(slow?5:0)+(med?5:0)+(fast?5:0);
-  sc+=(Math.min(wavg,14)-8)*1.5+wide*6;
+  sc+=(Math.min(wavg,14)-8)*0.75+wide*3;
   if(iso<0.1)sc-=(0.1-iso)*350;
   sc-=cross*80+near/M*120;
   // flow: how the corners link up, the way a designed circuit does rather than a lap of city blocks
@@ -593,8 +594,17 @@ function analyze(G,raw,eid,full){
     if(c.v>=170/3.6)fl.sweep++;
     if(c.v<120/3.6&&pv.after>=450)fl.brakes++;                                  // a big stop at the end of a straight: where the overtaking is
     if(c.ang>0)fl.lefts++});
-  sc-=Math.max(0,fl.j90/n-0.4)*70+Math.max(0,fl.stopgo-1)*7;
-  sc+=Math.min(fl.linked,5)*3.5+Math.min(fl.sweep,4)*2.5+Math.min(fl.brakes,3)*9-(fl.brakes?0:20);
+  sc-=Math.max(0,fl.j90-2)*4+Math.max(0,fl.stopgo-1)*7;
+  sc+=Math.min(fl.linked,8)*3+Math.min(fl.sweep,5)*3+Math.min(fl.brakes,2)*8-(fl.brakes?0:12);
+  // interest: real circuits spend a quarter of the lap cornering, with plenty of medium and fast corners; a lap of boulevards and junction turns does not
+  {let inC=0;C.forEach(c=>inC+=((c.i1-c.i0+N)%N));const cp=inC/N*100,sp=C.reduce((a,c)=>a+(c.after>=300?c.after:0),0)/L*100;
+    fl.cornerPct=cp;fl.straightPct=sp;sc+=Math.min(cp,30)*1.1+Math.min(med+fast,8)*3-Math.max(0,sp-62)*0.8;
+    // shape: a real circuit folds back on itself (Monaco fills a third of its outline, Singapore half); a convex blob of boulevards fills all of it
+    const pts=D.map(q=>[q[0],q[1]]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]),cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lo=[],up=[];
+    for(const q of pts){while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],q)<=0)lo.pop();lo.push(q)}
+    for(let k=pts.length-1;k>=0;k--){const q=pts[k];while(up.length>=2&&cr(up[up.length-2],up[up.length-1],q)<=0)up.pop();up.push(q)}
+    const H=lo.slice(0,-1).concat(up.slice(0,-1));let ha=0;for(let k=0;k<H.length;k++){const a=H[k],b=H[(k+1)%H.length];ha+=a[0]*b[1]-b[0]*a[1]}
+    const fill=Math.abs(area)/Math.max(1,Math.abs(ha/2));fl.fill=fill;sc-=Math.max(0,fill-0.6)*90}
   {const lr=fl.lefts/n;if(lr<0.2||lr>0.8)sc-=12}
   // side streets: a short technical section is good, a lap of them is not, and a single-lane alley can't be made 12 m wide
   {const segs=[];let i0=-1;for(let i=0;i<=N;i++){const nar=i<N&&W[i]<10;if(nar&&i0<0)i0=i;if(!nar&&i0>=0){segs.push([i0,i-1]);i0=-1}}
@@ -703,18 +713,22 @@ function generate(G,target,seed,opt,onProg){
     let fmin=1e9;G.E.forEach((e,i)=>{fac[i]=(CLASSF[e.cls]||1.5)*(e.w>=12?0.9:1);if(fac[i]<fmin)fmin=fac[i]});
     const mx=new Float64Array(nE),my=new Float64Array(nE),side=new Uint8Array(nE);G.E.forEach((e,i)=>{mx[i]=(G.vx[e.a]+G.vx[e.b])/2;my[i]=(G.vy[e.a]+G.vy[e.b])/2;side[i]=/^(residential|unclassified|tertiary|tertiary_link)$/.test(e.cls)&&e.w>=5.5?1:0});
     // more turns than the length usually brings: dive into side-street districts more often; fewer: keep to the main roads
-    const twisty=st.turns?clamp(0.3+(st.turns-target/300)*0.06,0.05,0.75):0.3;
+    const twisty=st.turns?clamp(0.4+(st.turns-target/300)*0.06,0.05,0.8):0.4;
+    // a curving road makes medium and fast corners where a grid of junctions makes only slow ones: bends are cheaper to route along
+    if(!G.bend){G.bend=new Float64Array(nE);G.E.forEach((e,i)=>{const q=e.pts;let tb=0;for(let k=1;k<q.length-1;k++){const a=Math.atan2(q[k][1]-q[k-1][1],q[k][0]-q[k-1][0]),b=Math.atan2(q[k+1][1]-q[k][1],q[k+1][0]-q[k][0]);let d=Math.abs(b-a);if(d>Math.PI)d=2*Math.PI-d;tb+=d}
+      G.bend[i]=e.len>=30?Math.min(tb/1.2,1):0})}
+    const bend=G.bend;
     const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
       const now=performance.now(),el=now-t0;
       if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
       tries++;
-      for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(0.55+rand());
+      for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(1-0.3*bend[i])*(0.55+rand());
       // now and then, a district where the side streets are as cheap as main roads, so the lap dives in for a few technical corners
       if(rand()<twisty){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
         for(let i=0;i<nE;i++)if(side[i]&&Math.hypot(mx[i]-zx,my[i]-zy)<zr)cost[i]=G.elen[i]*fmin*(0.55+rand())}
-      const hf=fmin*0.55;
+      const hf=fmin*0.55*0.7;
       const A=hubs[Math.floor(rand()*hubs.length)],way=[A];
       if(rand()<0.5){const B=pick(A,target/3.8,target/2.5);if(B<0)continue;way.push(B)}
       else{const B=pick(A,target/4,target/3);if(B<0)continue;const Cc=pick(B,target/4,target/3);if(Cc<0||Math.hypot(G.vx[Cc]-G.vx[A],G.vy[Cc]-G.vy[A])<target/5)continue;way.push(B,Cc)}
