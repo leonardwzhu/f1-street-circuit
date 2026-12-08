@@ -47,9 +47,17 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Links to a real circuit look like `#c=mc-1929`.
 
 ### Race
-- A full Grand Prix of about 305 km with the 2026 grid: qualifying, a standing start, tyre wear, fuel load, dirty air, DRS, pit stops, crashes, safety cars and the virtual safety car.
+- A full Grand Prix of about 305 km with the 2026 grid, driven rather than scored: all 22 cars are simulated on the track at once, a quarter of a second at a time.
+  - Each car follows its own speed profile on the racing line (the same car physics as the pole lap), set by its pace, its tyres (wear, and a cliff past their life) and its fuel load.
+  - The tow on the straights (less drag within about half a second) and dirty air in the corners (less grip within about a second, worst in fast corners), so cars close up on the straights and drop back in the corners, as they do.
+  - DRS opens only for a car within a second of the one ahead at the start of a zone, from lap 3 and two laps after a restart.
+  - A pass is set up on the straight (pull out of the tow, get alongside) and settled at the braking point: late on the brakes up the inside, or back out and tuck in. The car ahead covers the inside half the time. A much quicker car (fresher tyres) can try a late dive from further back. Lapped cars move over under blue flags.
+  - The standing start: reaction times, wheelspin and the odd bogged-down launch, two by two to Turn 1, where cars side by side fight for the corner.
+  - Lock-ups that run wide, spins and crashes happen at the apex, at a place on the track, with contact now and then in a late-braking move. A crash brings out the safety car or the VSC: the safety car joins ahead of the leader, the field queues up behind it, and it pulls into the pit lane before the restart.
+  - Pit stops down the pit lane at 80 km/h, with the stop in the team's own box (and now and then a slow one), and drivers pit early under a safety car.
+  - Calibrated against real races: about 4 to 25 passes a race at Monaco, Singapore, Zandvoort and the Hungaroring, 60 at Baku, more at Monza and Las Vegas; race laps about 6–7% slower than pole; 1 to 2 retirements and under one safety car a race.
 - An animated replay on the map with a live leaderboard.
-- Overtaking hotspots: each corner's passes per race, averaged over 60 simulated races.
+- Overtaking hotspots: each corner's passes per race after the first lap, averaged over 40 more simulated races, run on background threads so the page stays smooth.
 - Results with points, a lap chart, every driver's tyre strategy, and a race log you can filter.
 
 ### Onboard view
@@ -94,11 +102,15 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Each car is built in code with its team's livery and race number. It has a sculpted nose, a multi-element front wing, sidepods with undercut, a shark fin, a floor and a rear wing. It also has a halo, steering front wheels that spin, sidewalls in the colour of the tyre compound it is on, and a DRS flap that opens in DRS zones.
 - Race replays play out in 3D like a real Grand Prix:
   - a standing start from a staggered grid, with the five start lights going out;
-  - cars that pull out of the slipstream and run side by side when they're close;
+  - every car at the speed it really did at that moment in the simulation, so a pass happens where it happened: the attacker in the tow, then alongside, then ahead under braking;
+  - spins that turn the car round and rejoin, crashes that go off into the barrier and stay there until the marshals clear them, and cars that pull off with a failure;
+  - the DRS flap opens only for a car that has DRS;
   - pit stops driven down the pit lane, with a stop in front of the garages;
-  - a safety car with flashing lights that leads the field.
+  - a safety car with flashing lights that joins ahead of the leader, gathers the field behind it and pulls in before the restart.
 - Watch any race moment: click an entry in the race log, an overtake marker on the map (⇄ with the number of passes at that corner) or a dot on the lap chart. The replay jumps to just before it and plays it on the TV cameras.
-- Watch highlights: a reel of the start, the best overtakes, crashes, safety cars and the finish, played back to back with captions. Next moment skips ahead.
+- Watch highlights: a reel of the start, the crashes, spins and contact, the safety-car restarts, the best passes and the finish, played back to back with captions. Next moment skips ahead.
+  - The passes are picked like a broadcaster would: for the lead and the podium first, then late in the race, then real passes over easy DRS ones, never the same two cars twice and not the start shuffle.
+  - Each pass is shot from behind the attacker as it closes in, then cut to the trackside camera that looks at the place it happens, as long as nothing (a building, a tree) is in the way. Crashes and spins stay on the chase camera so you always see the car.
 - The race HUD shows your position, the lap, the gap to the cars ahead and behind, and the tyre compound and its age. A banner shows the safety car, VSC and pit lane.
 - The engine cracks on upshifts and pops on downshifts. Tyres squeal at the grip limit, and the crowd gets louder past the grandstands.
 - A HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time, the street you're on and the distance to the next turn, plus a mini-map.
