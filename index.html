@@ -1164,7 +1164,7 @@ function simRace(r,S,M,seed,full){
       c.A=A;c.ad=ad;c.ob=ob;c.od=od;c.tow=0;
       const lap=lapOf(c);
        // the fastest this car may go now: the grip-limited profile over the stretch it covers in this step (it must already be braking for a corner inside it)
-       let lim=1e9;{let j=i,d=-((x-cum[i])),g2=0;const reach=c.v*dt+2;do{const pv=c.drsOn&&dz[j]?vB[j]:vA[j];if(pv<lim)lim=pv;d+=cum[j+1]-cum[j];j=(j+1)%N}while(d<reach&&++g2<N)}
+       let lim=1e9;{let j=i,d=-((x-cum[i])),g2=0;const run=c.v*dt,reach=run+2;do{const op=c.drsOn&&dz[j],pv=op?vB[j]:vA[j],ex=Math.max(0,run-d);const cap=ex>0?Math.sqrt(pv*pv+2*acc(pv,pv*pv*r.rl.kr[j],op)*ex):pv;if(cap<lim)lim=cap;d+=cum[j+1]-cum[j];j=(j+1)%N}while(d<reach&&++g2<N)} // c.v is the speed at the end of the step: on an exit the cap is what the profile allows there, not where the step began (that held every car ~3 m/s under it out of every corner)
        let vt=lim/c.m;
       if(t<c.react)vt=0;
       // the tow on the straights, dirty air in the corners
@@ -1188,7 +1188,7 @@ function simRace(r,S,M,seed,full){
       if(c.att==null&&!c.inc&&c.ob&&c.ob.id>=0&&!nt&&!c.hold&&c.s>sT1){const o=c.ob,gapM=c.od-CL,lapped=c.s-o.s>Lr/2;
         const k=nextK[i],toBrk=k>=0?(cum[brk[k]]-cum[i]+Lr)%Lr:1e9;
         if(lapped&&gapM<40){c.att=o.id;c.attT=t;o.blue=true;o.blueBy=c.id}
-        else if(gapM<6+0.15*c.v&&pw[i]&&c.v>35&&c.free>o.v+4&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} // close, on a straight, and quicker: pull out of the tow
+        else if(gapM<6+0.15*c.v&&pw[i]&&c.v>35&&c.free>Math.max(o.v,o.free||0)+3&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} // close, on a straight, and quicker (against what the car ahead can do this step too, not where it was): pull out of the tow
         else if(o.m>c.m*1.008&&gapM<5+0.12*c.v&&toBrk>40&&toBrk<250&&rand()<1-Math.exp(-dt/0.6)){c.att=o.id;c.late=true;c.attT=t}} // much quicker (fresher tyres): a late dive up the inside
     }
     // move every car
