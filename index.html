@@ -1792,7 +1792,7 @@ function wheelMake(){
   W.userData={rot,leds,scr,tex,cv,B,rots,pads,hands,arms,glove,suit,ang:0,gear:0,padT:[0,0],press:null,bb:56,bbT:0,lastDrs:false,lastPit:false,draw:0,soc:0.8};
   return W}
 function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
-  if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.scale.setScalar(1.3);ob.wheel.position.set(0,.865,-.68);ob.wheel.rotation.x=-.22}
+  if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.position.set(0,.73,-.8);ob.wheel.rotation.x=-.3}
   const W=ob.wheel,U=W.userData,T=THREE;W.visible=!!(on&&car);if(!W.visible)return;
   const ch=car.userData.ch;if(W.parent!==ch){ch.add(W);const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A);U.suit.color.set(B)}
   // steering: about eight times the front wheels' angle, a quarter turn at a hairpin
@@ -2682,16 +2682,16 @@ function obFrame(ts){
   const cp=ob.view==='tv'&&ob.mode==='race'&&ob.cap,sh=cp&&ob.cap.shot,cam=cp&&ob.cap.view?ob.cap.view:sh&&rp.t<sh.t?'chase':ob.view,vr=v/VMAX,t=ts/1000,shake=(0.004*vr*vr+(kerb?0.02:0))*(run?1:0);
   const ah=p.pit?obPos(r,fi+(14+v*0.45)/DS,p.o):rlPos(r,fi+(14+v*0.45)/DS,ob.me?ob.me.m.userData.lat||0:0);let lx=ah.x-p.x,lz=ah.z-p.z;const ll=Math.hypot(lx,lz)||1;lx=p.dx*0.62+lx/ll*0.38;lz=p.dz*0.62+lz/ll*0.38;
   F.lx+=(lx-F.lx)*ease(0.08);F.lz+=(lz-F.lz)*ease(0.08);
-  ob.cam.up.set(0,1,0);if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
+  ob.cam.up.set(0,1,0);ob.cam.near=0.25;if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
   if((cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear')&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
     const T=THREE,ch=car.userData.ch;car.updateMatrixWorld(true);
-    const [pos,tgt,fv,fw]={cockpit:[[0,1.0,-0.12],[0,0.86,-30],70,15],tcam:[[0,1.32,0.35],[0,0.95,-16],58,6],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
+    const [pos,tgt,fv,fw]={cockpit:[[0,0.86,-0.36],[0,0.6,-30],56,8],tcam:[[0,1.32,0.35],[0,0.95,-16],58,6],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
     let px=pos[0],pz=pos[2],tx=tgt[0],tz=tgt[2];
     if(cam==='cockpit'){ // the driver's head: turns towards the apex, is pushed outwards by cornering g and forwards under braking
       const q=ch.worldToLocal(new T.Vector3(ah.x,hAt(fi+(14+v*0.45)/DS),ah.z));const want=clamp(Math.atan2(-q.x,-q.z)*0.55,-0.35,0.35);F.hy=(F.hy||0)+(want-(F.hy||0))*ease(0.18);
-      px+=clamp(F.lat*0.007,-0.045,0.045);pz+=clamp(-F.lon*0.004,-0.01,0.025);tx=px-30*Math.sin(F.hy);tz=pz-30*Math.cos(F.hy)}
+      px+=clamp(F.lat*0.005,-0.03,0.03);pz+=clamp(-F.lon*0.003,-0.008,0.018);tx=px-30*Math.sin(F.hy);tz=pz-30*Math.cos(F.hy)}
     const P=ch.localToWorld(new T.Vector3(px,pos[1],pz)),Q=ch.localToWorld(new T.Vector3(tx,tgt[1],tz)),wq=new T.Quaternion();ch.getWorldQuaternion(wq);
-    ob.cam.up.set(0,1,0).applyQuaternion(wq);ob.cam.position.copy(P);ob.cam.lookAt(Q);
+    ob.cam.up.set(0,1,0).applyQuaternion(wq);ob.cam.position.copy(P);ob.cam.lookAt(Q);ob.cam.near=cam==='cockpit'?0.08:0.25;
     // vibration: fine buzz that grows with speed, bigger hits over kerbs; the nose camera gets it worst
     const amp=(0.0011+0.0042*vr*vr+(kerb?0.014:0))*(run?1:0)*(cam==='wing'?1.7:cam==='cockpit'?1:0.8);
     const n1=Math.sin(t*83.1)*0.5+Math.sin(t*127.3)*0.3+Math.sin(t*41.7)*0.2,n2=Math.sin(t*97.9)*0.5+Math.sin(t*151.1)*0.3+Math.sin(t*33.3)*0.2;
