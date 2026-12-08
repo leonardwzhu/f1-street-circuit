@@ -110,7 +110,8 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - smoke from a locked front tyre on the way into a corner, after which the car runs wide; the rear stepping out in a slide and the driver catching it; tyre smoke in spins and wheelspin at the start; sparks and dust when a car hits the wall;
   - spins that turn the car round and rejoin, crashes that go off into the barrier and stay there until the marshals clear them, and cars that pull off with a failure;
   - the DRS flap opens only for a car that has DRS;
-  - pit stops driven down the pit lane, with a stop in front of the garages;
+  - pit stops driven down the pit lane: the car brakes into its box, stops and pulls away, and eases off the racing line into the pit entry and back onto it at the exit;
+  - no sudden moves: cars steer across the road at a believable rate, a car closing in from behind starts to pull out before it reaches the gearbox ahead, the field runs two by two only until it has funnelled through Turn 1, and a queue of cars at a hairpin stays in line instead of being shoved apart;
   - a safety car with flashing lights that joins ahead of the leader, gathers the field behind it and pulls in before the restart.
 - Watch any race moment: click an entry in the race log, an overtake marker on the map (⇄ with the number of passes at that corner) or a dot on the lap chart. The replay jumps to just before it and plays it on the TV cameras.
 - Watch highlights: a reel of the start, the crashes, spins and contact, the safety-car restarts, the best passes and the finish, played back to back with captions. Next moment skips ahead.
