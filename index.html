@@ -727,8 +727,10 @@ function finish(G,r){
   // lap simulation on the racing line (outside-inside-outside within the usable road width)
   // FIA: 12 m of track everywhere and 15 m on the grid. On a street circuit that comes from taking the parking lanes and pavements into
   // the track (the barriers go up at the building line); a real circuit keeps its own width
-  const fia=!G.real,nr=Math.round(Math.min(run,300)/DS);
-  const Wd=new Float64Array(N);{const raw=rot(r.W).map((w,i)=>fia?Math.max(clamp(w,7,22),i<nr||i>=N-Math.round(Math.min(((s0-a.i1+N)%N)*DS,250)/DS)?15:12):clamp(w,7,22));for(let i=0;i<N;i++){let s=0;for(let j=-3;j<=3;j++)s+=raw[(i+j+N)%N];Wd[i]=s/7}}
+  const fia=!G.real,nr=Math.max(Math.round(Math.min(run,300)/DS),C[0]&&C[0].i1<N/2?C[0].i1+1:0); // the grid's 15 m holds to the exit of Turn 1
+  const Wd=new Float64Array(N);{const need=i=>fia?(i<nr||i>=N-Math.round(Math.min(((s0-a.i1+N)%N)*DS,250)/DS)?15:12):0,raw=rot(r.W).map((w,i)=>Math.max(clamp(w,7,22),need(i)));for(let i=0;i<N;i++){let s=0;for(let j=-3;j<=3;j++)s+=raw[(i+j+N)%N];Wd[i]=Math.max(s/7,need(i))}
+    // FIA: where the width changes, no faster than 1 m in 20 m (widening the narrower side, so no minimum is lost)
+    if(fia)for(let pass=0;pass<3;pass++){for(let i=1;i<=N;i++)Wd[i%N]=Math.max(Wd[i%N],Wd[i-1]-DS/20);for(let i=N-2;i>=-1;i--)Wd[(i+N)%N]=Math.max(Wd[(i+N)%N],Wd[(i+1)%N]-DS/20)}}
   // where the lap runs back alongside itself (two carriageways of one avenue), the two roads must not overlap: each keeps
   // half the gap less a shared barrier line, so the walls of one never stand on the other
   const cap=new Float64Array(N).fill(28);{const cs=30,gr=new Map();S.forEach((p,i)=>{const k=Math.floor(p[0]/cs)*100003+Math.floor(p[1]/cs);if(!gr.has(k))gr.set(k,[]);gr.get(k).push(i)});
@@ -1413,7 +1415,10 @@ function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,N=r.N,w=i=>((i%N)+N)%N,PV=80/3
   if(E+X>L-GL){const f=Math.max(0,L-GL)/(E+X);E=Math.max(Re,Math.floor(E*f));X=Math.max(Rx,Math.floor(X*f))}
   const lane=Math.max(Math.min(GL,L-Re-Rx),Math.min(76,L-E-X)),b0=Math.round(clamp(-lane/2,g.i0+E,g.i1-X-lane)),b1=b0+lane,g0=b0+4,g1=b1-4;
   return{...g,L,R,Re,Rx,b0,b1,g0,g1,entry:(b0-g.i0)*DS,exit:(g.i1-b1)*DS,
-    c:k=>{const u=clamp(k<L/2?k/Re:(L-k)/Rx,0,1);return -2+7*u*u*(3-2*u)}, // the lane's centre beyond the road edge (m), k points past the entry: from 2 m inside the edge out to 5 m beyond it
+    c:k=>{const u=clamp(k<L/2?k/Re:(L-k)/Rx,0,1);return -2+7*u*u*(3-2*u)}, // the roads' centre beyond the road edge (m), k points past the entry: from 2 m inside the edge out to 5 m beyond it
+    // where the cars drive: down the roads' centre, and in the pit lane the middle of the fast lane (pit wall 1.0-1.25 m beyond the edge, fast lane 1.25-4.75 m:
+    // FIA, no more than 3.5 m wide, next to the pit wall), easing 2 m across over the first and last 25 m of the lane
+    car:k=>{const u0=clamp(Math.min(k-(b0-g.i0),(b1-g.i0)-k)/5,0,1),u=clamp(k<L/2?k/Re:(L-k)/Rx,0,1);return -2+7*u*u*(3-2*u)-2*u0*u0*(3-2*u0)},
     k:fi=>{const N=r.N;return((fi-g.i0)%N+N)%N}}}
 function mapPt(r,fi,lat){const N=r.N,i=((Math.floor(fi)%N)+N)%N,a=r.S[i],b=r.S[(i+1)%N],f=fi-Math.floor(fi),l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,tx=(b[0]-a[0])/l,ty=(b[1]-a[1])/l;return[a[0]+(b[0]-a[0])*f-ty*lat,a[1]+(b[1]-a[1])*f+tx*lat]}
 function pitWin(c,lo){ // when the car is in the pit lane for the stop at checkpoint lo, and where it parks
@@ -1433,7 +1438,7 @@ function pitSp(w,t){ // along the pit lane at the limit, braking into the box an
 function pitAt(r,w,tau,dsp=0){ // position along the pit lane: drive at the limit, park in the box, drive out
   let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const fi=((w.e+sp/DS)%r.N+r.N)%r.N,PL=pitLane(r),k=PL.k(fi),bb=clamp(1-(Math.abs(sp-w.db)-6)/14,0,1),i=Math.floor(fi)%r.N;
   // onto the lane's own curve within the first part of the entry road, and off it in the last part of the exit road
-  const on=k<=PL.L?sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7)):0,lat=r.rl.off[i]*(1-on)+w.sd*(r.Wd[i]/2+PL.c(Math.min(k,PL.L))+5.5*bb)*on;
+  const on=k<=PL.L?sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7)):0,lat=r.rl.off[i]*(1-on)+w.sd*(r.Wd[i]/2+PL.car(Math.min(k,PL.L))+8.5*bb)*on;
   return{p:mapPt(r,fi,lat),fi,lat,pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0};
 }
 function recAt(c,tau){ // where the car was (metres along the racing line, all laps) and how fast, from the recorded race
@@ -2136,10 +2141,10 @@ function buildScene(r){
   const tGrass=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#22361d':'#4d8538';x.fillRect(0,0,w/2,h);x.fillStyle=night?'#1e3019':'#447a31';x.fillRect(w/2,0,w/2,h);
     for(let k=0;k<9000;k++){x.fillStyle=Math.random()<0.5?'rgba(20,50,10,.3)':'rgba(170,210,110,.18)';x.fillRect(Math.random()*w,Math.random()*h,1,2+Math.random()*3)}});
   const ads=[['#e10600','#fff',city+' GP'],['#f4f4f4','#15151e',PERM?'GRAND PRIX':'STREET CIRCUIT'],['#15151e','#f5c400','GRAND PRIX'],['#1e5bd8','#fff',city+' 2026'],['#f5c400','#15151e','FULL THROTTLE'],['#0b7a4b','#fff','RACE CONTROL']];
-  const tWall=rtex(2048,64,(x,w,h)=>{ads.forEach((a,k)=>{const x0=k*w/ads.length,pw=w/ads.length;x.fillStyle=a[0];x.fillRect(x0,0,pw,h);x.fillStyle=a[1];x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(a[2],x0+pw/2,h/2+2,pw-24);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0,0,3,h)})});
+  const tWall=rtex(2048,64,(x,w,h)=>{ads.forEach((a,k)=>{const x0=k*w/ads.length,pw=w/ads.length;x.fillStyle=a[0];x.fillRect(x0,0,pw,h);x.fillStyle=a[1];x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(a[2],x0+pw/2,h/2+2,pw-24);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0,0,3,h)});for(let k=1;k<12;k++){x.fillStyle='rgba(0,0,0,.22)';x.fillRect(Math.round(k*w/12)-1,0,2,h)}}); // the block joints, every 4 m: FIA wall vinyls are split at them, none longer than 4 m
   const tFence=rtex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.strokeStyle='rgba(40,42,48,.55)';x.lineWidth=1.1;for(let k=-h;k<w;k+=24){x.beginPath();x.moveTo(k,0);x.lineTo(k+h,h);x.stroke();x.beginPath();x.moveTo(k+h,0);x.lineTo(k,h);x.stroke()}x.fillStyle='#2a2c32';x.fillRect(0,0,6,h);x.fillRect(0,0,w,4)});
   const tArm=rtex(128,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='#3a3c40';x.fillRect(w/2-4,h*0.18,8,h*0.82); // a steel post every 4 m behind triple rails
-    for(const y0 of[0.16,0.42]){const g=x.createLinearGradient(0,h*y0,0,h*(y0+0.24));g.addColorStop(0,'#d9dde2');g.addColorStop(0.35,'#8e949b');g.addColorStop(0.55,'#c4c9cf');g.addColorStop(1,'#6c7178');x.fillStyle=g;x.fillRect(0,h*y0,w,h*0.24)}});
+    for(const y0 of[0,0.33,0.66]){const g=x.createLinearGradient(0,h*y0,0,h*(y0+0.31));g.addColorStop(0,'#d9dde2');g.addColorStop(0.35,'#8e949b');g.addColorStop(0.55,'#c4c9cf');g.addColorStop(1,'#6c7178');x.fillStyle=g;x.fillRect(0,h*y0,w,h*0.31)}}); // FIA: three rails, 2-3 cm apart and off the ground (no more than 4 cm)
   const tTyre=rtex(128,64,(x,w,h)=>{x.fillStyle='#101012';x.fillRect(0,0,w,h);for(let r0=0;r0<4;r0++)for(let c0=0;c0<4;c0++){const cx=c0*32+16+(r0%2)*8,cy=r0*16+8;x.fillStyle='#232326';x.beginPath();x.ellipse(cx,cy,15,7.5,0,0,7);x.fill();x.fillStyle='#0a0a0b';x.beginPath();x.ellipse(cx,cy,8,4,0,0,7);x.fill()}
     x.fillStyle='rgba(0,0,0,.65)';x.fillRect(0,h*0.44,w,h*0.12)}); // tyres bolted in stacks, strapped behind a conveyor-belt face
   const tGrav=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#5d5444':'#c7b18a';x.fillRect(0,0,w,h);for(let k=0;k<14000;k++){const l=Math.random();x.fillStyle=l<0.4?'rgba(80,62,40,.35)':l<0.75?'rgba(255,250,235,.3)':'rgba(120,110,95,.4)';x.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*2,1+Math.random()*2)}});
@@ -2318,7 +2323,7 @@ function buildScene(r){
   for(const s of[1,-1]){const si=s>0?0:1,IM=IMP[si],dp=DEP[si];for(const t of[1,2]){const M=t===1?tecM:tyreM,keep=KEEP(si,i=>IM[i]===t),o=i=>BWs(s)[i]-dp[i];
     band(edge(s,o),edge(s,o),0,1.15,M,{keep,uv:vuv(6,1)});band(edge(s,o),edge(s,bw(s,0)),1.15,1.15,capM,{keep,uv:()=>[0,0]})}}
   // marshal posts every 250 m or so, each with a digital flag panel on a post above the barrier, angled towards the oncoming cars
-  {const pts=[];for(let i=3,k=0;i<N;i+=Math.round(250/DS),k++){const s=k%2?1:-1,si=s>0?0:1;if(GAP[si][i]||si===psi&&PLn.k(i)<=PLn.L)continue;const q=obPos(r,i,s*(W[i]/2+RO[si][i]+0.6)),yaw=Math.atan2(-q.dx,-q.dz)+s*0.35;pts.push([q.x,q.y,q.z,yaw])}
+  {const pts=[];for(let i=3,k=0;i<N;i+=Math.round(250/DS),k++){const s=k%2?1:-1,si=s>0?0:1;if(GAP[si][i]||si===psi&&PLn.k(i)<=PLn.L)continue;const q=obPos(r,i,s*(W[i]/2+RO[si][i]+1.3)),yaw=Math.atan2(-q.dx,-q.dz)+s*0.35;pts.push([q.x,q.y,q.z,yaw])}
     if(pts.length){const post=new T.InstancedMesh(new T.BoxGeometry(0.12,3.2,0.12).translate(0,1.6,0),lam({color:0x2a2c30}),pts.length),pan=new T.InstancedMesh(new T.BoxGeometry(0.9,0.62,0.12),lam({color:0x0d0d10}),pts.length),
       led=new T.InstancedMesh(new T.PlaneGeometry(0.78,0.5),new T.MeshBasicMaterial({color:night?0x0e3a14:0x0a2a10}),pts.length),M4=new T.Matrix4(),Q=new T.Quaternion(),Y=new T.Vector3(0,1,0),one=new T.Vector3(1,1,1),V=new T.Vector3();
       pts.forEach(([x,y,z,yaw],k)=>{Q.setFromAxisAngle(Y,yaw);post.setMatrixAt(k,M4.compose(V.set(x,y,z),Q,one));pan.setMatrixAt(k,M4.compose(V.set(x,y+3.4,z),Q,one));
@@ -2352,9 +2357,9 @@ function buildScene(r){
       band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.55)),1.1,1.1,capW,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:()=>[0,0]})}
     // the pit lane speed-limit lines across the fast lane where the 80 km/h zone begins and ends, and the light at the end of the pit lane
     // (FIA: cars may leave only on green), on a post at the pit wall facing the cars coming out
-    for(const e of[b0,b1]){const P=(f,x)=>{const i=wrap(Math.floor(f)),q=obPos(r,f,sd*(W[i]/2+x));return[q.x,q.y+0.052,q.z]},pos=[...P(e,BW+0.3),...P(e,7.9),...P(e+0.1,BW+0.3),...P(e,7.9),...P(e+0.1,7.9),...P(e+0.1,BW+0.3)];
+    for(const e of[b0,b1]){const P=(f,x)=>{const i=wrap(Math.floor(f)),q=obPos(r,f,sd*(W[i]/2+x));return[q.x,q.y+0.052,q.z]},pos=[...P(e,BW+0.3),...P(e,14),...P(e+0.1,BW+0.3),...P(e,14),...P(e+0.1,14),...P(e+0.1,BW+0.3)];
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.computeVertexNormals();const m=new T.Mesh(g,lineM);m.name='pit speed line';sc.add(m)}
-    {const i=wrap(b1),q=obPos(r,b1,sd*(W[i]/2+BW+0.5)),yaw=Math.atan2(q.dx,q.dz),G=new T.Group();G.position.set(q.x,q.y,q.z);G.rotation.y=yaw;G.name='pit exit light';
+    {const i=wrap(b1-1),q=obPos(r,b1-1,sd*(W[i]/2+BW+0.12)),yaw=Math.atan2(q.dx,q.dz),G=new T.Group();G.position.set(q.x,q.y+1.1,q.z); /* on top of the pit wall, out of the fast lane */G.rotation.y=yaw;G.name='pit exit light';
       G.add(Object.assign(new T.Mesh(new T.BoxGeometry(0.14,2.4,0.14).translate(0,1.2,0),lam({color:0x2a2c30}))));
       G.add(Object.assign(new T.Mesh(new T.BoxGeometry(0.5,0.9,0.3).translate(0,2.75,0),lam({color:0x111214}))));
       [[0x330505,3.0],[0x18ff50,2.5]].forEach(([c,y])=>{const l=new T.Mesh(new T.CircleGeometry(0.13,16),new T.MeshBasicMaterial({color:c}));l.position.set(0,y,-0.16);l.rotation.y=Math.PI;G.add(l)});sc.add(G)}
@@ -2365,7 +2370,7 @@ function buildScene(r){
     const k0in=i=>{const d=((i-g0)%N+N)%N;return d<((g1-g0)%N+N)%N};
     band(edge(sd,BW+0.25),edge(sd,i=>k0in(i)?8:14),0.036,0.036,laneM,{i0:b0,i1:b1,uv:(k,o)=>[o/16,k*DS/16]});
     band(edge(sd,8),edge(sd,14.5),0.036,0.036,apM,{i0:b0,i1:b1,keep:k0in,uv:(k,o)=>[o/8,k*DS/8]}); // the working lane: concrete in front of the garages
-    band(edge(sd,8),edge(sd,8.2),0.05,0.05,lineM,{i0:g0,i1:g1,uv:()=>[0,0]});
+    band(edge(sd,4.75),edge(sd,4.9),0.05,0.05,lineM,{i0:b0,i1:b1,uv:()=>[0,0]}); // FIA: the fast lane, next to the pit wall, no more than 3.5 m wide; the inner lane beyond it, to the garages
     // short walls closing the box area off from the entry and exit roads
     for(const e of[g0,g1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+o));return[q.x,q.y+y,q.z]},pos=[],uv=[];
       pos.push(...P(8.3,-0.3),...P(14.5,-0.3),...P(14.5,1.1),...P(8.3,-0.3),...P(14.5,1.1),...P(8.3,1.1));uv.push(0,0,0.13,0,0.13,1,0,0,0.13,1,0,1);
@@ -2470,8 +2475,12 @@ function buildScene(r){
       {const tx=canvasTex(64,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='#f2f2f2';x.font='900 46px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(String(g+1),w/2,h/2+3)});
         const n=new T.Mesh(new T.PlaneGeometry(1.1,1.1),new T.MeshLambertMaterial({map:tx,transparent:true,depthWrite:false}));n.rotation.x=-Math.PI/2;n.position.set((g%2?-1:1)*1.75,0.005,-0.2);G.add(n)}
       G.position.set(p.x,0.06+p.y,p.z);G.rotation.y=Math.atan2(-p.dx,-p.dz);G.traverse(o=>o.userData.trk=1);G.name='grid box';sc.add(G)}}
-  const gan=new T.Group(),gm=new T.MeshLambertMaterial({color:0x2a2a33});[-1,1].forEach(sd=>{const post=new T.Mesh(new T.BoxGeometry(0.5,7,0.5),gm);post.position.set(sd*(W[0]/2+2.6),3.5,0);gan.add(post)});
-  const beam=new T.Mesh(new T.BoxGeometry(W[0]+5.6,1.1,0.6),gm);beam.position.set(0,7,0);gan.add(beam);
+  // the start gantry: its legs behind the first line of protection (FIA: structures at least 1 m behind it), or on the pit wall itself,
+  // and the beam 6.45 m clear of the road (FIA: at least 4.5 m over the track and verges; light panels no lower than 2.5 m)
+  const gan=new T.Group(),gm=new T.MeshLambertMaterial({color:0x2a2a33}),pS=PLn.sd,k0=PLn.k(0),inLane=k0>=PLn.b0-PLn.i0&&k0<=PLn.b1-PLn.i0,inRoad=!inLane&&k0<=PLn.L;
+  const legAt=s2=>s2===pS?(inLane?BW+0.12:inRoad?PLn.c(k0)+3.55+1.3:RO[s2>0?0:1][0]+1.3):RO[s2>0?0:1][0]+1.3,xs=[1,-1].map(s2=>-s2*(W[0]/2+legAt(s2))); // local x runs against the lateral offset
+  xs.forEach((x,q)=>{const post=new T.Mesh(new T.BoxGeometry(q===(pS>0?0:1)&&inLane?0.25:0.5,7,0.5),gm);post.position.set(x,3.5,0);gan.add(post)});
+  const beam=new T.Mesh(new T.BoxGeometry(Math.abs(xs[0]-xs[1])+0.5,1.1,0.6),gm);beam.position.set((xs[0]+xs[1])/2,7,0);gan.add(beam);
   ob.lights=[];for(let k=0;k<5;k++){const l=new T.Mesh(new T.SphereGeometry(0.28,10,8),new T.MeshBasicMaterial({color:0x330000}));l.position.set((k-2)*0.9,7,-0.35);gan.add(l);ob.lights.push(l)}
   gan.position.set(s0.x,s0.y,s0.z);gan.rotation.y=ang-Math.PI/2;sc.add(gan);
   // a sign on a post, facing the cars that are coming towards it; plain grey on the back
@@ -2481,14 +2490,14 @@ function buildScene(r){
     g.position.set(p.x,p.y,p.z);g.rotation.y=Math.atan2(-p.dx,-p.dz);sc.add(g);return g};
   // turn boards: the turn number and the street it is on
   const sname=i=>{const e=st.G.E[r.E[wrap(Math.round(i))]];return e&&e.name||''};ob.sname=sname;ob.lastSn=null;
-  r.C.forEach((c,k)=>{const fi=wrap(c.i0-2),p=obPos(r,fi,(c.ang>0?-1:1)*(W[fi]/2+2.8)),nm=sname(c.ap);if(!clearOf(p.x,-p.z,fi))return;const tex=canvasTex(256,nm?128:80,(x,w,h)=>{x.fillStyle='#15151e';x.fillRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,h-10,w,10);x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.font='900 50px Titillium Web,sans-serif';x.fillText('TURN '+(k+1),w/2,nm?40:36,w-16);
+  r.C.forEach((c,k)=>{const fi=wrap(c.i0-2),si=c.ang>0?0:1,p=obPos(r,fi,(si?-1:1)*(W[fi]/2+(ob.RO?ob.RO[si][fi]:1)+1.4)),nm=sname(c.ap); /* behind the barrier (FIA: structures at least 1 m behind it), on the inside of the approach */if(!clearOf(p.x,-p.z,fi))return;const tex=canvasTex(256,nm?128:80,(x,w,h)=>{x.fillStyle='#15151e';x.fillRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,h-10,w,10);x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.font='900 50px Titillium Web,sans-serif';x.fillText('TURN '+(k+1),w/2,nm?40:36,w-16);
       if(nm){x.font='700 26px Titillium Web,sans-serif';x.fillStyle='#d8d8de';x.fillText(nm,w/2,88,w-16)}});
     board(p,4,nm?2:1.25,3.6,tex);ob.zones.push([p.x,-p.z,2.5])});
   // brake marker boards (150 / 100 / 50 m) before the heavy stops
   const bt=[150,100,50].map(n=>canvasTex(64,64,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);x.strokeStyle='#15151e';x.lineWidth=5;x.strokeRect(3,3,w-6,h-6);x.fillStyle='#15151e';x.font='900 30px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(n,w/2,h/2+1)}));
   r.C.forEach(c=>{let vin=0;for(let d=1;d<=60;d++)vin=Math.max(vin,r.v[(c.i0-d+N)%N]);if(vin-r.v[c.ap]<55/3.6)return;
     let bp=c.i0;for(let d=0;d<120;d++){const i=(c.ap-d+N)%N,a=(r.v[(i+1)%N]**2-r.v[i]**2)/(2*r.rl.ds[i]);if(a<-12)bp=i;else if(d>4&&bp!==c.i0&&a>-1)break}
-    [150,100,50].forEach((n,q)=>{const fi=(bp-Math.round(n/DS)+N)%N,sd=c.ang>0?-1:1,p=obPos(r,fi,sd*(W[fi]/2+1.6));board(p,1.1,1.1,1.25,bt[q])})});
+    [150,100,50].forEach((n,q)=>{const fi=(bp-Math.round(n/DS)+N)%N,sd=c.ang>0?-1:1,ro=ob.RO?ob.RO[sd>0?0:1][fi]:1,p=obPos(r,fi,sd*(W[fi]/2+(ro>=4.4?3.2:ro+1.3))); /* FIA: a sign in front of the barrier stands at least 3 m off the edge; else it goes at least 1 m behind the barrier */board(p,1.1,1.1,1.25,bt[q])})});
   // cars
   ob.cars=[];ob.carGroup=new T.Group();sc.add(ob.carGroup);
   ob.hot=carMesh(ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].id:'F1','','S');ob.carGroup.add(ob.hot);fxInit(sc);
@@ -2530,7 +2539,7 @@ function streetSigns(r,inTrack){ // a name plate on a post at every junction wit
       let b=pts[pts.length-1];for(let q=1;q<pts.length;q++)if(Math.hypot(pts[q][0]-a[0],pts[q][1]-a[1])>12){b=pts[q];break}
       const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,ux=dx/l,uy=dy/l,j=(i+1)%N,tx=r.S[j][0]-r.S[i][0],ty=r.S[j][1]-r.S[i][1],side=tx*uy-ty*ux>0?1:-1;
       // on the near corner of the junction, so it is seen on the approach
-      const back=Math.round((clamp(e.w,5,30)/2+2.5)/DS),fi=wrap(i-back),p=obPos(r,fi,side*(W[fi]/2+3.0));
+      const back=Math.round((clamp(e.w,5,30)/2+2.5)/DS),fi=wrap(i-back),p=obPos(r,fi,side*(W[fi]/2+Math.max(3.0,(ob.RO?ob.RO[side>0?0:1][fi]:1)+1.3)));
       if(ob.zones.some(z=>Math.hypot(p.x-z[0],-p.z-z[1])<z[2]))continue;
       if(seen.some(s=>s[2]===e.name&&Math.hypot(s[0]-p.x,s[1]-p.z)<60))continue;seen.push([p.x,p.z,e.name]);
       list.push({x:p.x,y:p.y,z:p.z,ang:Math.atan2(uy,ux),name:e.name})}});
@@ -3108,11 +3117,11 @@ function hotLegs(r){ // the paths, built for this track's pit lane and garage
   const bez=(P,vmax,a,back)=>{const B=t=>{const u=1-t;return[0,1].map(q=>u*u*u*P[0][q]+3*u*u*t*P[1][q]+3*u*t*t*P[2][q]+t*t*t*P[3][q])},T=[0],S=[0];
     for(let k=1;k<=48;k++){const a0=B((k-1)/48),b0=B(k/48);T.push(k/48);S.push(S[k-1]+Math.hypot(b0[0]-a0[0],b0[1]-a0[1]))}const len=S[48];
     return{len,back,a,mode:'pit',vmax:s=>vmax(s,len),at:s=>{s=clamp(s,0,len);let k=1;while(k<48&&S[k]<s)k++;const f=(s-S[k-1])/((S[k]-S[k-1])||1),t=T[k-1]+(T[k]-T[k-1])*f,q=B(t);return loc(q[0],q[1])}}};
-  const lane=f=>{const k=PL.k(f);return k<=PL.L?k:-1},laneLat=f=>{const k=lane(f);return sd*(Wh(f)+PL.c(Math.max(0,k)))};
+  const lane=f=>{const k=PL.k(f);return k<=PL.L?k:-1},laneLat=f=>{const k=lane(f);return sd*(Wh(f)+PL.car(Math.max(0,k)))},LA=f=>PL.car(Math.max(0,lane(f))); // how far beyond the edge the car runs, there
   const mix=(A,Bp,w)=>({x:A.x+(Bp.x-A.x)*w,y:A.y+(Bp.y-A.y)*w,z:A.z+(Bp.z-A.z)*w,fi:A.fi??Bp.fi,k:A.k??Bp.k??0,o:(A.o||0)*(1-w)});
   const onW=f=>{const k=lane(f);return k<0?0:sm(k<PL.L/2?k/(PL.Re*0.4):(PL.L-k)/(PL.Rx*0.4))};
   return{PL,kG,vAt,
-    out:[bez([[0,19.5],[0,10],[5,5],[16,5]],(s,L)=>6,3),
+    out:[bez([[0,19.5],[0,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],(s,L)=>6,3),
       (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.b1,vB=Math.sqrt(15*(PL.Rx*DS)**2/42);return{len,a:4,mode:'pit',vmax:s=>{const f=f0+s/DS;return f<lim?PITV:Math.max(PITV,Math.min(vAt(f),vB))}, // no faster through the bend back onto the track than 1.5 g sideways allowsaUp:s=>f0+s/DS<lim?4:11,
         at:s=>{const f=f0+s/DS;return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f}}}})(),
       // off the end of the exit road the car keeps to the pit side, then moves across to the racing line over 60-450 m: never a jump onto it
@@ -3124,9 +3133,9 @@ function hotLegs(r){ // the paths, built for this track's pit lane and garage
         modeAt:s=>f0+s/DS>=fB?'pit':'',at:s=>{const f=f0+s/DS,fe=N+PL.i0,i=wr(Math.floor(f));
           if(f>=fe)return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f};
           const ie=wr(Math.floor(fe));let ka=0;while(ka<N/2&&r.v[wr(ie-ka-1)]<=r.v[wr(ie-ka)]+1e-3)ka++;const D=clamp(Math.min(Math.abs(sd*(W[ie]/2-2)-r.rl.off[ie])*30,ka*DS*0.85),60,290),w=sm(1-(fe-f)*DS/D);const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix({...rlPos(r,f,w*(sd*(Wh(f)-2)-Of(f))),fi:f},E,sm(1-(fe-f)*DS/60))}},
-      bez([[-14,5],[-6,5],[-3,11.5],[5,11.5]],(s,L)=>Math.min(8,Math.sqrt(2*5*Math.max(0,L-s))),5)]},
+      bez([[-14,LA(kG-14/DS)],[-6,LA(kG-6/DS)],[-3,11.5],[5,11.5]],(s,L)=>Math.min(8,Math.sqrt(2*5*Math.max(0,L-s))),5)]},
     push:bez([[5,11.5],[1,11.5],[0,13],[0,19.5]],(s,L)=>Math.min(1.4,Math.sqrt(2*0.8*Math.max(0,L-s))),0.8,true),
-    garage:()=>bez([[0,19.5],[0,10],[5,5],[16,5]],()=>0,1)}}
+    garage:()=>bez([[0,19.5],[0,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],()=>0,1)}}
 function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   const H=ob.hs,N=r.N;if(!H.L||H.L.r!==r){H.L=hotLegs(r);H.L.r=r}const L=H.L;
   const legPose=(leg,s)=>{const a=leg.at(s-0.6),b=leg.at(s+0.6),q=leg.at(s),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,sg=leg.back?-1:1;return{p:{x:q.x,y:q.y,z:q.z,dx:sg*dx/l,dz:sg*dz/l,i:((Math.floor(q.fi)%N)+N)%N,k:q.k||0,o:q.o||0},fi:((q.fi%N)+N)%N}};
