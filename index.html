@@ -1792,9 +1792,23 @@ function wheelMake(){
   W.userData={rot,leds,scr,tex,cv,B,rots,pads,hands,arms,glove,suit,ang:0,gear:0,padT:[0,0],press:null,bb:56,bbT:0,lastDrs:false,lastPit:false,draw:0,soc:0.8};
   return W}
 function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
-  if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.position.set(0,.73,-.8);ob.wheel.rotation.x=-.3}
-  const W=ob.wheel,U=W.userData,T=THREE;W.visible=!!(on&&car);if(!W.visible)return;
-  const ch=car.userData.ch;if(W.parent!==ch){ch.add(W);const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A);U.suit.color.set(B)}
+  const T=THREE;
+  if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
+    // the wheel is drawn in its own pass over the scene, so the bodywork round the cockpit opening never cuts into it
+    const S=ob.wScene=new T.Scene();S.add(ob.wheel);ob.wHemi=new T.HemisphereLight(0xe8eeff,0x303030,1);S.add(ob.wHemi);ob.wDir=new T.DirectionalLight(0xffffff,0.7);ob.wDir.position.set(0.4,1,0.7);S.add(ob.wDir);
+    ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.655,-.69),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
+  const W=ob.wheel,U=W.userData,ck=ob.ckpit;W.visible=!!(on&&car);if(ck)ck.visible=W.visible;if(!W.visible)return;
+  const ch=car.userData.ch;
+  if(U.car!==car){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A);U.suit.color.set(B);
+    // the cockpit round the driver: the tub's sides rising either side, padded along the top, and the front edge of the opening
+    if(!ob.ckpit){const g=new T.Group(),mB=new T.MeshStandardMaterial({color:0x222222,roughness:.4,metalness:.3}),mP=new T.MeshStandardMaterial({color:0x0e0e10,roughness:.95});
+      [-1,1].forEach(sd=>{const sh=new T.Shape();[[.05,.45],[.05,.81],[-.2,.79],[-.55,.735],[-.95,.69],[-.95,.45]].forEach(([z,y],k)=>k?sh.lineTo(-z,y):sh.moveTo(-z,y));
+        const geo=new T.ExtrudeGeometry(sh,{depth:.06,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:2});geo.rotateY(Math.PI/2);geo.translate(sd*.3-.03,0,0);const m=new T.Mesh(geo,mB);m.userData.liv=1;g.add(m);
+        const pad=new T.Mesh(new T.CylinderGeometry(.034,.034,.92,10),mP);pad.rotation.x=Math.PI/2-0.1;pad.position.set(sd*.262,.775,-.42);g.add(pad)});
+      const fr=new T.Mesh(new T.CylinderGeometry(.3,.3,.07,24,1,true,-Math.PI/2,Math.PI),mB);fr.rotation.z=Math.PI/2;fr.rotation.y=Math.PI/2;fr.scale.set(1,1,.28);fr.position.set(0,.62,-.93);fr.userData.liv=1;g.add(fr);
+      g.userData.mB=mB;ob.ckpit=g}
+    ob.ckpit.userData.mB.color.set(B);ch.add(ob.ckpit);ob.ckpit.visible=true}
+  W.matrix.multiplyMatrices(ch.matrixWorld,ob.wLocal);W.matrixWorldNeedsUpdate=true;
   // steering: about eight times the front wheels' angle, a quarter turn at a hairpin
   const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/0.06));U.rot.rotation.z=U.ang;
   // wrists follow the grips round; elbows stay put
@@ -1914,7 +1928,7 @@ function buildScene(r){
     if(!ob.env){const es=new T.Scene();es.add(new T.Mesh(g,ob.sky.material));const gm=new T.Mesh(new T.PlaneGeometry(4000,4000),new T.MeshBasicMaterial({color:night?0x15161a:0x55534f}));gm.rotation.x=-Math.PI/2;gm.position.y=-30;es.add(gm);const pm=new T.PMREMGenerator(ob.ren);ob.env=pm.fromScene(es,0.02).texture;pm.dispose()}
     carParts();carKit.mat.envMap=ob.env;carKit.mat.needsUpdate=true}
   ob.shN=-1;ob.terr=null;
-  ob.cam=new T.PerspectiveCamera(72,1,0.25,2500);
+  ob.cam=new T.PerspectiveCamera(72,1,0.25,2500);obSize();
   // open ground: in a city it's paved (squares, forecourts, the gaps between buildings), at a permanent circuit it's grass; one tile is 8 m
   const tG=(()=>{const t=canvasTex(256,256,(x,w,h)=>{const R=(a,b)=>a+Math.random()*(b-a);if(st.G.real&&!st.G.real.street){x.fillStyle=night?'#22331e':'#55803f';x.fillRect(0,0,w,h);for(let k=0;k<9000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.10)':'rgba(255,255,200,.08)';x.fillRect(R(0,w),R(0,h),1,R(2,4))}return}
     x.fillStyle=night?'#3a3936':'#8e8b84';x.fillRect(0,0,w,h);for(let k=0;k<30;k++){const cx=R(0,w),cy=R(0,h),rr=R(20,90),g=x.createRadialGradient(cx,cy,0,cx,cy,rr);g.addColorStop(0,`rgba(0,0,0,${R(0.03,0.07)})`);g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(cx-rr,cy-rr,2*rr,2*rr)}
@@ -2685,7 +2699,7 @@ function obFrame(ts){
   ob.cam.up.set(0,1,0);ob.cam.near=0.25;if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
   if((cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear')&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
     const T=THREE,ch=car.userData.ch;car.updateMatrixWorld(true);
-    const [pos,tgt,fv,fw]={cockpit:[[0,0.86,-0.36],[0,0.6,-30],56,8],tcam:[[0,1.32,0.35],[0,0.95,-16],58,6],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
+    const [pos,tgt,fv,fw]={cockpit:[[0,0.815,-0.3],[0,0.56,-30],56,8],tcam:[[0,1.32,0.35],[0,0.95,-16],58,6],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
     let px=pos[0],pz=pos[2],tx=tgt[0],tz=tgt[2];
     if(cam==='cockpit'){ // the driver's head: turns towards the apex, is pushed outwards by cornering g and forwards under braking
       const q=ch.worldToLocal(new T.Vector3(ah.x,hAt(fi+(14+v*0.45)/DS),ah.z));const want=clamp(Math.atan2(-q.x,-q.z)*0.55,-0.35,0.35);F.hy=(F.hy||0)+(want-(F.hy||0))*ease(0.18);
@@ -2709,7 +2723,8 @@ function obFrame(ts){
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   if(ob.perf&&!ob.perf.done&&ob.sun&&ob.sun.castShadow){const P=ob.perf;P.n++;P.t+=dt;if(P.t>3.5){P.done=true;if(P.n/P.t<28){ob.sun.castShadow=false;ob.ren.setPixelRatio(Math.min(devicePixelRatio,1.25));obSize();obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
   {const I=ob.whI||{};wheelUpdate(car,cam==='cockpit'&&car&&car.visible,dts,{rpm:F.rpm,gear:F.gear>0&&v*3.6>=3?F.gear:0,kv:v*3.6,acc,thr:F.thr||0,v,drs:!!I.drs,pit:!!I.pit,box:!!I.box,flag:ob.flag,posTxt:I.pos,lapTxt:I.lap,timeTxt:fmtLap(lapT||0),timeLbl:ob.mode==='hot'?'POLE LAP':'LAP TIME',tyre:I.ty,tyreCol:I.tyc})}
-  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}ob.ren.render(ob.scene,ob.cam);
+  {const c=ob.ren.domElement,w=c.clientWidth,h=c.clientHeight;if(w&&h&&(Math.abs(ob.cam.aspect-w/h)>1e-3||c.width!==Math.floor(w*ob.ren.getPixelRatio())||c.height!==Math.floor(h*ob.ren.getPixelRatio())))obSize()}
+  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n?0.45:1;ob.wDir.intensity=n?0.25:0.7;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   // gearbox, revs, sound
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*0.985)gr++;while(gr>1&&kv<TOPS[gr-1]*0.915&&(gr>2||kv<62))gr--;if(gr!==F.gear&&run&&!ob.mute&&kv>20&&ob.speed<=2)sndShift(gr>F.gear);F.gear=gr;
   const rpm=v<0.5?(idle?4200+Math.sin(t*9)*150:4000):clamp(12000*kv/TOPS[gr],4500,12200);
