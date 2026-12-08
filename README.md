@@ -127,6 +127,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - The race HUD shows your position, the lap, the gap to the cars ahead and behind, and the tyre compound and its age. A banner shows the safety car, VSC and pit lane.
 - The engine cracks on upshifts and pops on downshifts. Tyres squeal at the grip limit, and the crowd gets louder past the grandstands.
 - A HUD with shift lights, speed, gear, lateral G, throttle and brake, DRS, lap time, the street you're on and the distance to the next turn, plus a mini-map.
+- An eight-speed gearbox spaced like a real one: short low gears with big steps that the car flicks through out of a corner (2nd at about 114 km/h, 3rd at 144), closer ratios higher up, and a tall 8th that only comes in at about 310 km/h at the end of the long straights.
 - Keys: Space plays or pauses, C cycles cameras (Shift+C goes back), M turns sound on or off, Esc closes.
 
 ### Track match
