@@ -94,6 +94,12 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Compares your circuit with the 2026 calendar venues on average speed, corner density, longest straight, length and street character.
 - Ranks which cars and drivers should suit it. This uses 2026 standings plus poles, wins and fastest laps at the closest matching circuits.
 
+### On a phone
+- A compact header: the search box, then one swipeable row with Draw area, Use this view, Real F1 circuits and the city list.
+- A bar along the bottom jumps between the map, Circuit, Race and Track match, and starts the onboard lap. The tabs stay pinned at the top as you scroll.
+- The race replay has a Play button on the map itself, and starting it from the panel scrolls the map into view.
+- The onboard view fills the screen. The main controls are close, pause and camera; More shows whose car, speed, time of day and sound. Held sideways, the controls fit on one row and the HUD moves to the corner.
+
 ## Data and limits
 - three.js loads from cdnjs only when you open the onboard view.
 - Place search uses OpenStreetMap's Nominatim, with Photon (komoot) as a fallback.

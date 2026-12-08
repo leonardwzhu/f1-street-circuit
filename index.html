@@ -179,6 +179,52 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .busy div{background:#15151e;color:#fff;padding:14px 18px;border-radius:8px;font-weight:600;border-left:4px solid var(--red);max-width:80%}
 @media(max-width:860px){.main{grid-template-columns:1fr;grid-template-rows:58svh auto;overflow-y:auto}.app{height:auto;min-height:100%}aside{border-left:0;border-top:1px solid var(--line);overflow:visible}.brand span{display:none}}
 @media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}h1{font-size:28px}}
+/* ---- phones and small tablets ---- */
+.quick{display:contents}
+#map.drawing{touch-action:none}
+.mbar,.obx,.obmore{display:none}
+.mapplay{position:absolute;z-index:560;left:12px;bottom:28px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+@media(max-width:860px){
+  .top{padding:8px 12px 10px;gap:8px}.brand b{font-size:18px}.tools{width:100%;gap:8px}
+  .quick{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px;width:calc(100% + 24px)}
+  .quick::-webkit-scrollbar{display:none}.quick>*{flex:none}.quick select{max-width:230px}
+  .main{grid-template-rows:56svh auto;overflow:visible}
+  #outline,#tab-circuit>.legend{display:none}
+  nav.tabs{position:sticky;top:0;z-index:30;background:var(--bg);margin:0 -18px;padding:0 18px}
+  aside{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  .mbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:1500;background:#15151e;border-top:3px solid var(--red);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  .mbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:52px;border:0;border-radius:8px;background:none;color:#c8c8d4;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  .mbar button i{font-style:normal;font-size:19px;line-height:1}
+  .mbar button[aria-current=true]{color:#fff;background:#25253a}
+  .mbar button.go:not(:disabled){color:#fff;background:var(--red)}
+  .mbar button:disabled{opacity:.35;cursor:default}
+  .mapplay{bottom:20px}
+  /* the onboard view takes the whole screen, over the header and the bar */
+  .mapwrap.obopen .onboard{position:fixed;inset:0;z-index:3000}
+  .app:has(.obopen) .mbar{display:none}
+  .mapwrap.obopen .tower{position:fixed;z-index:3001;left:8px;top:8px}
+  body:has(.obopen){overflow:hidden}
+  .obctl{padding:8px 8px calc(8px + env(safe-area-inset-bottom));gap:6px;align-items:center}
+  .obctl .btn{padding:0 12px}
+  .obx{display:block;width:44px;padding:0!important;font-size:18px}
+  #obclose{display:none}
+  .obmore{display:block}
+  .obctl .obsec{display:none}
+  .obctl.more .obsec{display:block}
+  .obctl #obcam{flex:1;min-width:0}
+  .hud{bottom:calc(70px + env(safe-area-inset-bottom))}
+  .onboard:has(.obctl.more) .hud{bottom:calc(178px + env(safe-area-inset-bottom))}
+}
+/* phone held sideways: little height, so a slimmer HUD in the corner and one row of controls */
+@media(max-height:500px) and (orientation:landscape){
+  .obctl{flex-wrap:nowrap;overflow-x:auto;background:linear-gradient(transparent,rgba(0,0,0,.6))}
+  .obctl>*,.obctl #obcam{flex:none}
+  .onboard:has(.obctl.more) .hud{bottom:calc(62px + env(safe-area-inset-bottom))}
+  .hud{left:auto;right:10px;transform:none;bottom:calc(62px + env(safe-area-inset-bottom));padding:4px 8px;gap:6px}
+  .hud .leds{display:none}.hud .spd b,.hud .gear b{font-size:24px}.hud .gfo b{font-size:18px}.pedals{height:30px}
+  .obtop{top:6px;right:8px}#obmini{width:56px;height:56px}.obtop span{font-size:11px;padding:1px 6px}
+  .obcap{bottom:110px}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -188,6 +234,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <div class="brand"><b>Street Circuit Builder</b><span>Box in a few km of any city. Get a race track on its real streets.</span></div>
     <div class="tools">
       <form class="search" id="search" role="search" autocomplete="off"><input id="q" type="search" placeholder="Search a city or place…" aria-label="Search for a city or place" aria-controls="sres" aria-autocomplete="list" enterkeyhint="search"><button class="btn" type="submit">Search</button><ul id="sres" role="listbox" aria-label="Places found" hidden></ul></form>
+      <div class="quick">
       <button class="btn go" id="draw" aria-pressed="false">Draw area</button>
       <button class="btn" id="view">Use this view</button>
       <select id="real" aria-label="Load a real F1 circuit"><option value="">Real F1 circuits…</option></select>
@@ -202,6 +249,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <option value="41.378,2.155,41.398,2.188">Barcelona · Eixample</option>
         <option value="52.505,13.37,52.525,13.41">Berlin · Mitte</option>
       </select>
+      </div>
     </div>
   </header>
   <div class="main">
@@ -212,11 +260,12 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <canvas id="obc" aria-label="Onboard 3D view"></canvas>
         <div class="obtop"><span id="oblap">Pole lap 0:00.000</span><span id="obst" hidden></span><span id="obnext"></span><span id="obel" hidden></span><span id="obtv" hidden>TV</span><svg id="obmini" viewBox="0 0 150 150" aria-hidden="true"></svg></div>
         <div class="hud"><div class="leds" id="obled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pedals"><i id="obthr"></i><i id="obbrk"></i></div><div class="spd"><b id="obv">0</b><span>km/h</span></div><div class="gear"><b id="obg">N</b><span>gear</span></div><div class="gfo"><b id="obgf">0.0</b><span>lateral G</span></div><div class="drs" id="obdrs">DRS</div><div class="rinfo" id="obri" hidden><div><span>Ahead</span><b id="obga">–</b></div><div><span>Behind</span><b id="obgb">–</b></div><div class="tyre"><i id="obty">S</i><span id="obta">New</span></div></div></div><div class="obflag" id="obflag" hidden></div><div class="obcap" id="obcap" hidden><small></small><span></span></div>
-        <div class="obctl"><select id="obwho" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn go" id="obclose">Close</button></div>
+        <div class="obctl"><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><select id="obwho" class="obsec" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select class="obsec" id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select class="obsec" id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn obsec" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn obmore" id="obmore" aria-expanded="false">More</button><button class="btn go" id="obclose">Close</button></div>
         <div class="obmsg" id="obmsg" hidden></div>
       </div>
       <div class="tower" id="tower" hidden><header></header><ol></ol><div class="tick"></div></div>
       <div class="busy" id="busy"><div id="busytxt">Working…</div></div>
+      <button class="btn go mapplay" id="mapplay" hidden>Play race</button>
     </div>
     <aside id="panel">
       <div id="status">Loading map…</div>
@@ -269,6 +318,13 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
       <p class="note">Street data © OpenStreetMap contributors (ODbL), via Overpass. Map tiles © Esri. No API keys needed. Widths come from OSM lane and width tags or road class, and lap times from a simplified F1 car model: a fun estimate, not an FIA homologation.</p>
     </aside>
   </div>
+  <nav class="mbar" aria-label="Sections">
+    <button id="m-map" aria-current="true"><i>◎</i>Map</button>
+    <button id="m-circuit"><i>≡</i>Circuit</button>
+    <button id="m-race" disabled><i>⚑</i>Race</button>
+    <button id="m-match" disabled><i>≈</i>Match</button>
+    <button id="m-ob" class="go" disabled><i>▶</i>Onboard</button>
+  </nav>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -1021,6 +1077,22 @@ function setTab(t){tab=t;['circuit','race','match'].forEach(x=>{$('#tab-'+x).hid
   if(t==='race'){if(!st.race)runRace(false);else{raceLayer.addTo(map);$('#tower').hidden=false;paint(true)}}else{pause();map.removeLayer(raceLayer);$('#tower').hidden=true}
   if(t==='match')renderMatch();if(t==='circuit'){drawOutline();drawTrace()}}
 ['circuit','race','match'].forEach(x=>$('#t-'+x).onclick=()=>setTab(x));
+/* phone bottom bar: jump between the map and the panel's sections */
+{const phone=()=>matchMedia('(max-width:860px)').matches,toPanel=()=>{const t=$('#name').parentElement;window.scrollTo({top:t.getBoundingClientRect().top+scrollY-8,behavior:'smooth'})};
+  const mark=()=>{const y=scrollY,atMap=y<$('.mapwrap').offsetHeight*0.6;$('#m-map').setAttribute('aria-current',atMap);['circuit','race','match'].forEach(x=>$('#m-'+x).setAttribute('aria-current',!atMap&&tab===x))};
+  $('#m-map').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
+  ['circuit','race','match'].forEach(x=>$('#m-'+x).onclick=()=>{if(tab!==x)setTab(x);toPanel();setTimeout(mark,400)});
+  $('#m-ob').onclick=()=>$('#onboardBtn').click();
+  const sync=()=>{$('#m-race').disabled=$('#t-race').disabled;$('#m-match').disabled=$('#t-match').disabled;$('#m-ob').disabled=$('#onboardBtn').disabled;mark()};
+  const mo=new MutationObserver(sync);['#t-race','#t-match','#onboardBtn','#tab-circuit','#tab-race','#tab-match'].forEach(q=>mo.observe($(q),{attributes:true,attributeFilter:['disabled','hidden']}));
+  addEventListener('scroll',mark,{passive:true});sync();
+  // the race replay plays on the map: a play button there, and on a phone, starting it brings the map into view
+  const mp=$('#mapplay'),msync=()=>{mp.hidden=!(st.race&&tab==='race')||(typeof ob!=='undefined'&&ob.open);mp.textContent=rp.play?'Pause race':'Play race'};
+  new MutationObserver(msync).observe($('#rplay'),{childList:true,characterData:true,subtree:true});new MutationObserver(msync).observe($('#tab-race'),{attributes:true});new MutationObserver(msync).observe($('#onboard'),{attributes:true});
+  mp.onclick=()=>$('#rplay').click();
+  $('#rplay').addEventListener('click',()=>{if(phone()&&rp.play)window.scrollTo({top:0,behavior:'smooth'})});
+  $('#obmore').onclick=()=>{const c=$('.obctl'),on=!c.classList.contains('more');c.classList.toggle('more',on);$('#obmore').setAttribute('aria-expanded',on);$('#obmore').textContent=on?'Less':'More'};
+  $('#obclose2').onclick=()=>$('#obclose').click()}
 function resetRace(){st.race=null;st.match=null;pause();if(typeof ob!=='undefined'&&ob.open)closeOnboard();raceLayer.clearLayers();$('#tower').hidden=true;['#t-race','#t-match'].forEach(s=>$(s).disabled=!st.track);if(tab==='race')runRace(false);if(tab==='match')renderMatch()}
 function getMatch(){if(!st.match&&st.track)st.match=matchTrack(st.track);return st.match}
 function runRace(fresh){
