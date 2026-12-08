@@ -2071,9 +2071,13 @@ function buildScene(r){
     CN.forEach(({c,b,so,vin,va})=>{if(va>170||vin-va<35)return;const tx=r.S[wrap(b+1)][0]-r.S[b][0],ty=r.S[wrap(b+1)][1]-r.S[b][1],tl=Math.hypot(tx,ty)||1;
       let J=null,bd=0.5;for(const j of junc){if(j.side!==so||used.has(j))continue;const d=((c.ap-j.i)%N+N)%N;if(d*DS>90)continue;const dot=(j.ux*tx+j.uy*ty)/tl;if(dot>bd){bd=dot;J=j}}
       let want=clamp(15+(vin-va)*0.3,20,50),hw,jI,P0;const C2=[];
-      if(J){const e=G.E[J.e];if(!e||e.br||e.tu||e.len<30)J=null;else{P0=J.end?e.pts.slice().reverse():e.pts;hw=J.hw;jI=J.i;want=Math.min(want,e.len-8)}} // ending short of the next junction
+      if(J){const e=G.E[J.e];if(!e||e.br||e.tu||e.len<want+10)J=null;else{P0=J.end?e.pts.slice().reverse():e.pts;hw=J.hw;jI=J.i;
+        // only a street that runs straight on for the whole run-off, ending well short of the next junction
+        const z=P0[0];let far=P0[P0.length-1];for(const q of P0)if(Math.hypot(q[0]-z[0],q[1]-z[1])>=want){far=q;break}const L=Math.hypot(far[0]-z[0],far[1]-z[1])||1;
+        if(P0.some(q=>{const d=Math.hypot(q[0]-z[0],q[1]-z[1]);return d<=want&&Math.abs((q[0]-z[0])*(far[1]-z[1])-(q[1]-z[1])*(far[0]-z[0]))/L>2})||hw>8)J=null}}
       // no side street there (or no street map, as on a surveyed real circuit): a purpose-built escape road straight on from turn-in, where a hard stop follows a long straight
-      if(!J){if(vin-va<90)return;const i=wrap(c.i0),q=r.S[i];hw=5;jI=wrap(c.i0+1);P0=[[q[0],q[1]],[q[0]+tx/tl*120,q[1]+ty/tl*120]]}
+      if(!J){if(vin-va<90||!REAL)return; // a purpose-built lane only on a surveyed circuit with no street map to follow
+        const i=wrap(c.i0),q=r.S[i];hw=5;jI=wrap(c.i0+1);P0=[[q[0],q[1]],[q[0]+tx/tl*120,q[1]+ty/tl*120]]}
       // the street's centreline from the junction, every 2 m, as far as the run-off needs (deeper the faster the entry), stopping short of any other part of the lap
       let acc=0,out=false;
       for(let q=0;q<P0.length-1&&acc<want;q++){const A=P0[q],Bq=P0[q+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]);for(let t=0;t<l&&acc<want;t+=2){const x=A[0]+(Bq[0]-A[0])*t/l,y=A[1]+(Bq[1]-A[1])*t/l,dT=nT(x,y);if(dT>hw+4){out=true;acc+=2}else if(out&&dT<hw+6){acc=1e9;break}C2.push([x,y,(Bq[0]-A[0])/l,(Bq[1]-A[1])/l])}}
@@ -2092,13 +2096,19 @@ function buildScene(r){
       const bk=new T.Mesh(new T.BoxGeometry(2*hw+0.6,1.1,0.5),cM);bk.position.set(ex+ux*1.1,eh+0.55,-(ey+uy*1.1));bk.rotation.y=yaw;sc.add(bk);
       for(let k=0;k<C2.length;k+=3)escZ.push([C2[k][0],C2[k][1],hw+1.5])})}
   const KEEP=(si,extra)=>i=>!GAP[si][i]&&(!extra||extra(i));
-  if(PERM){const gM=lam({color:night?0x23361f:0x4c7d38,...fl(null,0x2c4a24,1)}),rM=lam({map:tRun,...fl(tRun),...po(-2)}),grM=lam({map:tGrav,...fl(tGrav),...po(-2)}),vM=lam({map:tRun,...fl(tRun),...po(-3)});
-    for(const s of[1,-1]){const si=s>0?0:1,R0=BWs(s);band(edge(s,1.0),edge(s,bw(s,0)),0.025,0.025,gM,{uv:()=>[0,0]});
-      // a strip of asphalt beyond the white line all round, as modern tracks have, then by corner: asphalt run-off at the slowest and fastest corners, a gravel trap at the medium ones
-      band(edge(s,1.0),edge(s,i=>Math.max(1.0,Math.min(2.8,R0[i]-0.3))),0.034,0.034,vM,{uv:(k,o)=>[o/16,k*DS/16]});
-      CN.forEach(({c,so,va,a,f})=>{if(so!==s)return;const deep=i=>R0[i]>4;
-        if(va<110||va>235)band(edge(s,2.6),edge(s,bw(s,-0.1)),0.03,0.03,rM,{i0:a-4,i1:f+6,keep:deep,uv:(k,o)=>[o/16,k*DS/16]});
-        else band(edge(s,2.8),edge(s,bw(s,-1.4)),0.032,0.032,grM,{i0:a,i1:f,keep:deep,uv:(k,o)=>[o/6,k*DS/6]})})}}
+  // what lies beyond the edge, one thing per point and side (never two layers fighting over the same ground): 0 grass, 1 asphalt run-off, 2 gravel trap;
+  // and in front of the barrier: 0 nothing, 1 TecPro, 2 strapped tyre wall. Where two corners' zones meet, the one with the faster entry decides.
+  const SURF=[new Uint8Array(N),new Uint8Array(N)],IMP=[new Uint8Array(N),new Uint8Array(N)],sv=[new Float32Array(N),new Float32Array(N)],iv=[new Float32Array(N),new Float32Array(N)];
+  CN.forEach(({c,so,vin,va,D,a,f})=>{const si=so>0?0:1;
+    if(PERM){const t=va<110||va>235?1:2;for(let i=a;i<=f;i++){const ii=wrap(i);if(vin>sv[si][ii]&&RO[si][ii]>4){sv[si][ii]=vin;SURF[si][ii]=t}}}
+    if(va>(PERM?260:200))return;const t=va<150?1:2,i0=c.ap-(PERM?4:8),i1=c.ap+Math.round((PERM?D*1.3:16+(vin-va)*0.25)/DS);
+    for(let i=i0;i<i1;i++){const ii=wrap(i);if(vin>iv[si][ii]){iv[si][ii]=vin;IMP[si][ii]=t}}});
+  if(PERM){const gM=lam({color:night?0x23361f:0x4c7d38,...fl(null,0x2c4a24,1),...po(4)}),rM=lam({map:tRun,...fl(tRun)}),grM=lam({map:tGrav,...fl(tGrav)});
+    for(const s of[1,-1]){const si=s>0?0:1,R0=BWs(s),ST=SURF[si];band(edge(s,1.0),edge(s,bw(s,0)),0.02,0.02,gM,{uv:()=>[0,0]}); // grass, pushed behind everything laid on it
+      // a strip of asphalt beyond the white line all round, as modern tracks have; then asphalt run-off at the slowest and fastest corners, a gravel trap at the medium ones
+      band(edge(s,1.0),edge(s,i=>Math.max(1.0,Math.min(2.8,R0[i]-0.3))),0.034,0.034,rM,{uv:(k,o)=>[o/16,k*DS/16]});
+      band(edge(s,2.8),edge(s,bw(s,-0.1)),0.034,0.034,rM,{keep:i=>ST[i]===1&&ST[wrap(i+1)]===1,uv:(k,o)=>[o/16,k*DS/16]});
+      band(edge(s,2.8),edge(s,bw(s,-1.4)),0.034,0.034,grM,{keep:i=>ST[i]===2&&ST[wrap(i+1)]===2,uv:(k,o)=>[o/6,k*DS/6]})}}
   for(const s of[1,-1]){const si=s>0?0:1,cc=i=>CONC[si][i],ar=i=>!CONC[si][i];
     band(edge(s,bw(s,0)),edge(s,bw(s,0)),-0.3,1.1,wallM[si],{keep:KEEP(si,cc),uv:(k,o,sd)=>[(s>0?1:-1)*k*DS/48,sd]});
     band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-0.3,1.1,wallM[si],{keep:KEEP(si,cc),uv:(k,o,sd)=>[(s>0?-1:1)*k*DS/48,sd]}); // the back, reading the right way from across a hairpin
@@ -2108,9 +2118,8 @@ function buildScene(r){
     if(EV)band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-1.5,-0.3,lam({color:night?0x55575c:0xa8a7a2}),{keep:KEEP(si,i=>EV[i]),uv:()=>[0,0]}); // on a bridge or flyover: the deck's edge
     band(edge(s,bw(s,0.05)),edge(s,bw(s,0.05)),1.1,PERM?3.9:3.4,fenceM,{keep:KEEP(si),uv:(k,o,sd)=>[k*DS/3,sd]})}
   // energy-absorbing barriers in front of the wall where an overshooting car would hit it: TecPro at the slow corners, strapped tyre walls at the faster ones
-  CN.forEach(({c,so,vin,va,D})=>{const s=so,si=s>0?0:1,i0=c.ap-(PERM?4:8),i1=c.ap+Math.round((PERM?D*1.3:16+(vin-va)*0.25)/DS);if(va>(PERM?260:200))return;
-    const M=va<150?tecM:tyreM,dep=va<150?1.0:1.4,keep=KEEP(si);
-    band(edge(s,bw(s,-dep)),edge(s,bw(s,-dep)),0,1.15,M,{i0,i1,keep,uv:vuv(6,1)});band(edge(s,bw(s,-dep)),edge(s,bw(s,0)),1.15,1.15,capM,{i0,i1,keep,uv:()=>[0,0]})});
+  for(const s of[1,-1]){const si=s>0?0:1,IM=IMP[si];for(const t of[1,2]){const dep=t===1?1.0:1.4,M=t===1?tecM:tyreM,keep=KEEP(si,i=>IM[i]===t);
+    band(edge(s,bw(s,-dep)),edge(s,bw(s,-dep)),0,1.15,M,{keep,uv:vuv(6,1)});band(edge(s,bw(s,-dep)),edge(s,bw(s,0)),1.15,1.15,capM,{keep,uv:()=>[0,0]})}}
   // marshal posts every 250 m or so, each with a digital flag panel on a post above the barrier, angled towards the oncoming cars
   {const pts=[];for(let i=3,k=0;i<N;i+=Math.round(250/DS),k++){const s=k%2?1:-1,si=s>0?0:1;if(GAP[si][i])continue;const q=obPos(r,i,s*(W[i]/2+RO[si][i]+0.6)),yaw=Math.atan2(-q.dx,-q.dz)+s*0.35;pts.push([q.x,q.y,q.z,yaw])}
     if(pts.length){const post=new T.InstancedMesh(new T.BoxGeometry(0.12,3.2,0.12).translate(0,1.6,0),lam({color:0x2a2c30}),pts.length),pan=new T.InstancedMesh(new T.BoxGeometry(0.9,0.62,0.12),lam({color:0x0d0d10}),pts.length),
@@ -2247,7 +2256,7 @@ function buildScene(r){
   const tc=[];r.C.forEach((c,k)=>tc.push({i:(c.i0-Math.round(45/DS)+N)%N,sd:c.ang>0?-1:1,name:'Turn '+(k+1)}));tc.sort((a,b)=>a.i-b.i);
   if(!tc.length)tc.push({i:0,sd:1,name:'Start'});
   for(let k=0,n=tc.length;k<n;k++){const a=tc[k],b=tc[(k+1)%n],gap=((b.i-a.i+N)%N||N)*DS,m=Math.floor(gap/200);for(let q=1;q<=m&&gap>260;q++)tc.push({i:(a.i+Math.round(q*gap/(m+1)/DS))%N,sd:q%2?-a.sd:a.sd,name:'Straight'})}
-  tc.sort((a,b)=>a.i-b.i);ob.tvCams=tc.map(c=>{const p=obPos(r,c.i,c.sd*(r.Wd[c.i]/2+(ob.RO?ob.RO[c.sd>0?0:1][c.i]:1)+0.9));return{...c,x:p.x,y:p.y+11,z:p.z}});ob.tv=null;
+  tc.sort((a,b)=>a.i-b.i);ob.tvCams=tc.map(c=>{const p=obPos(r,c.i,c.sd*(r.Wd[c.i]/2+1.9));return{...c,x:p.x,y:p.y+11,z:p.z}});ob.tv=null;
   ob.bldMesh=null;if(ob.builtFor!==r)ob.cityTry=0;ob.builtFor=r;ob.raceFor=st.race;ob.bldFor=null;ob.streetsFor=null;ob.flat=[];ob.greens=[];clearTimeout(ob.cityTimer);
   // mini map
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;r.S.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])});
