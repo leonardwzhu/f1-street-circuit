@@ -310,7 +310,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <section><h2>Lap chart</h2><p class="note">Position every lap. Yellow bands are safety car periods; dashed lines are each team's second driver.</p><div class="fig" id="lapchart" role="img" aria-label="Positions by lap"></div></section>
         <section><h2>Tyre strategies</h2><div id="strat"></div><div class="legend"><span style="--c:#e10600">Soft</span><span style="--c:#f5c400">Medium</span><span style="--c:#c8c8d0">Hard</span></div></section>
         <section><h2>Race log</h2><select id="logf" aria-label="Filter the race log"><option value="key">Key moments</option><option value="ot">Overtakes</option><option value="pit">Pit stops</option><option value="all">Everything</option></select><ul class="log" id="log"></ul></section>
-        <p class="note">Simulated race: every car is driven round the track at once, a quarter of a second at a time, at its own pace (from the Track match tab), on its tyres and fuel. Cars tow each other on the straights, lose grip in dirty air in the corners and open DRS only within a second of the car ahead. A pass is set up on the straight and won or lost under braking, more easily after long straights, with heavy braking, on wide streets, with DRS or on fresher tyres. Lock-ups, spins, crashes, pit stops, the safety car and the VSC happen at a place on the track, so the replay shows them. The hotspot ranking averages 40 extra races and leaves out the first-lap shuffle.</p>
+        <p class="note">Simulated race: every car is driven round the track at once, a quarter of a second at a time, at its own pace (from the Track match tab), on its tyres and fuel. Cars tow each other on the straights, lose grip in dirty air in the corners and open DRS only within a second of the car ahead. A pass is set up on the straight and won or lost under braking, more easily after long straights, with heavy braking, on wide streets, with DRS or on fresher tyres. Cars never go faster than their grip allows, and brake as hard as the car can at that speed. Drivers under pressure make more mistakes. Lock-ups, slides, spins, crashes, pit stops, the safety car and the VSC happen at a place on the track, so the replay shows them, with tyre smoke and sparks. The hotspot ranking averages 40 extra races and leaves out the first-lap shuffle.</p>
       </div>
       <div class="tab" id="tab-match" hidden>
         <div><h2 class="big" id="mtitle">Track match</h2><p class="sub" id="msub"></p></div>
@@ -1070,7 +1070,7 @@ function simRace(r,S,M,seed,full){
     c.X=new Float64Array(laps*ncp+1).fill(NaN);c.K=0;c.i=Math.floor(idxOfS(S,c.s));c.zk=-1;c.drsOn=false;c.drsI=[];c.att=null;c.dive=-1;c.yieldK=-1;c.back=-1;c.err=null;
     c.inc=null;c.pitNow=false;c.decided=-1;c.hold=false;c.fin=false;c.done=0;c.ft=0;c.lapT=0;c.m=c.pace*1.03;
     c.x=0;c.A=null;c.ad=0;c.ob=null;c.od=0;c.tow=0;c.vt=null;c.free=0;c.ok=false;c.inC=false;c.px=null;c.rj=null;c.w=null;c.drsZ=false;c.neutLap=false;c.late=false;c.attT=0;c.pend=null;c.blue=false;c.blueBy=-1;
-    if(full){c.rs=[];c.rv=[]}});
+    c.zf=1;c.prN=0;c.prT=-1e9;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[]}});
   cars_=cars;const pole=cars.find(c=>c.grid===1);log(0,-T0,`Lights out. ${pole.name} starts from pole.`,'start',pole.id);
   const lapOf=c=>Math.max(1,Math.floor(c.s/Lr)+1);
   const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*c.age+0.0035*Math.max(0,c.age-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0))};
@@ -1102,16 +1102,20 @@ function simRace(r,S,M,seed,full){
       let j0=0;while(j0<no&&on[j0].x<=x)j0++;
       for(let q=0;q<no;q++){const o=on[(j0+q)%no];if(o===c||o.att===c.id)continue;
         if(c.s<sT1&&o.s<sT1&&t<40&&o.colm!==c.colm)continue; // the two grid columns run side by side to Turn 1
-        const d=(o.x-x+Lr)%Lr;if(d<=0)continue;if(!A){A=o;ad=d}if(o.id!==c.att){ob=o;od=d;break}if(d>400)break}
+        const d=(o.x-x+Lr)%Lr;if(d<=0)continue;if(!A){A=o;ad=d}if(o.id!==c.att){ob=o;od=d;break}if(c.dive<0&&(!pw[i]||zone[i]>=0)){ob=o;od=d-1.5+CL+3+0.12*c.v;break}if(d>400)break} // the car it is attacking: alongside through a corner, but not past until the move is won under braking
       if(scCar&&c===ld){const d=(((scCar.s%Lr)+Lr)%Lr-x+Lr)%Lr;if(d<od){od=d;ob={v:scCar.v,s:scCar.s,id:-1}}}
       c.A=A;c.ad=ad;c.ob=ob;c.od=od;c.tow=0;
-      const lap=lapOf(c);let vt=(c.drsOn&&dz[i]?vB[i]:vA[i])/c.m;
+      const lap=lapOf(c);
+       // the fastest this car may go now: the grip-limited profile over the stretch it covers in this step (it must already be braking for a corner inside it)
+       let lim=1e9;{let j=i,d=-((x-cum[i])),g2=0;const reach=c.v*dt+2;do{const pv=c.drsOn&&dz[j]?vB[j]:vA[j];if(pv<lim)lim=pv;d+=cum[j+1]-cum[j];j=(j+1)%N}while(d<reach&&++g2<N)}
+       let vt=lim/c.m;
       if(t<c.react)vt=0;
       // the tow on the straights, dirty air in the corners
       // the tow: within about half a second on a straight, less drag; dirty air: within about a second in a corner, less downforce (worst in fast corners)
       if(A&&!nt&&c.s>sT1){const tg=(ad-CL)/Math.max(c.v,10);if(pw[i]&&c.v>45){if(tg<0.45){c.tow=1-tg/0.45;vt*=1+0.008*c.tow}}else if(!pw[i])vt*=1-0.05*(c.v>55?1:c.v>35?0.6:0.25)*clamp(1-tg/1.2,0,1)}
       if(c.err&&zone[i]===c.err.k)vt*=c.err.f;
-      if(c.dive>=0&&zone[i]===c.dive)vt*=c.late?1.08:1.05;if(c.yieldK>=0&&zone[i]===c.yieldK)vt*=0.965;if(c.back>=0&&zone[i]===c.back)vt*=0.975;
+      if(zone[i]>=0&&zone[i]===c.zk)vt=Math.min(vt*c.zf,lim); // no two corners driven quite alike
+      if(c.dive>=0&&zone[i]===c.dive)vt=Math.min(vt*(c.late?1.08:1.05),lim); // later on the brakes, but never past the grip there isif(c.yieldK>=0&&zone[i]===c.yieldK)vt*=0.965;if(c.back>=0&&zone[i]===c.back)vt*=0.975;
       if(c.blue)vt*=0.97;
       if(nt)vt=Math.min(vt,vA[i]/c.m*(sc.mode==='VSC'?0.6:0.8));
       if(c.fin)vt=Math.min(vt,vA[i]*0.55);
@@ -1127,7 +1131,7 @@ function simRace(r,S,M,seed,full){
       if(c.att==null&&!c.inc&&c.ob&&c.ob.id>=0&&!nt&&!c.hold&&c.s>sT1){const o=c.ob,gapM=c.od-CL,lapped=c.s-o.s>Lr/2;
         const k=nextK[i],toBrk=k>=0?(cum[brk[k]]-cum[i]+Lr)%Lr:1e9;
         if(lapped&&gapM<40){c.att=o.id;c.attT=t;o.blue=true;o.blueBy=c.id}
-        else if(gapM<6+0.15*c.v&&pw[i]&&c.v>35&&c.free>o.v+2.8&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} // close, on a straight, and quicker: pull out of the tow
+        else if(gapM<6+0.15*c.v&&pw[i]&&c.v>35&&c.free>o.v+4&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} // close, on a straight, and quicker: pull out of the tow
         else if(o.m>c.m*1.008&&gapM<5+0.12*c.v&&toBrk>40&&toBrk<250&&rand()<1-Math.exp(-dt/0.6)){c.att=o.id;c.late=true;c.attT=t}} // much quicker (fresher tyres): a late dive up the inside
     }
     // move every car
@@ -1138,7 +1142,7 @@ function simRace(r,S,M,seed,full){
         c.s=w.s0+sp*w.k;c.v=tau>=t1&&tau<t1+w.stop?0:PV;if(tau>=w.tout-w.tin){c.st='run';c.s=w.sx;c.v=PV;c.rj=t}}
       else if(c.inc&&(c.inc.kind==='crash'||c.inc.kind==='fail')){const I=c.inc;c.v=Math.max(0,c.v-(I.kind==='crash'?(t-I.t0<0.9?22:140):4)*dt);if(c.v===0&&I.stop==null)I.stop=t;c.s+=c.v*dt}
       else{const I=c.inc;if(I&&I.kind==='spin'&&I.t1==null){c.v=Math.max(0,c.v-14*dt);c.s+=c.v*dt}
-        else if(c.vt!=null){const vt=c.vt;if(c.v<vt)c.v=Math.min(vt,c.v+(acc(c.v,0,c.drsOn&&dz[c.i])+(c.tow?drag(c.v,0)/MASS*0.05*c.tow:0))*(t-c.react<4?c.lq:1)*dt);else c.v=Math.max(vt,c.v-52*dt);
+        else if(c.vt!=null){const vt=c.vt;if(c.v<vt)c.v=Math.min(vt,c.v+(acc(c.v,0,c.drsOn&&dz[c.i])+(c.tow?drag(c.v,0)/MASS*0.05*c.tow:0))*(t-c.react<4?c.lq:1)*dt);else c.v=Math.max(vt,c.v-dec(c.v,0,c.drsOn&&dz[c.i])*1.02*dt);
           if(c.ob&&!(c.inc&&c.inc.kind==='spin')){const room=c.od-CL-0.6;if(room<c.v*dt-c.ob.v*dt)c.v=Math.max(0,room<0?Math.min(c.v,c.ob.v+Math.max(room,-4)/dt*0.5):c.ob.v+room/dt)} // never into the back of the car ahead; half alongside, drop back behind it
           c.s+=c.v*dt}}
       // index along the lap
@@ -1156,8 +1160,8 @@ function simRace(r,S,M,seed,full){
           if(L===0){c.lapT=tt;setPace(c,1)}
           else{c.E[L]=tt;c.lt.push({lap:L,t:tt-c.lapT,neutral:!!(sc&&(sc.on<=tt))||c.neutLap});c.neutLap=false;c.lapT=tt;c.hold=false;
             if(c.st!=='pit')c.age++;
-            if(Tf==null&&L>=laps){Tf=tt}
-            if(Tf!=null&&tt>=Tf){c.fin=true;c.done=L;c.ft=tt;lastFin=t}
+            if(L>=laps&&(Tf==null||tt<Tf)){Tf=tt} // two cars over the line in one step: the earlier crossing is the flag
+            if(Tf!=null&&(tt>=Tf||L>=laps)){c.fin=true;c.done=L;c.ft=tt;lastFin=t}
             else{setPace(c,L+1);if(rand()<0.0002){retire(c,'Mechanical failure','fail',-1);log(L,tt,`${c.name} retires with a mechanical failure.`,'out',c.id);if(rand()<0.5)deploy(L,tt,'stranded car',0.35)}}
             if(sc&&L>=sc.end&&sc.end&&c===leader()){ // the leader takes the flag: racing resumes
               if(sc.mode==='VSC'||sc.inDone){scs.push({mode:sc.mode,l0:sc.l0,l1:L,t0:sc.t0,t1:tt});log(L,tt,sc.mode==='SC'?'Safety car in. Racing resumes.':'VSC ends. Green flag.','sc',null,{end:1,sc:sc.mode});
@@ -1169,7 +1173,11 @@ function simRace(r,S,M,seed,full){
       // pit stops: decide on the run to the pit entry, then the pit lane at 80 km/h and the stop in the box
       const toPe=(cum[pe]-x+Lr)%Lr,pl=c.plan[c.stint];
       if(c.st==='run'&&toPe<450&&c.decided!==lap&&c.s>0){c.decided=lap;
-        if(c.stint<c.plan.length-1&&lap<laps&&(pl.end<=lap||(sc&&pl.end-lap<=7&&lap>2)||(c.age>TY[c.tyre].life+6&&laps-lap>6)))c.pitNow=true}
+        if(c.stint<c.plan.length-1&&lap<laps&&(pl.end<=lap||(sc&&pl.end-lap<=7&&lap>2)||(c.age>TY[c.tyre].life+6&&laps-lap>6)))c.pitNow=true;
+        else if(lap<laps-1&&c.age>TY[c.tyre].life-2){ // tyres going off: stop again when fresh ones win back more than the stop costs
+          const rem=laps-lap,ty=TY[c.tyre],f=rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H',nf=TY[f],
+            cl=(()=>{let q=0;for(let j=0;j<rem;j++)q+=Math.max(0,c.age+j-ty.life);return q/rem})(),old=ty.off+ty.deg*(c.age+rem/2)+0.0035*cl,neu=nf.off+nf.deg*rem/2,gain=rem*(old-neu)*r.lap*c.pace;
+          if(gain>S.pitLoss*(sc?0.55:1.15)+1){if(c.stint<c.plan.length-1)c.plan[c.stint+1].c=f;else{pl.end=lap;c.plan.push({c:f,end:laps})}c.pitNow=true}}}
       if(c.pitNow&&c.st==='run'&&c.px!=null&&crossed(c.px,x,cum[pe])){c.pitNow=false;
         const ti=TEAMS.findIndex(tm=>tm.name===c.team),slow=rand()<0.04?3+rand()*6:0,stop=2.2+Math.abs(gs())*0.25+slow,db=(pg.i1-pg.i0)*(0.2+0.6*Math.max(ti,0)/10)*DS;
         const s0=c.s,sx=lap*Lr+cum[px],w={tin:t,e:pe,Lp,db,v:PV,stop,sd:pg.sd,lo:lap*ncp,s0,sx,k:(sx-s0)/Lp};w.tout=t+Lp/PV+stop;
@@ -1192,15 +1200,20 @@ function simRace(r,S,M,seed,full){
           if(c.att!=null){const A=cars[c.att],rel=c.s-A.s,lapped=c.s-A.s>Lr/2;
             if(lapped){c.dive=zk;A.yieldK=zk}
             else if(rel>3){A.yieldK=zk;c.att=null}
-            else if(rel>(c.late?-14:-4.6)){const p=clamp((q.q*1.5+(c.drsOn?0.15*q.fw:0))*(c.late?clamp((A.m/c.m-1)*40,0.15,0.8):0.55+0.45*(rel+4.6)/7.6)*c.aggr*(l1?1.6:1)*(A.err?2:1)*(rand()<0.5*A.aggr?0.55:1),0.005,0.95); // half the time the car ahead covers the inside
+            else if(rel>(c.late?-14:-4.6)){const p=clamp((q.q*1.5+(c.drsOn?0.15*q.fw:0))*(c.late?clamp((A.m/c.m-1)*40,0.15,0.8):0.55+0.45*(rel+4.6)/7.6)*c.aggr*(l1?1.6:1)*(A.err&&!A.err.small?2:1)*(rand()<0.5*A.aggr?0.55:1),0.005,0.95); // half the time the car ahead covers the inside
               if(rand()<p){c.dive=zk;A.yieldK=zk;
                 if(rand()<0.006*(l1?3:1)*(2-c.cons*0.6)){const vic=rand()<0.5?A:c;if(rand()<0.3){retire(vic,'Collision, Turn '+(zk+1),'crash',zk);log(lap,t,`${c.name} and ${A.name} collide at Turn ${zk+1}: ${vic.name} is out.`,'out',vic.id);deploy(lap,t,'collision at Turn '+(zk+1),0.7)}
                   else{spin(vic,zk);log(lap,t,`${c.name} and ${A.name} touch at Turn ${zk+1}: ${vic.name} spins.`,'spin',vic.id)}}}
               else{c.att=null;c.back=zk}}
             else c.att=null}
-          if(!nt&&!c.inc){const pc=0.00003*(q.w<10?1.8:1)*(q.fast?1.6:1)*(l1?8:1)*(c.dive>=0?2.5:1)*(1.5-c.cons*.5)*(c.age>TY[c.tyre].life?1.6:1);const u=rand();
+          c.zf=Math.min(1.003,1+gs()*0.0035*(1.45-c.cons*0.5));
+          // a car within about 0.7 s behind puts the one ahead under pressure: the longer it lasts, the likelier a mistake
+          if(c.A&&!nt&&c.s>sT1&&(c.ad-CL)/Math.max(c.v,10)<0.7&&c.A.s-c.s<Lr/2){c.A.prN=Math.min((c.A.prT>t-40?c.A.prN:0)+1,8);c.A.prT=t}
+          const pr=c.prT>t-40?c.prN:0;
+          if(!nt&&!c.inc){const pc=0.00003*(q.w<10?1.8:1)*(q.fast?1.6:1)*(l1?8:1)*(c.dive>=0?2.5:1)*(1.5-c.cons*.5)*(c.age>TY[c.tyre].life?1.6:1);const u=rand(),Lk=pc*2.2+0.0022*(1.5-c.cons*0.5)*(c.age>TY[c.tyre].life?2:1)*(1+0.25*pr);
             if(u<pc*2.2)c.pend={kind:u<pc?'crash':'spin',k:zk}
-            else if(u<pc*2.2+0.0022*(1.5-c.cons*0.5)*(c.age>TY[c.tyre].life?2:1)){c.err={k:zk,f:0.84+0.1*rand()};if(full&&rand()<0.35)log(lap,t,`${c.name} locks up into Turn ${zk+1} and runs wide.`,'err',c.id)}}}}
+            else if(u<Lk){c.err={k:zk,f:0.84+0.1*rand()};if(full){c.lks.push([t,zk]);if(rand()<0.35)log(lap,t,`${c.name} locks up into Turn ${zk+1} and runs wide.`,'err',c.id)}}
+             else if(u<Lk+0.008*(1.5-c.cons*0.5)*(1+0.3*pr)){c.err={k:zk,f:0.95+0.03*rand(),small:1};if(full&&rand()<0.6)c.slides.push([t,zk,rand()<0.5?1:-1])}}}}
     }
     // overtakes: a car that gets a clear car length ahead of one it was behind, on the road (pit stops, spins and lapping don't count)
     {for(const c of cars)c.ok=!c.out&&!c.fin&&c.st==='run'&&!c.inc&&t>c.react&&!rejoining(c);let w=0;for(let k=0;k<conf.length;k++)if(cars[conf[k]].ok)conf[w++]=conf[k];conf.length=w;
@@ -1225,7 +1238,7 @@ function simRace(r,S,M,seed,full){
 // the hotspot average: 40 more races, on background threads so the page stays smooth (or here, a race at a time, if it can't)
 function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CDA=${CDA},CDA_DRS=${CDA_DRS},CLA_DRS=${CLA_DRS},PWHEEL=${PWHEEL},CRR=${CRR};`,
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
-  `const fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap};`,
+  `const fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap};`,
   rng,idxOfS,simRace,`onmessage=e=>{const{r,S,M,seeds}=e.data;postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
 async function monteCarlo(r,S,M,seed,onProg,alive){
   const n=S.n,cnt=new Float64Array(n),drs=new Float64Array(n),runs=40,seeds=Array.from({length:runs},(_,i)=>seed*7919+i*104729+11);let tot=0,l1=0,wins={},done=0;
@@ -1355,6 +1368,14 @@ function carAt(c,tau){
     else{if(I.gone!=null&&tau>=I.gone){o.fi=null;o.state='out';o.p=mapPt(r,fi,I.side*edge);return o}
       w=I.kind==='crash'?sm((tau-I.t0)/0.9):sm((tau-I.t0)/Math.max((I.stop??tau+1)-I.t0,0.5));o.cl=base+(I.side*(edge-(I.kind==='crash'?0.15:0.7))-base)*w;if(I.kind==='crash')o.yaw=I.yaw*sm((tau-I.t0)/1.3);o.state='out';o.inc=I.kind}}
   if(o.state==='run'&&!c.out&&k>=c.nv-1&&c.nv>0)o.state='fin';
+  o.a=s<0&&tau<c.react?0:(recAt(c,tau+0.12)[1]-recAt(c,tau-0.12)[1])/0.24; // what the car is really doing: braking, accelerating
+  if(o.state==='run'&&!o.inc){
+    // a lock-up: smoke off a front tyre from the braking point to the apex, and the car runs wide out of the corner
+    for(const[t0,kk]of c.lks||[]){if(tau<t0||tau>t0+9)continue;const C=r.C[kk];if(!C)continue;const toAp=(C.ap-fi+N)%N,past=(fi-C.ap+N)%N;
+      if(toAp<N/2&&o.a<-6)o.lock=clamp(-o.a/30,0.3,1);if(past<70){o.wide=(C.ang>0?-1:1)*1.6*Math.sin(Math.PI*past/70);o.wk=1}}
+    // a slide on the way out: the rear steps out, the driver catches it
+    for(const[t0,kk,dd]of c.slides||[]){if(tau<t0||tau>t0+9)continue;const C=r.C[kk];if(!C)continue;const past=(fi-C.ap+N)%N;
+      if(past<36){const f=past/36;o.slide=0.11*Math.sin(Math.PI*f)*(1+0.35*Math.sin(f*Math.PI*3*dd))}}}
   o.p=mapPt(r,fi,o.cl??0);return o;
 }
 function paint(force){
@@ -1659,14 +1680,59 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
   const vv=v>0.5?v:mode==='grid'?0:r.v[i]+(r.v[j]-r.v[i])*(fi-Math.floor(fi));
-  let lat=mode==='pit'||mode==='grid'?0:vv*vv*p.k/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
+  let lat=mode==='pit'||mode==='grid'?0:vv*vv*p.k/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:u.ax!=null?u.ax/g:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
   const e=1-Math.exp(-Math.max(dt,1e-4)/0.12);u.lg+=(clamp(lat,-6,6)-u.lg)*e;u.og+=(clamp(lon,-6.5,2)-u.og)*e;
   const ew=r.Wd[i]/2-1.1,kerb=vv>8&&mode!=='pit'&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2)),bump=kerb?(Math.random()-0.5):0;
   // ~1.3 deg of dive at 5 g braking, a little squat under power, ~1 deg of roll at 5 g, 25 mm of aero squat at top speed
   // the body points a little into the corner (slip angle): more at low speed, where there's less downforce, and more again on the throttle out of slow corners
   {const low=clamp((190-vv*3.6)/110,0,1),lg=u.lg,pw=u.og>0.3&&Math.abs(lg)>0.5?Math.sign(lg)*0.016*Math.min(u.og,1.5)*Math.min(Math.abs(lg),2)/2*low:0,want=mode==='pit'||mode==='grid'?0:lg*(0.0075*low+0.003*(1-low))+pw;
-    u.pslip=(u.pslip||0)+(pw-(u.pslip||0))*e;u.slip=(u.slip||0)+(want-(u.slip||0))*e}
+    const sl=(u.slide||0)*Math.sign(lg||1);u.pslip=(u.pslip||0)+(pw+sl-(u.pslip||0))*e;u.slip=(u.slip||0)+(want+sl-(u.slip||0))*e}
   const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=-0.025*(vv/VMAX)**2+bump*0.02;
+}
+// ---- sparks and tyre smoke: one pool each, points with their own size and fade, stepped in race time ----
+const FX={};
+function fxInit(sc){const T=THREE;
+  const mk=(n,add)=>{const g=new T.BufferGeometry(),P=new Float32Array(n*3),C=new Float32Array(n*3),S=new Float32Array(n),A=new Float32Array(n);
+    g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('color',new T.BufferAttribute(C,3));g.setAttribute('size',new T.BufferAttribute(S,1));g.setAttribute('alpha',new T.BufferAttribute(A,1));
+    const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:add?T.AdditiveBlending:T.NormalBlending,uniforms:{sc:{value:300}},
+      vertexShader:'attribute float size;attribute float alpha;attribute vec3 color;varying vec3 vC;varying float vA;uniform float sc;void main(){vC=color;vA=alpha;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_PointSize=size*sc/max(-mv.z,0.5);gl_Position=projectionMatrix*mv;}',
+      fragmentShader:add?'varying vec3 vC;varying float vA;void main(){float d=length(gl_PointCoord-0.5)*2.0;float a=vA*(1.0-smoothstep(0.25,1.0,d));if(a<0.01)discard;gl_FragColor=vec4(vC*a,1.0);}'
+        :'varying vec3 vC;varying float vA;void main(){float d=length(gl_PointCoord-0.5)*2.0;float a=vA*(1.0-smoothstep(0.0,1.0,d))*(1.0-smoothstep(0.0,1.0,d));if(a<0.01)discard;gl_FragColor=vec4(vC,a);}'});
+    const o=new T.Points(g,m);o.frustumCulled=false;o.userData.noCast=1;o.renderOrder=6;sc.add(o);
+    return{o,g,P,C,S,A,n,vel:new Float32Array(n*3),age:new Float32Array(n),life:new Float32Array(n),s0:new Float32Array(n),s1:new Float32Array(n),a0:new Float32Array(n),gy:new Float32Array(n),k:0,live:0}};
+  FX.spark=mk(700,true);FX.smoke=mk(420,false);FX.v=new T.Vector3();
+}
+function fxAdd(B,x,y,z,vx,vy,vz,life,s0,s1,a0,r,g,b,gy){const k=B.k;B.k=(B.k+1)%B.n;const k3=k*3;
+  B.P[k3]=x;B.P[k3+1]=y;B.P[k3+2]=z;B.vel[k3]=vx;B.vel[k3+1]=vy;B.vel[k3+2]=vz;B.C[k3]=r;B.C[k3+1]=g;B.C[k3+2]=b;B.age[k]=0;B.life[k]=life;B.s0[k]=s0;B.s1[k]=s1;B.a0[k]=a0;B.gy[k]=gy;B.A[k]=a0;B.S[k]=s0}
+function fxStep(dt){if(!FX.spark)return;
+  for(const B of[FX.spark,FX.smoke]){const sm=B===FX.smoke;let live=0;
+    for(let k=0;k<B.n;k++){if(B.A[k]<=0)continue;const k3=k*3;B.age[k]+=dt;const f=B.age[k]/B.life[k];if(f>=1){B.A[k]=0;continue}live++;
+      if(sm){const dr=Math.exp(-dt*2.2);B.vel[k3]*=dr;B.vel[k3+2]*=dr;B.vel[k3+1]=B.vel[k3+1]*dr+0.5*dt}
+      else{B.vel[k3+1]-=9.8*dt;const dr=Math.exp(-dt*1.6);B.vel[k3]*=dr;B.vel[k3+2]*=dr}
+      B.P[k3]+=B.vel[k3]*dt;B.P[k3+1]+=B.vel[k3+1]*dt;B.P[k3+2]+=B.vel[k3+2]*dt;
+      if(!sm&&B.P[k3+1]<B.gy[k]){B.P[k3+1]=B.gy[k];B.vel[k3+1]*=-0.35;B.vel[k3]*=0.7;B.vel[k3+2]*=0.7}
+      B.S[k]=B.s0[k]+(B.s1[k]-B.s0[k])*(sm?Math.sqrt(f):f);B.A[k]=B.a0[k]*(sm?(1-f)*(1-f*0.4):1-f*f);
+      if(!sm){const h=1-f;B.C[k3]=1;B.C[k3+1]=0.45+0.45*h;B.C[k3+2]=0.12+0.5*h*h}}
+    B.live=live;B.o.visible=live>0;if(live)for(const a of['position','color','size','alpha'])B.g.attributes[a].needsUpdate=true}
+}
+// what one car throws up this frame: sparks off the plank at speed (over the bumps, and as it squats under braking), smoke from locked or spinning tyres
+const bumpy=i=>{const h=Math.sin((i>>2)*12.9898)*43758.5453;return h-Math.floor(h)};
+function fxCar(m,v,a,fi,dt,o){if(!FX.spark||dt<=0)return;const u=m.userData,T=THREE,V=FX.v;
+  const hd=m.rotation.y,fx=-Math.sin(hd),fz=-Math.cos(hd),vx=fx*v,vz=fz*v,gy=m.position.y+0.02;
+  const at=(x,y,z)=>{V.set(x,y,z);m.localToWorld(V);return V};
+  const n=(rate)=>{const q=rate*dt;let k=Math.floor(q);if(Math.random()<q-k)k++;return k};
+  // sparks: the titanium skid blocks touch down at high speed, worst over bumpy patches and when the nose dives at the braking point
+  const i=Math.floor(fi),bp=bumpy(i);let sr=0;if(v>62)sr+=(v-62)*(bp>0.82?9:bp>0.6?1.2:0.15);if(a<-25&&v>55)sr+=(-a-25)*2.2;if(o.impact)sr+=900;
+  for(let k=n(sr);k>0;k--){const p=at((Math.random()-0.5)*0.9,0.04,o.impact?0:(a<-25?-0.6:1.3)+Math.random()*0.8),sp=0.55+Math.random()*0.35,
+    j=o.impact?8:2.2;fxAdd(FX.spark,p.x,p.y,p.z,vx*sp+(Math.random()-0.5)*j,0.6+Math.random()*(o.impact?6:2.6),vz*sp+(Math.random()-0.5)*j,0.22+Math.random()*0.35,0.1,0.06,1,1,0.9,0.6,gy)}
+  // smoke: a locked front tyre, both rears in a spin or a slide, wheelspin at the start, dust when a car hits the wall
+  const puff=(x,z,rate,big,dark)=>{for(let k=n(rate);k>0;k--){const p=at(x+(Math.random()-0.5)*0.3,0.3,z),sp=0.15+Math.random()*0.25,c=dark?0.55:0.86;
+    fxAdd(FX.smoke,p.x,p.y,p.z,vx*sp+(Math.random()-0.5)*1.5,0.3+Math.random()*0.6,vz*sp+(Math.random()-0.5)*1.5,big?2.6:1.5,big?1.2:0.6,big?5.5:3.2,big?0.55:0.4,c,c,c*1.02,0)}};
+  if(o.lock)puff(o.lockSide*0.82,-1.75,70*o.lock,false);
+  if(o.spin){puff(-0.8,1.8,110,true);puff(0.8,1.8,110,true)}
+  if(o.slide>0.03){puff(-0.8,1.8,25*o.slide/0.11,false);puff(0.8,1.8,25*o.slide/0.11,false)}
+  if(o.wheelspin){puff(-0.8,1.8,45,false);puff(0.8,1.8,45,false)}
+  if(o.impact)puff(0,0,260,true,true);
 }
 function setTyre(m,c){if(m.userData.tyre!==c&&TY[c]){m.userData.tyre=c;m.userData.band.color.set(TY[c].col)}}
 function buildScene(r){
@@ -1929,7 +1995,7 @@ function buildScene(r){
     [150,100,50].forEach((n,q)=>{const fi=(bp-Math.round(n/DS)+N)%N,sd=c.ang>0?-1:1,p=obPos(r,fi,sd*(W[fi]/2+1.6));board(p,1.1,1.1,1.25,bt[q])})});
   // cars
   ob.cars=[];ob.carGroup=new T.Group();sc.add(ob.carGroup);
-  ob.hot=carMesh('F1','','S');ob.carGroup.add(ob.hot);
+  ob.hot=carMesh('F1','','S');ob.carGroup.add(ob.hot);fxInit(sc);
   {const g=new T.Group(),bm=new T.MeshPhongMaterial({color:0xc8ccd2,shininess:70}),dm=new T.MeshPhongMaterial({color:0x111216,shininess:90}),gm=new T.MeshLambertMaterial({color:0x101012}),B=(w,h,d,x,y,z,m)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o);return o};
     B(1.95,0.62,4.6,0,0.6,0,bm);B(1.7,0.5,2.1,0,1.15,0.35,dm);B(1.72,0.06,1.6,0,1.42,0.45,bm);B(1.9,0.05,0.3,0,1.0,2.35,dm);
     const wg=new T.CylinderGeometry(0.36,0.36,0.3,14);wg.rotateZ(Math.PI/2);[[-0.86,-1.45],[0.86,-1.45],[-0.86,1.45],[0.86,1.45]].forEach(([x,z])=>{const w=new T.Mesh(wg,gm);w.position.set(x,0.36,z);g.add(w)});
@@ -2373,6 +2439,7 @@ function obFrame(ts){
     if(ob.play)ob.t=(ob.t+dt*ob.speed)%r.lap;lapT=ob.t;fi=idxAt(r,0,N,ob.t);
     const i=Math.floor(fi);v=r.v[i]+(r.v[(i+1)%N]-r.v[i])*(fi-i);
     const p=rlPos(r,fi,0);car.visible=true;carPose(car,p,fi,v,inDRS(r,p.i)&&v>40/3.6,dt*Math.max(ob.speed,1));car.userData.halo.visible=car.userData.helmet.visible=ob.view!=='cockpit';
+    {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0,j=(i+1)%N;if(fdt>0){fxCar(car,v,(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]),fi,fdt,{});fxStep(fdt)}}
     ob.cars.forEach(m=>m&&(m.visible=false));ob.sc&&(ob.sc.visible=false);ob.lights.forEach(l=>l.material.color.setHex(0x330000));
   }else{
     const res=st.race.res;if(ob.play){rp.t=Math.min(rp.end,rp.t+dt*ob.speed);if(rp.t>=rp.end)ob.play=false}
@@ -2384,7 +2451,14 @@ function obFrame(ts){
       list.push({c,m,s,D:s.sd})});
     list.sort((a,b)=>b.D-a.D);
     // racing each other: a car within a few lengths of the one ahead pulls out of its wake and alongside, to the inside of the next turn
-    list.forEach(e=>e.want=e.s.launch?e.s.gl:0);
+    // nobody drives exactly the same line: each driver wanders a little off it on the straights (less in the corners), and runs wide after a lock-up
+    list.forEach(e=>{const s=e.s;if(s.launch){e.want=s.gl;return}if(s.state!=='run'||s.cl!=null){e.want=0;return}
+      const i=Math.floor(s.fi)%N,amp=clamp(1-Math.abs(r.rl.kr[i])*45,0.2,1),ph=e.c.id*2.39;e.want=amp*(0.55*Math.sin(s.sd/67+ph)+0.3*Math.sin(s.sd/29+ph*1.7))+(s.wide||0)});
+    // a car with another close behind covers the inside before the braking point; the one behind looks out of the tow on the straight
+    {const RS=res.S;list.forEach((e,n)=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null||n===0)return;const A=list[n-1];if(A.s.state!=='run'||A.s.launch||A.s.cl!=null)return;const gap=A.D-e.D;if(gap<16||gap>45)return;
+      const ia=Math.floor(A.s.fi)%N,kk=RS.nextK[ia];if(kk<0)return;const toB=(RS.cum[RS.brk[kk]]-RS.cum[ia]+RS.Lr)%RS.Lr,C=r.C[kk];if(!C)return;const ins=C.ang>0?1:-1;
+      if(toB<260&&toB>20){const w=clamp((260-toB)/120,0,1);A.want=A.want*(1-w)+ins*1.6*w;e.want=e.want*(1-w*0.5)-ins*0.8*w}
+      else if(RS.pw[ia]&&gap<32)e.want=(Math.sin(e.s.sd/40+e.c.id)>0?1:-1)*1.1})}
     list.forEach((e,n)=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null)return;let q=n-1;while(q>=0&&(list[q].s.state!=='run'||list[q].s.cl!=null))q--;const A=q>=0?list[q]:null;
       if(!A||A.D-e.D>=16||A.s.launch)return;
       const RL=r.rl,i=Math.floor(s.fi)%N,room=sd=>Math.max(0,(r.Wd[i]/2-1.05)-sd*RL.off[i]), // to the road edge, less half a car
@@ -2398,10 +2472,16 @@ function obFrame(ts){
       const ue=e.m.userData,ua=A.m.userData,i=Math.floor(e.s.fi)%N,rm=latRoom(r,i),d=ue.lat-ua.lat;if(Math.abs(d)>=2.3)continue;
       const sd=d>=0?1:-1,need=2.3-Math.abs(d),c=x=>clamp(x,rm[0],rm[1]);const ne=c(ue.lat+sd*need);ue.lat=ne;const left=2.3-Math.abs(ne-ua.lat);if(left>0)ua.lat=c(ua.lat-sd*left)}
     list.forEach(e=>{const u=e.m.userData,s=e.s;
-      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...obPos(r,s.fi,s.lat),k:0,o:s.lat,pit:1}:rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;
+      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...obPos(r,s.fi,s.lat),k:0,o:s.lat,pit:1}:rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;
       const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);
       carPose(e.m,p,s.fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:Math.max(s.v,0.01),s.state==='run'&&!s.launch&&!!s.drs,dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
     ob.list=list;
+    // sparks and smoke, in race time, for the cars near the camera (not when the replay races along)
+    {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0;if(fdt>0)list.forEach(e=>{const s=e.s,m=e.m,u=m.userData;if(m.position.distanceToSquared(ob.cam.position)>180*180)return;
+      const I=e.c.incs.find(I=>rp.t>=I.t0&&rp.t<I.t0+12),imp=I&&I.kind==='crash'&&rp.t-I.t0>0.85&&rp.t-I.t0<1.25;
+      fxCar(m,s.state==='pit'||s.state==='grid'?0:s.launch?s.lv||0:s.v,s.a||0,s.fi,fdt,{lock:s.lock||0,lockSide:(r.C.find(C=>C.i0>=s.fi)||r.C[0]||{ang:1}).ang>0?1:-1,slide:s.slide||0,
+        spin:s.inc==='spin'&&I&&I.t1!=null&&rp.t<I.t2+0.3,wheelspin:s.launch&&s.state!=='grid'&&rp.t-e.c.react<1.4&&rp.t>e.c.react,impact:imp})});
+      fxStep(fdt)}
     // start lights: one more every 0.9 s, all out at -T0
     const lit=rp.t<-T0?clamp(Math.floor((rp.t-PRE-0.6)/0.9)+1,0,5):0;ob.lights.forEach((l,k)=>l.material.color.setHex(k<lit?0xff1a1a:0x330000));
     // safety car: joins ahead of the leader, leads the train, pulls in before the restart
@@ -2418,7 +2498,7 @@ function obFrame(ts){
   const p=myP||rlPos(r,fi,0),i=p.i,j=(i+1)%N,run=ob.play?ob.speed:0,dts=Math.max(dt*Math.max(run,1),1e-4),ease=tau=>1-Math.exp(-dts/tau);
   let F=ob.f;if(!F||Math.hypot(p.x-F.x,p.z-F.z)>60){F=ob.f={x:p.x,z:p.z,v,lat:0,lon:0,lx:p.dx,lz:p.dz,cx:p.x-p.dx*8.5,cz:p.z-p.dz*8.5,fov:74,gear:1,sh:0}}
   F.x=p.x;F.z=p.z;F.v+=(v-F.v)*ease(0.1);v=F.v;
-  const acc=!run?0:me&&me.s.launch?(me.s.lv>0?10:0):me&&me.s.state==='pit'?(me.s.parked?0:0.5):(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]);
+  const acc=!run?0:me&&me.s.launch?(me.s.lv>0?10:0):me&&me.s.state==='pit'?(me.s.parked?0:0.5):me&&me.s.a!=null?me.s.a:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]);
   F.lat+=(v*v*p.k/g-F.lat)*ease(0.12);F.lon+=(acc/g-F.lon)*ease(0.15);
   const ew=r.Wd[i]/2-1.1,kerb=v>8&&!p.pit&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2));
   // camera
@@ -2451,7 +2531,7 @@ function obFrame(ts){
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   if(ob.perf&&!ob.perf.done&&ob.sun&&ob.sun.castShadow){const P=ob.perf;P.n++;P.t+=dt;if(P.t>3.5){P.done=true;if(P.n/P.t<28){ob.sun.castShadow=false;ob.ren.setPixelRatio(Math.min(devicePixelRatio,1.25));obSize();obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
-  ob.cam.updateProjectionMatrix();ob.ren.render(ob.scene,ob.cam);
+  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}ob.ren.render(ob.scene,ob.cam);
   // gearbox, revs, sound
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*0.985)gr++;while(gr>1&&kv<TOPS[gr-1]*0.915&&(gr>2||kv<62))gr--;if(gr!==F.gear&&run&&!ob.mute&&kv>20&&ob.speed<=2)sndShift(gr>F.gear);F.gear=gr;
   const rpm=v<0.5?(idle?4200+Math.sin(t*9)*150:4000):clamp(12000*kv/TOPS[gr],4500,12200);

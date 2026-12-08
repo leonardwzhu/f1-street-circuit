@@ -48,14 +48,15 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 
 ### Race
 - A full Grand Prix of about 305 km with the 2026 grid, driven rather than scored: all 22 cars are simulated on the track at once, a quarter of a second at a time.
-  - Each car follows its own speed profile on the racing line (the same car physics as the pole lap), set by its pace, its tyres (wear, and a cliff past their life) and its fuel load.
+  - Each car follows its own speed profile on the racing line (the same car physics as the pole lap), set by its pace, its tyres (wear, and a cliff past their life) and its fuel load. It never goes faster than the grip allows: it starts braking for a corner in time, with the brakes the car really has at that speed (about 6 G from 330 km/h, much less at low speed, where there's little downforce). No two corners are driven quite alike.
   - The tow on the straights (less drag within about half a second) and dirty air in the corners (less grip within about a second, worst in fast corners), so cars close up on the straights and drop back in the corners, as they do.
   - DRS opens only for a car within a second of the one ahead at the start of a zone, from lap 3 and two laps after a restart.
-  - A pass is set up on the straight (pull out of the tow, get alongside) and settled at the braking point: late on the brakes up the inside, or back out and tuck in. The car ahead covers the inside half the time. A much quicker car (fresher tyres) can try a late dive from further back. Lapped cars move over under blue flags.
+  - A pass is set up on the straight (pull out of the tow, get alongside) and settled at the braking point: late on the brakes up the inside, or back out and tuck in. The car ahead covers the inside half the time. A much quicker car (fresher tyres) can try a late dive from further back. Through the corners the attacker can get alongside but not by, until it wins the move under braking. Lapped cars move over under blue flags.
+  - Pressure: a car with another within about 0.7 s behind it for corner after corner makes more mistakes. Small ones too: a slide on the way out of a corner, a moment running wide, worth a few tenths.
   - The standing start: reaction times, wheelspin and the odd bogged-down launch, two by two to Turn 1, where cars side by side fight for the corner.
   - Lock-ups that run wide, spins and crashes happen at the apex, at a place on the track, with contact now and then in a late-braking move. A crash brings out the safety car or the VSC: the safety car joins ahead of the leader, the field queues up behind it, and it pulls into the pit lane before the restart.
-  - Pit stops down the pit lane at 80 km/h, with the stop in the team's own box (and now and then a slow one), and drivers pit early under a safety car.
-  - Calibrated against real races: about 4 to 25 passes a race at Monaco, Singapore, Zandvoort and the Hungaroring, 60 at Baku, more at Monza and Las Vegas; race laps about 6–7% slower than pole; 1 to 2 retirements and under one safety car a race.
+  - Pit stops down the pit lane at 80 km/h, with the stop in the team's own box (and now and then a slow one), and drivers pit early under a safety car. A car whose tyres have gone off stops again when fresh tyres would win back more than the stop costs.
+  - Calibrated against real races: about 10 to 25 passes a race at Monaco, Singapore, Zandvoort, Silverstone and the Hungaroring (a few of them on the first lap), about 50 at Baku and Monza and 65 at Las Vegas; green-flag race laps a few per cent slower than pole; 1 to 2 retirements and under one safety car a race.
 - An animated replay on the map with a live leaderboard.
 - Overtaking hotspots: each corner's passes per race after the first lap, averaged over 40 more simulated races, run on background threads so the page stays smooth.
 - Results with points, a lap chart, every driver's tyre strategy, and a race log you can filter.
@@ -103,6 +104,10 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Race replays play out in 3D like a real Grand Prix:
   - a standing start from a staggered grid, with the five start lights going out;
   - every car at the speed it really did at that moment in the simulation, so a pass happens where it happened: the attacker in the tow, then alongside, then ahead under braking;
+  - the body dives, squats and rolls with what that car is really doing, braking behind another car included, not with an ideal lap;
+  - every driver on a slightly different line, wandering off it on the straights; a car with another close behind covers the inside before the braking point, and the one behind looks out of the tow;
+  - sparks off the plank at top speed, over the bumpy patches (the same patches for every car) and as the nose dives at the braking points;
+  - smoke from a locked front tyre on the way into a corner, after which the car runs wide; the rear stepping out in a slide and the driver catching it; tyre smoke in spins and wheelspin at the start; sparks and dust when a car hits the wall;
   - spins that turn the car round and rejoin, crashes that go off into the barrier and stay there until the marshals clear them, and cars that pull off with a failure;
   - the DRS flap opens only for a car that has DRS;
   - pit stops driven down the pit lane, with a stop in front of the garages;
