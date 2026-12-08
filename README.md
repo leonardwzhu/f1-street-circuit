@@ -62,7 +62,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Results with points, a lap chart, every driver's tyre strategy, and a race log you can filter.
 
 ### Onboard view
-- **Onboard lap** (Circuit tab) rides a pole lap from the driver's seat; **Onboard with the leader** (Race tab) rides along in the race replay with any driver you pick.
+- **Onboard lap** (Circuit tab) is a qualifying run from the driver's seat. The car starts in its garage, rolls out down the pit lane at 80 km/h and does an out lap, then timed flying laps (the HUD shows the lap and your best). Press **Box** and the car comes in at the next pit entry, stops in its box and is pushed back into the garage; **Go out again** sends it out once more. Outside cameras look in from the pit lane while the car is in the garage. **Onboard with the leader** (Race tab) rides along in the race replay with any driver you pick.
 - **Day or night**: a picker in the onboard controls sets the time of day, or matches the light/dark theme. The scene is rebuilt in the new light without stopping the replay, and the choice is remembered.
 - **Floodlit night races**: at night the circuit is lit like Singapore, Las Vegas or Bahrain. Floodlight poles every 20 m on both sides carry lamp banks over the track, with a glow around each one. The track, kerbs, lines and barriers are lit far brighter than the city, and a light above the camera's car keeps the cars bright too. The side streets, pavements and buildings stay dark, apart from their street lamps and lit windows, so the track stands out.
 - A 3D scene built with three.js and dressed like an F1 street circuit:
@@ -114,7 +114,9 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - smoke from a locked front tyre on the way into a corner, after which the car runs wide; the rear stepping out in a slide and the driver catching it; tyre smoke in spins and wheelspin at the start; sparks and dust when a car hits the wall;
   - spins that turn the car round and rejoin, crashes that go off into the barrier and stay there until the marshals clear them, and cars that pull off with a failure;
   - the DRS flap opens only for a car that has DRS;
-  - pit stops driven down the pit lane: the car brakes into its box, stops and pulls away, and eases off the racing line into the pit entry and back onto it at the exit;
+  - pit stops driven down the pit lane: the car brakes into its box, stops and pulls away, and follows the pit entry road off the track and the exit road back onto it;
+  - a pit lane on every circuit: an entry road that branches off the track edge with its own wall and the white line drivers keep to, the fast lane past the boxes and garages, and an exit road merging back. The track wall opens where the roads cross it, and a TecPro nose sits where the pit wall starts. The pit building is as deep as the space behind it allows, side streets are kept out of it, and one garage is open, with a floor, walls and lights, for the onboard car;
+  - grid boxes painted exactly where the cars line up: two columns either side of the middle of the road, 8 m apart, each a line across the front with two short legs back, the front wheels just behind the line;
   - no sudden moves: cars steer across the road at a believable rate, a car closing in from behind starts to pull out before it reaches the gearbox ahead, the field runs two by two only until it has funnelled through Turn 1, and a queue of cars at a hairpin stays in line instead of being shoved apart;
   - a safety car with flashing lights that joins ahead of the leader, gathers the field behind it and pulls in before the restart.
 - Watch any race moment: click an entry in the race log, an overtake marker on the map (⇄ with the number of passes at that corner) or a dot on the lap chart. The replay jumps to just before it and plays it on the TV cameras.

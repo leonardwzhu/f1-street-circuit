@@ -263,7 +263,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
         <canvas id="obc" aria-label="Onboard 3D view"></canvas>
         <div class="obtop"><span id="oblap">Pole lap 0:00.000</span><span id="obst" hidden></span><span id="obnext"></span><span id="obel" hidden></span><span id="obtv" hidden>TV</span><svg id="obmini" viewBox="0 0 150 150" aria-hidden="true"></svg></div>
         <div class="hud"><div class="leds" id="obled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pedals"><i id="obthr"></i><i id="obbrk"></i></div><div class="spd"><b id="obv">0</b><span>km/h</span></div><div class="gear"><b id="obg">N</b><span>gear</span></div><div class="gfo"><b id="obgf">0.0</b><span>lateral G</span></div><div class="drs" id="obdrs">DRS</div><div class="rinfo" id="obri" hidden><div><span>Ahead</span><b id="obga">–</b></div><div><span>Behind</span><b id="obgb">–</b></div><div class="tyre"><i id="obty">S</i><span id="obta">New</span></div></div></div><div class="obflag" id="obflag" hidden></div><div class="obcap" id="obcap" hidden><small></small><span></span></div>
-        <div class="obctl"><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><select id="obwho" class="obsec" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select class="obsec" id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select class="obsec" id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn obsec" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn obmore" id="obmore" aria-expanded="false">More</button><button class="btn go" id="obclose">Close</button></div>
+        <div class="obctl"><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><select id="obwho" class="obsec" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select class="obsec" id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select class="obsec" id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn obsec" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn go" id="obbox" hidden aria-pressed="false">Box</button><button class="btn obmore" id="obmore" aria-expanded="false">More</button><button class="btn go" id="obclose">Close</button></div>
         <div class="obmsg" id="obmsg" hidden></div>
       </div>
       <div class="tower" id="tower" hidden><header></header><ol></ol><div class="tick"></div></div>
@@ -1335,6 +1335,12 @@ function idxAt(r,a,b,target){let lo=a,hi=b;while(hi-lo>1){const m=(lo+hi)>>1;if(
 function ptAt(r,fi){const i=Math.floor(fi)%r.N,j=(i+1)%r.N,f=fi-Math.floor(fi);return[r.P[i][0]+(r.P[j][0]-r.P[i][0])*f,r.P[i][1]+(r.P[j][1]-r.P[i][1])*f]}
 const PRE=-6,T0=0.75; // replay starts 6 s before the race clock; the lights go out at -T0
 function pitGeo(r){const run=r.run,lg=r.longest;return{i0:-Math.min(36,Math.round(run/DS)),i1:Math.min(44,Math.round(r.grid/DS)),sd:pitSd(r)}}
+// the pit lane along the start straight, from i0 (before the line) to i1 (after it): an entry road that branches off the track edge
+// over the first R points, the fast lane past the garages between b0 and b1, and an exit road that merges back over the last R points
+function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,R=Math.max(3,Math.min(12,Math.floor(L/4)));
+  return{...g,L,R,b0:g.i0+R,b1:g.i1-R,
+    c:k=>{const u=clamp(Math.min(k,L-k)/R,0,1);return -2+7*u*u*(3-2*u)}, // the lane's centre beyond the road edge (m), k points past the entry: from 2 m inside the edge out to 5 m beyond it
+    k:fi=>{const N=r.N;return((fi-g.i0)%N+N)%N}}}
 function mapPt(r,fi,lat){const N=r.N,i=((Math.floor(fi)%N)+N)%N,a=r.S[i],b=r.S[(i+1)%N],f=fi-Math.floor(fi),l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,tx=(b[0]-a[0])/l,ty=(b[1]-a[1])/l;return[a[0]+(b[0]-a[0])*f-ty*lat,a[1]+(b[1]-a[1])*f+tx*lat]}
 function pitWin(c,lo){ // when the car is in the pit lane for the stop at checkpoint lo, and where it parks
   c.pw=c.pw||new Map();if(c.pw.has(lo))return c.pw.get(lo);
@@ -1351,8 +1357,9 @@ function pitSp(w,t){ // along the pit lane at the limit, braking into the box an
   if(t<tA)return[v*t,v];if(t<tA+tb){const q=t-tA;return[Math.min(w.db,dA+v*q-a*q*q/2),Math.max(0,v-a*q)]}
   if(t<tA+tb+w.stop)return[w.db,0];const q=t-tA-tb-w.stop;if(q<tb)return[Math.min(w.Lp,w.db+a*q*q/2),a*q];return[Math.min(w.Lp,w.db+v*v/(2*a)+v*(q-tb)),v]}
 function pitAt(r,w,tau,dsp=0){ // position along the pit lane: drive at the limit, park in the box, drive out
-  let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const fi=((w.e+sp/DS)%r.N+r.N)%r.N,ix=sp/DS,ramp=clamp(Math.min(ix,(w.Lp-sp)/DS)/10,0,1),bb=clamp(1-(Math.abs(sp-w.db)-6)/14,0,1),i=Math.floor(fi)%r.N;
-  const lat=r.rl.off[i]*(1-ramp)+w.sd*(r.Wd[i]/2+5+5.5*bb)*ramp;
+  let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const fi=((w.e+sp/DS)%r.N+r.N)%r.N,PL=pitLane(r),k=PL.k(fi),bb=clamp(1-(Math.abs(sp-w.db)-6)/14,0,1),i=Math.floor(fi)%r.N;
+  // onto the lane's own curve within the first part of the entry road, and off it in the last part of the exit road
+  const on=k<=PL.L?sm(Math.min(k,PL.L-k)/(PL.R*0.4)):0,lat=r.rl.off[i]*(1-on)+w.sd*(r.Wd[i]/2+PL.c(Math.min(k,PL.L))+5.5*bb)*on;
   return{p:mapPt(r,fi,lat),fi,lat,pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0};
 }
 function recAt(c,tau){ // where the car was (metres along the racing line, all laps) and how fast, from the recorded race
@@ -2095,6 +2102,8 @@ function buildScene(r){
       const tp=new T.Mesh(new T.BoxGeometry(2*hw,1.2,1.6),[tecM,tecM,capM,capM,tecM,tecM]);tp.position.set(ex,eh+0.6,-ey);tp.rotation.y=yaw;tp.name='escape TecPro';sc.add(tp);
       const bk=new T.Mesh(new T.BoxGeometry(2*hw+0.6,1.1,0.5),cM);bk.position.set(ex+ux*1.1,eh+0.55,-(ey+uy*1.1));bk.rotation.y=yaw;sc.add(bk);
       for(let k=0;k<C2.length;k+=3)escZ.push([C2[k][0],C2[k][1],hw+1.5])})}
+  const PLn=ob.pl=pitLane(r),psi=PLn.sd>0?0:1,xing=k=>k>=0&&k<=PLn.L&&PLn.c(k)+3>0.9&&PLn.c(k)-3<1.3;
+  for(let k=0;k<PLn.L;k++)if(xing(k)||xing(k+1))GAP[psi][wrap(PLn.i0+k)]=1;
   const KEEP=(si,extra)=>i=>!GAP[si][i]&&(!extra||extra(i));
   // what lies beyond the edge, one thing per point and side (never two layers fighting over the same ground): 0 grass, 1 asphalt run-off, 2 gravel trap;
   // and in front of the barrier: 0 nothing, 1 TecPro, 2 strapped tyre wall. Where two corners' zones meet, the one with the faster entry decides.
@@ -2123,7 +2132,7 @@ function buildScene(r){
   for(const s of[1,-1]){const si=s>0?0:1,IM=IMP[si],dp=DEP[si];for(const t of[1,2]){const M=t===1?tecM:tyreM,keep=KEEP(si,i=>IM[i]===t),o=i=>BWs(s)[i]-dp[i];
     band(edge(s,o),edge(s,o),0,1.15,M,{keep,uv:vuv(6,1)});band(edge(s,o),edge(s,bw(s,0)),1.15,1.15,capM,{keep,uv:()=>[0,0]})}}
   // marshal posts every 250 m or so, each with a digital flag panel on a post above the barrier, angled towards the oncoming cars
-  {const pts=[];for(let i=3,k=0;i<N;i+=Math.round(250/DS),k++){const s=k%2?1:-1,si=s>0?0:1;if(GAP[si][i])continue;const q=obPos(r,i,s*(W[i]/2+RO[si][i]+0.6)),yaw=Math.atan2(-q.dx,-q.dz)+s*0.35;pts.push([q.x,q.y,q.z,yaw])}
+  {const pts=[];for(let i=3,k=0;i<N;i+=Math.round(250/DS),k++){const s=k%2?1:-1,si=s>0?0:1;if(GAP[si][i]||si===psi&&PLn.k(i)<=PLn.L)continue;const q=obPos(r,i,s*(W[i]/2+RO[si][i]+0.6)),yaw=Math.atan2(-q.dx,-q.dz)+s*0.35;pts.push([q.x,q.y,q.z,yaw])}
     if(pts.length){const post=new T.InstancedMesh(new T.BoxGeometry(0.12,3.2,0.12).translate(0,1.6,0),lam({color:0x2a2c30}),pts.length),pan=new T.InstancedMesh(new T.BoxGeometry(0.9,0.62,0.12),lam({color:0x0d0d10}),pts.length),
       led=new T.InstancedMesh(new T.PlaneGeometry(0.78,0.5),new T.MeshBasicMaterial({color:night?0x0e3a14:0x0a2a10}),pts.length),M4=new T.Matrix4(),Q=new T.Quaternion(),Y=new T.Vector3(0,1,0),one=new T.Vector3(1,1,1),V=new T.Vector3();
       pts.forEach(([x,y,z,yaw],k)=>{Q.setFromAxisAngle(Y,yaw);post.setMatrixAt(k,M4.compose(V.set(x,y,z),Q,one));pan.setMatrixAt(k,M4.compose(V.set(x,y+3.4,z),Q,one));
@@ -2145,9 +2154,25 @@ function buildScene(r){
   const claim=(i0,i1,s,a,b)=>{for(let k=i0;k<=i1;k+=2){const q=obPos(r,wrap(k),s*(W[wrap(k)]/2+(a+b)/2));ob.zones.push([q.x,-q.z,(b-a)/2+8])}};
   // pit lane and garages along the start straight
   const sd=pitSd(r),pi0=-Math.min(36,Math.round(r.run/DS)),pi1=Math.min(44,Math.round(r.grid/DS));
-  ob.pitOn=false;if(free(pi0,pi1,sd,2.5,32)){ob.pitOn=true;
-    band(edge(sd,BW+0.25),edge(sd,14),0.03,0.03,lam({map:tRoad}),{i0:pi0,i1:pi1});
-    band(edge(sd,8),edge(sd,8.2),0.05,0.05,lam({color:0xf2f2f2,...po(-4)}),{i0:pi0,i1:pi1,uv:()=>[0,0]});
+  // always a pit lane (the race uses it); the building is as deep as the space behind it allows
+  const PQ=PLn,b0=PQ.b0,b1=PQ.b1,cc=i=>PQ.c(PQ.k(i)),DB=free(pi0,pi1,sd,2.5,32)?32:free(pi0,pi1,sd,2.5,24)?24:16;ob.pitOn=true;{
+  {const laneM=lam({map:tRoad,...fl(tRoad)}),lineM=lam({color:0xf2f2f2,...po(-4)}),pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
+    // the entry and exit roads: a 6 m lane branching off the edge, walled on its outer side, with the white line drivers must keep to the right of
+    for(const[r0,r1]of[[pi0,b0],[b1,pi1]]){
+      band(edge(sd,i=>Math.max(1.0,cc(i)-3)),edge(sd,i=>Math.max(1.05,cc(i)+3)),0.036,0.036,laneM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0||cc(wrap(i+1))+3>1.0,uv:(k,o)=>[o/16,k*DS/16]});
+      band(edge(sd,i=>cc(i)-3),edge(sd,i=>cc(i)-2.8),0.05,0.05,lineM,{i0:r0,i1:r1,uv:()=>[0,0]});
+      band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.3)),-0.3,1.1,pwM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
+      band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.55)),1.1,1.1,capW,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:()=>[0,0]})}
+    // where the pit wall starts and ends between the track and the lane: a TecPro nose
+    for(const e of[b0-1,b1]){let k0=e;for(let k=0;k<PQ.R;k++){const ii=e===b0-1?b0-1-k:b1+k;if(!(cc(ii)-3>=1.3))break;k0=ii}
+      const ii=wrap(k0),q=obPos(r,ii,sd*(W[ii]/2+1.2)),m=new T.Mesh(new T.BoxGeometry(1.6,1.15,3.4),[tecM,tecM,capM,capM,tecM,tecM]);m.position.set(q.x,q.y+0.58,q.z);m.rotation.y=Math.atan2(q.dx,q.dz);m.name='pit wall nose';sc.add(m)}
+    // the fast lane and the boxes in front of the garages, with the line between them
+    band(edge(sd,BW+0.25),edge(sd,14),0.036,0.036,laneM,{i0:b0,i1:b1,uv:(k,o)=>[o/16,k*DS/16]});
+    band(edge(sd,8),edge(sd,8.2),0.05,0.05,lineM,{i0:b0,i1:b1,uv:()=>[0,0]});
+    // short walls closing the box area off from the entry and exit roads
+    for(const e of[b0,b1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+o));return[q.x,q.y+y,q.z]},pos=[],uv=[];
+      pos.push(...P(8.3,-0.3),...P(14.5,-0.3),...P(14.5,1.1),...P(8.3,-0.3),...P(14.5,1.1),...P(8.3,1.1));uv.push(0,0,0.13,0,0.13,1,0,0,0.13,1,0,1);
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();sc.add(new THREE.Mesh(g,pwM))}}
     // the pit building, 12 m of frontage a team: two open garage bays under a team header, a glass hospitality floor above,
     // a canopy over the working lane, and each team's box painted on the lane in front of its garage
     const NTm=TEAMS.length,PL=NTm*12,gu=(k,o,q)=>[(sd>0?1:-1)*k*DS/PL,q];
@@ -2163,23 +2188,34 @@ function buildScene(r){
     const tBox=rtex(2048,128,(x,w,h)=>{x.clearRect(0,0,w,h);const pw=w/NTm;TEAMS.forEach((t,k)=>{const x0=k*pw;x.strokeStyle='#f2f2f2';x.lineWidth=4;x.strokeRect(x0+14,14,pw-28,h-28);
       x.fillStyle=t.col;x.globalAlpha=.75;x.fillRect(x0+22,22,pw-44,h-44);x.globalAlpha=1;x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0+pw/2-26,34,52,h-68)})});
     const white=lam({color:night?0x8a8c92:0xeef0f3}),grey=lam({color:night?0x5a5d63:0xb4b8bf}),dark=lam({color:0x2a2c32});
-    band(edge(sd,8.6),edge(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:pi0,i1:pi1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/PL,q]});
-    band(edge(sd,14.5),edge(sd,14.5),-0.3,4.6,lam({map:tGar}),{i0:pi0,i1:pi1,uv:gu});
-    band(edge(sd,14.5),edge(sd,14.1),4.6,4.6,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});band(edge(sd,14.1),edge(sd,14.1),4.6,5.2,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});
-    band(edge(sd,14.1),edge(sd,14.5),5.2,5.2,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});
-    band(edge(sd,14.5),edge(sd,14.5),5.2,8.6,lam({map:tGlass}),{i0:pi0,i1:pi1,uv:(k,o,q)=>[k*DS/6,q]});
-    band(edge(sd,11.5),edge(sd,32),9.1,9.1,white,{i0:pi0,i1:pi1,uv:()=>[0,0]});band(edge(sd,11.5),edge(sd,14.5),8.85,8.85,grey,{i0:pi0,i1:pi1,uv:()=>[0,0]});
-    band(edge(sd,11.5),edge(sd,11.5),8.6,9.6,wallM[sd>0?0:1],{i0:pi0,i1:pi1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
-    band(edge(sd,32),edge(sd,32),-0.3,9.1,grey,{i0:pi0,i1:pi1,uv:()=>[0,0]});
+    band(edge(sd,8.6),edge(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:b0,i1:b1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/PL,q]});
+    const kG=ob.kG=Math.round(PQ.i0+PQ.L*0.5),gOpen=i=>{const d=((i-kG)%N+N)%N;return d===N-1||d===0}; // the hot-lap car's garage, open, 10 m wide
+    band(edge(sd,14.5),edge(sd,14.5),-0.3,4.6,lam({map:tGar}),{i0:b0,i1:b1,keep:i=>!gOpen(i),uv:gu});
+    band(edge(sd,14.5),edge(sd,14.5),3.75,4.6,lam({map:tGar}),{i0:b0,i1:b1,keep:gOpen,uv:(k,o,q)=>[gu(k,o,q)[0],0.83+0.17*q]});
+    {const gfl=lam({color:night?0x4a4d55:0xc9ccd2}),gw=lam({color:night?0x2c2e34:0x5d616b}),gc=lam({color:night?0x3a3c42:0xe6e8ec});
+      band(edge(sd,14.5),edge(sd,23.5),0.04,0.04,gfl,{i0:kG-1,i1:kG+1,uv:()=>[0,0]}); // epoxy floor
+      band(edge(sd,23.5),edge(sd,23.5),-0.3,4.6,gw,{i0:kG-1,i1:kG+1,uv:()=>[0,0]});band(edge(sd,14.5),edge(sd,23.5),4.6,4.6,gc,{i0:kG-1,i1:kG+1,uv:()=>[0,0]});
+      for(const e of[kG-1,kG+1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+o));return[q.x,q.y+y,q.z]},pos=[];pos.push(...P(14.5,-0.3),...P(23.5,-0.3),...P(23.5,4.6),...P(14.5,-0.3),...P(23.5,4.6),...P(14.5,4.6));
+        const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();sc.add(new THREE.Mesh(g,gw))}
+      // strip lights across the ceiling
+      {const lm=new T.MeshBasicMaterial({color:0xf4f6ff,side:T.DoubleSide});for(const o0 of[16.5,19.3,22.1])band(edge(sd,o0),edge(sd,o0+0.3),4.55,4.55,lm,{i0:kG-1,i1:kG+1,uv:()=>[0,0]})}}
+    band(edge(sd,14.5),edge(sd,14.1),4.6,4.6,white,{i0:b0,i1:b1,uv:()=>[0,0]});band(edge(sd,14.1),edge(sd,14.1),4.6,5.2,white,{i0:b0,i1:b1,uv:()=>[0,0]});
+    band(edge(sd,14.1),edge(sd,14.5),5.2,5.2,white,{i0:b0,i1:b1,uv:()=>[0,0]});
+    band(edge(sd,14.5),edge(sd,14.5),5.2,8.6,lam({map:tGlass}),{i0:b0,i1:b1,uv:(k,o,q)=>[k*DS/6,q]});
+    band(edge(sd,11.5),edge(sd,DB),9.1,9.1,white,{i0:b0,i1:b1,uv:()=>[0,0]});band(edge(sd,11.5),edge(sd,14.5),8.85,8.85,grey,{i0:b0,i1:b1,uv:()=>[0,0]});
+    band(edge(sd,11.5),edge(sd,11.5),8.6,9.6,wallM[sd>0?0:1],{i0:b0,i1:b1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
+    band(edge(sd,DB),edge(sd,DB),-0.3,9.1,grey,{i0:b0,i1:b1,uv:()=>[0,0]});
     // end walls of the building
-    for(const e of[pi0,pi1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+o));return[q.x,q.y+y,q.z]},pos=[];
-      const quad=(o0,o1,y0,y1)=>pos.push(...P(o0,y0),...P(o1,y0),...P(o1,y1),...P(o0,y0),...P(o1,y1),...P(o0,y1));quad(14.5,32,-0.3,9.1);
+    for(const e of[b0,b1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+o));return[q.x,q.y+y,q.z]},pos=[];
+      const quad=(o0,o1,y0,y1)=>pos.push(...P(o0,y0),...P(o1,y0),...P(o1,y1),...P(o0,y0),...P(o1,y1),...P(o0,y1));quad(14.5,DB,-0.3,9.1);
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();sc.add(new THREE.Mesh(g,grey))}
     // pit wall: a low roofed stand for each team's engineers on the strip between the track and the pit lane
-    for(let k=0;k<NTm;k++){const fi=pi0+(k+0.5)*12/DS;if(fi>pi1-1)break;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+BW+0.12)),ang=Math.atan2(-q.dz,q.dx);
+    for(let k=0;k<NTm;k++){const fi=b0+(k+0.5)*12/DS;if(fi>b1-1)break;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+BW+0.12)),ang=Math.atan2(-q.dz,q.dx);
       const m=new THREE.Mesh(new THREE.BoxGeometry(5,0.12,1.3),dark);m.position.set(q.x,q.y+2.6,q.z);m.rotation.y=ang;sc.add(m);
       const sc2=new THREE.Mesh(new THREE.BoxGeometry(4.6,0.5,0.06),lam({color:new THREE.Color(TEAMS[k].col)}));sc2.position.set(q.x,q.y+2.25,q.z);sc2.rotation.y=ang;sc.add(sc2)}
-    claim(pi0,pi1,sd,2.5,32)}
+    claim(pi0,pi1,sd,2.5,DB);
+    ob.inPit=(x,y)=>{let bi=-1,bd=1e9;const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of cell.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y);if(d<bd){bd=d;bi=i}}
+      if(bi<0||PQ.k(bi)>PQ.L)return false;const j=(bi+1)%N,side=(r.S[j][0]-r.S[bi][0])*(y-r.S[bi][1])-(r.S[j][1]-r.S[bi][1])*(x-r.S[bi][0])>0?1:-1;return side===sd&&bd<W[bi]/2+DB+3}}
   // grandstands: the start straight opposite the pits, and the outside of the slowest corners
   // a stepped stand: eight rows of seats behind a sponsor fascia, closed ends, a back wall and a roof cantilevered from it
   ob.stands=[];const seats=['#1f4fa0','#b3122a','#0b6e46','#2f3440'],concM=lam({color:night?0x55575c:0xc9c9c6}),roofM=lam({color:night?0x6a6c72:0xf2f2f4}),roofU=lam({color:night?0x3a3c42:0x8d9099});
@@ -2223,7 +2259,12 @@ function buildScene(r){
   const chk=canvasTex(64,8,(x,w,h)=>{for(let i=0;i<32;i++)for(let j=0;j<4;j++){x.fillStyle=(i+j)%2?'#fff':'#111';x.fillRect(i*2,j*2,2,2)}});
   const sl=new T.Mesh(new T.PlaneGeometry(W[0],1.6),new T.MeshLambertMaterial({map:chk}));sl.rotation.order='YXZ';sl.rotation.y=ang-Math.PI/2;sl.rotation.x=-Math.PI/2;sl.position.set(s0.x,0.06+s0.y,s0.z);sl.userData.trk=1;sc.add(sl);
   const white=new T.MeshLambertMaterial({color:0xf2f2f2});
-  for(let g=0;g<22;g++){const fi=(N-(8*g+4)/DS)%N,p=obPos(r,fi,(g%2?-1:1)*W[Math.floor(fi)]/5),m=new T.Mesh(new T.BoxGeometry(1.8,0.02,0.15),white);m.position.set(p.x,0.06+p.y,p.z);m.rotation.y=Math.atan2(-p.dz,p.dx)-Math.PI/2;m.userData.trk=1;sc.add(m)}
+  // the grid boxes, each painted where its car stands (columns a fifth of the road's width either side of the middle, 8 m apart):
+  // a line across the front, 2 m ahead of the car's middle so the front wheels sit just behind it, and two short legs back from its ends
+  {const bar=new T.BoxGeometry(2.1,0.02,0.16),leg=new T.BoxGeometry(0.14,0.02,1.3);leg.translate(0,0,0.65);const NG=st.race?st.race.res.cars.length:22;
+    for(let g=0;g<NG;g++){const gl=(g%2?-1:1)*W[0]/5,fi=(N-(8*g+4)/DS)%N,p=rlPos(r,fi,gl-r.rl.off[Math.floor(fi)%N]),G=new T.Group();
+      G.add(new T.Mesh(bar,white));for(const x of[-1,1]){const l=new T.Mesh(leg,white);l.position.x=x*0.98;G.add(l)}
+      G.position.set(p.x,0.06+p.y,p.z);G.rotation.y=Math.atan2(-p.dx,-p.dz);G.traverse(o=>o.userData.trk=1);G.name='grid box';sc.add(G)}}
   const gan=new T.Group(),gm=new T.MeshLambertMaterial({color:0x2a2a33});[-1,1].forEach(sd=>{const post=new T.Mesh(new T.BoxGeometry(0.5,7,0.5),gm);post.position.set(sd*(W[0]/2+2.6),3.5,0);gan.add(post)});
   const beam=new T.Mesh(new T.BoxGeometry(W[0]+5.6,1.1,0.6),gm);beam.position.set(0,7,0);gan.add(beam);
   ob.lights=[];for(let k=0;k<5;k++){const l=new T.Mesh(new T.SphereGeometry(0.28,10,8),new T.MeshBasicMaterial({color:0x330000}));l.position.set((k-2)*0.9,7,-0.35);gan.add(l);ob.lights.push(l)}
@@ -2351,7 +2392,7 @@ function drawStreets(r){ // the real side streets from the street download: asph
     const jA=isJ(k,'a'),jB=isJ(k,'b'),cl={},ce={};for(const sd of[1,-1]){cl[sd]=jA?tr(k,'a',sd):0;ce[sd]=jB?len-tr(k,'b',sd):len}
     const at=(sv,o)=>{let i=0;while(i<n-2&&s[i+1]<sv)i++;const f=(sv-s[i])/((s[i+1]-s[i])||1),nx=nm[i][0]+(nm[i+1][0]-nm[i][0])*f,ny=nm[i][1]+(nm[i+1][1]-nm[i][1])*f,l=Math.hypot(nx,ny)||1;
       return[pts[i][0]+(pts[i+1][0]-pts[i][0])*f+nx/l*o,pts[i][1]+(pts[i+1][1]-pts[i][1])*f+ny/l*o]};
-    for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]);if(oT<-1&&!(LIFT&&LIFT.over))continue; // under the track (a bridge goes over it)
+    for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]);if(oT<-1&&!(LIFT&&LIFT.over)||ob.inPit&&ob.inPit(m[0],m[1]))continue; // under the track (a bridge goes over it), or across the pit lane
       const v0=s[i]/16,v1=s[i+1]/16;
       qd('road',P(...at(s[i],w),RD),P(...at(s[i],-w),RD),P(...at(s[i+1],w),RD),P(...at(s[i+1],-w),RD),[[w/16,v0],[-w/16,v0],[w/16,v1],[-w/16,v1]]);
       if(oT<1.5&&!(LIFT&&LIFT.over))continue; // the track's barrier line stays open
@@ -2367,7 +2408,7 @@ function drawStreets(r){ // the real side streets from the street download: asph
       const c=at(d0+1.5,0);if(out(c[0],c[1])<2)continue;for(let o=-w+0.4;o<w-0.5;o+=1.1)qd('paint',P(...at(d0,o),RD+0.012),P(...at(d0,o+0.55),RD+0.012),P(...at(d0+3,o),RD+0.012),P(...at(d0+3,o+0.55),RD+0.012))}
     // parked cars in the parking lane of wider streets, clear of the junctions and crossings
     if(w>=4.8&&!LIFT){const lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of[1,-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(k*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
-      const q=at(d,sd*(w-1.15)),q2=at(d+1,sd*(w-1.15));if(out(q[0],q[1])<4||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2))continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0]),h])}}}
+      const q=at(d,sd*(w-1.15)),q2=at(d+1,sd*(w-1.15));if(out(q[0],q[1])<4||ob.inPit&&ob.inPit(q[0],q[1])||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2))continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0]),h])}}}
   LIFT=null;
   // the pavement corners at each junction, with their kerbs
   for(const[K,A,Ko,Bc]of corners){if(out(K[0],K[1])<1.5)continue;qd('pave',P(...K,PV),P(...A,PV),P(...Bc,PV),P(...Ko,PV),[[0,0],[0.8,0],[0,0.8],[0.8,0.8]]);
@@ -2661,7 +2702,7 @@ async function loadBuildings(r){
 }
 function obWho(){
   const s=$('#obwho'),res=st.race&&st.race.res;
-  s.innerHTML='<option value="-1">Pole lap (speed model)</option>'+(res?res.order.map(c=>`<option value="${c.id}">${esc(c.code)} · ${esc(c.name)} (race replay)</option>`).join(''):'');
+  s.innerHTML='<option value="-1">Hot laps from the garage</option>'+(res?res.order.map(c=>`<option value="${c.id}">${esc(c.code)} · ${esc(c.name)} (race replay)</option>`).join(''):'');
   s.value=String(ob.follow);
 }
 async function openOnboard(follow){
@@ -2673,7 +2714,7 @@ async function openOnboard(follow){
   try{if(ob.builtFor!==st.track||ob.raceFor!==st.race||ob.elFor!==ob.el){buildScene(st.track);ob.elFor=ob.el}}catch(e){obMsg(e.message);return}
   if(!/Loading the city|Asking|Trying/.test($('#obmsg').textContent))obMsg('');
   if(ob.builtFor===st.track&&ob.bldFor!==st.track)loadBuildings(st.track);
-  if(ob.mode==='race'){pause();$('#tower').hidden=false}else $('#tower').hidden=true;
+  if(ob.mode==='race'){pause();$('#tower').hidden=false}else{$('#tower').hidden=true;hotInit()}hotBtn();
   ob.f=null;sndInit();obSnd();
   obSize();ob.play=true;$('#obplay').textContent='Pause';ob.last=0;cancelAnimationFrame(ob.raf);ob.raf=requestAnimationFrame(obFrame);
 }
@@ -2686,10 +2727,10 @@ function obFrame(ts){
   const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;sigTick(ts);
   let fi,v,lapT,me=null,car=ob.hot,idle=false,myP=null;ob.me=null;ob.flag='';
   if(ob.mode==='hot'){
-    if(ob.play)ob.t=(ob.t+dt*ob.speed)%r.lap;lapT=ob.t;fi=idxAt(r,0,N,ob.t);
-    const i=Math.floor(fi);v=r.v[i]+(r.v[(i+1)%N]-r.v[i])*(fi-i);
-    const p=rlPos(r,fi,0);car.visible=true;carPose(car,p,fi,v,inDRS(r,p.i)&&v>40/3.6,dt*Math.max(ob.speed,1));car.userData.halo.visible=car.userData.helmet.visible=ob.view!=='cockpit';
-    {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0,j=(i+1)%N;if(fdt>0){fxCar(car,v,(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]),fi,fdt,{});fxStep(fdt)}}
+    if(!ob.hs)hotInit();const H=hotStep(r,ob.play?dt*ob.speed:0),vPrev=ob.hv??H.v;ob.hv=H.v;fi=H.fi;v=Number.isFinite(H.v)?H.v:0;lapT=H.lapT;myP={...H.p,pit:H.mode==='pit'?1:0,off:ob.hs.ph!=='fly'};
+    const i=Math.floor(fi)%N;car.visible=true;car.userData.ax=H.mode==='pit'||!H.fx||ob.hs.ph==='fly'?null:(H.v-vPrev)/Math.max(dt*ob.speed,1e-3);
+    carPose(car,H.p,H.fi,v,H.drs,dt*Math.max(ob.speed,1),H.mode);car.userData.halo.visible=car.userData.helmet.visible=ob.view!=='cockpit';
+    {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0,j=(i+1)%N;if(fdt>0){if(H.fx)fxCar(car,v,(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]),fi,fdt,{});fxStep(fdt)}}
     ob.cars.forEach(m=>m&&(m.visible=false));ob.sc&&(ob.sc.visible=false);ob.lights.forEach(l=>l.material.color.setHex(0x330000));
   }else{
     const res=st.race.res;if(ob.play){rp.t=Math.min(rp.end,rp.t+dt*ob.speed);if(rp.t>=rp.end)ob.play=false}
@@ -2702,7 +2743,7 @@ function obFrame(ts){
     list.sort((a,b)=>b.D-a.D);
     // racing each other: a car within a few lengths of the one ahead pulls out of its wake and alongside, to the inside of the next turn
     // nobody drives exactly the same line: each driver wanders a little off it on the straights (less in the corners), and runs wide after a lock-up
-    list.forEach(e=>{const s=e.s;if(s.launch){e.want=s.gl;return}if(s.state!=='run'||s.cl!=null){e.want=0;return}
+    list.forEach(e=>{const s=e.s;if(s.launch){e.want=s.gl-r.rl.off[Math.floor(s.fi)%N];return} // the grid columns are measured from the middle of the road, the car's lateral from the racing lineif(s.state!=='run'||s.cl!=null){e.want=0;return}
       const i=Math.floor(s.fi)%N,amp=clamp(1-Math.abs(r.rl.kr[i])*45,0.2,1),ph=e.c.id*2.39;e.want=amp*(0.55*Math.sin(s.sd/67+ph)+0.3*Math.sin(s.sd/29+ph*1.7))+(s.wide||0)});
     // a car with another close behind covers the inside before the braking point; the one behind looks out of the tow on the straight
     {const RS=res.S;list.forEach((e,n)=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null||n===0)return;const A=list[n-1];if(A.s.state!=='run'||A.s.launch||A.s.cl!=null)return;const gap=A.D-e.D;if(gap<16||gap>45)return;
@@ -2770,7 +2811,7 @@ function obFrame(ts){
   const ew=r.Wd[i]/2-1.1,kerb=v>8&&!p.pit&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2));
   // camera
   const cp=ob.view==='tv'&&ob.mode==='race'&&ob.cap,sh=cp&&ob.cap.shot,cam=cp&&ob.cap.view?ob.cap.view:sh&&rp.t<sh.t?'chase':ob.view,vr=v/VMAX,t=ts/1000,shake=(0.004*vr*vr+(kerb?0.02:0))*(run?1:0);
-  const ah=p.pit?obPos(r,fi+(14+v*0.45)/DS,p.o):rlPos(r,fi+(14+v*0.45)/DS,ob.me?ob.me.m.userData.lat||0:0);let lx=ah.x-p.x,lz=ah.z-p.z;const ll=Math.hypot(lx,lz)||1;lx=p.dx*0.62+lx/ll*0.38;lz=p.dz*0.62+lz/ll*0.38;
+  const ah=p.off?{x:p.x+p.dx*(14+v*0.45),z:p.z+p.dz*(14+v*0.45)}:p.pit?obPos(r,fi+(14+v*0.45)/DS,p.o):rlPos(r,fi+(14+v*0.45)/DS,ob.me?ob.me.m.userData.lat||0:0);let lx=ah.x-p.x,lz=ah.z-p.z;const ll=Math.hypot(lx,lz)||1;lx=p.dx*0.62+lx/ll*0.38;lz=p.dz*0.62+lz/ll*0.38;
   F.lx+=(lx-F.lx)*ease(0.08);F.lz+=(lz-F.lz)*ease(0.08);
   ob.cam.up.set(0,1,0);ob.cam.near=0.25;if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
   if((cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear')&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
@@ -2798,8 +2839,11 @@ function obFrame(ts){
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   if(ob.perf&&!ob.perf.done&&ob.sun&&ob.sun.castShadow){const P=ob.perf;P.n++;P.t+=dt;if(P.t>3.5){P.done=true;if(P.n/P.t<28){ob.sun.castShadow=false;ob.ren.setPixelRatio(Math.min(devicePixelRatio,1.25));obSize();obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
-  {const I=ob.whI||{};wheelUpdate(car,cam==='cockpit'&&car&&car.visible,dts,{rpm:F.rpm,gear:F.gear>0&&v*3.6>=3?F.gear:0,kv:v*3.6,acc,thr:F.thr||0,v,drs:!!I.drs,pit:!!I.pit,box:!!I.box,flag:ob.flag,posTxt:I.pos,lapTxt:I.lap,timeTxt:fmtLap(lapT||0),timeLbl:ob.mode==='hot'?'POLE LAP':'LAP TIME',tyre:I.ty,tyreCol:I.tyc})}
+  {const I=ob.whI||{};wheelUpdate(car,cam==='cockpit'&&car&&car.visible,dts,{rpm:F.rpm,gear:F.gear>0&&v*3.6>=3?F.gear:0,kv:v*3.6,acc,thr:F.thr||0,v,drs:!!I.drs,pit:!!I.pit,box:!!I.box,flag:ob.flag,posTxt:I.pos,lapTxt:I.lap,timeTxt:fmtLap(lapT||0),timeLbl:ob.mode==='hot'?(ob.hs&&ob.hs.ph==='fly'?'LAP '+ob.hs.n:ob.hs&&ob.hs.ph==='out'?'OUT LAP':'GARAGE'):'LAP TIME',tyre:I.ty,tyreCol:I.tyc})}
   {const c=ob.ren.domElement,w=c.clientWidth,h=c.clientHeight;if(w&&h&&(Math.abs(ob.cam.aspect-w/h)>1e-3||c.width!==Math.floor(w*ob.ren.getPixelRatio())||c.height!==Math.floor(h*ob.ren.getPixelRatio())))obSize()}
+  // in and around the garage the outside cameras stand in the pit lane, looking in at the car
+  if(ob.mode==='hot'&&ob.hs&&car&&!/cockpit|tcam|wing|rear/.test(cam)&&(/garage|parked|push/.test(ob.hs.ph)||ob.hs.ph==='out'&&ob.hs.li===0)){const PLh=pitLane(r),kG=ob.kG??0,f=kG-7/DS,ii=((Math.floor(f)%N)+N)%N,q=obPos(r,f,PLh.sd*(r.Wd[ii]/2+8.5));
+    ob.cam.up.set(0,1,0);ob.cam.position.set(q.x,q.y+1.7,q.z);ob.cam.lookAt(car.position.x,car.position.y+0.6,car.position.z);ob.cam.fov=58;ob.cam.near=0.25}
   ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n?0.45:1;ob.wDir.intensity=n?0.25:0.7;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   // gearbox, revs, sound
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*0.985)gr++;while(gr>1&&kv<TOPS[gr-1]*0.915&&(gr>2||kv<62))gr--;if(gr!==F.gear&&run&&!ob.mute&&kv>20&&ob.speed<=2)sndShift(gr>F.gear);F.gear=gr;
@@ -2819,7 +2863,7 @@ function obFrame(ts){
   const drsOn=ob.mode==='race'?!!(me&&me.s.drs):r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1);$('#obdrs').classList.toggle('on',drsOn&&v>40);ob.whI={drs:drsOn&&v>40,pit:!!(me&&me.s.state==='pit'),pos:ob.mode==='hot'?'QUALIFYING':'',lap:ob.mode==='hot'?'POLE':'',ty:ob.mode==='hot'?'S':null,tyc:TY.S.col,box:false};
   let nc=null,nd=1e9;for(let k=0;k<r.C.length;k++){const d=((r.C[k].i0-i+N)%N)*DS;if(d<nd){nd=d;nc=k}}
   $('#obri').hidden=ob.mode==='hot';const pitTxt=me&&me.s.state==='pit'?(me.s.parked?'Pit stop':'Pit lane'):'';$('#obflag').hidden=!ob.flag&&!pitTxt;$('#obflag').classList.toggle('pit',!ob.flag&&!!pitTxt);$('#obflag').textContent=ob.flag?ob.flag==='SC'?'Safety car':'Virtual safety car':pitTxt;
-  if(ob.mode==='hot')$('#oblap').textContent='Pole lap '+fmtLap(lapT||0);else{const res=st.race.res,L=ob.list||[],n=ob.me?L.indexOf(ob.me):-1,mk=me.s.k,c=me.c,ncp=res.ncp;
+  if(ob.mode==='hot'){const Hs=ob.hs||{};$('#oblap').textContent=Hs.ph==='fly'?'Lap '+Hs.n+' · '+fmtLap(lapT||0)+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='out'?'Out lap':Hs.ph==='in'?'In lap':Hs.ph==='box'||Hs.ph==='push'?'In the box':'In the garage'+(Hs.best?' · best '+fmtLap(Hs.best):'')}else{const res=st.race.res,L=ob.list||[],n=ob.me?L.indexOf(ob.me):-1,mk=me.s.k,c=me.c,ncp=res.ncp;
     const lap=clamp(Math.floor(Math.max(mk,0)/ncp)+1,1,res.laps),cnt=L.length+res.cars.filter(x=>!L.some(e=>e.c===x)&&!(x.out&&rp.t>=x.out.t)).length;
     $('#oblap').textContent=(n>=0?`P${n+1} · `:'')+`Lap ${lap}/${res.laps} · ${fmtLap(lapT||0)}`;
     const gapTxt=(A,B)=>{const k=B.s.k;if(k<0)return'–';const d=A.D-B.D;if(d>res.S.Lr)return'+'+Math.floor(d/res.S.Lr)+' L';return(Math.max(0,B.c.X[k]-A.c.X[k])).toFixed(1)};
@@ -2830,9 +2874,60 @@ function obFrame(ts){
   $('#onboard').classList.toggle('cockpit',cam==='cockpit');$('#onboard').classList.toggle('tvmode',cam==='tv');
 }
 $('#obsnd').onclick=()=>{ob.mute=!ob.mute;localStorage.setItem('obmute',ob.mute?'1':'0');if(!ob.mute)sndInit();if(ob.mute)sndSet(false,0,0,0,0);obSnd()};
+$('#obbox').onclick=()=>{const H=ob.hs;if(!H)return;if(H.ph==='garage'||H.ph==='parked')H.go=true;else if(H.ph==='out'||H.ph==='fly')H.box=!H.box;if(H.ph==='garage')H.w=99;hotBtn()};
 $('#obplay').onclick=()=>{ob.play=!ob.play;$('#obplay').textContent=ob.play?'Pause':'Play'};
 $('#obcam').onchange=e=>{ob.view=e.target.value;ob.viewSaved=null;ob.tv=null;ob.f&&(ob.f.cy=null);localStorage.setItem('obview',ob.view);$('#obtv').hidden=ob.view!=='tv'};
 {const v=localStorage.getItem('obview');if(v&&[...$('#obcam').options].some(o=>o.value===v)){ob.view=v;$('#obcam').value=v}}
+// a qualifying run from the garage: out of the garage and down the pit lane at the limit, an out lap, timed flying laps,
+// and when called in, down the pit lane into the box, where the crew push the car back into the garage
+const PITV=80/3.6;
+function hotInit(){ob.hs={ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=0;hotBtn()}
+function hotLegs(r){ // the paths, built for this track's pit lane and garage
+  const N=r.N,W=r.Wd,PL=pitLane(r),sd=PL.sd,kG=ob.kG??Math.round(PL.i0+PL.L/2),wr=f=>((f%N)+N)%N,vAt=f=>{f=wr(f);const i=Math.floor(f),j=(i+1)%N;return r.v[i]+(r.v[j]-r.v[i])*(f-i)};
+  const loc=(x,y)=>{const f=kG+x/DS;return{...obPos(r,f,sd*(W[wr(Math.floor(f))]/2+y)),fi:f}};
+  const bez=(P,vmax,a,back)=>{const B=t=>{const u=1-t;return[0,1].map(q=>u*u*u*P[0][q]+3*u*u*t*P[1][q]+3*u*t*t*P[2][q]+t*t*t*P[3][q])},T=[0],S=[0];
+    for(let k=1;k<=48;k++){const a0=B((k-1)/48),b0=B(k/48);T.push(k/48);S.push(S[k-1]+Math.hypot(b0[0]-a0[0],b0[1]-a0[1]))}const len=S[48];
+    return{len,back,a,mode:'pit',vmax:s=>vmax(s,len),at:s=>{s=clamp(s,0,len);let k=1;while(k<48&&S[k]<s)k++;const f=(s-S[k-1])/((S[k]-S[k-1])||1),t=T[k-1]+(T[k]-T[k-1])*f,q=B(t);return loc(q[0],q[1])}}};
+  const lane=f=>{const k=PL.k(f);return k<=PL.L?k:-1},laneLat=f=>{const k=lane(f),i=wr(Math.floor(f));return sd*(W[i]/2+PL.c(Math.max(0,k)))};
+  const mix=(A,Bp,w)=>({x:A.x+(Bp.x-A.x)*w,y:A.y+(Bp.y-A.y)*w,z:A.z+(Bp.z-A.z)*w,fi:A.fi??Bp.fi,k:(A.k||0)*(1-w),o:(A.o||0)*(1-w)});
+  const onW=f=>{const k=lane(f);return k<0?0:sm(Math.min(k,PL.L-k)/(PL.R*0.4))};
+  return{PL,kG,vAt,
+    out:[bez([[0,19.5],[0,10],[5,5],[16,5]],(s,L)=>6,3),
+      (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.b1;return{len,a:4,mode:'pit',vmax:s=>{const f=f0+s/DS;return f<lim?PITV:Math.max(PITV,vAt(f))},aUp:s=>f0+s/DS<lim?4:11,
+        at:s=>{const f=f0+s/DS,w=onW(f);return mix(rlPos(r,f,0),{...obPos(r,f,laneLat(f)),fi:f},w)}}})(),
+      (()=>{const f0=PL.i1,len=(N-f0)*DS;return{len,a:11,mode:'',vmax:s=>vAt(f0+s/DS),at:s=>{const f=f0+s/DS;return{...rlPos(r,f,0),fi:f}}}})()],
+    // in: from wherever the car is on its lap, onto the entry road, down the lane, and over into the box
+    inn:f0=>{const fE=N+kG-14/DS,len=(fE-f0)*DS,fB=N+PL.b0;return[{len,a:11,mode:'',vmax:s=>{const f=f0+s/DS;let v=f<fB?Math.min(vAt(f),Math.sqrt(PITV*PITV+2*25*(fB-f)*DS)):PITV;return Math.min(v,Math.sqrt(64+2*4*(len-s)))},
+        modeAt:s=>f0+s/DS>=fB?'pit':'',at:s=>{const f=f0+s/DS,w=onW(f);return mix({...rlPos(r,f,0),fi:f},{...obPos(r,f,laneLat(f)),fi:f},w)}},
+      bez([[-14,5],[-6,5],[-3,11.5],[5,11.5]],(s,L)=>Math.min(8,Math.sqrt(2*5*Math.max(0,L-s))),5)]},
+    push:bez([[5,11.5],[1,11.5],[0,13],[0,19.5]],(s,L)=>Math.min(1.4,Math.sqrt(2*0.8*Math.max(0,L-s))),0.8,true),
+    garage:()=>bez([[0,19.5],[0,10],[5,5],[16,5]],()=>0,1)}}
+function hotStep(r,h){ // advance the run by h seconds; returns where the car is
+  const H=ob.hs,N=r.N;if(!H.L||H.L.r!==r){H.L=hotLegs(r);H.L.r=r}const L=H.L;
+  const legPose=(leg,s)=>{const a=leg.at(s-0.6),b=leg.at(s+0.6),q=leg.at(s),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,sg=leg.back?-1:1;return{p:{x:q.x,y:q.y,z:q.z,dx:sg*dx/l,dz:sg*dz/l,i:((Math.floor(q.fi)%N)+N)%N,k:q.k||0,o:q.o||0},fi:((q.fi%N)+N)%N}};
+  let left=h;
+  while(left>1e-6){const q=Math.min(left,0.05);left-=q;
+    if(H.ph==='garage'||H.ph==='parked'){if(H.go||H.ph==='garage'&&(H.w+=q)>3){H.go=false;H.ph='out';H.legs=L.out;H.li=0;H.s=0;H.v=0;hotBtn()}continue}
+    if(H.ph==='box'){if((H.w+=q)>2.2){H.ph='push';H.legs=[L.push];H.li=0;H.s=0;H.v=0;hotBtn()}continue}
+    if(H.ph==='fly'){const prev=ob.t;ob.t+=q;if(ob.t>=r.lap){ob.t-=r.lap;H.last=r.lap;H.best=Math.min(H.best??1e9,r.lap);H.n++}
+      const fc=N+L.PL.i0-60,f=idxAt(r,0,N,ob.t),fp=idxAt(r,0,N,prev);
+      if(H.box&&fp<fc&&f>=fc){H.ph='in';H.legs=L.inn(f);H.li=0;H.s=0;const i=Math.floor(f);H.v=r.v[i];hotBtn()}continue}
+    // on a path: speed follows the leg's limit, gaining at most a m/s² (the limit itself already brakes in time)
+    const leg=H.legs[H.li],a=leg.aUp?leg.aUp(H.s):leg.a;H.v=Math.max(0,Math.min(leg.vmax(H.s),H.v+a*q));H.s+=H.v*q;
+    if(H.s>=leg.len-0.03||H.v<0.02&&leg.vmax(H.s)<0.05&&H.s>leg.len-0.6){const over=Math.max(0,H.s-leg.len);H.li++;H.s=over;
+      if(H.li>=H.legs.length){H.s=0;
+        if(H.ph==='out'){H.ph='fly';ob.t=0;H.n=1}
+        else if(H.ph==='in'){H.ph='box';H.w=0;H.v=0;H.box=false}
+        else if(H.ph==='push'){H.ph='parked';H.v=0}
+        hotBtn()}}}
+  if(H.ph==='fly'){const fi=idxAt(r,0,N,ob.t),i=Math.floor(fi),v=r.v[i]+(r.v[(i+1)%N]-r.v[i])*(fi-i),p=rlPos(r,fi,0);return{p,fi,fs:fi,v,lapT:ob.t,mode:'',drs:inDRS(r,p.i)&&v>40/3.6,fx:1}}
+  let leg,s;if(H.ph==='garage'){leg=L.garage();s=0}else if(H.ph==='parked'||H.ph==='box'&&!H.legs){leg=L.push;s=L.push.len}else{leg=H.legs[Math.min(H.li,H.legs.length-1)];s=H.li>=H.legs.length?leg.len:H.s}
+  if(H.ph==='box'){leg=L.inn(0)[1];s=leg.len}
+  const P=legPose(leg,s),md=leg.modeAt?leg.modeAt(s):leg.mode;
+  return{...P,fs:(H.odo=(H.odo||0)+H.v*h/DS),v:H.v,lapT:0,mode:md,drs:false,fx:md===''?1:0}}
+function hotBtn(){const b=$('#obbox');if(!b)return;const H=ob.hs;b.hidden=ob.mode!=='hot'||!H;if(!H)return;
+  const t={garage:['Leave the garage',false],out:[H.box?'Boxing this lap':'Box',false],fly:[H.box?'Boxing this lap':'Box',false],in:['In the pit lane',true],box:['In the box',true],push:['Into the garage',true],parked:['Go out again',false]}[H.ph];
+  b.textContent=t[0];b.disabled=t[1];b.setAttribute('aria-pressed',String(!!H.box))}
 function inDRS(r,i){return r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1)}
 function losClear(a,b){ // nothing of the city (buildings, trees) between two points
   const T=THREE,rc=ob.rc||(ob.rc=new T.Raycaster()),d=new T.Vector3().subVectors(b,a),len=d.length();rc.set(a,d.normalize());rc.near=0.5;rc.far=Math.max(1,len-3);
@@ -2865,7 +2960,7 @@ $('#obtime').onchange=e=>{localStorage.setItem('obtime',e.target.value);if(!ob.o
   const old=ob.scene;try{buildScene(st.track);ob.elFor=ob.el;ob.f=null}catch(err){obMsg(err.message);return}
   old.traverse(o=>{if(o.geometry)o.geometry.dispose();const m=o.material;(Array.isArray(m)?m:m?[m]:[]).forEach(x=>{x.map&&x.map.dispose();x.dispose()})})};
 $('#obclose').onclick=closeOnboard;
-$('#obwho').onchange=e=>{endReel(false);showCap(null);ob.follow=+e.target.value;ob.mode=ob.follow>=0?'race':'hot';if(ob.mode==='race'){pause();$('#tower').hidden=false;if(ob.raceFor!==st.race)buildScene(st.track)}else if(tab!=='race')$('#tower').hidden=true};
+$('#obwho').onchange=e=>{endReel(false);showCap(null);ob.follow=+e.target.value;ob.mode=ob.follow>=0?'race':'hot';if(ob.mode==='hot')hotInit();hotBtn();if(ob.mode==='race'){pause();$('#tower').hidden=false;if(ob.raceFor!==st.race)buildScene(st.track)}else if(tab!=='race')$('#tower').hidden=true};
 $('#onboardBtn').onclick=()=>openOnboard(-1);
 $('#rob').onclick=()=>{if(st.race){const lead=st.race.res.order[0];openOnboard(lead.id)}};
 document.addEventListener('keydown',e=>{if(!ob.open||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='Escape')closeOnboard();else if(e.key===' '){e.preventDefault();$('#obplay').click()}else if(e.key==='c'||e.key==='C'){const s=$('#obcam');s.selectedIndex=(s.selectedIndex+(e.shiftKey?s.options.length-1:1))%s.options.length;s.onchange({target:s})}else if(e.key==='m'||e.key==='M')$('#obsnd').click()});
