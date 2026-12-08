@@ -14,12 +14,16 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Tries over a thousand candidate loops per second, using A* routing through the street network, then keeps the best 12.
 - A loop scores higher when it:
   - is close to your target lap length
-  - uses wide roads
-  - has a mix of slow, medium and fast corners
+  - mostly uses main roads
+  - flows: corners that link into each other (esses, chicanes, one corner feeding the next), fast sweepers, and heavy braking zones at the end of long straights for overtaking
+  - avoids a lap of city blocks: too many right-angle junction corners, or brake–short burst–brake sequences round a block
+  - has a mix of slow, medium and fast corners, and both left and right turns
   - is a reasonable shape, with no self-crossings
-- FIA checks:
-  - Grade 1 rules: lap length 3.5–7 km, longest straight under 2 km, width at least 12 m (15 m on the start straight)
-  - design guidelines: the grid fits and there's at least 250 m to Turn 1
+- Now and then it routes through a patch of side streets for a short technical section (several corners close together). It avoids long runs of side streets, side streets with no corners, and single-lane alleys.
+- FIA rules are applied, not just checked:
+  - Grade 1 limits are close to hard rules in the scoring: lap length 3.5–7 km, longest straight under 2 km, no level crossings.
+  - The track is at least 12 m wide everywhere and 15 m on the grid and run to Turn 1. Narrower streets are widened by taking in the parking lanes and pavements, with the barriers at the building line, as street circuits do. The panel says how much of the lap needed it.
+  - Design guidelines: the grid fits and there's at least 250 m to Turn 1.
 - Draws kerbs, sectors, DRS zones, a pit lane, the start line and numbered turns.
 - Works out a minimum-curvature racing line: wide on entry, the inside kerb at the apex, wide on exit, using the whole of the real road. The line is solved around a smoothed reference path and measured against the actual road edges, so at a square junction it cuts across the inside corner as a driver would. Hairpins tighter than an F1 car can steer (about 9 m radius) are widened, as organisers do, and layouts with near-reversals at street forks are avoided. A 2026-spec car model then drives it for the speed trace, pole lap time and corner speeds:
   - 800 kg, 700 kW at the wheels;

@@ -514,17 +514,35 @@ function analyze(G,raw,eid,full){
   const wide=W.filter(w=>w>=12).length/N;
   const slow=C.filter(c=>c.v<120/3.6).length,med=C.filter(c=>c.v>=120/3.6&&c.v<200/3.6).length,fast=C.filter(c=>c.v>=200/3.6).length;
   const t=st.target;let sc=0;
-  sc-=Math.abs(L-t)/t*60;if(L<3500)sc-=(3500-L)/10;if(L>7000)sc-=(L-7000)/10;
-  if(longest>2000)sc-=(longest-2000)/12;else if(longest<450)sc-=20;else if(longest>=700)sc+=8;
+  // FIA Grade 1 limits are close to hard rules: 3.5-7 km, no straight over 2 km, room for a grid and a run to Turn 1, no level crossing
+  sc-=Math.abs(L-t)/t*130;if(L<3500)sc-=(3500-L)/2;if(L>7000)sc-=(L-7000)/2;
+  if(longest>2000)sc-=(longest-2000)/3;else if(longest<450)sc-=40;else if(longest>=700)sc+=8;
   sc-=Math.abs(C.length-L/300)*1.2;
   sc+=(slow?5:0)+(med?5:0)+(fast?5:0);
-  sc+=(Math.min(wavg,14)-8)*3+wide*10;
+  sc+=(Math.min(wavg,14)-8)*1.5+wide*6;
   if(iso<0.1)sc-=(0.1-iso)*350;
-  sc-=cross*25+near/M*120;
+  sc-=cross*80+near/M*120;
+  // flow: how the corners link up, the way a designed circuit does rather than a lap of city blocks
+  const n=C.length,fl={j90:0,stopgo:0,linked:0,sweep:0,brakes:0,lefts:0};
+  C.forEach((c,k)=>{const d=C[(k+1)%n],pv=C[(k-1+n)%n],a=Math.abs(c.ang);
+    if(a>=70&&a<=110&&c.rmin<25)fl.j90++;                                        // a right-angle junction corner
+    if(c.v<110/3.6&&d.v<110/3.6&&c.after>=60&&c.after<=250)fl.stopgo++;          // brake, a short burst, brake again: a city block
+    if(c.after<70&&(Math.sign(c.ang)!==Math.sign(d.ang)||c.v>=110/3.6||d.v>=110/3.6))fl.linked++; // esses, chicanes, a corner that feeds the next
+    if(c.v>=170/3.6)fl.sweep++;
+    if(c.v<120/3.6&&pv.after>=450)fl.brakes++;                                  // a big stop at the end of a straight: where the overtaking is
+    if(c.ang>0)fl.lefts++});
+  sc-=Math.max(0,fl.j90/n-0.4)*70+Math.max(0,fl.stopgo-1)*7;
+  sc+=Math.min(fl.linked,5)*3.5+Math.min(fl.sweep,4)*2.5+Math.min(fl.brakes,3)*9-(fl.brakes?0:20);
+  {const lr=fl.lefts/n;if(lr<0.2||lr>0.8)sc-=12}
+  // side streets: a short technical section is good, a lap of them is not, and a single-lane alley can't be made 12 m wide
+  {const segs=[];let i0=-1;for(let i=0;i<=N;i++){const nar=i<N&&W[i]<10;if(nar&&i0<0)i0=i;if(!nar&&i0>=0){segs.push([i0,i-1]);i0=-1}}
+    let best=0,dead=0,nar=0,alley=0;for(let i=0;i<N;i++){if(W[i]<10)nar++;if(W[i]<5.5)alley++}
+    for(const[a,b]of segs){const len=(b-a+1)*DS,nc=C.filter(c=>c.ap>=a&&c.ap<=b).length;if(len>=200&&len<=1100&&nc>=3)best=Math.max(best,nc);else if(len>200&&nc<2)dead++}
+    fl.tech=best;fl.narrow=nar/N;sc+=best?4+Math.min(best-3,3):0;sc-=dead*8+Math.max(0,nar/N-0.25)*150+alley/N*600}
   // a near-reversal in a few metres (a fork in the streets, a U-turn round a traffic island) is no corner an F1 car can take
   {let rev=0,last=-99;for(let i=0;i<N;i++){const a=S[(i-4+N)%N],b=S[(i-3+N)%N],c=S[(i+3)%N],d=S[(i+4)%N],h1=Math.atan2(b[1]-a[1],b[0]-a[0]),h2=Math.atan2(d[1]-c[1],d[0]-c[0]);let dh=Math.abs(h2-h1);if(dh>Math.PI)dh=2*Math.PI-dh;
     if(dh>125*Math.PI/180){if(i-last>8)rev++;last=i}}sc-=rev*45}
-  const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,score:sc};
+  const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc};
   if(full)finish(G,r);
   return r;
 }
@@ -586,7 +604,10 @@ function finish(G,r){
   C=C.map(c=>({...c,i0:(c.i0-s0+N)%N,i1:(c.i1-s0+N)%N,ap:(c.ap-s0+N)%N})).sort((x,y)=>x.i0-y.i0);
   C.forEach((c,k)=>{const nx=C[(k+1)%C.length];c.after=((nx.i0-c.i1+N)%N)*DS});
   // lap simulation on the racing line (outside-inside-outside within the usable road width)
-  const Wd=new Float64Array(N);{const raw=rot(r.W).map(w=>clamp(w,7,22));for(let i=0;i<N;i++){let s=0;for(let j=-3;j<=3;j++)s+=raw[(i+j+N)%N];Wd[i]=s/7}}
+  // FIA: 12 m of track everywhere and 15 m on the grid. On a street circuit that comes from taking the parking lanes and pavements into
+  // the track (the barriers go up at the building line); a real circuit keeps its own width
+  const fia=!G.real,nr=Math.round(Math.min(run,300)/DS);
+  const Wd=new Float64Array(N);{const raw=rot(r.W).map((w,i)=>fia?Math.max(clamp(w,7,22),i<nr||i>=N-Math.round(Math.min(((s0-a.i1+N)%N)*DS,250)/DS)?15:12):clamp(w,7,22));for(let i=0;i<N;i++){let s=0;for(let j=-3;j<=3;j++)s+=raw[(i+j+N)%N];Wd[i]=s/7}}
   // an F1 car can't turn tighter than about 9 m: where the street would make it, widen the road there, as organisers do at hairpins
   let rl;for(let pass=0;pass<5;pass++){rl=racingLine(S,Wd);const add=new Float64Array(N);let any=false;
     for(let i=0;i<N;i++)if(Math.abs(rl.kr[i])>1/9){any=true;for(let d=-7;d<=7;d++){const q=(i+d+N)%N;add[q]=Math.max(add[q],2.5*(1-Math.abs(d)/8))}}
@@ -606,7 +627,7 @@ function finish(G,r){
   const lap=T[N];const sec=[0,0,0];let s1=0,s2=0;for(let i=0;i<N;i++){if(!s1&&T[i]>=lap/3)s1=i;if(!s2&&T[i]>=2*lap/3)s2=i}
   C.forEach(c=>c.va=v[c.ap]);
   let vmax=0;v.forEach(x=>{if(x>vmax)vmax=x});
-  const startW=Math.min(...rot(r.W).slice(N-Math.round(170/DS)),...rot(r.W).slice(0,Math.round(run/DS)));
+  const startW=Math.min(...Wd.slice(N-Math.round(170/DS)),...Wd.slice(0,Math.round(Math.min(run,300)/DS)));
   const Wr=rot(r.W);let minW=99;{let i=0;while(i<N){let j=i;while(j<N&&Wr[j]===Wr[i])j++;if((j-i)*DS>=30&&Wr[i]<minW)minW=Wr[i];i=j}}
   Object.assign(r,{P,E,S,R,C,v,T,rl,Wd,lap,s1,s2,drs,vmax,avg:r.L/lap,run,grid:(s0-a.i0+N)%N<=(a.i1-a.i0+N)%N?0:((s0-a.i1+N)%N)*DS,startW,minW});
 }
@@ -618,6 +639,7 @@ function generate(G,target,seed,opt,onProg){
     if(hubs.length<10)return res([]);
     const nE=G.E.length,nV=G.V.length,cost=new Float64Array(nE),fac=new Float64Array(nE),banN=new Uint8Array(nV),banE=new Uint8Array(nE);
     let fmin=1e9;G.E.forEach((e,i)=>{fac[i]=(CLASSF[e.cls]||1.5)*(e.w>=12?0.9:1);if(fac[i]<fmin)fmin=fac[i]});
+    const mx=new Float64Array(nE),my=new Float64Array(nE),side=new Uint8Array(nE);G.E.forEach((e,i)=>{mx[i]=(G.vx[e.a]+G.vx[e.b])/2;my[i]=(G.vy[e.a]+G.vy[e.b])/2;side[i]=/^(residential|unclassified|tertiary|tertiary_link)$/.test(e.cls)&&e.w>=5.5?1:0});
     const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
@@ -625,6 +647,9 @@ function generate(G,target,seed,opt,onProg){
       if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
       tries++;
       for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(0.55+rand());
+      // now and then, a district where the side streets are as cheap as main roads, so the lap dives in for a few technical corners
+      if(rand()<0.3){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
+        for(let i=0;i<nE;i++)if(side[i]&&Math.hypot(mx[i]-zx,my[i]-zy)<zr)cost[i]=G.elen[i]*fmin*(0.55+rand())}
       const hf=fmin*0.55;
       const A=hubs[Math.floor(rand()*hubs.length)],way=[A];
       if(rand()<0.5){const B=pick(A,target/3.8,target/2.5);if(B<0)continue;way.push(B)}
@@ -780,11 +805,14 @@ function panel(r){
   const chk=[
     [r.L>=3500&&r.L<=7000?'ok':'bad','Lap length 3.5–7 km',`${fmtKm(r.L)} · FIA Grade 1 limit`],
     [longest<=2000?'ok':'bad','Longest straight ≤ 2 km',`${fmtKm(longest)} · FIA Grade 1 limit`],
-    [r.minW>=12?'ok':r.wide>=0.5?'warn':'bad','Track width ≥ 12 m',`narrowest ${Math.round(r.minW)} m, ${Math.round(r.wide*100)}% of lap is 12 m+ · new circuits need 12 m (Monaco and older street tracks are grandfathered)`],
+    RL?[r.minW>=12?'ok':'warn','Track width ≥ 12 m',`about ${Math.round(r.minW)} m in the model · new circuits need 12 m (Monaco and older street tracks are grandfathered)`]
+      :['ok','Track width ≥ 12 m',`${Math.round((1-r.wide)*100)}% of the lap is streets under 12 m, widened to 12 m by taking in the parking lanes and pavements · narrowest street ${Math.round(r.minW)} m`],
     [r.startW>=15?'ok':'warn','Start straight ≥ 15 m wide',`about ${Math.round(r.startW)} m on the grid and run to Turn 1`],
     [r.grid>=160&&r.run>=250?'ok':'warn','Grid fits, 250 m+ to Turn 1',`${Math.round(Math.min(r.grid,9999))} m of grid space, ${Math.round(r.run)} m to the first braking zone · design guideline`],
     [r.cross===0?'ok':'warn','No level crossings of the track',r.cross?`${r.cross} crossing point(s): needs a bridge, Suzuka-style`:'the lap never crosses itself'],
-    [r.slow&&r.med&&r.fast?'ok':'warn','Mix of slow, medium and fast corners',`${r.slow} slow, ${r.med} medium, ${r.fast} fast · design guideline`]
+    [r.slow&&r.med&&r.fast?'ok':'warn','Mix of slow, medium and fast corners',`${r.slow} slow, ${r.med} medium, ${r.fast} fast · design guideline`],
+    ...(r.flow?[[r.flow.linked>=2&&r.flow.stopgo<=2?'ok':'warn','Flow',`${r.flow.linked} linked corner sequences, ${r.flow.sweep} fast sweepers, ${r.flow.brakes} heavy braking zones for overtaking, ${r.flow.stopgo} stop-start city blocks`]]:[]),
+    ...(r.flow&&r.flow.tech?[['ok','Technical section',`${r.flow.tech} corners in a run through narrower side streets`]]:[])
   ];
   $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
   $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.real?'':st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
