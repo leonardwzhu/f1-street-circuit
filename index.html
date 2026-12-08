@@ -1093,8 +1093,8 @@ function raceSetup(r){
   const nextK=new Int16Array(N);{let k=n?0:-1;for(let m=2*N-1;m>=0;m--){const i=m%N;const q=brk.indexOf(i);if(q>=0)k=q;nextK[i]=k}}
   const pg=pitGeo(r),pe=(N+pg.i0)%N,px=Math.max(1,pg.i1);
   // what a stop costs: the pit lane at 80 km/h against the same stretch at racing speed, plus the stop
-  let tTrack=0;for(let i=pe;i!==px;i=(i+1)%N)tTrack+=ds[i]/A.v[i];const Lp=(N-pe+px)*DS,tLane=pitTime(r);
-  return{cp,base,Q,n,pitLen,pitLoss:tLane-tTrack+2.4,cum,Lr:cum[N],vA:A.v,vB:B.v,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
+  let tTrack=0;for(let i=pe;i!==px;i=(i+1)%N)tTrack+=ds[i]/A.v[i];const Lp=(N-pe+px)*DS,tLane=pitTime(r),pr=TEAMS.map((_,ti)=>pitRoute(r,ti));
+  return{cp,base,Q,n,pitLen,pitLoss:tLane-tTrack+2.4,pr,cum,Lr:cum[N],vA:A.v,vB:B.v,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
 }
 // index (with fraction) along the lap for a distance in metres along the racing line
 function t1End(x,brk,cum){ // two by two out of Turn 1 for a few hundred metres, but single file again before the next braking zone
@@ -1119,7 +1119,7 @@ function simRace(r,S,M,seed,full){
   let cars_=null;const log=(lap,t,txt,type,id,x)=>{if(full)ev.push({lap,t,txt,type,id,fi:id!=null&&cars_?cars_[id].i:null,...x})};
   cars.forEach(c=>{const p=plans[Math.floor(rand()*plans.length)],tot=p.reduce((s,x)=>s+TY[x].life,0);let a=0;
     c.plan=p.map((x,i)=>{if(i===p.length-1)return{c:x,end:laps};a+=Math.round(laps*TY[x].life/tot+gs()*2);return{c:x,end:clamp(a,4,laps-4)}});
-    c.stint=0;c.tyre=p[0];c.age=0;c.stints=[{c:p[0],from:1,to:laps}];c.stops=0;c.out=null;c.E=[];c.lt=[];c.led=0;c.pits=new Map();c.pw=new Map();
+    c.stint=0;c.tyre=p[0];c.age=0;c.stints=[{c:p[0],from:1,to:laps}];c.stops=0;c.out=null;c.E=[];c.lt=[];c.led=0;c.pits=new Map();c.pw=new Map();c.ti=Math.max(0,TEAMS.findIndex(tm=>tm.name===c.team));
     c.s=-(8*(c.grid-1)+6);c.v=0;c.st='run';c.incs=[];c.colm=(c.grid-1)%2;c.react=-T0+0.17+rand()*0.12*(1.5-c.cons*0.5);c.lq=rand()<0.06?0.72+0.1*rand():0.9+0.1*rand(); // launch: wheelspin, or now and then a bogged-down start
     c.X=new Float64Array(laps*ncp+1).fill(NaN);c.K=0;c.i=Math.floor(idxOfS(S,c.s));c.zk=-1;c.drsOn=false;c.drsI=[];c.att=null;c.dive=-1;c.yieldK=-1;c.back=-1;c.err=null;
     c.inc=null;c.pitNow=false;c.decided=-1;c.hold=false;c.fin=false;c.done=0;c.ft=0;c.lapT=0;c.m=c.pace*1.03;
@@ -1176,7 +1176,7 @@ function simRace(r,S,M,seed,full){
       if(c.blue)vt*=0.97;
       if(nt)vt=Math.min(vt,vA[i]/c.m*(sc.mode==='VSC'?0.6:0.8));
       if(c.fin)vt=Math.min(vt,vA[i]*0.55);
-      if(c.pitNow){const de=(cum[pe]-x+Lr)%Lr;if(de<600)vt=Math.min(vt,Math.sqrt(PV*PV+2*32*de))}
+      if(c.pitNow){const de=(cum[pe]-x+Lr)%Lr,vI=S.pr[c.ti].vIn;if(de<600)vt=Math.min(vt,Math.sqrt(vI*vI+2*0.9*dec(vI)*de))}
       if(c.inc&&c.inc.kind==='spin'&&!(c.inc.t2<t))vt=0;
       c.free=vt;
       if(ob){const gapM=od-CL,gmin=nt||scCar&&ob.id===-1?14+0.12*c.v:3+0.12*c.v;vt=Math.min(vt,Math.max(ob.v+(gapM-gmin)/0.55,ob.v-(gapM>1?1.5:2.5)),Math.sqrt(ob.v*ob.v+2*0.85*dec(c.v,0,0)*Math.max(0,gapM-1)))} // close up rather than stack up: a queue doesn't concertina to a stop // and brake in time if the car ahead is slowing harder
@@ -1196,7 +1196,7 @@ function simRace(r,S,M,seed,full){
       if(c.out&&c.inc&&c.inc.stop!=null){c.v=0;continue}
       c.px=((c.s%Lr)+Lr)%Lr;
       if(c.st==='pit'){const w=c.w,tau=t+dt-w.tin,[sp,pv]=pitSp(w,tau);
-        c.s=w.s0+sp*w.k;c.v=pv;if(tau>=w.tout-w.tin){c.st='run';c.s=w.sx;c.v=PV;c.rj=t}}
+        c.s=w.s0+sp*w.k;c.v=pv;if(tau>=w.tout-w.tin){c.st='run';c.v=w.vx;c.rj=t}}
       else if(c.inc&&(c.inc.kind==='crash'||c.inc.kind==='fail')){const I=c.inc,v0=c.v;c.v=Math.max(0,c.v-(I.kind==='crash'?(t-I.t0<0.9?22:140):4)*dt);if(c.v===0&&I.stop==null)I.stop=t;c.s+=(v0+c.v)/2*dt}
       else{const I=c.inc,v0=c.v;if(I&&I.kind==='spin'&&I.t1==null){c.v=Math.max(0,c.v-14*dt);c.s+=(v0+c.v)/2*dt}
         else if(c.vt!=null){const vt=c.vt;if(c.v<vt)c.v=Math.min(vt,c.v+(acc(c.v,0,c.drsOn&&dz[c.i])+(c.tow?drag(c.v,0)/MASS*0.05*c.tow:0))*(t-c.react<4?c.lq:1)*dt);else c.v=Math.max(vt,c.v-dec(c.v,0,c.drsOn&&dz[c.i])*1.02*dt);
@@ -1237,8 +1237,10 @@ function simRace(r,S,M,seed,full){
             cl=(()=>{let q=0;for(let j=0;j<rem;j++)q+=Math.max(0,c.age+j-ty.life);return q/rem})(),old=ty.off+ty.deg*(c.age+rem/2)+0.0035*cl,neu=nf.off+nf.deg*rem/2,gain=rem*(old-neu)*r.lap*c.pace;
           if(gain>S.pitLoss*(sc?0.55:1.15)+1){if(c.stint<c.plan.length-1)c.plan[c.stint+1].c=f;else{pl.end=lap;c.plan.push({c:f,end:laps})}c.pitNow=true}}}
       if(c.pitNow&&c.st==='run'&&c.px!=null&&crossed(c.px,x,cum[pe])){c.pitNow=false;
-        const ti=TEAMS.findIndex(tm=>tm.name===c.team),slow=rand()<0.04?3+rand()*6:0,stop=2.2+Math.abs(gs())*0.25+slow,db=(pg.i1-pg.i0)*(0.2+0.6*Math.max(ti,0)/10)*DS;
-        const s0=c.s,sx=lap*Lr+cum[px],w={tin:t,e:pe,Lp,db,v:PV,stop,sd:pg.sd,lo:lap*ncp,s0,sx,k:(sx-s0)/Lp};w.tout=t+Lp/PV+stop+PV/12;
+        // back to the moment it crossed the entry line (this step took it a little past), at the speed it had then
+        const ov=((x-cum[pe])%Lr+Lr)%Lr,dd=Math.max(((x-c.px)%Lr+Lr)%Lr,ov,1e-3),vs=Math.max(0,2*dd/dt-c.v),vc=vs+(c.v-vs)*(1-ov/dd);
+        const slow=rand()<0.04?3+rand()*6:0,stop=2.2+Math.abs(gs())*0.25+slow,P=pitPlan(S.pr[c.ti],vc);
+        const s0=c.s-ov,sx=lap*Lr+cum[px],w={tin:t-2*ov/Math.max(vc+c.v,1),e:pe,stop,sd:pg.sd,lo:lap*ncp,s0,sx,k:(sx-s0)/Lp,ti:c.ti,...P};w.tout=w.tin+P.TI+stop+P.TO;
         c.w=w;c.pw.set(w.lo,w);c.pits.set(w.lo,w.tout-w.tin);c.st='pit';c.att=null;c.drsOn=false;
         c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
         log(lap,t,`${c.name} pits for ${TY[c.tyre].name.toLowerCase()}s${sc?' under the '+sc.mode:''}${slow?', slow stop ('+stop.toFixed(1)+' s)':''}.`,'pit',c.id,{lo:w.lo});continue}
@@ -1297,7 +1299,7 @@ function simRace(r,S,M,seed,full){
 function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CDA=${CDA},CDA_DRS=${CDA_DRS},CLA_DRS=${CLA_DRS},PWHEEL=${PWHEEL},CRR=${CRR};`,
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
   `const fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap};`,
-  rng,idxOfS,t1End,pitSp,simRace,`onmessage=e=>{const{r,S,M,seeds}=e.data;postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
+  rng,idxOfS,t1End,pitSp,pitProf,pitPlan,profAt,simRace,`onmessage=e=>{const{r,S,M,seeds}=e.data;postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
 async function monteCarlo(r,S,M,seed,onProg,alive){
   const n=S.n,cnt=new Float64Array(n),drs=new Float64Array(n),runs=40,seeds=Array.from({length:runs},(_,i)=>seed*7919+i*104729+11);let tot=0,l1=0,wins={},done=0;
   const add=x=>{x.ot.forEach(([k,d,lap])=>{if(k<0)return;tot++;if(lap===1){l1++;return}cnt[k]++;if(d)drs[k]++});wins[x.w]=(wins[x.w]||0)+1;done++;onProg&&onProg(done,runs)};
@@ -1403,9 +1405,39 @@ function pitGeo(r){ // a real circuit's lane runs where it really does (entry an
 // - the exit road lets it get back up to the speed of the cars it rejoins (about 1.1 g on average from 80 km/h), with 25 m to spare
 // - the pit lane is the garages (12 m of frontage for each team, up to 340 m on a long real lane) with 20 m either side, centred on the start line where it fits
 // Where a real lane is too short for all of that, the entry and exit roads give way in proportion, but never shorter than the bend off the track.
-function pitTime(r){ // time to drive the whole pit road without stopping: braking down the entry road, 80 km/h in the lane, accelerating up the exit road
-  const P=pitLane(r),PV=80/3.6,N=r.N;let t=0;for(let k=0;k<P.L;k++){const i=P.i0+k,ii=((i%N)+N)%N,vt=r.v[ii];
-    const v=i<P.b0?Math.min(vt,Math.sqrt(PV*PV+2*20*(P.b0-i)*DS)):i>P.b1?Math.min(vt,Math.sqrt(PV*PV+2*11*(i-P.b1)*DS)):PV;t+=DS/Math.max(v,PV)}return t}
+function pitTime(r){ // time down the whole pit road with a stop of no length: braking into the middle box and pulling away from it, as pitRoute drives it
+  const R=pitRoute(r,TEAMS.length/2-0.5),P=pitPlan(R,R.vIn);return P.TI+P.TO}
+// which box is team ti's: the painted boxes repeat every 12 m along the garages, in team order (as their texture lays them out)
+function pitBox(r,ti){const PL=pitLane(r),per=TEAMS.length*12/DS,c=(ti+0.5)*12/DS*(PL.sd>0?1:-1);return PL.g0+(((c-PL.g0)%per)+per)%per}
+// the path a car takes down the pit road into team ti's box and out again, and the fastest it can go along it: the same car as on the lap,
+// so through every bend (off the track, into the lane, across into the box, out of it, back onto the track) no faster than its grip allows,
+// and 80 km/h at most between the pit lane lines. Sampled every 2.5 m: plain arrays, so a race on a background thread can drive it too
+function pitRoute(r,ti){const C=r._pr||(r._pr=new Map());if(C.has(ti))return C.get(ti);
+  const PL=pitLane(r),N=r.N,e=N+PL.i0,Lp=PL.L*DS,fb=pitBox(r,ti),h=DS/2,n=Math.round(Lp/h),jb=clamp(Math.round((fb-PL.i0)*DS/h),4,n-4),db=jb*h,PV=80/3.6;
+  const lerp=(A,fi)=>{const fl=Math.floor(fi),t=fi-fl,u=1-t,m=k=>A[((k%N)+N)%N];return u*u*u/6*m(fl-1)+(3*t*t*t-6*t*t+4)/6*m(fl)+(-3*t*t*t+3*t*t+3*t+1)/6*m(fl+1)+t*t*t/6*m(fl+2)}; // smooth, as the curve is
+  const onF=sp=>{const k=sp/DS;return sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7))},lat=sp=>{const fi=e+sp/DS,k=sp/DS,on=onF(sp),bb=sm(1-(Math.abs(sp-db)-4)/20);
+    return lerp(r.rl.off,fi)*(1-on)+PL.sd*(lerp(r.Wd,fi)/2+PL.car(Math.min(k,PL.L))+8.5*bb)*on};
+  const P=[];for(let j=0;j<=n;j++){const sp=j*h,q=obPosS(r,e+sp/DS,lat(sp));P.push([q.x,q.z])} // where the 3D car is drawn
+  const ds=[],kap=[],vl=[];for(let j=0;j<=n;j++){const a=P[Math.max(0,j-2)],b=P[j],c=P[Math.min(n,j+2)],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]);
+    const cr=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),k=ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0;kap.push(k);
+    if(j<n)ds.push(Math.hypot(P[j+1][0]-b[0],P[j+1][1]-b[1])||h);
+    const kk=j*h/DS,lim=kk>=PL.b0-PL.i0&&kk<=PL.b1-PL.i0?PV:1e9;vl.push(Math.min(lim,vCorner(1/Math.max(k,1e-5),0)))}
+  vl[n]=Math.min(vl[n],r.v[((PL.i1%N)+N)%N]); // back onto the track no faster than the lap goes there
+  const R={h,n,jb,db,Lp,ds,kap,vl,vIn:0};R.vIn=pitProf(R,0,jb,1e9,0).v[0];C.set(ti,R);Object.defineProperties(R,{lat:{value:lat},on:{value:onF},off:{value:fi=>lerp(r.rl.off,fi)}});return R}
+// speeds along samples j0..j1 of a route, starting at v0 and ending at v1, as the lap's speed profile is made: braking back from every limit,
+// accelerating forward from every one, each inside the grip left over from cornering; and the time at each sample
+function pitProf(R,j0,j1,v0,v1){const{ds,kap,vl}=R,m=j1-j0,v=new Float64Array(m+1),t=new Float64Array(m+1);
+  for(let q=0;q<=m;q++)v[q]=vl[j0+q];v[m]=Math.min(v[m],v1);
+  for(let q=m-1;q>=0;q--){const u=v[q+1];v[q]=Math.min(v[q],Math.sqrt(u*u+2*dec(u,u*u*kap[j0+q+1])*ds[j0+q]))}
+  v[0]=Math.min(v[0],v0);
+  for(let q=1;q<=m;q++){const u=v[q-1];v[q]=Math.min(v[q],Math.sqrt(u*u+2*acc(u,u*u*kap[j0+q-1])*ds[j0+q-1]))}
+  for(let q=1;q<=m;q++)t[q]=t[q-1]+2*ds[j0+q-1]/Math.max(v[q-1]+v[q],0.05);return{j0,v,t}}
+// a stop at the box: in from the entry at v0 (no faster than the road allows), stopped, out to the exit
+function pitPlan(R,v0){const IN=pitProf(R,0,R.jb,Math.min(v0,R.vIn),0),OUT=pitProf(R,R.jb,R.n,0,1e9);
+  return{IN,OUT,TI:IN.t[IN.t.length-1],TO:OUT.t[OUT.t.length-1],db:R.db,Lp:R.Lp,h:R.h,ds:R.ds,v0:IN.v[0],vx:OUT.v[OUT.v.length-1]}}
+function profAt(w,F,t){ // [metres along the pit road (in track points), speed] t seconds along a profile, accelerating evenly between samples
+  const T=F.t,m=T.length-1;if(t<=0)return[F.j0*w.h,F.v[0]];if(t>=T[m])return[(F.j0+m)*w.h,F.v[m]];let lo=0,hi=m;while(hi-lo>1){const q=(lo+hi)>>1;if(T[q]<=t)lo=q;else hi=q}
+  const dt=T[lo+1]-T[lo],a=(F.v[lo+1]-F.v[lo])/(dt||1),u=t-T[lo],d=F.v[lo]*u+a*u*u/2,L=w.ds[F.j0+lo];return[(F.j0+lo+clamp(d/L,0,1))*w.h,F.v[lo]+a*u]}
 function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,N=r.N,w=i=>((i%N)+N)%N,PV=80/3.6;
   const vE=r.v[w(g.i0)],vX=r.v[w(g.i1)],GL=Math.ceil(TEAMS.length*12/DS)+8;
   // the bends off and back onto the track: long enough that a car taking them at the track's speed there pulls no more than 1.5 g sideways
@@ -1421,25 +1453,18 @@ function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,N=r.N,w=i=>((i%N)+N)%N,PV=80/3
     car:k=>{const u0=clamp(Math.min(k-(b0-g.i0),(b1-g.i0)-k)/5,0,1),u=clamp(k<L/2?k/Re:(L-k)/Rx,0,1);return -2+7*u*u*(3-2*u)-2*u0*u0*(3-2*u0)},
     k:fi=>{const N=r.N;return((fi-g.i0)%N+N)%N}}}
 function mapPt(r,fi,lat){const N=r.N,i=((Math.floor(fi)%N)+N)%N,a=r.S[i],b=r.S[(i+1)%N],f=fi-Math.floor(fi),l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,tx=(b[0]-a[0])/l,ty=(b[1]-a[1])/l;return[a[0]+(b[0]-a[0])*f-ty*lat,a[1]+(b[1]-a[1])*f+tx*lat]}
-function pitWin(c,lo){ // when the car is in the pit lane for the stop at checkpoint lo, and where it parks
+function pitWin(c,lo){ // when the car is in the pit lane for the stop at checkpoint lo, and where it parks (the race keeps its own; this rebuilds one from the timing)
   c.pw=c.pw||new Map();if(c.pw.has(lo))return c.pw.get(lo);
-  const r=st.track,{S,ncp}=st.race.res,X=c.X,N=r.N,pd=c.pits.get(lo),pg=pitGeo(r),j=(lo-1)%ncp,a0=j?S.cp[j-1]:0,b0=S.cp[j],b1=S.cp[0];
-  const e=Math.max(a0,N+pg.i0),x=Math.min(b1,pg.i1),tin=X[lo-1]+(r.T[e]-r.T[a0])/((r.T[b0]-r.T[a0])||1)*(X[lo]-X[lo-1]),t1=X[lo]+pd;
-  const tout=isNaN(X[lo+1])?t1+x*DS/22:t1+(r.T[x]-r.T[0])/((r.T[b1]-r.T[0])||1)*(X[lo+1]-t1);
-  const ti=TEAMS.findIndex(t=>t.name===c.team),Lp=(N-e+x)*DS,PLw=pitLane(r),db=(N-e+PLw.g0+(PLw.g1-PLw.g0)*(0.1+0.8*Math.max(ti,0)/10))*DS,dur=tout-tin;
-  const sl=Math.max(0,pd-st.race.res.S.pitLoss-2.6); // extra seconds of a slow stop
-  const stop=Math.min(Math.max(1.5,dur-pitTime(r)),2.4+sl),v=Lp/Math.max(dur-stop,0.5); // a real stop length; the rest of the lost time is spent in the lane
-  const w={tin,tout,e,Lp,db,v,stop,sd:pg.sd,lo};c.pw.set(lo,w);return w;
+  const r=st.track,{S,ncp}=st.race.res,X=c.X,N=r.N,pd=c.pits.get(lo),pg=pitGeo(r),j=(lo-1)%ncp,a0=j?S.cp[j-1]:0,b0=S.cp[j];
+  const e=Math.max(a0,N+pg.i0),tin=X[lo-1]+(r.T[e]-r.T[a0])/((r.T[b0]-r.T[a0])||1)*(X[lo]-X[lo-1]);
+  const ti=Math.max(0,TEAMS.findIndex(t=>t.name===c.team)),R=pitRoute(r,ti),P=pitPlan(R,R.vIn),stop=Math.max(1.5,pd-P.TI-P.TO);
+  const w={tin,e,stop,sd:pg.sd,lo,ti,...P};w.tout=tin+P.TI+stop+P.TO;c.pw.set(lo,w);return w;
 }
-function pitSp(w,t){ // along the pit lane at the limit, braking into the box and pulling away from it: [metres, speed]
-  const a=12,v=w.v,tb=v/a,dA=Math.max(0,w.db-v*v/(2*a)),tA=dA/v;
-  if(t<tA)return[v*t,v];if(t<tA+tb){const q=t-tA;return[Math.min(w.db,dA+v*q-a*q*q/2),Math.max(0,v-a*q)]}
-  if(t<tA+tb+w.stop)return[w.db,0];const q=t-tA-tb-w.stop;if(q<tb)return[Math.min(w.Lp,w.db+a*q*q/2),a*q];return[Math.min(w.Lp,w.db+v*v/(2*a)+v*(q-tb)),v]}
-function pitAt(r,w,tau,dsp=0){ // position along the pit lane: drive at the limit, park in the box, drive out
-  let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const fi=((w.e+sp/DS)%r.N+r.N)%r.N,PL=pitLane(r),k=PL.k(fi),bb=clamp(1-(Math.abs(sp-w.db)-6)/14,0,1),i=Math.floor(fi)%r.N;
-  // onto the lane's own curve within the first part of the entry road, and off it in the last part of the exit road
-  const on=k<=PL.L?sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7)):0,lat=r.rl.off[i]*(1-on)+w.sd*(r.Wd[i]/2+PL.car(Math.min(k,PL.L))+8.5*bb)*on;
-  return{p:mapPt(r,fi,lat),fi,lat,pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0};
+function pitSp(w,t){ // along the pit road: [metres, in track points, from the entry; speed]: in on the profile, stopped in the box, out on the profile
+  if(t<w.TI)return profAt(w,w.IN,t);if(t<w.TI+w.stop)return[w.db,0];const q=t-w.TI-w.stop;if(q<w.TO)return profAt(w,w.OUT,q);return[w.Lp+w.vx*(q-w.TO),w.vx]}
+function pitAt(r,w,tau,dsp=0){ // where on the pit road: the route's own path, off the racing line, down the lane, into the box and back
+  let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const R=pitRoute(r,w.ti??0),fi=((w.e+sp/DS)%r.N+r.N)%r.N,lat=R.lat(clamp(sp,0,R.Lp));
+  return{p:mapPt(r,fi,lat),fi,lat,rel:lat-R.off(fi),on:R.on(clamp(sp,0,R.Lp)),pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0};
 }
 function recAt(c,tau){ // where the car was (metres along the racing line, all laps) and how fast, from the recorded race
   const R=st.race.res.rec,n=c.rs.length,u=(tau-R.t0)/R.dt;if(u<=0)return[c.rs[0],c.rv[0]];if(u>=n-1)return[c.rs[n-1],c.rv[n-1]];
@@ -1455,14 +1480,10 @@ function carAt(c,tau){
   const r=st.track,res=st.race.res,S=res.S,N=r.N;
   if(tau<-T0){const G=c.grid,dg=8*(G-1)+6,gl=((G-1)%2?-1:1)*r.Wd[0]/5,fi=(N-dg/DS)%N;return{p:mapPt(r,fi,gl),fi,k:-1,gl,lv:0,v:0,sd:-dg,state:'grid',launch:1}}
   const k=kAt(c,tau),[s,v]=recAt(c,tau);
-  // into and out of the pit lane the car carries on from where it was, at the speed it had, and eases onto its new path
-  const TB=1.2;let xb=null;
-  for(const w of c.pw.values()){if(tau>=w.tin&&tau<w.tout){const t=tau-w.tin;let dsp=0,pv=null;
-      if(t<TB){const[si,vi]=recAt(c,w.tin),b=sm(t/TB),fr=idxOfS(S,si+vi*t+(w.v-vi)*t*t/(2*TB));let d=fr-pitAt(r,w,tau).fi;d-=Math.round(d/N)*N;dsp=d*DS*(1-b);pv=(vi+(w.v-vi)*t/TB)*(1-b)+w.v*b}
-      const q=pitAt(r,w,tau,dsp);return{...q,k,v:pv??q.pv,sd:s}}
-    if(tau>=w.tout&&tau<w.tout+TB)xb=w}
+  // the pit road's route starts where the car leaves the track, at the speed it has, and hands back to the race where it rejoins, as fast as it is going
+  for(const w of c.pw.values()){if(tau>=w.tin&&tau<w.tout){const q=pitAt(r,w,tau);return{...q,k,v:q.pv,sd:s}}
+}
   let fi=idxOfS(S,s),vv=v;
-  if(xb){const t=tau-xb.tout,b=1-sm(t/TB);let d=(xb.e+(xb.Lp+xb.v*t)/DS)-fi;d-=Math.round(d/N)*N;fi=((fi+d*b)%N+N)%N;vv=v*(1-b)+xb.v*b}
   const i=Math.floor(fi)%N,o={fi,v:vv,k,sd:s,state:'run'};
   if(s<0){o.launch=1;o.gl=((c.grid-1)%2?-1:1)*r.Wd[0]/5;o.lv=v}
   else if(s<S.Lr){if(S.sT1x==null){const b=S.brk[0];S.sT1x=S.n&&b<N/2?Math.max(S.cum[b],S.cum[r.C[0].i1]):0;S.sT1e=t1End(S.sT1x,S.brk,S.cum)}const w=1-clamp((s-(S.sT1x-50))/(S.sT1e-S.sT1x+50),0,1);if(w>0){o.colW=w;o.colS=(c.grid-1)%2?-1:1}}
@@ -1553,6 +1574,12 @@ function rlRoom(r){ // how far off the racing line a car may run, smoothed along
 function rlBounds(r,fi){ // the room either side of the racing line at fi, as rlPos smooths it
   const L=rlRoom(r),N=r.N,fl=Math.floor(fi),i=((fl%N)+N)%N,f=fi-fl,u=1-f,f2=f*f,f3=f2*f,w0=u*u*u/6,w1=(3*f3-6*f2+4)/6,w2=(-3*f3+3*f2+3*f+1)/6,w3=f3/6;
   const B=A=>w0*A[(i-1+N)%N]+w1*A[i]+w2*A[(i+1)%N]+w3*A[(i+2)%N];return[B(L.rmL),B(L.rmR)]}
+function obPosS(r,fi,lat){ // obPos as a smooth curve (a cubic B-spline through its 5 m points): far off the centreline, obPos bends at each point
+  const N=r.N,fl=Math.floor(fi),t=fi-fl,u=1-t,w=[u*u*u/6,(3*t*t*t-6*t*t+4)/6,(-3*t*t*t+3*t*t+3*t+1)/6,t*t*t/6];let x=0,z=0;
+  for(let m=0;m<4;m++){const q=obPos(r,fl-1+m,lat);x+=w[m]*q.x;z+=w[m]*q.z}return{...obPos(r,fi,lat),x,z}}
+function pitPose(r,s,po=0){ // a car on the pit road in 3D: on its route, eased from and back onto the racing line's own curve where the route leaves and rejoins it
+  const A=obPosS(r,s.fi,s.lat+po);if(!(s.on<1))return A;const B=rlPos(r,s.fi,0),L=s.rel+po,b=s.on; // off the line along its normal, past the road's edge if need be
+  return{...A,x:B.x+B.dz*L+(A.x-B.x-B.dz*L)*b,y:B.y,z:B.z-B.dx*L+(A.z-B.z+B.dx*L)*b}}
 function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the left of it), heading and curvature
   // a smooth (curvature-continuous) curve through the line's points; a car off the line is offset along that curve's own normal,
   // no further than the road has room for (less a margin in hairpins, as the nose and tail of a 5.6 m car swing out past its middle)
@@ -3005,7 +3032,7 @@ function obFrame(ts){
       const mv=c(c(ue.lat)+sd*need)-c(ue.lat);ue.lv=ds2>0&&ds2<0.5?mv/ds2*0.8+(ue.lv||0)*0.2:0;ue.lat+=mv;need-=Math.abs(mv);
       if(need>1e-4){const ma=c(c(ua.lat)-sd*need)-c(ua.lat);ua.lv=ds2>0&&ds2<0.5?ma/ds2*0.8+(ua.lv||0)*0.2:0;ua.lat+=ma}}}
     list.forEach(e=>{const u=e.m.userData,s=e.s;
-      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...obPos(r,s.fi,s.lat+(e.m.userData.pOff||0)),k:0,o:s.lat,pit:1}:rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0;
+      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...pitPose(r,s,e.m.userData.pOff||0),k:0,o:s.lat,pit:1}:rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0;
       const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);
       carPose(e.m,p,s.fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:Math.max(s.v,0.01),s.state==='run'&&!s.launch&&!!s.drs,dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
     ob.list=list;
@@ -3122,20 +3149,29 @@ function hotLegs(r){ // the paths, built for this track's pit lane and garage
   const onW=f=>{const k=lane(f);return k<0?0:sm(k<PL.L/2?k/(PL.Re*0.4):(PL.L-k)/(PL.Rx*0.4))};
   return{PL,kG,vAt,
     out:[bez([[0,19.5],[0,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],(s,L)=>6,3),
-      (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.b1,vB=Math.sqrt(15*(PL.Rx*DS)**2/42);return{len,a:4,mode:'pit',vmax:s=>{const f=f0+s/DS;return f<lim?PITV:Math.max(PITV,Math.min(vAt(f),vB))}, // no faster through the bend back onto the track than 1.5 g sideways allowsaUp:s=>f0+s/DS<lim?4:11,
+      (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.b1;return{len,mode:'pit',vmax:s=>f0+s/DS<lim?PITV:vAt(f0+s/DS),
         at:s=>{const f=f0+s/DS;return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f}}}})(),
       // off the end of the exit road the car keeps to the pit side, then moves across to the racing line over 60-450 m: never a jump onto it
       (()=>{const f0=PL.i1,len=(N-f0)*DS,i0=wr(f0),gap=Math.abs(sd*(W[i0]/2-2)-r.rl.off[i0]);let kb=0;while(kb<N/2&&r.v[wr(i0+kb+1)]>=r.v[wr(i0+kb)]-1e-3)kb++;
-        const D=clamp(Math.min(gap*30,kb*DS*0.85),60,450),vC=Math.sqrt(15*D*D/(6*Math.max(gap,0.5))); // and on the racing line before the next braking point, no faster across than 1.5 g sideways allows
-        return{len,a:11,mode:'',vmax:s=>s<D+60?Math.min(vAt(f0+s/DS),vC):vAt(f0+s/DS),at:s=>{const f=f0+s/DS,i=wr(Math.floor(f));const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix(E,{...rlPos(r,f,(1-sm(s/D))*(sd*(Wh(f)-2)-Of(f))),fi:f},sm(s/60))}}})()],
+        const D=clamp(Math.min(gap*30,kb*DS*0.85),60,450); // and on the racing line before the next braking point
+        return{len,mode:'',vmax:s=>vAt(f0+s/DS),at:s=>{const f=f0+s/DS,i=wr(Math.floor(f));const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix(E,{...rlPos(r,f,(1-sm(s/D))*(sd*(Wh(f)-2)-Of(f))),fi:f},sm(s/60))}}})()],
     // in: from wherever the car is on its lap, onto the entry road, down the lane, and over into the box
-    inn:f0=>{const fE=N+kG-14/DS,len=(fE-f0)*DS,fB=N+PL.b0;return[{len,a:11,mode:'',vmax:s=>{const f=f0+s/DS;let v=f<fB?Math.min(vAt(f),Math.sqrt(PITV*PITV+2*25*(fB-f)*DS)):PITV;return Math.min(v,Math.sqrt(64+2*4*(len-s)))},
+    inn:f0=>{const fE=N+kG-14/DS,len=(fE-f0)*DS,fB=N+PL.b0;return[{len,mode:'',vmax:s=>f0+s/DS<fB?vAt(f0+s/DS):PITV,
         modeAt:s=>f0+s/DS>=fB?'pit':'',at:s=>{const f=f0+s/DS,fe=N+PL.i0,i=wr(Math.floor(f));
           if(f>=fe)return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f};
           const ie=wr(Math.floor(fe));let ka=0;while(ka<N/2&&r.v[wr(ie-ka-1)]<=r.v[wr(ie-ka)]+1e-3)ka++;const D=clamp(Math.min(Math.abs(sd*(W[ie]/2-2)-r.rl.off[ie])*30,ka*DS*0.85),60,290),w=sm(1-(fe-f)*DS/D);const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix({...rlPos(r,f,w*(sd*(Wh(f)-2)-Of(f))),fi:f},E,sm(1-(fe-f)*DS/60))}},
-      bez([[-14,LA(kG-14/DS)],[-6,LA(kG-6/DS)],[-3,11.5],[5,11.5]],(s,L)=>Math.min(8,Math.sqrt(2*5*Math.max(0,L-s))),5)]},
+      bez([[-14,LA(kG-14/DS)],[-6,LA(kG-6/DS)],[-3,11.5],[5,11.5]],()=>PITV,null)]},
     push:bez([[5,11.5],[1,11.5],[0,13],[0,19.5]],(s,L)=>Math.min(1.4,Math.sqrt(2*0.8*Math.max(0,L-s))),0.8,true),
     garage:()=>bez([[0,19.5],[0,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],()=>0,1)}}
+function legProf(r,legs,vEnd){ // the fastest the car can be going along each leg of a path (sampled every 2 m): grip in the bends, the leg's own limit,
+  // and braking back from all of them with the brakes the lap uses; the last leg ends at vEnd and each leg at the speed the next allows at its start
+  for(let m=legs.length-1;m>=0;m--){const L=legs[m];if(L.a!=null){vEnd=L.vmax(0);continue}const n=Math.max(2,Math.ceil(L.len/2)),h=L.len/n,P=[],k=[],v=new Float64Array(n+1);
+    for(let j=0;j<=n;j++){const q=L.at(j*h);P.push([q.x,q.z])}
+    for(let j=0;j<=n;j++){const a=P[Math.max(0,j-2)],b=P[j],c=P[Math.min(n,j+2)],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]),cr=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      k.push(ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0);v[j]=Math.min(L.vmax(j*h),vCorner(1/Math.max(k[j],1e-5),0))}
+    v[n]=Math.min(v[n],vEnd);for(let j=n-1;j>=0;j--){const u=v[j+1];v[j]=Math.min(v[j],Math.sqrt(u*u+2*dec(u,u*u*k[j+1])*h))}
+    L.pv=v;L.pk=k;L.ph=h;vEnd=v[0]}}
+function legAt(L,s){const u=clamp(s/L.ph,0,L.pv.length-1),j=Math.min(Math.floor(u),L.pv.length-2),f=u-j;return[L.pv[j]+(L.pv[j+1]-L.pv[j])*f,L.pk[j]+(L.pk[j+1]-L.pk[j])*f]}
 function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   const H=ob.hs,N=r.N;if(!H.L||H.L.r!==r){H.L=hotLegs(r);H.L.r=r}const L=H.L;
   const legPose=(leg,s)=>{const a=leg.at(s-0.6),b=leg.at(s+0.6),q=leg.at(s),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,sg=leg.back?-1:1;return{p:{x:q.x,y:q.y,z:q.z,dx:sg*dx/l,dz:sg*dz/l,i:((Math.floor(q.fi)%N)+N)%N,k:q.k||0,o:q.o||0},fi:((q.fi%N)+N)%N}};
@@ -3146,8 +3182,10 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
     if(H.ph==='fly'){const prev=ob.t;ob.t+=q;if(ob.t>=r.lap){ob.t-=r.lap;H.last=r.lap;H.best=Math.min(H.best??1e9,r.lap);H.n++}
       const fc=N+L.PL.i0-60,f=idxAt(r,0,N,ob.t),fp=idxAt(r,0,N,prev);
       if(H.box&&fp<fc&&f>=fc){H.ph='in';H.legs=L.inn(f);H.li=0;H.s=0;const i=Math.floor(f);H.v=r.v[i];hotBtn()}continue}
-    // on a path: speed follows the leg's limit, gaining at most a m/s² (the limit itself already brakes in time)
-    const leg=H.legs[H.li],a=leg.aUp?leg.aUp(H.s):leg.a;H.v=Math.max(0,Math.min(leg.vmax(H.s),H.v+a*q));H.s+=H.v*q;
+    // on a path: driven as the lap is, accelerating inside the grip that cornering leaves and braking in time for every bend, the lane limit and the box
+    // (pulling out of the garage and the crew's push back in go at their own gentle pace)
+    const leg=H.legs[H.li];if(leg.a==null){if(!leg.pv)legProf(r,H.legs,H.ph==='in'?0:r.v[0]);const[vl,k]=legAt(leg,H.s);H.v=Math.max(0,Math.min(vl,H.v+acc(H.v,H.v*H.v*k)*q))}
+    else H.v=Math.max(0,Math.min(leg.vmax(H.s),H.v+leg.a*q));H.s+=H.v*q;
     if(H.s>=leg.len-0.03||H.v<0.02&&leg.vmax(H.s)<0.05&&H.s>leg.len-0.6){const over=Math.max(0,H.s-leg.len);H.li++;H.s=over;
       if(H.li>=H.legs.length){H.s=0;
         if(H.ph==='out'){H.ph='fly';ob.t=0;H.n=1}
