@@ -1505,17 +1505,33 @@ function carAt(c,tau){
   else if(s<S.Lr){if(S.sT1x==null){const b=S.brk[0];S.sT1x=S.n&&b<N/2?Math.max(S.cum[b],S.cum[r.C[0].i1]):0;S.sT1e=t1End(S.sT1x,S.brk,S.cum)}const w=1-clamp((s-(S.sT1x-50))/(S.sT1e-S.sT1x+50),0,1);if(w>0){o.colW=w;o.colS=(c.grid-1)%2?-1:1}}
   if(c.drsI.some(([a,b])=>tau>=a&&tau<b))o.drs=1;
   // incidents: a spin, a crash into the wall, a car pulling off with a failure
+  // (run-off: how far out past the white line there's room before the barrier, on the side the car goes; a metre on a street circuit)
+  const ROa=ob.RO&&ob.RO[0].length===N?ob.RO:null,roAt=sd=>ROa?ROa[sd>0?0:1][i]:1,hs=x=>{const h=Math.sin(x*12.9898)*43758.5453;return h-Math.floor(h)};
   for(const I of c.incs){if(tau<I.t0)continue;const base=r.rl.off[i],edge=r.Wd[i]/2;let w=0;
-    if(I.kind==='spin'){if(I.t1==null||tau>(I.t3??1e9))continue;if(tau<I.t1){const f=sm((tau-I.t0)/Math.max(I.t1-I.t0,0.3));w=f;o.yaw=I.dir*2*Math.PI*f}else if(tau<I.t2)w=1;else w=1-sm((tau-I.t2)/(I.t3-I.t2));
-      o.cl=base+(I.side*(edge-1.3)-base)*w;o.inc='spin'}
+    /* a spin: the rear lets go and the car turns, quickest at first and slowing as it scrubs off speed, a turn to a turn and a half, sliding out
+       across the road (and on into the run-off where there is one) in tyre smoke; stopped, it's pointed the wrong way or across the track, and
+       the driver turns it round as he gets going again and drives back to the line */
+    if(I.kind==='spin'){if(I.t1==null||tau>(I.t3??1e9))continue;const tn=1+0.5*hs(I.t0),Y=I.dir*2*Math.PI*tn,ro=roAt(I.side),out=ro>3?edge+Math.min(ro-1.6,2+ro*0.4,8):edge-1.3;
+      if(tau<I.t1){const x=clamp((tau-I.t0)/Math.max(I.t1-I.t0,0.3),0,1);w=1-(1-x)*(1-x);o.yaw=Y*(1-Math.pow(1-x,2.2))*Math.min(1,x/0.06);o.spin=x<0.97?1:0;o.dust=out>edge&&Math.abs(base+(I.side*out-base)*w)>edge+0.3?1:0}
+      else if(tau<I.t2){w=1;o.yaw=Y}else{const x=sm((tau-I.t2)/(I.t3-I.t2));w=1-x;o.yaw=Y+(I.dir*2*Math.PI*Math.round(tn)-Y)*sm(Math.min(1,(tau-I.t2)/(I.t3-I.t2)*3)); /* turned round the short way, mostly before it gets going */o.dust=out>edge&&x<0.6&&v>1?0.6:0}
+      o.cl=base+(I.side*out-base)*w;o.inc='spin'}
     else{if(I.gone!=null&&tau>=I.gone){o.fi=null;o.state='out';o.p=mapPt(r,fi,I.side*edge);return o}
-      w=I.kind==='crash'?sm((tau-I.t0)/0.9):sm((tau-I.t0)/Math.max((I.stop??tau+1)-I.t0,0.5));o.cl=base+(I.side*(edge-(I.kind==='crash'?0.15:0.7))-base)*w;if(I.kind==='crash')o.yaw=I.yaw*sm((tau-I.t0)/1.3);o.state='out';o.inc=I.kind}}
+      /* a crash: off across the run-off (or straight into the wall on a street circuit) with the car turning, into the barrier at about 0.9 s,
+         a bounce back off it as the car swings round, and it comes to rest against it */
+      // (where the barrier is further away than the car can get in that time, at a shallow angle off the road, it beaches in the gravel short of it instead)
+      if(I.kind==='crash'){const ro=roAt(I.side),x=tau-I.t0;if(I.v0==null)I.v0=Math.max(10,recAt(c,I.t0)[1]);
+        let tg=I.side*(edge+Math.max(0,ro-1.05));const reach=0.4*I.v0*0.9;if(I.beach==null)I.beach=Math.abs(tg-base)>reach;if(I.beach)tg=I.side*Math.min(Math.abs(tg),Math.max(edge+2,I.side*base+reach));w=sm(x/0.9);
+        const bnc=x>0.9&&!I.beach?0.5*Math.sin(Math.PI*clamp((x-0.9)/0.7,0,1))*(1-clamp((x-1.6)/0.8,0,1)):0;
+        o.cl=base+(tg-base)*w-I.side*bnc;o.yaw=x<0.9?I.yaw*0.45*sm(x/0.9):I.yaw*(0.45+(I.beach?0.25:0.55)*sm((x-0.9)/0.6));o.dust=ro>3&&x<(I.beach?1.4:0.9)&&Math.abs(o.cl)>edge+0.3?1:0;o.beach=I.beach?1:0}
+      else{w=sm((tau-I.t0)/Math.max((I.stop??tau+1)-I.t0,0.5));o.cl=base+(I.side*(edge-0.7)-base)*w}o.state='out';o.inc=I.kind}}
   if(o.state==='run'&&!c.out&&k>=c.nv-1&&c.nv>0)o.state='fin';
   o.a=s<0&&tau<c.react?0:(recAt(c,tau+0.12)[1]-recAt(c,tau-0.12)[1])/0.24; // what the car is really doing: braking, accelerating
   if(o.state==='run'&&!o.inc){
     // a lock-up: smoke off a front tyre from the braking point to the apex, and the car runs wide out of the corner
     for(const[t0,kk]of c.lks||[]){if(tau<t0||tau>t0+9)continue;const C=r.C[kk];if(!C)continue;const toAp=(C.ap-fi+N)%N,past=(fi-C.ap+N)%N;
-      if(toAp<N/2&&o.a<-6)o.lock=clamp(-o.a/30,0.3,1);if(past<70){o.wide=(C.ang>0?-1:1)*1.6*Math.sin(Math.PI*past/70);o.wk=1}}
+      if(toAp<N/2&&o.a<-6)o.lock=clamp(-o.a/30,0.3,1);if(past<70){const sd=C.ang>0?-1:1,ro=roAt(sd),b=Math.sin(Math.PI*past/70);o.wide=sd*1.6*b;o.wk=1;
+        // about half of them, where there's run-off, go on out past the kerb and over it, kicking up dust
+        if(ro>3.5&&hs(t0+kk)<0.5){const X=Math.min(ro-0.3,2.6+2.5*hs(t0*3.1));o.wide=sd*3*b;o.xo=sd*X*Math.pow(b,1.4);o.dust=Math.abs(o.xo)>1.4?1:0}}}
     // a slide on the way out: the rear steps out, the driver catches it
     for(const[t0,kk,dd]of c.slides||[]){if(tau<t0||tau>t0+9)continue;const C=r.C[kk];if(!C)continue;const past=(fi-C.ap+N)%N;
       if(past<36){const f=past/36;o.slide=0.11*Math.sin(Math.PI*f)*(1+0.35*Math.sin(f*Math.PI*3*dd))}}}
@@ -2139,9 +2155,11 @@ function fxCar(m,v,a,fi,dt,o){if(!FX.spark||dt<=0)return;const u=m.userData,T=TH
   for(let k=n(sr);k>0;k--){const p=at((Math.random()-0.5)*0.9,0.04,o.impact?0:(a<-25?-0.6:1.3)+Math.random()*0.8),sp=0.55+Math.random()*0.35,
     j=o.impact?8:2.2;fxAdd(FX.spark,p.x,p.y,p.z,vx*sp+(Math.random()-0.5)*j,0.6+Math.random()*(o.impact?6:2.6),vz*sp+(Math.random()-0.5)*j,0.22+Math.random()*0.35,0.1,0.06,1,1,0.9,0.6,gy)}
   // smoke: a locked front tyre, both rears in a spin or a slide, wheelspin at the start, dust when a car hits the wall
-  const puff=(x,z,rate,big,dark)=>{for(let k=n(rate);k>0;k--){const p=at(x+(Math.random()-0.5)*0.3,0.3,z),sp=0.15+Math.random()*0.25,c=dark?0.55:0.86;
-    fxAdd(FX.smoke,p.x,p.y,p.z,vx*sp+(Math.random()-0.5)*1.5,0.3+Math.random()*0.6,vz*sp+(Math.random()-0.5)*1.5,big?2.6:1.5,big?1.2:0.6,big?5.5:3.2,big?0.55:0.4,c,c,c*1.02,0)}};
-  if(o.lock)puff(o.lockSide*0.82,-1.75,70*o.lock,false);
+  const puff=(x,z,rate,big,dark,col)=>{for(let k=n(rate);k>0;k--){const p=at(x+(Math.random()-0.5)*0.3,0.3,z),sp=0.15+Math.random()*0.25,c=dark?0.55:0.86,C=col||[c,c,c*1.02];
+    fxAdd(FX.smoke,p.x,p.y,p.z,vx*sp+(Math.random()-0.5)*1.5,0.3+Math.random()*0.6,vz*sp+(Math.random()-0.5)*1.5,big?2.6:1.5,big?1.2:0.6,big?5.5:3.2,big?0.55:0.4,C[0],C[1],C[2],0)}};
+  if(o.lock){if(o.lockSide)puff(o.lockSide*0.82,-1.75,70*o.lock,false);else{puff(0.82,-1.75,70*o.lock,false);puff(-0.82,-1.75,70*o.lock,false)}} /* lockSide 0: both fronts locked, the car going straight on */
+  // dust and grit thrown up off the run-off, more the faster the car is going over it
+  if(o.dust>0&&v>2){const DC=[0.72,0.64,0.5],q=o.dust*clamp(v/25,0.3,1.6);for(const[x,z]of[[-0.8,1.8],[0.8,1.8],[-0.8,-1.75],[0.8,-1.75]])puff(x,z,40*q,true,false,DC)}
   if(o.spin){puff(-0.8,1.8,110,true);puff(0.8,1.8,110,true)}
   if(o.slide>0.03){puff(-0.8,1.8,25*o.slide/0.11,false);puff(0.8,1.8,25*o.slide/0.11,false)}
   if(o.wheelspin){puff(-0.8,1.8,45,false);puff(0.8,1.8,45,false)}
@@ -2332,7 +2350,7 @@ function buildScene(r){
   const tecM=lam({map:tTec,...fl(tTec,0xffffff,0.7)}),tyreM=lam({map:tTyre,...fl(tTyre,0xffffff,0.5)}),capM=lam({color:0x3a3c42});
   // escape roads: on a street circuit, where a side street carries straight on from the outside of a slow corner's braking zone,
   // the wall opens and the street becomes the run-off, walled along its kerbs and ending in an impact barrier (as at Baku, Singapore, Monaco's Ste Devote)
-  const GAP=[new Uint8Array(N),new Uint8Array(N)],escZ=[];ob.esc=escZ;
+  const GAP=[new Uint8Array(N),new Uint8Array(N)],escZ=[];ob.esc=escZ;ob.escC=[];ob.escR=r; /* and per corner, for a car that goes down one */
   // the ground the pit lane and garages take (circles along it, map coordinates): no escape road may run into it
   const pitArea=(()=>{const P=pitLane(r),o=[];for(let i=P.i0;i<=P.i1;i+=1){const ii=wrap(i),ins=i>=P.b0-2&&i<=P.b1+2,c=P.c(P.k(i)),lat=P.sd*(W[ii]/2+(ins?14:c+1)),q=obPos(r,ii,lat);o.push([q.x,-q.z,ins?17:6])}return o})(),inPit=(x,y,m)=>pitArea.some(z=>Math.hypot(x-z[0],y-z[1])<z[2]+m);
   if(!PERM&&G&&G.E){const nT=(x,y)=>{let m=1e9;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of jc.get((cx+dx)*100003+cy+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2);return m};
@@ -2367,6 +2385,7 @@ function buildScene(r){
       const[ex,ey,ux,uy]=C2[C2.length-1],eh=hy(ex,ey),yaw=Math.atan2(ux,-uy);
       const tp=new T.Mesh(new T.BoxGeometry(2*hw,1.2,1.6),[tecM,tecM,capM,capM,tecM,tecM]);tp.position.set(ex,eh+0.6,-ey);tp.rotation.y=yaw;tp.name='escape TecPro';sc.add(tp);
       const bk=new T.Mesh(new T.BoxGeometry(2*hw+0.6,1.1,0.5),cM);bk.position.set(ex+ux*1.1,eh+0.55,-(ey+uy*1.1));bk.rotation.y=yaw;sc.add(bk);
+      {let k0=0;while(k0<C2.length-4&&nT(C2[k0][0],C2[k0][1])<0.5)k0++;ob.escC.push({k:r.C.indexOf(c),so,hw,k0,P:C2.map(([x,y,ux,uy])=>[x,y,hy(x,y),ux,uy])})}
       for(let k=0;k<C2.length;k+=3)escZ.push([C2[k][0],C2[k][1],hw+1.5])})}
   const PLn=ob.pl=pitLane(r),psi=PLn.sd>0?0:1,xing=k=>k>=0&&k<=PLn.L&&PLn.c(k)+3>0.9&&PLn.c(k)-3<1.3;
   for(let k=0;k<PLn.L;k++)if(xing(k)||xing(k+1))GAP[psi][wrap(PLn.i0+k)]=1;
@@ -3182,7 +3201,7 @@ function obFrame(ts){
     const i=Math.floor(fi)%N;car.visible=true;car.userData.ax=H.mode==='pit'||!H.fx||ob.hs.ph==='fly'?null:(H.v-vPrev)/Math.max(dt*ob.speed,1e-3);
     ob.hmode=H.mode;{const u=car.userData,k=1-Math.exp(-Math.max(dt*ob.speed,0)/0.15);u.lvS=H.lv!=null?(u.lvS||0)+(H.lv-(u.lvS||0))*k:0;u.yaw=Math.atan2(u.lvS,Math.max(v,3))}
     scrUpdate(car,performance.now());car.userData.yaw=H.yaw||0;car.userData.slide=H.slide||0;carPose(car,H.p,H.fi,v,H.drs,dt*Math.max(ob.speed,1),H.mode);car.userData.halo.visible=car.userData.helmet.visible=ob.view!=='cockpit';
-    {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0,j=(i+1)%N;if(fdt>0){if(H.fx)fxCar(car,v,(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]),fi,fdt,{});fxStep(fdt)}}
+    {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0,j=(i+1)%N;if(fdt>0){if(H.fx)fxCar(car,v,ob.hs.ph==='esc'?-(ob.hs.ex&&ob.hs.ex.a||0):(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]),fi,fdt,H.fo||{});fxStep(fdt)}}
     ob.cars.forEach(m=>m&&(m.visible=false));ob.sc&&(ob.sc.visible=false);ob.lights.forEach(l=>l.material.color.setHex(0x330000));
     {const Hs=ob.hs,onT=H.mode!=='pit'&&(Hs.ph==='fly'||Hs.ph==='out'||Hs.ph==='in');let me=null; // the onboard car, where it's on the track, for the others to keep clear of
       if(Hs.e)me={fi:Hs.e.fi,lat:Hs.e.lat,v:Hs.e.v,act:Hs.e};
@@ -3246,15 +3265,15 @@ function obFrame(ts){
       const mv=c(c(ue.lat)+sd*need)-c(ue.lat);ue.lv=ds2>0&&ds2<0.5?(ue.lv||0)+(mv/ds2-(ue.lv||0))*0.3:0;ue.lat+=mv;need-=Math.abs(mv);
       if(need>1e-4){const ma=c(c(ua.lat)-sd*need)-c(ua.lat);ua.lv=ds2>0&&ds2<0.5?(ua.lv||0)+(ma/ds2-(ua.lv||0))*0.3:0;ua.lat+=ma}}}
     list.forEach(e=>{const u=e.m.userData,s=e.s;
-      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...pitPose(r,s,e.m.userData.pOff||0),k:0,o:s.lat,pit:1}:rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0;
+      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...pitPose(r,s,e.m.userData.pOff||0),k:0,o:s.lat,pit:1}:s.xo?rlOff(r,s.fi,u.lat,Math.sign(s.xo),Math.abs(s.xo)):rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0;
       const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);
       carPose(e.m,p,s.fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:Math.max(s.v,0.01),s.state==='run'&&!s.launch&&!!s.drs,dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
     ob.list=list;
     // sparks and smoke, in race time, for the cars near the camera (not when the replay races along)
     {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0;if(fdt>0)list.forEach(e=>{const s=e.s,m=e.m,u=m.userData;if(m.position.distanceToSquared(ob.cam.position)>180*180)return;
-      const I=e.c.incs.find(I=>rp.t>=I.t0&&rp.t<I.t0+12),imp=I&&I.kind==='crash'&&rp.t-I.t0>0.85&&rp.t-I.t0<1.25;
+      const I=e.c.incs.find(I=>rp.t>=I.t0&&rp.t<I.t0+12),imp=I&&I.kind==='crash'&&!I.beach&&rp.t-I.t0>0.85&&rp.t-I.t0<1.25;
       fxCar(m,s.state==='pit'||s.state==='grid'?0:s.launch?s.lv||0:s.v,s.a||0,s.fi,fdt,{lock:s.lock||0,lockSide:(r.C.find(C=>C.i0>=s.fi)||r.C[0]||{ang:1}).ang>0?1:-1,slide:s.slide||0,
-        spin:s.inc==='spin'&&I&&I.t1!=null&&rp.t<I.t2+0.3,wheelspin:s.launch&&s.state!=='grid'&&rp.t-e.c.react<1.4&&rp.t>e.c.react,impact:imp})});
+        spin:!!s.spin,dust:s.dust||0,wheelspin:s.launch&&s.state!=='grid'&&rp.t-e.c.react<1.4&&rp.t>e.c.react||s.inc==='spin'&&I&&I.t2!=null&&rp.t>I.t2&&rp.t<I.t2+0.8,impact:imp})});
       fxStep(fdt)}
     // start lights: one more every 0.9 s, all out at -T0
     const lit=rp.t<-T0?clamp(Math.floor((rp.t-PRE-0.6)/0.9)+1,0,5):0;ob.lights.forEach((l,k)=>l.material.color.setHex(k<lit?0xff1a1a:0x330000));
@@ -3330,7 +3349,7 @@ function obFrame(ts){
   const drsOn=ob.mode==='race'?!!(me&&me.s.drs):r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1);$('#obdrs').classList.toggle('on',drsOn&&v>40);ob.whI={drs:drsOn&&v>40,pit:!!(me&&me.s.state==='pit'),pos:ob.mode==='hot'?'QUALIFYING':'',lap:ob.mode==='hot'?'POLE':'',ty:ob.mode==='hot'?'S':null,tyc:TY.S.col,box:false};
   let nc=null,nd=1e9;for(let k=0;k<r.C.length;k++){const d=((r.C[k].i0-i+N)%N)*DS;if(d<nd){nd=d;nc=k}}
   $('#obri').hidden=ob.mode==='hot';const pitTxt=me&&me.s.state==='pit'?(me.s.parked?'Pit stop':'Pit lane'):'';$('#obflag').hidden=!ob.flag&&!pitTxt;$('#obflag').classList.toggle('pit',!ob.flag&&!!pitTxt);$('#obflag').textContent=ob.flag?ob.flag==='SC'?'Safety car':'Virtual safety car':pitTxt;
-  if(ob.mode==='hot'){const Hs=ob.hs||{};$('#oblap').textContent=Hs.ph==='fly'&&Hs.n>0?'Lap '+Hs.n+(Hs.D&&Hs.D.code?' · '+Hs.D.code:'')+' · '+fmtLap(lapT||0)+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='out'||Hs.ph==='fly'?'Out lap'+(Hs.ph==='fly'?' · push':''):Hs.ph==='in'?'In lap'+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='box'||Hs.ph==='push'?'In the box':'In the garage'+(Hs.best?' · best '+fmtLap(Hs.best):'')}else{const res=st.race.res,L=ob.list||[],n=ob.me?L.indexOf(ob.me):-1,mk=me.s.k,c=me.c,ncp=res.ncp;
+  if(ob.mode==='hot'){const Hs=ob.hs||{};$('#oblap').textContent=Hs.ph==='fly'&&Hs.n>0?'Lap '+Hs.n+(Hs.D&&Hs.D.code?' · '+Hs.D.code:'')+' · '+fmtLap(lapT||0)+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='out'||Hs.ph==='fly'?'Out lap'+(Hs.ph==='fly'?' · push':''):Hs.ph==='in'?'In lap'+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='esc'?'Escape road · lap aborted':Hs.ph==='box'||Hs.ph==='push'?'In the box':'In the garage'+(Hs.best?' · best '+fmtLap(Hs.best):'')}else{const res=st.race.res,L=ob.list||[],n=ob.me?L.indexOf(ob.me):-1,mk=me.s.k,c=me.c,ncp=res.ncp;
     const lap=clamp(Math.floor(Math.max(mk,0)/ncp)+1,1,res.laps),cnt=L.length+res.cars.filter(x=>!L.some(e=>e.c===x)&&!(x.out&&rp.t>=x.out.t)).length;
     $('#oblap').textContent=(n>=0?`P${n+1} · `:'')+`Lap ${lap}/${res.laps} · ${fmtLap(lapT||0)}`;
     const gapTxt=(A,B)=>{const k=B.s.k;if(k<0)return'–';const d=A.D-B.D;if(d>res.S.Lr)return'+'+Math.floor(d/res.S.Lr)+' L';return(Math.max(0,B.c.X[k]-A.c.X[k])).toFixed(1)};
@@ -3393,10 +3412,24 @@ function legAt(L,s){const u=clamp(s/L.ph,0,L.pv.length-1),j=Math.min(Math.floor(
    a snap of oversteer caught mid-corner, a brake point too early. Each slows the car where it happens, and it gets back up to
    speed only as fast as the car can accelerate, so a mistake costs what it would on the track. */
 const lapAt=(A,fi)=>{const n=A.length-1,i=Math.max(0,Math.min(n-1,Math.floor(fi))),f=clamp(fi-i,0,1);return A[i]+(A[i+1]-A[i])*f};
+/* Off the road. The racing line's room ends half a car inside the white line (rlPos keeps a car there); a car that runs off goes on past it,
+   x metres further out on side sd (+1 left): first across whatever room is left to the edge, then past it, over the kerb into the run-off. */
+function offRoad(r,p,fi,x){if(!x)return p;const a=obPos(r,fi,0),b=obPos(r,fi,1);return{...p,x:p.x+(b.x-a.x)*x,z:p.z+(b.z-a.z)*x,o:(p.o||0)+x}}
+function rlOff(r,fi,lat,sd,x){if(!(x>0))return rlPos(r,fi,lat);const[lo,hi]=rlBounds(r,fi),d=Math.max(0,sd*((sd>0?hi:lo)-lat)),u=Math.min(x,d);return offRoad(r,rlPos(r,fi,lat+sd*u),fi,sd*(x-u))}
+// how much run-off there is out past the white line on the outside of a corner's exit (the narrowest of it): a metre on a street circuit, where the wall is
+function runOff(r,C){const RO=ob.RO,N=r.N;if(!RO||RO[0].length!==N||!C)return 0;const o=C.out||(C.ang!=null?(C.ang>0?-1:1):0);if(!o)return 0;
+  const i=C.to??Math.round(C.ap+((C.e??C.ap+12)-C.ap)*0.6);let m=1e9;for(let d=-6;d<=10;d++)m=Math.min(m,RO[o>0?0:1][((i+d)%N+N)%N]);return m}
+/* An escape road (street circuits): where the car went straight on at a corner instead of turning, and from how far back it was already
+   going to: from the point where locked tyres (about 3 g) only just stop it short of the barrier at the end. */
+function escPlan(r,k,v){const E=(ob.escC||[]).find(x=>x.k===k);if(!E||ob.escR!==r)return null;const N=r.N,wr=i=>((i%N)+N)%N,C=cornersOf(r)[k],M=E.P[E.k0];
+  let jM=0,bd=1e9;for(let j=C.b-40;j<=C.ap+10;j++){const q=rlPos(r,wr(j),0),d=Math.hypot(q.x-M[0],-q.z-M[1]);if(d<bd){bd=d;jM=j}}
+  let Le=-4;for(let m=E.k0+1;m<E.P.length;m++)Le+=Math.hypot(E.P[m][0]-E.P[m-1][0],E.P[m][1]-E.P[m-1][1]);if(Le<10)return null;
+  for(let i=jM-4;i>jM-70;i--){const d=Math.hypot((jM-i)*DS,bd)+Le,vi=v[wr(i)];if(vi*vi/(2*d)<=30)return wr(i)>4&&wr(i)<N-4?{k,i:wr(i),jM:wr(jM),E}:null}return null}
 // the corners as a lap sees them: from the braking point, through the apex, to where the car is back on the power; and which side is the outside
 function cornersOf(r){if(r._cc)return r._cc;const N=r.N,wr=i=>((i%N)+N)%N;
   return r._cc=r.C.map((c,k)=>{const ap=wr(c.ap);let b=ap,n=0;while(n<80&&r.v[wr(b-1)]>r.v[wr(b)]+1e-3){b--;n++}let e=ap;n=0;while(n<40&&r.v[wr(e+1)]>=r.v[wr(e)]-1e-3){e++;n++}
-    const off=r.rl.off[ap]||0;return{k,ap,b,e,drop:r.v[wr(b)]-r.v[ap],out:Math.abs(off)>0.3?-Math.sign(off):0}})}
+    const off=r.rl.off[ap]||0,out=Math.abs(off)>0.3?-Math.sign(off):0;let to=ap,bo=-1e9;for(let j=ap;j<=ap+60;j++){const o=out*r.rl.off[wr(j)];if(o>bo+0.05){bo=o;to=j}} /* track-out: where the line runs out to the edge */
+    return{k,ap,b,e,to,drop:r.v[wr(b)]-r.v[ap],out}})}
 /* Driving on the limit is never smooth: the car moves around under the driver. In some corners of every lap, more for drivers further down
    the order (q, 0 to 1):
    - the rear steps out on the power out of a slow corner, a snap the driver catches with opposite lock, and a small fishtail back the other way
@@ -3444,11 +3477,17 @@ function drvLap(r,dv,v0){
   // mistakes: more likely from drivers further down the order, and in the big braking zones
   const big=CC.filter(C=>C.drop>4&&C.out),pick=()=>{let s=0;for(const C of big)s+=C.drop;let x=rnd()*s;for(const C of big){x-=C.drop;if(x<=0)return C}return big[0]};
   const nm=rnd()<0.2+0.3*q?(rnd()<0.2?2:1):0,used=new Set();
-  for(let m=0;m<nm&&big.length;m++){const C=pick();if(used.has(C.k))continue;used.add(C.k);const hv=C.drop>18,ty=(()=>{const W=hv?[['lock',3],['early',2],['wide',2],['snap',1]]:[['wide',2],['snap',1],['early',1]];let s=0;for(const x of W)s+=x[1];let u=rnd()*s;for(const x of W){u-=x[1];if(u<=0)return x[0]}return W[0][0]})();
+  const xo=new Float32Array(N+1);
+  for(let m=0;m<nm&&big.length;m++){const C=pick();if(used.has(C.k))continue;used.add(C.k);const hv=C.drop>18,ro=runOff(r,C),es=(ob.escC||[]).some(x=>x.k===C.k)&&ob.escR===r,ty=(()=>{const W=hv?[['lock',3],['early',2],['wide',2],['snap',1]]:[['wide',2],['snap',1],['early',1]];
+      if(ro>3.5)W.push(['off',2]);if(es&&hv)W.push(['esc',2]);let s=0;for(const x of W)s+=x[1];let u=rnd()*s;for(const x of W){u-=x[1];if(u<=0)return x[0]}return W[0][0]})();
     const dip=(c,h,f)=>{for(let j=Math.floor(c-3*h);j<=c+3*h;j++){const i=wr(j);mf[i]=Math.min(mf[i],1-f*bell(j,c,h));if(i===0)mf[N]=mf[0]}};
     if(ty==='lock'){dip(C.ap+1,4,0.13);addB(lat,C.ap+2,6,C.out*2.4)}
     else if(ty==='early'){for(let j=C.b-6;j<=C.ap;j++){const i=wr(j);mf[i]=Math.min(mf[i],vp[wr(j+4)]/Math.max(1,vp[i]))}}
     else if(ty==='wide'){const c=C.ap+(C.e-C.ap)*0.55,h=Math.max(5,(C.e-C.ap)/3);addB(lat,c,h,C.out*4);dip(c,h,0.07)}
+    // off: carried out past the kerb on the exit, all four wheels in the run-off, a lift and back on: track limits, the lap is deleted
+    else if(ty==='off'){const h=Math.max(5,(C.to-C.ap)/2),c=C.to,X=Math.min(ro-0.3,2.6+rnd()*3);addB(lat,c-h*0.3,h,C.out*3);addB(xo,c+h*0.2,h*1.1,C.out*X);dip(c,h*1.2,0.14+0.06*rnd())}
+    // straight on at a street corner, down the escape road (hotStep drives that); if there is no room to stop in it, it's a lock-up after all
+    else if(ty==='esc'){dip(C.ap+1,4,0.13);addB(lat,C.ap+2,6,C.out*2.4)}
     else{dip(C.ap+3,3,0.12);addB(lat,C.ap+3,4,C.out*0.8);const d0=C.ap;for(let j=0;j<9;j++){const f=j/8;sl[wr(d0+j)]=0.11*Math.sin(Math.PI*f)*(1+0.35*Math.sin(f*Math.PI*3))}}
     ev.push({k:C.k,ty})}
   // and the moments at the limit, which cost a little where they happen
@@ -3461,10 +3500,38 @@ function drvLap(r,dv,v0){
     const T=new Float64Array(N+1);for(let i=0;i<N;i++)T[i+1]=T[i]+2*ds[i]/Math.max(0.5,v[i]+v[i+1]);return{v,T}};
   const tgt=r.lap*Math.max(1.0005,1+0.0015+dv.gap+gs()*(0.0008+0.0012*q));let lo=0,hi=0.25;
   for(let n=0;n<22;n++){const m=(lo+hi)/2;if(prof(m,false).T[N]<tgt)lo=m;else hi=m}
-  const P=prof((lo+hi)/2,true);return{N,T:P.T,v:P.v,lap:P.T[N],lat,sl,ev,mo:MO.mo,code:dv.code,name:dv.name}}
+  const P=prof((lo+hi)/2,true);let esc=null;{const X=ev.find(x=>x.ty==='esc');if(X){esc=escPlan(r,X.k,P.v);if(!esc)X.ty='lock'}}
+  return{N,T:P.T,v:P.v,lap:P.T[N],lat,sl,xo,ev,esc,mo:MO.mo,code:dv.code,name:dv.name}}
 // the flying lap's clock, line and slide: the driver's lap if one is being driven (the pole lap otherwise), and any offset the car came onto it with, eased out over 150 m
 function flyNew(r,H,fi,lat,v0){const dv=ob.lapBy>=0&&ob.gTeam!=null?drvOf(ob.gTeam,ob.lapBy):null;H.D=dv?drvLap(r,dv,v0):poleLap(r);H.lo=(lat||0)-(H.D?lapAt(H.D.lat,fi):0);H.lf=fi;return lapAt((H.D||r).T,fi)}
 function flyLat(H,fi){const N=st.track.N;let d=(((fi-H.lf)%N)+N)%N;if(d>N-5)d=0;const w=d<30?0.5+0.5*Math.cos(Math.PI*d/30):0;return(H.D?lapAt(H.D.lat,fi):0)+(H.lo||0)*w}
+// a path through points (3D x, z and height): where along it the car is, which way the path runs, how sharply it bends (as the steering sees it:
+// reversing, the wheels turn the other way for the same bend), and the track point it is beside
+function polyLeg(r,pts,f0,back){const N=r.N,S=[0];for(let k=1;k<pts.length;k++)S.push(S[k-1]+Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]));const len=S[S.length-1];
+  const F=pts.map(q=>{let b=0,bd=1e18;for(let d=-40;d<=40;d++){const i=((Math.round(f0)+d)%N+N)%N,P=r.S[i],dd=(P[0]-q[0])**2+(P[1]+q[1])**2;if(dd<bd){bd=dd;b=i}}return b});
+  const pt=s=>{s=clamp(s,0,len);let k=1;while(k<S.length-1&&S[k]<s)k++;const f=clamp((s-S[k-1])/((S[k]-S[k-1])||1),0,1),A=pts[k-1],B=pts[k];return{x:A[0]+(B[0]-A[0])*f,z:A[1]+(B[1]-A[1])*f,y:A[2]+(B[2]-A[2])*f,fi:F[f<0.5?k-1:k]}};
+  const th=s=>{const a=pt(s-1.2),b=pt(s+1.2);return Math.atan2(b.z-a.z,b.x-a.x)};
+  return{len,back,mode:'',at:s=>{let d=th(s+1)-th(s-1);d=Math.atan2(Math.sin(d),Math.cos(d));return{...pt(s),k:(back?1:-1)*d/2,o:0}}}}
+function bzPts(A,B,C,D,n){const o=[];for(let k=0;k<=n;k++){const t=k/n,u=1-t,w=[u*u*u,3*u*u*t,3*u*t*t,t*t*t];o.push([w[0]*A[0]+w[1]*B[0]+w[2]*C[0]+w[3]*D[0],w[0]*A[1]+w[1]*B[1]+w[2]*C[1]+w[3]*D[1],A[2]+(D[2]-A[2])*t])}return o}
+/* Down an escape road: straight on from the braking zone with the fronts locked, to a stop short of the barrier at its end; a pause, then
+   reversing back towards its mouth, the tail swung away from the way the track goes, a look for traffic, and back onto the track after the corner */
+function escLegs(r,X,p){const N=r.N,wr=i=>((i%N)+N)%N,E=X.E,P=E.P,k0=E.k0,M=[P[k0][0],-P[k0][1],P[k0][2]],u=[P[k0][3],-P[k0][4]];
+  const d1=Math.hypot(M[0]-p.x,M[1]-p.z)/3,pts=bzPts([p.x,p.z,p.y],[p.x+p.dx*d1,p.z+p.dz*d1],[M[0]-u[0]*d1,M[1]-u[1]*d1],M,16);
+  for(let m=k0+1;m<P.length;m++)pts.push([P[m][0],-P[m][1],P[m][2]]);
+  let sM=0;for(let k=1;k<=16;k++)sM+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]); /* how far along it the escape road's mouth is */
+  const L1=polyLeg(r,pts,X.jM,false);return{L1,sM,sS:Math.max(L1.len*0.5,L1.len-4.5)}}
+function escBack(r,X){ // from where it stopped: back out and on again
+  const N=r.N,wr=i=>((i%N)+N)%N,E=X.E,P=E.P,k0=E.k0,L1=X.L1,Q=L1.at(X.s),Qb=L1.at(X.s-1.5),ud=[Q.x-Qb.x,Q.z-Qb.z],ul=Math.hypot(ud[0],ud[1])||1;ud[0]/=ul;ud[1]/=ul;
+  // back the way it came, 9 to 22 m (to just short of the mouth, if it got that far in), the tail swung away from where the track goes
+  const Lr=clamp(X.s-X.sM+6,9,22),R0=[Q.x-ud[0]*Lr,Q.z-ud[1]*Lr];
+  // where it rejoins: the first point after the corner it can drive to from there without turning back on itself
+  let iT=wr(X.jM+24),lT=0;for(let j=X.jM+3;j<X.jM+70;j++){const f=wr(j),[lo,hi]=rlBounds(r,f),la=E.so>0?hi-0.4:lo+0.4,q=rlPos(r,f,la),dx=q.x-R0[0],dz=q.z-R0[1],dl=Math.hypot(dx,dz);
+    if(dl>22&&(dx*q.dx+dz*q.dz)/dl>0.6){iT=f;lT=la;break}}
+  const T=rlPos(r,iT,lT),t2=[T.dx,T.dz],cr=ud[0]*t2[1]-ud[1]*t2[0];let hR=[ud[0]+t2[0],ud[1]+t2[1]];{const l=Math.hypot(hR[0],hR[1]);hR=l>0.3?[hR[0]/l,hR[1]/l]:t2}
+  const nP=[-ud[1],ud[0]],sw=-(Math.sign(cr)||1)*Math.min(E.hw*0.4,2.2),R=[R0[0]+nP[0]*sw,R0[1]+nP[1]*sw,Q.y];
+  const d2=Math.hypot(R[0]-Q.x,R[1]-Q.z)/3,L2=polyLeg(r,bzPts([Q.x,Q.z,Q.y],[Q.x-ud[0]*d2,Q.z-ud[1]*d2],[R[0]+hR[0]*d2,R[1]+hR[1]*d2],R,16),X.jM,true);
+  const d3=Math.hypot(T.x-R[0],T.z-R[1])/2.5,L3=polyLeg(r,bzPts(R,[R[0]+hR[0]*d3,R[1]+hR[1]*d3],[T.x-t2[0]*d3,T.z-t2[1]*d3],[T.x,T.z,T.y],20),X.jM,false);
+  return{L2,L3,iT,lT}}
 function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   const H=ob.hs,N=r.N;if(!H.L||H.L.r!==r){H.L=hotLegs(r);H.L.r=r}const L=H.L,PL=L.PL,wr=f=>((f%N)+N)%N,tAt=f=>{f=wr(f);const i=Math.floor(f);return r.T[i]+(r.T[i+1]-r.T[i])*(f-i)};
   const legPose=(leg,s)=>{const a=leg.at(s-0.6),b=leg.at(s+0.6),q=leg.at(s),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,sg=leg.back?-1:1;return{p:{x:q.x,y:q.y,z:q.z,dx:sg*dx/l,dz:sg*dz/l,i:((Math.floor(q.fi)%N)+N)%N,k:q.k||0,o:q.o||0},fi:((q.fi%N)+N)%N}};
@@ -3490,9 +3557,20 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
       if(H.ph==='out'&&!H.box){if(e.ph==='cool'&&cr(H.pp)){e.ph='push';e.side=0;e.park=false}
         const i=Math.floor(e.fi),vl=r.v[i]+(r.v[(i+1)%N]-r.v[i])*(e.fi-i),line=cr(0);
         if(e.ph==='push'&&(e.v>=vl-0.5&&Math.abs(e.lat)<0.3||line)||line&&e.ph==='cool'&&prev>N/2){ // up to speed and on the line: the flying lap from here
-          H.ph='fly';H.n=e.fi<N/2?1:0;ob.t=flyNew(r,H,wr(e.fi),e.lat,null);H.e=null;hotBtn()}}
+          H.ph='fly';H.n=Math.max(e.fi<N/2?1:0,H.nK||0);H.nK=0;ob.t=flyNew(r,H,wr(e.fi),e.lat,null);H.e=null;hotBtn()}}
       continue}
-    if(H.ph==='fly'){const D0=H.D||r;ob.t+=q;if(ob.t>=D0.lap){ob.t-=D0.lap;if(H.n>0){H.last=D0.lap;H.best=Math.min(H.best??1e9,D0.lap);H.lastEv=H.D?H.D.ev:null;H.lastMo=H.D&&H.D.mo||[];(H.runMo=H.runMo||[]).push(...H.lastMo);(H.laps=H.laps||[]).push({run:H.run||1,n:H.n,lap:D0.lap,T:D0.T,v:D0.v,ev:H.D?H.D.ev:[],code:H.D?H.D.code:null})}H.n++;{const la=flyLat(H,N),ve=H.D?H.D.v[N]:null;flyNew(r,H,0,la,ve)}
+    if(H.ph==='esc'){const X=H.ex;
+      if(X.st==='in'){X.v=Math.max(0,X.v-X.a*q);X.s=Math.min(X.sS,X.s+X.v*q);if(X.v<0.3||X.s>=X.sS){X.v=0;X.st='stop';X.w=0}}
+      else if(X.st==='stop'){if((X.w+=q)>2.4){Object.assign(X,escBack(r,X));X.st='rev';X.s=0}}
+      else if(X.st==='rev'){const rem=X.L2.len-X.s;X.v=Math.max(0.25,Math.min(X.v+2*q,4.5,Math.sqrt(2*1.5*Math.max(0,rem))));X.s+=X.v*q;if(X.s>=X.L2.len){X.s=X.L2.len;X.v=0;X.st='look';X.w=0}}
+      else if(X.st==='look'){X.w+=q;const busy=tfOn().some(e=>{const g=((X.iT-e.fi)%N+N)%N*DS;return g<160&&e.v>8});if(X.w>1&&(!busy||X.w>14)){X.st='go';X.s=0}} // a look for cars coming
+      else{X.v=Math.min(X.v+3.5*q,14);X.s+=X.v*q;if(X.s>=X.L3.len){const over=X.s-X.L3.len;H.ph='out';H.ex=null;H.nK=H.n;drive(X.iT+over/DS,X.v,X.lT,'cool');hotBtn()}}
+      continue}
+    if(H.ph==='fly'){const D0=H.D||r,fa=idxAtS(D0,ob.t).fi;ob.t+=q;
+      // straight on at the corner: down the escape road from here, the lap is gone
+      if(H.D&&H.D.esc&&H.n>0&&ob.t<D0.lap){const E=H.D.esc,Q=idxAtS(D0,ob.t);if(fa<E.i&&Q.fi>=E.i){const la=flyLat(H,Q.fi),p=rlPos(r,Q.fi,la),X={...E,st:'in',s:0,v:Q.v};
+        Object.assign(X,escLegs(r,X,p));X.a=Math.max(18,X.v*X.v/(2*Math.max(5,X.sS)));X.sS=Math.min(X.sS,X.v*X.v/(2*X.a)+0.5);H.ex=X;H.ph='esc';H.escK=E.k;H.D.esc=null;hotBtn();continue}}
+      if(ob.t>=D0.lap){ob.t-=D0.lap;const del=!!(H.D&&H.D.ev.some(x=>x.ty==='off'));H.lastDel=del;if(H.n>0){H.last=D0.lap;if(!del)H.best=Math.min(H.best??1e9,D0.lap);H.lastEv=H.D?H.D.ev:null;H.lastMo=H.D&&H.D.mo||[];(H.runMo=H.runMo||[]).push(...H.lastMo);(H.laps=H.laps||[]).push({run:H.run||1,n:H.n,lap:D0.lap,T:D0.T,v:D0.v,ev:H.D?H.D.ev:[],code:H.D?H.D.code:null,del})}H.n++;{const la=flyLat(H,N),ve=H.D?H.D.v[N]:null;flyNew(r,H,0,la,ve)}
         if(H.n>=3&&!H.box){H.box=true;H.auto=true} // two timed laps on these tyres: the engineer calls it in
         if(H.box){const Q=idxAtS(H.D||r,ob.t);H.ph='in';drive(Q.fi,Q.v,flyLat(H,Q.fi),'cool');hotBtn()}}
       continue}
@@ -3507,8 +3585,11 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
         else if(H.ph==='push'){H.ph='parked';H.v=0;hotBtn()}
         hotBtn()}}}
   if(H.e){const e=H.e,p=rlPos(r,e.fi,e.lat);return{p,fi:e.fi,fs:(H.odo=(H.odo||0)+e.v*h/DS),v:e.v,lapT:0,mode:'',drs:false,fx:1,lv:e.lv}}
-  if(H.ph==='fly'){const Q=idxAtS(H.D||r,ob.t),fi=Q.fi,v=Q.v,la=flyLat(H,fi),p=rlPos(r,fi,la);p.la=la;const yaw=Math.atan((flyLat(H,fi+0.4)-flyLat(H,fi-0.4))/(0.8*DS));
-    return{p,fi,fs:fi,v,lapT:H.n>0?ob.t:0,mode:'',drs:inDRS(r,p.i)&&v>40/3.6,fx:1,yaw:v>5?yaw:0,slide:H.D?lapAt(H.D.sl,fi):0}}
+  if(H.ph==='esc'){const X=H.ex,L=X.st==='in'||X.st==='stop'?X.L1:X.st==='go'?X.L3:X.L2,s=X.st==='look'?X.L2.len:X.s,P=legPose(L,s);
+    return{...P,fs:(H.odo=(H.odo||0)+X.v*h/DS),v:X.v,lapT:0,mode:'',drs:false,fx:1,fo:X.st==='in'&&X.v>3?{lock:1,lockSide:0}:{}}}
+  if(H.ph==='fly'){const Q=idxAtS(H.D||r,ob.t),fi=Q.fi,v=Q.v,la=flyLat(H,fi),xo=H.D&&H.D.xo?lapAt(H.D.xo,fi):0,p=Math.abs(xo)>0.02?rlOff(r,fi,la,Math.sign(xo),Math.abs(xo)):rlPos(r,fi,la);p.la=la;
+    const LX=f=>flyLat(H,f)+(H.D&&H.D.xo?lapAt(H.D.xo,f):0),yaw=Math.atan((LX(fi+0.4)-LX(fi-0.4))/(0.8*DS));
+    return{p,fi,fs:fi,v,lapT:H.n>0?ob.t:0,mode:'',drs:inDRS(r,p.i)&&v>40/3.6,fx:1,yaw:v>5?yaw:0,slide:H.D?lapAt(H.D.sl,fi):0,fo:{dust:Math.abs(xo)>1.4?clamp((Math.abs(xo)-1.4)/1.2,0,1):0}}}
   let leg,s;if(H.ph==='garage'){leg=L.garage();s=0}else if(H.ph==='parked'||H.ph==='box'&&!H.legs){leg=L.push;s=L.push.len}else{leg=H.legs[Math.min(H.li,H.legs.length-1)];s=H.li>=H.legs.length?leg.len:H.s}
   if(H.ph==='box'){leg=L.inn(0)[1];s=leg.len}
   const P=legPose(leg,s),md=leg.modeAt?leg.modeAt(s):leg.mode;
@@ -3591,12 +3672,14 @@ function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, l
       const f0=e.fi;e.fi=(e.fi+e.v*q/(RL.ds[i]||DS))%N;
       const cr=x=>f0<x&&e.fi>=x||f0>e.fi&&(x>f0||x<=e.fi); // crossed track point x this step
       if(e.me)continue; // the onboard car's own run decides its laps
+      if(e.off&&cr(((e.off.c0+e.off.L/2)%N+N)%N))e.offD=true; /* past the middle of its trip off the track: that lap won't count */
       if(e.inLap){const LG=tfLegsFor(r,e),fA=N+LG.PL.i0-(LG.inD+30)/DS;if(e.inV==null||Math.abs(e.lat-e.inLat)>0.2){const lg=LG.inn(fA,e.lat);legProf(r,lg,0);e.inV=lg[0].pv[0];e.inLat=e.lat}
         e.capF=((fA%N)+N)%N;e.capV=Math.max(0,e.inV-0.5);if(cr(e.capF)){Object.assign(e,{st:'in',legs:LG.inn(fA,e.lat),li:0,s:((e.fi-e.capF)%N+N)%N*DS,capF:null,inLap:false,inV:null,park:false,side:0});continue}}
       if(cr(ob.tfPrep)&&e.ph==='cool'&&e.n<=0&&!e.inLap){e.ph='push';e.n=2+(Math.random()<0.5?1:0);e.side=0} // counted at the line: the one just ahead starts the first flying lap
       if(f0>e.fi){const tx=ob.tfClk-q*e.fi/Math.max(1e-6,e.fi+N-f0); // when it crossed the line, within the step
         e.mo=e.ph==='push'?limitMoments(r,0.4,Math.random,false).sl:null;
-        if(e.ph==='push'&&e.fp&&e.tl!=null){e.last=tx-e.tl;e.best=Math.min(e.best||1e9,e.last)}e.tl=tx;if(e.ph==='push'){if(--e.n<=0){e.ph='cool';e.n=1;e.inLap=true}}else e.n--;e.fp=e.ph==='push'}}
+        if(e.ph==='push'&&e.fp&&e.tl!=null&&!e.offD){e.last=tx-e.tl;e.best=Math.min(e.best||1e9,e.last)} /* a lap with all four wheels off the track doesn't count */
+        e.offD=false;e.off=null;if(e.ph==='push'&&Math.random()<0.12){const CC=cornersOf(r).filter(C=>C.drop>4&&C.out&&runOff(r,C)>3.5);if(CC.length){const C=CC[Math.floor(Math.random()*CC.length)];e.off={C,c0:C.to-Math.max(12,(C.to-C.ap)*1.4)*0.45,L:Math.max(12,(C.to-C.ap)*1.4),X:Math.min(runOff(r,C)-0.3,2.6+Math.random()*2.5)}}}e.tl=tx;if(e.ph==='push'){if(--e.n<=0){e.ph='cool';e.n=1;e.inLap=true}}else e.n--;e.fp=e.ph==='push'}}
     // (the onboard car is never the one shoved: the other car makes the room)
     // and never through each other: a car within a length of another it isn't clear of beside is held a length behind it (or, ahead of the onboard car, kept ahead of it)
     // (side by side, it is eased sideways instead, out to 2.3 m apart where the road allows). Compared where the cars really are, the road's edge included
@@ -3610,13 +3693,15 @@ function blendPose(u,key,p,dt){ // carried across the gap where a car changes fr
   const P=u.bP;if(P&&dt>0&&key!==u.bKey){const ox=P.x+P.vx*dt-p.x,oz=P.z+P.vz*dt-p.z;if(Math.hypot(ox,oz)<4)u.bOff={x:ox,z:oz,t:0}}u.bKey=key;
   if(u.bOff){const O=u.bOff,w=(O.t+=dt)/0.2,k=(1+w)*Math.exp(-w);if(w>8)u.bOff=null;else p={...p,x:p.x+O.x*k,z:p.z+O.z*k}}
   if(dt>0)u.bP={x:p.x,z:p.z,vx:P?(p.x-P.x)/dt:0,vz:P?(p.z-P.z)/dt:0};return p}
-function tfDraw(r,dt){if(!ob.tf)return;const N=r.N;ob.list=[];
+function tfDraw(r,dt){if(!ob.tf)return;const N=r.N,O0=e=>e.off.C.out;ob.list=[];
   for(const e of ob.tf){const m=e.m,u=m.userData;
     if(e.st&&e.st!=='run'){if(e.st==='gar'){m.visible=false;u.bP=u.bOff=null;continue}const leg=e.st==='box'?e.boxLeg:e.legs[Math.min(e.li,e.legs.length-1)],s2=e.st==='box'||e.li>=e.legs.length?leg.len:e.s,P=legPoseOf(r,leg,s2);
       m.visible=true;u.ax=null;u.lvS=0;u.yaw=0;u.slide=0;carPose(m,blendPose(u,'l',P.p,dt),P.fi,Math.max(e.v,0.01),false,dt,leg.modeAt?leg.modeAt(s2):leg.mode);u.halo.visible=u.helmet.visible=true;
       ob.list.push({c:{id:e.id,col:u.col},m,s:{state:'pit',v:e.v,a:0,fi:P.fi}});continue}
-    const p=blendPose(u,'r',rlPos(r,e.fi,e.lat),dt),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.lvS=(u.lvS||0)+(e.lv-(u.lvS||0))*(1-Math.exp(-dt/0.15));u.yaw=Math.atan2(u.lvS,Math.max(e.v,3));u.slide=e.ph==='push'&&e.mo?lapAt(e.mo,e.fi):0;
+    let xo=0;if(e.off){const O=e.off,d=((e.fi-O.c0)%N+N)%N;if(d<O.L){xo=O.X*Math.pow(Math.sin(Math.PI*d/O.L),1.4)}} /* run wide, off past the kerb and back */
+    const p=blendPose(u,'r',xo>0.02?rlOff(r,e.fi,e.lat,O0(e),xo):rlPos(r,e.fi,e.lat),dt),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.lvS=(u.lvS||0)+(e.lv-(u.lvS||0))*(1-Math.exp(-dt/0.15));u.yaw=Math.atan2(u.lvS,Math.max(e.v,3));u.slide=e.ph==='push'&&e.mo?lapAt(e.mo,e.fi):0;
     carPose(m,p,e.fi,Math.max(e.v,0.01),e.ph==='push'&&inDRS(r,i)&&e.v>40/3.6,dt,'');u.halo.visible=u.helmet.visible=true;
+    if(xo>1.4&&ob.play&&ob.speed<=4)fxCar(m,e.v,0,e.fi,dt,{dust:clamp((xo-1.4)/1.2,0,1)});
     ob.list.push({c:{id:e.id,col:u.col},m,s:{state:'run',v:e.v,a:e.a,fi:e.fi}})}}
 // every other car on the onboard mini map, in its team's colour, under the onboard car's own dot
 function obDots(r){const g=$('#obcars');if(!g)return;const N=r.N,L=(ob.list||[]).filter(e=>e.m!==ob.hot&&e.c&&(ob.mode==='hot'||e.c.id!==ob.follow));
@@ -3672,7 +3757,9 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       // the run's milestones
       if(R.ph!==H.ph){const was=R.ph;R.ph=H.ph;const onT=tfOn().length,inP=ob.tf.filter(e=>e.st&&e.st!=='run'&&e.st!=='gar').length,cars=`${onT} car${onT===1?'':'s'} on track${inP?`, ${inP} in the pit lane`:''}.`;
         if(H.ph==='garage'&&was==null)say('gar',`Car's ready when you are. ${cars}${board()}`,1);
-        if(H.ph==='out'){R.runs=(R.runs||0)+1;R.pushSaid=0;R.sx=[];say('out'+R.runs,`Radio check. Out lap: bring the tyres and brakes in, push from the last corner. ${cars}${board()}`,2)}
+        if(H.ph==='esc')say('esc'+R.runs+'_'+H.n,`Escape road, ${turnN(H.escK)}. Lap's gone. Stop there, we'll tell you when it's clear to reverse out.`,3);
+        if(H.ph==='out'&&was==='esc'){R.pushSaid=0;R.sx=[];const T=ahead(r.L*0.3);say('rejoin'+R.runs+'_'+H.n,`You're back on. Careful, flat spots on the fronts. Cool-down lap, then we go again, push from the last corner. ${T?`${nm(T)} up ahead, ${what(T)}.`:''}`,2)}
+        if(H.ph==='out'&&was!=='esc'){R.runs=(R.runs||0)+1;R.pushSaid=0;R.sx=[];say('out'+R.runs,`Radio check. Out lap: bring the tyres and brakes in, push from the last corner. ${cars}${board()}`,2)}
         if(H.ph==='fly'&&was==null){R.runs=(R.runs||0)+1;R.pushSaid=1;R.sx=[];say('fly'+R.runs,`Flying lap, timed from the line. Push, push. ${trafficNote(ahead(r.L*0.5))}`,3)}
         if(H.ph==='fly'&&was==='out'&&!R.pushSaid){R.pushSaid=1;say('push'+R.runs,`Push now, push now. ${trafficNote(ahead(r.L*0.5))}`,3)}
         if(H.ph==='in')R.lim=0;
@@ -3680,6 +3767,12 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         if(H.ph==='parked'){const M=H.runMo||[],ov=M.filter(x=>x.ty==='exit'||x.ty==='entry').length,un=M.filter(x=>x.ty==='push').length,
           bal=ov+un<2?' Balance looked good, no changes.':ov>un*1.5?` Balance: ${ov} oversteer moments, mostly ${M.filter(x=>x.ty==='exit').length>=M.filter(x=>x.ty==='entry').length?'on traction':'on entry'}. We'll ${M.filter(x=>x.ty==='exit').length>=M.filter(x=>x.ty==='entry').length?'take a click of diff off on exit':'move the brake balance forward a touch'} for the next run.`:un>ov*1.5?` Balance: ${un} understeer moments mid-corner. We'll add a click of front wing.`:` Balance: ${ov} oversteer and ${un} understeer moments, it's in the window. Small tweak on the diff, nothing big.`;
         say('park'+R.runs,myBest?`Car's back in the garage. Your best is a ${fmtLap(myBest)}: ${standing(myBest)}.${bal} Go again when you're ready.`:'Car\'s in the garage, no time from that run. Go again when you\'re ready.',2)}}
+      // getting out of an escape road: reverse when the crew says, then the gap to rejoin in
+      if(H.ph==='esc'&&H.ex){const s=H.ex.st;if(s==='rev')say('erev'+R.runs+'_'+H.n,'OK, reverse out. Nice and easy, watch the barrier.',2);
+        if(s==='look'){const T=tfOn().filter(e=>{const g=((H.ex.iT-e.fi)%N+N)%N*DS;return g<160&&e.v>8}).sort((a,b)=>((H.ex.iT-a.fi)%N+N)%N-((H.ex.iT-b.fi)%N+N)%N)[0];say('elook'+R.runs+'_'+H.n,T?`Hold there. ${nm(T)} coming through, ${what(T)}.`:'Track is clear, go when you\'re ready.',3)}
+        if(s==='go')say('ego'+R.runs+'_'+H.n,'Go, go. Clear behind.',3)}
+      // off at a corner's exit: track limits, called as soon as the car is back on
+      if(H.ph==='fly'&&H.n>0&&H.D){const X=H.D.ev.find(x=>x.ty==='off');if(X){const C=cornersOf(r)[X.k],past=((fi-C.e)%N+N)%N;if(past>2&&past<40)say('tl'+R.runs+'_'+H.n,`Track limits at ${turnN(X.k)}. That lap will be deleted, keep pushing, use it for the tyres.`,3)}}
       // the push starts where the out lap's last braking zone is, not at the line
       if(H.ph==='out'&&H.e&&H.e.ph==='push'&&!R.pushSaid){R.pushSaid=1;say('push'+R.runs,`Push now, push now. ${trafficNote(ahead(r.L*0.5))}`,3)}
       if(H.ph==='in'&&!R.lim&&ob.hmode==='pit'){R.lim=1;say('lim'+R.runs,'Limiter, limiter. Box, box.',3)}
@@ -3693,15 +3786,17 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       // a lap done: the time, what it cost, how it compares with your best and the board, and what's next
       if((H.ph==='fly'||H.ph==='in')&&R.n!==H.n){const prev=R.n;R.n=H.n;
         if(prev!=null&&prev>0&&H.n===prev+1&&H.last){const t=H.last,pb=R.myB,ev=H.lastEv||[],EV={lock:'the lock-up into ',wide:'running wide out of ',snap:'the snap in ',early:'braking early for '};
-          let m=`Lap time ${fmtLap(t)}. `;if(ev.length)m+=`Lost time with ${listJoin(ev.map(x=>EV[x.ty]+turnN(x.k)))}. `;
+          const DL=H.lastDel?ev.find(x=>x.ty==='off'):null,ev2=ev.filter(x=>x.ty!=='off');
+          let m=DL?`Lap time ${fmtLap(t)}, but it's deleted: track limits at ${turnN(DL.k)}. `:`Lap time ${fmtLap(t)}. `;if(ev2.length)m+=`Lost time with ${listJoin(ev2.map(x=>EV[x.ty]+turnN(x.k)))}. `;
           {const MO=(H.lastMo||[]).filter(x=>!ev.some(e=>e.k===x.k)),rank={exit:3,push:2,entry:1,twitch:0},top=[...MO].sort((a,b)=>rank[b.ty]-rank[a.ty]||b.a-a.a).slice(0,2);
             const DES={exit:k=>`oversteer on the exit of ${turnN(k)}`,push:k=>`understeer through ${turnN(k)}`,entry:k=>`the rear loose into ${turnN(k)}`,twitch:k=>`a twitch through ${turnN(k)}`},
               TIP={exit:k=>`Be patient with the throttle out of ${turnN(k)}.`,push:k=>`Slow in, fast out at ${turnN(k)}, don't over-drive the entry.`,entry:k=>`Get the braking done a little earlier for ${turnN(k)}.`,twitch:()=>''};
             if(top.length)m+=`We saw ${listJoin(top.map(x=>DES[x.ty](x.k)))}. ${TIP[top[0].ty](top[0].k)} `.replace(/  $/,' ')}
           if(R.sx&&R.sx[1]!=null){const s3=t-R.sx[1],bs=(R.bs=R.bs||[])[2];if(bs!=null&&s3<bs-5e-4)m+='Personal best in the final sector. ';if(bs==null||s3<bs)R.bs[2]=s3}
-          if(pb!=null)m+=Math.abs(t-pb)<5e-4?'Identical to your best. ':t<pb?`Personal best by ${g3(pb-t)}. `:`No improvement, ${g3(t-pb)} off your best. `;
+          if(DL){if(pb!=null&&t<pb)m+=`It would have been a personal best by ${g3(pb-t)}. `;m+=H.best?`You stay ${standing(H.best)}.`:'You still need a time on the board.'}
+          else{if(pb!=null)m+=Math.abs(t-pb)<5e-4?'Identical to your best. ':t<pb?`Personal best by ${g3(pb-t)}. `:`No improvement, ${g3(t-pb)} off your best. `;
           m+=t<=(pb??1e9)?`That's ${standing(t)}.`:`You stay ${standing(H.best)}.`;
-          if(t<=(pb??1e9))R.bl=R.sx&&R.sx.slice();R.myB=H.best;
+          if(t<=(pb??1e9))R.bl=R.sx&&R.sx.slice()}R.myB=H.best;
           if(H.ph==='in')m+=H.auto?' That\'s the run, the tyres are done. Cool-down lap, then box.':' Cool-down lap, then box.';else m+=' Tyres have one more lap in them. Go again.';
           say('lap'+R.runs+'_'+prev,m,3)}
         R.sx=[]}
@@ -3774,7 +3869,7 @@ function carScreen(car){const u=car.userData;if(u.dScr)return u.dScr;const T=THR
 function scrPaint(D,page){const r=st.track,H=ob.hs;if(!r||!H)return;const c=D.cv.getContext('2d'),W=1024,Hh=640,N=r.N,g3=x=>x.toFixed(3),team=ob.gTeam!=null?TEAMS[ob.gTeam]:null,tc=team?team.col:'#e10600';
   c.fillStyle='#06070a';c.fillRect(0,0,W,Hh);c.fillStyle=tc;c.fillRect(0,0,W,58);c.fillStyle='#fff';c.font='bold 34px system-ui,sans-serif';c.textBaseline='middle';
   const title=['TIMING','YOUR LAPS','TELEMETRY'][page];c.fillText(title,22,30);c.font='26px system-ui,sans-serif';c.textAlign='right';c.fillText((team?team.name.toUpperCase():'')+'  ·  '+(page+1)+'/3',W-22,30);c.textAlign='left';
-  const mine=H.laps||[],EV={lock:'Lock-up',wide:'Ran wide',snap:'Snap',early:'Early brake'},sec=l=>{const a=lapAt(l.T,r.s1),b=lapAt(l.T,r.s2);return[a,b-a,l.lap-b]};
+  const mine0=H.laps||[],mine=mine0.filter(l=>!l.del),EV={lock:'Lock-up',wide:'Ran wide',snap:'Snap',early:'Early brake',off:'Track limits'},sec=l=>{const a=lapAt(l.T,r.s1),b=lapAt(l.T,r.s2);return[a,b-a,l.lap-b]};
   if(page===0){ // the board: everyone's best as driven, you highlighted
     const rows=(ob.tf||[]).filter(e=>e.best).map(e=>({c:e.m.userData.code,col:e.m.userData.col,t:e.best,now:e.st==='gar'?'GARAGE':e.st==='run'?(e.inLap?'IN LAP':e.ph==='push'?'FLYING':'OUT LAP'):'PITS'}));
     if(H.best)rows.push({c:(mine.length&&mine[mine.length-1].code)||(team?team.d[0][1]:'YOU'),col:tc,t:H.best,me:true,now:'GARAGE'});rows.sort((a,b)=>a.t-b.t);
@@ -3785,12 +3880,13 @@ function scrPaint(D,page){const r=st.track,H=ob.hs;if(!r||!H)return;const c=D.cv
       c.fillStyle='#c8c8d4';if(i){c.fillText('+'+g3(x.t-rows[0].t),470,y);c.fillText('+'+g3(x.t-rows[i-1].t),650,y)}c.fillStyle=x.now==='FLYING'?'#c07cff':'#8a8aa0';c.fillText(x.now,830,y)});
     if(!rows.length){c.fillStyle='#8a8aa0';c.fillText('NO TIMES YET',22,140)}return}
   if(page===1){ // your laps: sectors, best in purple, the mistakes
-    const SB=[0,1,2].map(k=>Math.min(...mine.map(l=>sec(l)[k]))),LB=mine.length?Math.min(...mine.map(l=>l.lap)):null,list=mine.slice(-7);
+    const SB=[0,1,2].map(k=>Math.min(...mine.map(l=>sec(l)[k]))),LB=mine.length?Math.min(...mine.map(l=>l.lap)):null,list=mine0.slice(-7);
     c.font='24px system-ui,sans-serif';c.fillStyle='#8a8aa0';[['LAP',22],['TIME',140],['S1',340],['S2',480],['S3',620],['NOTES',760]].forEach(([t,x])=>c.fillText(t,x,84));
     c.font='bold 32px system-ui,sans-serif';const row=(y,lab,t,s,note,best,cols)=>{c.fillStyle='#fff';c.fillText(lab,22,y);c.fillStyle=best?'#c07cff':'#fff';c.fillText(fmtLap(t),140,y);
       s.forEach((v,k)=>{c.fillStyle=cols&&cols[k]?'#c07cff':'#fff';c.fillText(v.toFixed(3),340+k*140,y)});c.font='24px system-ui,sans-serif';c.fillStyle=note==='CLEAN'?'#3ddc84':'#ff8a5c';c.fillText(note,760,y);c.font='bold 32px system-ui,sans-serif'};
-    list.forEach((l,i)=>{const s=sec(l);row(124+i*58,`R${l.run} L${l.n}`,l.lap,s,l.ev.length?l.ev.map(e=>EV[e.ty]+' T'+(e.k+1)).join(', ').toUpperCase():'CLEAN',l.lap===LB,s.map((x,k)=>Math.abs(x-SB[k])<5e-4))});
-    if(!mine.length){c.fillStyle='#8a8aa0';c.fillText('NO TIMED LAPS YET',22,140)}
+    list.forEach((l,i)=>{const s=sec(l),y=124+i*58;if(l.del)c.globalAlpha=0.55;row(y,`R${l.run} L${l.n}`,l.lap,s,l.ev.length?l.ev.map(e=>EV[e.ty]+' T'+(e.k+1)).join(', ').toUpperCase():'CLEAN',!l.del&&l.lap===LB,s.map((x,k)=>!l.del&&Math.abs(x-SB[k])<5e-4));
+      if(l.del){c.fillStyle='#ff5c5c';c.fillRect(136,y-2,186,3)}c.globalAlpha=1}); /* a deleted lap: struck through, never purple */
+    if(!mine0.length){c.fillStyle='#8a8aa0';c.fillText('NO TIMED LAPS YET',22,140)}
     const y=124+Math.max(1,list.length)*58+10;c.fillStyle='#3a3a52';c.fillRect(22,y-30,W-44,2);c.globalAlpha=0.7;row(y+10,'IDEAL',r.lap,sec({T:r.T,lap:r.lap}),'',false);c.globalAlpha=1;
     if(LB){c.fillStyle='#c8c8d4';c.font='26px system-ui,sans-serif';c.fillText(`Best ${fmtLap(LB)}, ${g3(LB-r.lap)} off the ideal lap`,22,Hh-28)}return}
   // telemetry: your best lap against the ideal lap (or your first timed lap with none yet), speed, throttle and brake, delta; the map by where the time went
@@ -3816,7 +3912,7 @@ function scrPaint(D,page){const r=st.track,H=ob.hs;if(!r||!H)return;const c=D.cv
 function scrUpdate(car,ts){if(!car||!car.userData.ch)return;const H=ob.hs,on=ob.mode==='hot'&&H&&/garage|parked/.test(H.ph),D=on?carScreen(car):car.userData.dScr;if(!D)return;D.G.visible=!!on;if(!on)return;
   if(ts-D.at>8000){D.at=ts;D.page=(D.page+1)%3;D.drawn=0}if(ts-D.drawn>1000){D.drawn=ts;scrPaint(D,D.page);D.tex.needsUpdate=true}}
 function hotBtn(){const b=$('#obbox');if(!b)return;{const own=ob.mode==='hot';$('#obcar').hidden=$('#obstart').hidden=$('#obdrv').hidden=!own;if(own&&ob.gTeam!=null){$('#obcar').value=String(ob.gTeam);drvOpts()}}const H=ob.hs;b.hidden=ob.mode!=='hot'||!H;{const d=$('#obdat');if(d)d.hidden=ob.mode!=='hot'||!H||!/garage|parked/.test(H.ph)}if(!H)return;
-  const t={garage:['Leave the garage',false],out:[H.box?'Boxing this lap':'Box',false],fly:[H.box?'In lap next':'Box',false],in:['In lap',true],box:['In the box',true],push:['Into the garage',true],parked:['Go out again',false]}[H.ph];
+  const t={garage:['Leave the garage',false],out:[H.box?'Boxing this lap':'Box',false],fly:[H.box?'In lap next':'Box',false],in:['In lap',true],esc:['Escape road',true],box:['In the box',true],push:['Into the garage',true],parked:['Go out again',false]}[H.ph];
   b.textContent=t[0];b.disabled=t[1];b.setAttribute('aria-pressed',String(!!H.box))}
 // the onboard car's garage, fitted out: branded walls and floor, a gantry with timing screens, cooling units ducted into the sidepods,
 // tyre blankets on the wheels, sets of tyres, tool cabinets, a spare wing, wheel guns, a jack, the engineers' desk and the crew.
