@@ -2025,7 +2025,7 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     ob.ckpit.userData.mB.color.set(B);ch.add(ob.ckpit);ob.ckpit.visible=true}
   W.matrix.multiplyMatrices(ch.matrixWorld,ob.wLocal);W.matrixWorldNeedsUpdate=true;
   // steering: about eight times the front wheels' angle, a quarter turn at a hairpin
-  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/(Math.abs(car.userData.slide||0)>0.012?0.016:0.05))); // hands are quick when the car steps outU.rot.rotation.z=U.ang;
+  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/(Math.abs(car.userData.slide||0)>0.012?0.016:0.05))); /* hands are quick when the car steps out */U.rot.rotation.z=U.ang;
   // wrists follow the grips round; elbows stay put
   U.rot.updateMatrix();U.arms.forEach((a,k)=>{const sd=k?1:-1,w=new T.Vector3(sd*.13,-.035,.02).applyMatrix4(U.rot.matrix),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w);a.position.copy(w).add(e).multiplyScalar(.5);a.scale.set(1,d.length(),1);a.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())});
   // shift lights: fill from 9,600 rpm, all blue and flashing at the limit
@@ -2086,7 +2086,7 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
   if(!u.spin)return;const r=st.track,N=r.N,i=p.i,j=(i+1)%N;
   const sd=(u.slide||0)*Math.sign(u.lg||1),sdr=(sd-(u.sdp??sd))/Math.max(dt,1e-3);u.sdp=sd;u.sdr=(u.sdr||0)+(sdr-(u.sdr||0))*Math.min(1,dt/0.04); // how fast the slide is growing: the driver reacts to that, not to the angle
   const saw=Math.abs(sd)>0.015?0.35*Math.abs(sd)*Math.sin(performance.now()/1000*2*Math.PI*3.4):0,
-    sa=clamp(Math.atan(3.6*p.k)*1.15-1.6*(u.pslip||0)-1.1*sd-0.1*u.sdr+saw,-0.45,0.45);u.fw.forEach(w=>w.rotation.y=mode==='pit'||mode==='grid'?0:sa); // wheelbase 3.6 m; counter-steer when the rear steps out
+    sa=clamp(Math.atan(3.6*p.k)*1.15-1.6*(u.pslip||0)-1.1*sd-0.1*u.sdr+saw,-0.45,0.45);u.fw.forEach(w=>w.rotation.y=mode==='grid'?0:mode==='pit'?clamp(Math.atan(3.6*(p.k||0))*1.15,-0.6,0.6):sa); // in the pit lane and in and out of the garage it steers round the path's own bends // wheelbase 3.6 m; counter-steer when the rear steps out
   {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);u.spin.forEach(s=>s.rotation.x=u.wrot)}
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
