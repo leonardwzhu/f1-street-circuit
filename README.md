@@ -151,6 +151,14 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - A compact header: the search box, then one swipeable row with Draw area, Use this view, Real F1 circuits and the city list.
 - A bar along the bottom jumps between the map, Circuit, Race and Track match, and starts the onboard lap. The tabs stay pinned at the top as you scroll.
 - The race replay has a Play button on the map itself, and starting it from the panel scrolls the map into view.
+- The land round the track is drawn as what it is, from the map:
+  - Parks are mown grass, with pines and broadleaf trees near the track and paths with benches.
+  - Woods have a darker floor and are mostly conifers.
+  - Lakes and the sea ripple, and the sea reaches the shore wherever the map has a coastline. Waves break on the beach, beaches are sand sloping into the water, and the horizon over open sea is a flat sea line.
+  - Mapped windmills (their sails turning) and lighthouses stand where they are.
+  - The names of the parks, gardens, lakes and beaches the track runs through or past are on boards beside it: green for parks, blue for water.
+  - As the onboard view opens, the place most of the track runs through is named over it with the city, for example "Golden Gate Park, San Francisco".
+- In the qualifying session the other cars run as teams do. Each comes out of its own garage, down the pit lane and onto the track, giving way at the pit exit to cars coming past. It does an out lap, two or three flying laps and a cool-down lap, then turns into the pit entry, stops in its box and is pushed back into the garage. A while later it goes out again. Some cars start the session in their garages.
 - Every car moves smoothly. In the race replay a car that's closing on another picks a line a car's width to one side of it in good time and steers there, rather than being pushed sideways at the last moment, and it rolls along the road's edge instead of stopping against it. Cars in the qualifying session ease along the road's edge the same way. Your own car's flying-lap braking and acceleration are continuous rather than stepping every 5 m. Where the car moves between the pit road and the track, any gap between the two is blended out over half a second.
 - The onboard view fills the screen. The main controls are close, pause and camera; More shows whose car, speed, time of day and sound. Held sideways, the controls fit on one row and the HUD moves to the corner.
 
