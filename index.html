@@ -1121,12 +1121,108 @@ function raceSetup(r){
   const pg=pitGeo(r),pe=(N+pg.i0)%N,px=Math.max(1,pg.i1);
   // what a stop costs: the pit lane at 80 km/h against the same stretch at racing speed, plus the stop
   let tTrack=0;for(let i=pe;i!==px;i=(i+1)%N)tTrack+=ds[i]/A.v[i];const Lp=(N-pe+px)*DS,tLane=pitTime(r),pr=TEAMS.map((_,ti)=>pitRoute(r,ti));
-  return{cp,base,Q,n,pitLen,pitLoss:tLane-tTrack+2.4,pr,cum,Lr:cum[N],vA:A.v,vB:B.v,aA,aB,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
+  /* the road itself, for a car that leaves the line: the centreline, its side direction, its width, the line's offset from the centre, and how
+     far the barriers stand back on each side (as the 3D scene builds them) */
+  const PERM=!!st.G.real&&!st.G.real.street;if(!r._RO||r._RO.p!==PERM)r._RO={p:PERM,RO:runOffs(r,PERM,r.el&&r.el.ev)};
+  const cxy=new Float64Array(2*N),tg=new Float64Array(2*N);for(let i=0;i<N;i++){const a=r.S[(i-2+N)%N],b=r.S[(i+2)%N],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;cxy[2*i]=r.S[i][0];cxy[2*i+1]=r.S[i][1];tg[2*i]=(b[0]-a[0])/l;tg[2*i+1]=(b[1]-a[1])/l}
+  const geoS={N,cxy,tg,wd:Float64Array.from(r.Wd),off:Float64Array.from(rl.off),roL:Float64Array.from(r._RO.RO[0]),roR:Float64Array.from(r._RO.RO[1])};
+  return{...geoS,cp,base,Q,n,pitLen,pitLoss:tLane-tTrack+2.4,pr,cum,Lr:cum[N],vA:A.v,vB:B.v,aA,aB,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
 }
 // index (with fraction) along the lap for a distance in metres along the racing line
 function t1End(x,brk,cum){ // two by two out of Turn 1 for a few hundred metres, but single file again before the next braking zone
   let e=x+300;for(const b of brk){const q=cum[b];if(q>x+5&&q<e)e=q-10}return Math.max(x+60,e)}
 function idxOfS(S,x){const c=S.cum,N=c.length-1;x=((x%S.Lr)+S.Lr)%S.Lr;let lo=0,hi=N;while(hi-lo>1){const m=(lo+hi)>>1;if(c[m]<=x)lo=m;else hi=m}return lo+clamp((x-c[lo])/((c[lo+1]-c[lo])||1),0,1)}
+/* The track as a car that has left the racing line sees it: the centreline and its side direction at any point (as obPos builds them),
+   where a point is (along the lap, carried on past the line, and metres left of the centre), and distance along the racing line */
+function trkGeo(S){const N=S.N,X=S.cxy,T=S.tg,cum=S.cum,Lr=S.Lr,wrap=k=>((k%N)+N)%N;
+  const at=(A,fi)=>{const fl=Math.floor(fi),i=wrap(fl),f=fi-fl;return A[i]+(A[wrap(fl+1)]-A[i])*f};
+  const geo=fi=>{const fl=Math.floor(fi),i=wrap(fl),j=wrap(fl+1),f=fi-fl;let tx=T[2*i]+(T[2*j]-T[2*i])*f,ty=T[2*i+1]+(T[2*j+1]-T[2*i+1])*f;const l=Math.hypot(tx,ty)||1;
+    return{x:X[2*i]+(X[2*j]-X[2*i])*f,y:X[2*i+1]+(X[2*j+1]-X[2*i+1])*f,tx:tx/l,ty:ty/l}};
+  const proj=(px,py,fi)=>{let q=geo(fi);for(let k=0;k<6;k++){const al=(px-q.x)*q.tx+(py-q.y)*q.ty;if(Math.abs(al)<0.005)break;fi+=clamp(al/DS,-4,4);q=geo(fi)}return{fi,lat:(py-q.y)*q.tx-(px-q.x)*q.ty,q}};
+  const cu=fi=>{const fl=Math.floor(fi),i=wrap(fl),f=fi-fl;return Math.floor(fl/N)*Lr+cum[i]+(cum[i+1]-cum[i])*f};
+  const pt=(fi,lat)=>{const q=geo(fi);return[q.x-q.ty*lat,q.y+q.tx*lat]};
+  return{N,wrap,at,geo,proj,cu,pt}}
+const wrapPi=a=>Math.atan2(Math.sin(a),Math.cos(a));
+/* A car that has lost it, driven as a rigid body: 800 kg, its weight and downforce on two axles, each axle's tyres pushing back against the
+   way their contact patches slide (up to the grip there is: about 1.75 g on the road, 0.6 on grass and gravel, which also drags at the car),
+   and the walls, which the body's four corners hit: an impulse at the corner, against how fast it was going into the wall, with a little
+   bounce and the scrape along it. What sets it off is a driver's input, not a picture: too much throttle at the apex spins the rear tyres,
+   which then can't hold the car sideways (it snaps round); brakes locked into a corner, and the front tyres can't turn it (it ploughs on);
+   a hit from another car. The driver catches it with opposite lock, a tenth or two late, or once the car is past saving, stamps on the brakes
+   and it slides on all four locked wheels. Where it ends up and how hard it hits anything decide the rest: on its way again, or out.
+   o: fi (where it lets go), v, kind (spin, snap, plough or hit), a (how much wheelspin), tA (how long), kick (yaw rate a hit gives it, rad/s). */
+function incPhys(S,o){
+  const G=trkGeo(S),{wrap,at,geo,proj,cu}=G,W=S.wd,RL=S.roL,RR=S.roR,OF=S.off;
+  const m=800,Iz=1050,la=1.95,lb=1.65,h=0.004,SMP=0.05,CRN=[[2.8,1],[2.8,-1],[-2.4,1],[-2.4,-1]];
+  const rlp=fi=>G.pt(fi,at(OF,fi));
+  let fi=o.fi;const p0=rlp(fi-0.5),p1=rlp(fi+0.5),pa=rlp(fi-2),pc=rlp(fi),pb=rlp(fi+2);
+  let psi=Math.atan2(p1[1]-p0[1],p1[0]-p0[0]);
+  const k0=wrapPi(Math.atan2(pb[1]-pc[1],pb[0]-pc[0])-Math.atan2(pc[1]-pa[1],pc[0]-pa[0]))/Math.max(Math.hypot(pb[0]-pa[0],pb[1]-pa[1]),1);
+  /* it lets go from steady cornering at the limit: the grip there as the race car has it (at least 1.75 g), the tyres at the slip angles that
+     hold it on the line, the body pointing a little into the corner */
+  const u0=o.v,Fz0=m*g+0.5*RHO*CLA*u0*u0,ay=u0*u0*k0,mu0=Math.max(1.75,Math.abs(ay)*m/(0.96*Fz0)),al=q=>Math.atanh(clamp(q,-0.96,0.96))*0.07,
+    ar=al(m*ay*la/(la+lb)/(0.55*Fz0*mu0)),af=al(m*ay*lb/(la+lb)/(0.45*Fz0*mu0)),om0=u0*k0,w0=lb*om0-u0*ar;
+  let x=pc[0],y=pc[1],vx=u0*Math.cos(psi)-w0*Math.sin(psi),vy=u0*Math.sin(psi)+w0*Math.cos(psi),om=om0+(o.kick||0);
+  if(o.kick){const kv=-Math.sign(o.kick)*2.5;vx-=Math.sin(psi)*kv;vy+=Math.cos(psi)*kv}
+  const d0=(w0+la*om0)/u0+af;let dl=d0;
+  // one axle's tyres: lam is how much of the contact patch's forward speed is slip (0 rolling, 1 locked, below 0 wheelspin)
+  const tyre=(uc,wc,d,lam,mu,Fz)=>{const c=Math.cos(d),s=Math.sin(d),vx_=uc*c+wc*s,vy_=-uc*s+wc*c,sx=lam*vx_,sl=Math.hypot(sx,vy_);if(sl<1e-6)return[0,0,0];
+    const F=mu*Fz*Math.tanh(sl/Math.max(Math.hypot(vx_,vy_),2)/0.07),fx=-F*sx/sl,fy=-F*vy_/sl;return[fx*c-fy*s,fx*s+fy*c,sl]};
+  const P={dt:SMP,fi:[],lat:[],yaw:[],s:[],v:[],fl:[],imp:[]},s0=cu(fi);
+  let t=0,gone=false,tGone=1e9,rec=false,ns=0,thU=null,maxY=0,maxVn=0,lastHit=-1,fl=0,pr=proj(x,y,fi);
+  const sample=()=>{const q=pr.q,th=Math.atan2(q.ty,q.tx);thU=thU==null?th:thU+wrapPi(th-thU);const yr=psi-thU;maxY=Math.max(maxY,Math.abs(yr));
+    P.fi.push(pr.fi);P.lat.push(pr.lat);P.yaw.push(yr);P.s.push(cu(pr.fi)-s0);P.v.push(vx*q.tx+vy*q.ty);P.fl.push(fl)};
+  for(let n=0;n<16/h;n++){
+    if(t>=ns*SMP-1e-9){ns++;sample()}
+    const c=Math.cos(psi),s=Math.sin(psi),u=vx*c+vy*s,w=-vx*s+vy*c,sp=Math.hypot(vx,vy),i=wrap(Math.round(pr.fi)),edge=W[i]/2,off=Math.abs(pr.lat)>edge+0.4,ba=sp>2?Math.atan2(w,u):0;
+    let lf=0,lr=0,mf=1,mr=1;
+    if(o.kind==='plough'){lf=1;lr=0.15}
+    else{if(t<o.tA&&o.kind!=='hit'){lr=-o.a;mr=o.kind==='snap'?0.8:0.92}
+      if(!gone&&t>Math.min(o.tA,0.25)&&Math.abs(ba)>(o.kind==='hit'?0.35:0.55)&&sp>4){gone=true;tGone=t+0.2}
+      if(gone&&t>tGone){lf=1;lr=1}}
+    if(!(gone&&t>tGone)){const want=t<(o.react??0.2)?d0:clamp(d0+0.9*(ba-Math.atan2(w0,u0)),-0.42,0.42);dl+=clamp(want-dl,-2.2*h,2.2*h)}
+    const ua=Math.max(u,0),aero=0.5*RHO*CLA*ua*ua,mu=off?0.6:mu0;
+    const[fxf,fyf,slf]=tyre(u,w+la*om,dl,lf,mu*mf,0.45*(m*g+aero)),[fxr,fyr,slr]=tyre(u,w-lb*om,0,lr,mu*mr,0.55*(m*g+aero));
+    fl=(off&&sp>2?1:0)|(slr>4?2:0)|(lf===1&&slf>4?4:0);
+    let FX=(fxf+fxr)*c-(fyf+fyr)*s,FY=(fxf+fxr)*s+(fyf+fyr)*c;const Mz=la*fyf-lb*fyr;
+    if(sp>0.02){const gr=off&&(pr.lat>0?RL:RR)[i]>3?0.35*m*g:0,dr=Math.min(0.5*RHO*CDA*sp*sp*(1+1.5*Math.abs(Math.sin(ba)))+gr,m*sp/h*0.5);FX-=dr*vx/sp;FY-=dr*vy/sp}
+    vx+=FX/m*h;vy+=FY/m*h;om+=Mz/Iz*h;x+=vx*h;y+=vy*h;psi+=om*h;t+=h;
+    pr=proj(x,y,pr.fi);
+    // the walls: each corner of the body against the barrier on its side
+    {const c2=Math.cos(psi),s2=Math.sin(psi),q=pr.q,nx=-q.ty,ny=q.tx,j0=wrap(Math.round(pr.fi)),e0=W[j0]/2,wl=e0+RL[j0],wr=-(e0+RR[j0]);let hit=0;
+      for(const[a,b]of CRN){const rx=a*c2-b*s2,ry=a*s2+b*c2,cl=pr.lat+rx*nx+ry*ny;let sd=0,pen=0;if(cl>wl){sd=1;pen=cl-wl}else if(cl<wr){sd=-1;pen=wr-cl}if(!sd)continue;
+        const Nx=-sd*nx,Ny=-sd*ny,pvx=vx-om*ry,pvy=vy+om*rx,vn=pvx*Nx+pvy*Ny;x+=Nx*pen;y+=Ny*pen;
+        if(vn<0){const rn=rx*Ny-ry*Nx,J=-1.25*vn/(1/m+rn*rn/Iz);vx+=J*Nx/m;vy+=J*Ny/m;om+=rn*J/Iz;
+          const tx=pvx-vn*Nx,ty=pvy-vn*Ny,vt=Math.hypot(tx,ty);if(vt>1e-3){const Tx=tx/vt,Ty=ty/vt,rt=rx*Ty-ry*Tx,Jt=Math.min(0.5*J,vt/(1/m+rt*rt/Iz));vx-=Jt*Tx/m;vy-=Jt*Ty/m;om-=rt*Jt/Iz}
+          hit=Math.max(hit,-vn)}}
+      if(hit>1.5){maxVn=Math.max(maxVn,hit);if(t-lastHit>0.2)P.imp.push({t,vn:hit});else{const L=P.imp[P.imp.length-1];L.vn=Math.max(L.vn,hit)}lastHit=t;if(!gone){gone=true;tGone=t+0.15}}
+      if(hit)pr=proj(x,y,pr.fi)}
+    if(t>0.3&&Math.hypot(vx,vy)<0.25&&Math.abs(om)<0.1){vx=vy=om=0;break}
+    if(!gone&&o.kind!=='plough'&&t>o.tA+0.3&&Math.abs(ba-Math.atan2(w0,u0))<0.04&&Math.abs(om-u*k0)<0.12&&Math.abs(pr.lat)<edge-1){rec=true;break}}
+  sample();const L=P.fi.length-1,e=wrap(Math.round(P.fi[L])),edE=W[e]/2,offE=Math.abs(P.lat[L])>edE+0.4;
+  for(const k of['fi','lat','yaw','s','v'])P[k]=Float32Array.from(P[k]);P.fl=Uint8Array.from(P.fl);P.fi=Float64Array.from(P.fi);
+  return Object.assign(P,{T:L*SMP,rec,spun:maxY>1.4,maxVn,off:offE,beach:offE&&(P.lat[L]>0?RL:RR)[e]>3&&!rec,vEnd:rec?Math.max(0,P.v[L]):0})}
+/* back on its way: a car stopped facing the wrong way turns round on the spot (pivoting on its front wheels with the rear spinning, the way
+   a driver does), then drives back to the racing line, steering for a point on it a little ahead (as a driver looks up the road) */
+function rejoinPath(S,P){
+  const G=trkGeo(S),{wrap,at,geo,proj,cu}=G,W=S.wd,RL=S.roL,RR=S.roR,OF=S.off,L=P.fi.length-1,h=0.02,SMP=0.05,lw=3.6;
+  let fi=P.fi[L];const q0=geo(fi),pt=G.pt(fi,P.lat[L]);let x=pt[0],y=pt[1],yr=P.yaw[L],thU=Math.atan2(q0.ty,q0.tx),psi=thU+yr,v=0,dl=0,t=0,ns=0,pr=proj(x,y,fi);
+  const R={dt:SMP,fi:[],lat:[],yaw:[],s:[],v:[],fl:[]},s0=cu(fi),Y0=yr-wrapPi(yr);let fl=0;
+  const sample=()=>{const q=pr.q,th=Math.atan2(q.ty,q.tx);thU+=wrapPi(th-thU);yr=psi-thU;R.fi.push(pr.fi);R.lat.push(pr.lat);R.yaw.push(yr);R.s.push(cu(pr.fi)-s0);R.v.push(Math.max(0,v*Math.cos(yr)));R.fl.push(fl)};
+  let piv=Math.abs(wrapPi(yr))>1.2;
+  for(let n=0;n<20/h;n++){
+    if(t>=ns*SMP-1e-9){ns++;sample()}
+    const i=wrap(Math.round(pr.fi)),edge=W[i]/2,rel=wrapPi(psi-Math.atan2(pr.q.ty,pr.q.tx));
+    if(piv){const d=-Math.sign(rel)*1.9*h,fx=x+1.95*Math.cos(psi),fy=y+1.95*Math.sin(psi);psi+=d;x=fx-1.95*Math.cos(psi);y=fy-1.95*Math.sin(psi);fl=2;if(Math.abs(rel)<0.6)piv=false}
+    else{const off=Math.abs(pr.lat)>edge+0.4;fl=off&&v>2?1:0;v=Math.min(v+(v<12?6:3.5)*h,off?12:22);const Ld=9+0.8*v,tg=G.pt(pr.fi+Ld/DS,at(OF,pr.fi+Ld/DS)),al=wrapPi(Math.atan2(tg[1]-y,tg[0]-x)-psi);
+      const want=clamp(Math.atan(2*lw*Math.sin(al)/Ld),-0.45,0.45);dl+=clamp(want-dl,-1.5*h,1.5*h);psi+=v/lw*Math.tan(dl)*h;x+=v*Math.cos(psi)*h;y+=v*Math.sin(psi)*h}
+    pr=proj(x,y,pr.fi);{const j=wrap(Math.round(pr.fi)),e=W[j]/2,lim=[-(e+RR[j])+1.1,e+RL[j]-1.1];if(pr.lat<lim[0]||pr.lat>lim[1]){const lt=clamp(pr.lat,lim[0],lim[1]),p=G.pt(pr.fi,lt);x=p[0];y=p[1];pr=proj(x,y,pr.fi)}}
+    t+=h;if(!piv&&v>9&&Math.abs(pr.lat-at(OF,pr.fi))<0.5&&Math.abs(rel)<0.05)break}
+  sample();for(const k of['lat','yaw','s','v'])R[k]=Float32Array.from(R[k]);R.fi=Float64Array.from(R.fi);R.fl=Uint8Array.from(R.fl);
+  return Object.assign(R,{T:(R.fi.length-1)*SMP,vEnd:R.v[R.v.length-1],Y0})}
+/* a recorded path at time x: where along the lap, how far off the centre, which way the car points, how far it has come and how fast */
+function trAt(P,x){const n=P.fi.length,u=clamp(x/P.dt,0,n-1),k=Math.min(Math.floor(u),n-2),f=n>1?u-k:0,l=(A)=>n>1?A[k]+(A[k+1]-A[k])*f:A[0];
+  return{fi:l(P.fi),lat:l(P.lat),yaw:l(P.yaw),s:l(P.s),v:l(P.v),fl:P.fl[Math.min(Math.round(u),n-1)]}}
 /* The race, driven: every car on the track at once, a tenth of a second at a time. Each car follows its own speed profile
    (its pace, tyres and fuel), gains a tow behind another on the straights, loses grip in its dirty air in the corners, and opens
    DRS only when it was within a second at the start of a zone. A pass is set up on the straight (pull out of the tow, get alongside)
@@ -1154,7 +1250,7 @@ function simRace(r,S,M,seed,full){
     c.X=new Float64Array(laps*ncp+1).fill(NaN);c.K=0;c.i=Math.floor(idxOfS(S,c.s));c.zk=-1;c.drsOn=false;c.drsI=[];c.att=null;c.dive=-1;c.yieldK=-1;c.back=-1;c.err=null;
     c.inc=null;c.pitNow=false;c.decided=-1;c.hold=false;c.fin=false;c.done=0;c.ft=0;c.lapT=0;c.m=c.pace*1.03;
     c.x=0;c.A=null;c.ad=0;c.ob=null;c.od=0;c.tow=0;c.vt=null;c.free=0;c.ok=false;c.inC=false;c.px=null;c.rj=null;c.w=null;c.drsZ=false;c.neutLap=false;c.late=false;c.attT=0;c.pend=null;c.blue=false;c.blueBy=-1;
-    c.zf=1;c.yBy=null;c.prN=0;c.prT=-1e9;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[]}});
+    c.zf=1;c.rjS=null;c.yBy=null;c.prN=0;c.prT=-1e9;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[]}});
   cars_=cars;const pole=cars.find(c=>c.grid===1);log(0,-T0,`Lights out. ${pole.name} starts from pole.`,'start',pole.id);
   const lapOf=c=>Math.max(1,Math.floor(c.s/Lr)+1);
   const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*c.age+0.0035*Math.max(0,c.age-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0))};
@@ -1163,8 +1259,18 @@ function simRace(r,S,M,seed,full){
   const deploy=(lap,tt,why,pSC)=>{if(sc||Tf!=null)return;const isSC=rand()<pSC;sc={mode:isSC?'SC':'VSC',t0:tt,on:tt+2+rand()*3,l0:lap,why,end:0};
     log(lap,tt,(isSC?'Safety car':'Virtual safety car')+' deployed: '+why+'.','sc',null,{sc:sc.mode})};
   const outside=k=>r.C[k]?(r.C[k].ang>0?-1:1):1;
-  const retire=(c,why,kind,k)=>{c.out={lap:lapOf(c),why,t,K:c.K};c.st=kind;c.inc={kind,t0:t,side:k>=0?outside(k):(rand()<0.5?1:-1),yaw:(0.5+rand()*0.9)*(rand()<0.5?1:-1),gone:null};c.incs.push(c.inc);c.att=null;c.drsOn=false};
-  const spin=(c,k)=>{c.inc={kind:'spin',t0:t,side:outside(k),dir:rand()<0.5?1:-1};c.incs.push(c.inc);c.att=null;c.drsOn=false};
+  const retire=(c,why,kind,k,P)=>{c.out={lap:lapOf(c),why,t,K:c.K};c.st=kind;c.inc={kind,t0:t,side:k>=0?outside(k):(rand()<0.5?1:-1),gone:null,P:P||null,s0:c.s};c.incs.push(c.inc);c.att=null;c.drsOn=false};
+  /* a car losing it: driven through the slide as a rigid body (incPhys), and what happens next follows from where it ends up and how hard it
+     hits anything: a crash is a hit into the barrier at more than about 40 km/h (25 km/h for a car that went off with no hope of saving it), or
+     a car beached in the gravel; anything less, and the driver gets going again */
+  const lose=(c,kind,k,lap,by,pk0)=>{const x=((c.s%Lr)+Lr)%Lr,fi=idxOfS(S,x),hit=!!by,pk=hit?'hit':pk0||(kind==='crash'?(rand()<0.5?'plough':'snap'):'spin');
+    const P=incPhys(S,{fi,v:Math.max(c.v,6)*(pk==='plough'?1.1+0.08*rand():1),kind:pk,a:pk==='snap'?0.7+0.3*rand():0.5+0.4*rand(),tA:pk==='snap'?0.5+0.3*rand():0.45+0.35*rand(),react:0.18+0.12*rand(),
+      kick:hit?(rand()<0.5?1:-1)*(1.6+2*rand()):0});
+    const T='Turn '+(k+1),out=P.maxVn>11||(kind==='crash'||hit&&kind==='crash')&&(P.maxVn>7||P.beach);
+    if(out){retire(c,(hit?'Collision, ':'Crash, ')+T,'crash',k,P);
+      log(lap,t,hit?`${by.name} and ${c.name} collide at ${T}: ${c.name} is out.`:P.maxVn>7?`${c.name} crashes out at ${T}.`:`${c.name} goes off at ${T} and is beached in the gravel.`,'out',c.id);deploy(lap,t,(hit?'collision at ':'crash at ')+T,P.maxVn>7?0.65:0.35);return}
+    c.inc={kind:'spin',t0:t,side:outside(k),P,s0:c.s,rec:P.rec};c.incs.push(c.inc);c.att=null;c.drsOn=false;
+    log(lap,t,hit?`${by.name} and ${c.name} touch at ${T}: ${c.name} ${P.spun?'spins':'is knocked sideways'}${P.maxVn>1.5?' into the barrier':''}.`:P.rec?`${c.name} has a big moment at ${T} and catches it.`:P.spun?`${c.name} spins at ${T}${P.maxVn>1.5?', glancing off the barrier':''}.`:P.off?`${c.name} goes off at ${T} and rejoins.`:`${c.name} loses it at ${T}, stops and gets going again.`,P.rec?'err':'spin',c.id)};
   const crossed=(a,b,m)=>{const mv=(b-a+Lr)%Lr,d=(m-a+Lr)%Lr;return mv<Lr/2&&d>0&&d<=mv};
   const rejoining=c=>c.rj!=null&&t-c.rj<10&&c.v<0.9*vA[c.i]/c.m;
   const neutral=()=>!!(sc&&t>=sc.on);
@@ -1180,6 +1286,11 @@ function simRace(r,S,M,seed,full){
     // who is where on the track (mod one lap): the obstacles a car can't drive through
     const drv=[],on=[];for(const c of cars){c.vt=null;if(c.out||c.st!=='run')continue;c.x=((c.s%Lr)+Lr)%Lr;drv.push(c);if(!c.fin&&!rejoining(c)&&!(c.inc&&c.inc.kind==='spin'&&!(c.inc.t3<t)))on.push(c)}
     for(let a=1;a<on.length;a++){const c=on[a];let b=a-1;while(b>=0&&on[b].x>c.x){on[b+1]=on[b];b--}on[b+1]=c}const no=on.length;
+    /* cars in trouble: sliding, stopped or wrecked where they ended up. Each one is a yellow flag (everyone slows past it) and, where it leaves no
+       car-wide gap on the road beside it, something to stop behind until it gets going again or is cleared away */
+    const blk=[];for(const c of cars){const I=c.inc,q=I&&I.P&&I.q;if(!q||c.st==='pit'||(I.gone!=null&&t>=I.gone))continue;const k=((Math.round(q.fi)%N)+N)%N,e=S.wd[k]/2,he=Math.abs(Math.cos(q.yaw))+2.8*Math.abs(Math.sin(q.yaw));
+      const cleared=c.out&&I.stop!=null&&t>I.stop+20,onR=Math.abs(q.lat)-he<e;blk.push({id:c.id,x:((c.s%Lr)+Lr)%Lr,v:c.v,he,on:onR,block:!cleared&&Math.max(e-(q.lat+he),(q.lat-he)+e)<2.6})}
+    drv.sort((a,b)=>b.x-a.x); /* front of the field first round the lap, so a car sees what the one ahead of it is about to do this step, not only what it did the last (that quarter-second lag made a queue into a corner brake harder car by car, down to a crawl at the back) */
     for(const c of drv){
       const x=c.x,i=c.i;let ob=null,od=1e9,A=null,ad=1e9;
       // the cars ahead on the road, nearest first (one lap round)
@@ -1191,6 +1302,8 @@ function simRace(r,S,M,seed,full){
       // giving way: the car that lost the move drops in behind the one that won it, even while still alongside
       if(c.yieldK>=0&&zone[i]===c.yieldK&&c.yBy!=null&&c.s>Lr){const a=cars[c.yBy],rel=a.s-c.s;if(a.dive===c.yieldK&&!a.out&&rel>-CL&&rel<od){ob=a;od=Math.max(rel,-3)}}
       if(scCar&&c===ld){const d=(((scCar.s%Lr)+Lr)%Lr-x+Lr)%Lr;if(d<od){od=d;ob={v:scCar.v,s:scCar.s,id:-1}}}
+      let yel=1;for(const b of blk){if(b.id===c.id)continue;let d=(b.x-x+Lr)%Lr;if(d>Lr-40)d-=Lr;if(d>Math.max(350,c.v*5))continue;yel=Math.min(yel,b.on?0.78:0.9);
+        if(b.block&&d>-2){const o2=d-2.8-b.he+CL;if(o2<od){od=Math.max(o2,0.01);ob={v:b.v,vt:b.v,free:b.v,s:c.s+d,id:-2}}}}
       c.A=A;c.ad=ad;c.ob=ob;c.od=od;c.tow=0;
       const lap=lapOf(c);
        // the fastest this car may go now: the grip-limited profile over the stretch it covers in this step (it must already be braking for a corner inside it)
@@ -1208,16 +1321,16 @@ function simRace(r,S,M,seed,full){
       if(c.yieldK>=0&&zone[i]===c.yieldK)vt*=0.965;if(c.back>=0&&zone[i]===c.back)vt*=0.975;
       if(c.blue)vt*=0.97;
       if(nt)vt=Math.min(vt,vA[i]/c.m*(sc.mode==='VSC'?0.6:0.8));
+      if(yel<1)vt=Math.min(vt,vA[i]/c.m*yel); /* a waved yellow: slow down past it, ready to stop */
       if(c.fin)vt=Math.min(vt,vA[i]*0.55);
       if(c.pitNow){const de=(cum[pe]-x+Lr)%Lr,vI=S.pr[c.ti].vIn;if(de<600)vt=Math.min(vt,Math.sqrt(vI*vI+2*0.9*decV(vI)*de))}
-      if(c.inc&&c.inc.kind==='spin'&&!(c.inc.t2<t))vt=0;
       c.free=vt;
       if(ob){const gapM=od-CL,gmin=nt||scCar&&ob.id===-1?14+0.12*c.v:3+0.12*c.v;
         /* braking for the car ahead: where it is about to slow (its own corner coming, as far as this step shows) and a step's reaction before this
            one can answer it, and still able to stop behind it if it then brakes as hard as it can */
-        const b=0.85*decV(c.v,0),vL=Math.max(0,ob.v),vLp=Math.max(vL-decV(vL,0)*dt,Math.min(vL,ob.free!=null?ob.free:vL)),
+        const b=0.85*decV(c.v,0),vL=Math.max(0,ob.v),vLp=ob.vt!=null?clamp(ob.vt,vL-decV(vL,0)*1.02*dt,vL+accV(vL,0)*dt):Math.max(vL-decV(vL,0)*dt,Math.min(vL,ob.free!=null?ob.free:vL)),
           safe=-b*dt+Math.sqrt(b*b*dt*dt+vLp*vLp+2*b*Math.max(0,gapM-1+(vL+vLp)/2*dt));
-        vt=Math.min(vt,Math.max(ob.v+(gapM-gmin)/0.55,ob.v-(gapM>1?1.5:2.5)),safe)} // close up rather than stack up: a queue doesn't concertina to a stop // and brake in time if the car ahead is slowing harder
+        vt=Math.min(vt,Math.max(vLp+(gapM-gmin)/0.55,vLp-(gapM>1?1.5:2.5)),safe)} // close up rather than stack up: a queue doesn't concertina to a stop // and brake in time if the car ahead is slowing harder
       c.vt=Math.max(0,vt);
     }
     // decisions: attack, defend, resolve at the braking point
@@ -1235,9 +1348,12 @@ function simRace(r,S,M,seed,full){
       c.px=((c.s%Lr)+Lr)%Lr;
       if(c.st==='pit'){const w=c.w,tau=t+dt-w.tin,[sp,pv]=pitSp(w,tau);
         c.s=w.s0+sp*w.k;c.v=pv;if(tau>=w.tout-w.tin){c.st='run';c.v=w.vx;c.rj=t}}
+      else if(c.inc&&c.inc.P){const I=c.inc,P=I.P,x=t+dt-I.t0;let q;
+        if(I.R&&t+dt>=I.t2){const y=t+dt-I.t2;q=trAt(I.R,y);c.s=I.sR+q.s;c.v=Math.max(0,q.v);if(y>=I.R.T){c.v=I.R.vEnd;c.inc=null;c.rjS=t+dt}}
+        else{q=trAt(P,x);c.s=I.s0+q.s;c.v=x<P.T?Math.max(0,q.v):0;if(x>=P.T){if(I.rec){c.v=P.vEnd;c.inc=null;c.rjS=t+dt}else if(I.stop==null&&c.out)I.stop=t+dt}}
+        I.q=q}
       else if(c.inc&&(c.inc.kind==='crash'||c.inc.kind==='fail')){const I=c.inc,v0=c.v;c.v=Math.max(0,c.v-(I.kind==='crash'?(t-I.t0<0.9?22:140):4)*dt);if(c.v===0&&I.stop==null)I.stop=t;c.s+=(v0+c.v)/2*dt}
-      else{const I=c.inc,v0=c.v;if(I&&I.kind==='spin'&&I.t1==null){c.v=Math.max(0,c.v-14*dt);c.s+=(v0+c.v)/2*dt}
-        else if(c.vt!=null){const vt=c.vt;if(c.v<vt)c.v=Math.min(vt,c.v+(accV(c.v,c.drsOn&&dz[c.i])+(c.tow?lu(tR,c.v)/MASS*0.05*c.tow:0))*(t-c.react<4?c.lq:1)*dt);else c.v=Math.max(vt,c.v-decV(c.v,c.drsOn&&dz[c.i])*1.02*dt);
+      else{const v0=c.v;if(c.vt!=null){const vt=c.vt;if(c.v<vt)c.v=Math.min(vt,c.v+(accV(c.v,c.drsOn&&dz[c.i])+(c.tow?lu(tR,c.v)/MASS*0.05*c.tow:0))*(t-c.react<4?c.lq:1)*dt);else c.v=Math.max(vt,c.v-decV(c.v,c.drsOn&&dz[c.i])*1.02*dt);
           if(c.ob&&!(c.inc&&c.inc.kind==='spin')){const room=c.od-CL-0.6;if(room<(v0+c.v)/2*dt-c.ob.v*dt){const want=Math.max(0,room<0?Math.min(c.v,c.ob.v-Math.min(-room,4)*0.6):2*(c.ob.v+room/dt)-v0);c.v=room<-1.5?want:Math.max(want,c.v-decV(c.v,0)*(c.s<Lr?1.3:1.1)*dt)}} // the first-lap scramble: whatever it takes not to hit anyone // never into the back of the car ahead; half alongside, drop back behind it
           let mvd=(v0+c.v)/2*dt;if(c.ob&&!(c.inc&&c.inc.kind==='spin')){const rm=c.od-CL-0.6;mvd=Math.min(mvd,Math.max(0,rm)+Math.max(0,c.ob.v)*dt*(rm<0?0.9:1))} // and never further into the car ahead than it moves away
           c.s+=mvd}} // moved at the step's average speed, so the replay's smooth curve through position and speed fits it exactly
@@ -1249,7 +1365,10 @@ function simRace(r,S,M,seed,full){
     // what happened this step, car by car
     for(const c of cars){
       if(c.out){const I=c.inc;if(I&&I.gone==null&&I.stop!=null&&!sc)I.gone=t+25;continue}
-      if(c.inc&&c.inc.kind==='spin'){const I=c.inc;if(I.t1==null&&c.v===0){I.t1=t;I.t2=t+1.1+rand()*0.8;I.t3=I.t2+3.5}if(I.t3!=null&&t>I.t3)c.inc=null}
+      if(c.inc&&c.inc.kind==='spin'&&c.inc.P&&!c.inc.rec&&c.inc.t2==null){const I=c.inc;if(t>=I.t0+I.P.T){if(I.t1==null)I.t1=t;
+        // stopped: the driver waits for a gap in the traffic coming (up to about 15 s) before turning round and driving off
+        let clear=t>=I.t1+1.2;if(clear)for(const o of cars){if(o===c||o.out||o.st!=='run'||o.inc)continue;const d=((c.s-o.s)%Lr+Lr)%Lr;if(d>0&&d<Math.max(70,o.v*3.5)){clear=false;break}}
+        if(clear||t>I.t1+15){I.t2=t;I.R=rejoinPath(S,I.P);I.sR=c.s;I.t3=t+I.R.T}}}
       // checkpoints and laps
       while(c.K<c.X.length&&c.s>=cpPos(c.K)){const tt=t-(c.s-cpPos(c.K))/Math.max(c.v,1);c.X[c.K]=tt;
         if(c.K%ncp===0){const L=c.K/ncp;
@@ -1284,9 +1403,9 @@ function simRace(r,S,M,seed,full){
         log(lap,t,`${c.name} pits for ${TY[c.tyre].name.toLowerCase()}s${sc?' under the '+sc.mode:''}${slow?', slow stop ('+stop.toFixed(1)+' s)':''}.`,'pit',c.id,{lo:w.lo});continue}
       if(c.st!=='run')continue;
       // a car that has lost it goes at the apex: off into the barrier, or round in a spin
-      if(c.pend){const P=c.pend,ap=r.C[P.k].ap;if(zone[i]!==P.k)c.pend=null;else if((i-ap+N)%N<40){c.pend=null;
-        if(P.kind==='crash'){retire(c,'Crash, Turn '+(P.k+1),'crash',P.k);log(lap,t,`${c.name} crashes out at Turn ${P.k+1}.`,'out',c.id);deploy(lap,t,'crash at Turn '+(P.k+1),0.65)}
-        else{spin(c,P.k);log(lap,t,`${c.name} spins at Turn ${P.k+1}.`,'spin',c.id)}continue}}
+      /* (too much throttle at the apex spins it; braking too late, it reaches the turn-in too fast and with the fronts locked) */
+      if(c.pend){const P=c.pend,ap=P.pk==='plough'?r.C[P.k].i0:r.C[P.k].ap;if(zone[i]!==P.k)c.pend=null;else if((i-ap+N)%N<40){c.pend=null;
+        lose(c,P.kind,P.k,lap,null,P.pk);continue}}
       // DRS: open through a zone if this car was within a second of the car ahead at its start
       if(dz[i]&&!c.drsZ){c.drsZ=true;const gt=c.A?(c.ad)/Math.max(c.v,10):9;c.drsOn=lap>=3&&lap>=restart+2&&!neutral()&&gt<1.0&&Tf==null;if(c.drsOn&&full)c.drsI.push([t,t+60])}
       if(!dz[i]&&c.drsZ){c.drsZ=false;if(c.drsOn&&full)c.drsI[c.drsI.length-1][1]=t;c.drsOn=false}
@@ -1300,8 +1419,7 @@ function simRace(r,S,M,seed,full){
             else if(rel>3){A.yieldK=zk;c.att=null}
             else if(rel>(c.late?-14:-4.6)){const p=clamp((q.q*1.5+(c.drsOn?0.15*q.fw:0))*(c.late?clamp((A.m/c.m-1)*40,0.15,0.8):0.55+0.45*(rel+4.6)/7.6)*c.aggr*(l1?1.6:1)*(A.err&&!A.err.small?2:1)*(rand()<0.5*A.aggr?0.55:1),0.005,0.95); // half the time the car ahead covers the inside
               if(rand()<p){c.dive=zk;A.yieldK=zk;A.yBy=c.id;
-                if(rand()<0.006*(l1?3:1)*(2-c.cons*0.6)){const vic=rand()<0.5?A:c;if(rand()<0.3){retire(vic,'Collision, Turn '+(zk+1),'crash',zk);log(lap,t,`${c.name} and ${A.name} collide at Turn ${zk+1}: ${vic.name} is out.`,'out',vic.id);deploy(lap,t,'collision at Turn '+(zk+1),0.7)}
-                  else{spin(vic,zk);log(lap,t,`${c.name} and ${A.name} touch at Turn ${zk+1}: ${vic.name} spins.`,'spin',vic.id)}}}
+                if(rand()<0.006*(l1?3:1)*(2-c.cons*0.6)){const vic=rand()<0.5?A:c;lose(vic,rand()<0.3?'crash':'spin',zk,lap,vic===A?c:A)}}
               else{c.att=null;c.back=zk}}
             else c.att=null}
           c.zf=Math.min(1.003,1+gs()*0.0035*(1.45-c.cons*0.5));
@@ -1309,12 +1427,12 @@ function simRace(r,S,M,seed,full){
           if(c.A&&!nt&&c.s>sT1&&(c.ad-CL)/Math.max(c.v,10)<0.7&&c.A.s-c.s<Lr/2){c.A.prN=Math.min((c.A.prT>t-40?c.A.prN:0)+1,8);c.A.prT=t}
           const pr=c.prT>t-40?c.prN:0;
           if(!nt&&!c.inc){const pc=0.00003*(q.w<10?1.8:1)*(q.fast?1.6:1)*(l1?8:1)*(c.dive>=0?2.5:1)*(1.5-c.cons*.5)*(c.age>TY[c.tyre].life?1.6:1);const u=rand(),Lk=pc*2.2+0.0022*(1.5-c.cons*0.5)*(c.age>TY[c.tyre].life?2:1)*(1+0.25*pr);
-            if(u<pc*2.2)c.pend={kind:u<pc?'crash':'spin',k:zk}
+            if(u<pc*2.2){const kd=u<pc?'crash':'spin';c.pend={kind:kd,k:zk,pk:kd==='crash'&&rand()<0.5?'plough':kd==='crash'?'snap':'spin'}}
             else if(u<Lk){c.err={k:zk,f:0.84+0.1*rand()};if(full){c.lks.push([t,zk]);if(rand()<0.35)log(lap,t,`${c.name} locks up into Turn ${zk+1} and runs wide.`,'err',c.id)}}
              else if(u<Lk+0.008*(1.5-c.cons*0.5)*(1+0.3*pr)){c.err={k:zk,f:0.95+0.03*rand(),small:1};if(full&&rand()<0.6)c.slides.push([t,zk,rand()<0.5?1:-1])}}}}
     }
     // overtakes: a car that gets a clear car length ahead of one it was behind, on the road (pit stops, spins and lapping don't count)
-    {for(const c of cars)c.ok=!c.out&&!c.fin&&c.st==='run'&&!c.inc&&t>c.react&&!rejoining(c);let w=0;for(let k=0;k<conf.length;k++)if(cars[conf[k]].ok)conf[w++]=conf[k];conf.length=w;
+    {for(const c of cars)c.ok=!c.out&&!c.fin&&c.st==='run'&&!c.inc&&t>c.react&&!rejoining(c)&&!(c.rjS!=null&&t-c.rjS<8);let w=0;for(let k=0;k<conf.length;k++)if(cars[conf[k]].ok)conf[w++]=conf[k];conf.length=w;
       for(const c of cars)c.inC=false;for(const id of conf)cars[id].inC=true;for(const c of cars)if(c.ok&&!c.inC){let k=0;while(k<conf.length&&cars[conf[k]].s>c.s)k++;conf.splice(k,0,c.id)}
       for(let k=0;k<conf.length-1;k++){const a=cars[conf[k]],b=cars[conf[k+1]];if(b.s-a.s>CL+1&&b.s-a.s<Lr/2){conf[k]=b.id;conf[k+1]=a.id;
         if(!neutral()&&!a.pitNow){const z=zone[b.i],kk=z>=0?z:nextK[b.i],lap=lapOf(b);ot.push({lap,k:kk,a:b.id,d:a.id,drs:b.drsOn,t});
@@ -1337,9 +1455,9 @@ function simRace(r,S,M,seed,full){
 function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CDA=${CDA},CDA_DRS=${CDA_DRS},CLA_DRS=${CLA_DRS},PWHEEL=${PWHEEL},CRR=${CRR};`,
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
   `const fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap};`,
-  rng,idxOfS,t1End,pitSp,pitProf,pitPlan,profAt,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
+  rng,idxOfS,trkGeo,`const wrapPi=${wrapPi};`,incPhys,rejoinPath,trAt,t1End,pitSp,pitProf,pitPlan,profAt,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
 // what a background thread needs to run a race: the parts of the track, the grid and the setup the simulation reads (no functions, no map layers)
-function raceMsg(r,S,M){const SS={...S};delete SS.dbg;return{rr:{N:r.N,L:r.L,lap:r.lap,C:r.C.map(c=>({ang:c.ang,ap:c.ap,i1:c.i1}))},
+function raceMsg(r,S,M){const SS={...S};delete SS.dbg;return{rr:{N:r.N,L:r.L,lap:r.lap,C:r.C.map(c=>({ang:c.ang,i0:c.i0,ap:c.ap,i1:c.i1}))},
   MM:{drivers:M.drivers.map(d=>({name:d.name,code:d.code,off:d.off,team:{name:d.team.name,col:d.team.col,d:d.team.d}}))},SS}}
 /* the race itself, simulated on a background thread so the page doesn't freeze while it runs (null where a thread can't be had: then it runs here) */
 function simRaceBg(r,S,M,seed){return new Promise(res=>{let w=null,url=null;const done=x=>{if(w)w.terminate();if(url)URL.revokeObjectURL(url);res(x)};
@@ -1545,22 +1663,18 @@ function carAt(c,tau){
   // (run-off: how far out past the white line there's room before the barrier, on the side the car goes; a metre on a street circuit)
   const ROa=ob.RO&&ob.RO[0].length===N?ob.RO:null,roAt=sd=>ROa?ROa[sd>0?0:1][i]:1,hs=x=>{const h=Math.sin(x*12.9898)*43758.5453;return h-Math.floor(h)};
   for(const I of c.incs){if(tau<I.t0)continue;const base=r.rl.off[i],edge=r.Wd[i]/2;let w=0;
-    /* a spin: the rear lets go and the car turns, quickest at first and slowing as it scrubs off speed, a turn to a turn and a half, sliding out
-       across the road (and on into the run-off where there is one) in tyre smoke; stopped, it's pointed the wrong way or across the track, and
-       the driver turns it round as he gets going again and drives back to the line */
-    if(I.kind==='spin'){if(I.t1==null||tau>(I.t3??1e9))continue;const tn=1+0.5*hs(I.t0),Y=I.dir*2*Math.PI*tn,ro=roAt(I.side),out=ro>3?edge+Math.min(ro-1.6,2+ro*0.4,8):edge-1.3;
-      if(tau<I.t1){const x=clamp((tau-I.t0)/Math.max(I.t1-I.t0,0.3),0,1);w=1-(1-x)*(1-x);o.yaw=Y*(1-Math.pow(1-x,2.2))*Math.min(1,x/0.06);o.spin=x<0.97?1:0;o.dust=out>edge&&Math.abs(base+(I.side*out-base)*w)>edge+0.3?1:0}
-      else if(tau<I.t2){w=1;o.yaw=Y}else{const x=sm((tau-I.t2)/(I.t3-I.t2));w=1-x;o.yaw=Y+(I.dir*2*Math.PI*Math.round(tn)-Y)*sm(Math.min(1,(tau-I.t2)/(I.t3-I.t2)*3)); /* turned round the short way, mostly before it gets going */o.dust=out>edge&&x<0.6&&v>1?0.6:0}
-      o.cl=base+(I.side*out-base)*w;o.inc='spin'}
-    else{if(I.gone!=null&&tau>=I.gone){o.fi=null;o.state='out';o.p=mapPt(r,fi,I.side*edge);return o}
-      /* a crash: off across the run-off (or straight into the wall on a street circuit) with the car turning, into the barrier at about 0.9 s,
-         a bounce back off it as the car swings round, and it comes to rest against it */
-      // (where the barrier is further away than the car can get in that time, at a shallow angle off the road, it beaches in the gravel short of it instead)
-      if(I.kind==='crash'){const ro=roAt(I.side),x=tau-I.t0;if(I.v0==null)I.v0=Math.max(10,recAt(c,I.t0)[1]);
-        let tg=I.side*(edge+Math.max(0,ro-1.05));const reach=0.4*I.v0*0.9;if(I.beach==null)I.beach=Math.abs(tg-base)>reach;if(I.beach)tg=I.side*Math.min(Math.abs(tg),Math.max(edge+2,I.side*base+reach));w=sm(x/0.9);
-        const bnc=x>0.9&&!I.beach?0.5*Math.sin(Math.PI*clamp((x-0.9)/0.7,0,1))*(1-clamp((x-1.6)/0.8,0,1)):0;
-        o.cl=base+(tg-base)*w-I.side*bnc;o.yaw=x<0.9?I.yaw*0.45*sm(x/0.9):I.yaw*(0.45+(I.beach?0.25:0.55)*sm((x-0.9)/0.6));o.dust=ro>3&&x<(I.beach?1.4:0.9)&&Math.abs(o.cl)>edge+0.3?1:0;o.beach=I.beach?1:0}
-      else{w=sm((tau-I.t0)/Math.max((I.stop??tau+1)-I.t0,0.5));o.cl=base+(I.side*(edge-0.7)-base)*w}o.state='out';o.inc=I.kind}}
+    /* a spin or a crash: the path the race drove it on, as a rigid body (incPhys): sliding, turning, off over the grass, into the barrier and
+       off it, where it came to rest; for a spin, then round and back to the line (rejoinPath) */
+    if(I.P){const P=I.P,x=tau-I.t0;let q;
+      if(I.kind!=='spin'&&I.gone!=null&&tau>=I.gone){o.fi=null;o.state='out';o.p=mapPt(r,fi,I.side*edge);return o}
+      if(x<P.T)q=trAt(P,x);else if(I.R&&tau>=I.t2){if(tau-I.t2>=I.R.T)continue;q=trAt(I.R,tau-I.t2)}else if(I.kind==='spin'&&(I.rec||I.t3!=null&&tau>=I.t3))continue;else q=trAt(P,P.T);
+      o.fi=((q.fi%N)+N)%N;o.cl=q.lat;o.yaw=q.yaw;o.spin=q.fl&2?1:0;o.dust=q.fl&1?1:0;o.lockF=q.fl&4?1:0;o.inc=I.kind;
+      /* a wrecked car left where it would block the road: the marshals push it to the side, along the barrier */
+      if(I.kind!=='spin'&&I.stop!=null&&tau>I.stop+20&&S.wd){const k=Math.floor(o.fi)%N,e=S.wd[k]/2,sd=q.lat>=0?1:-1,ro=(sd>0?S.roL:S.roR)[k],u=sm((tau-I.stop-20)/8),Yt=Math.round(q.yaw/Math.PI)*Math.PI;
+        if(Math.max(e-(q.lat+1),(q.lat-1)+e)<5){o.yaw=q.yaw+(Yt-q.yaw)*u;o.cl=q.lat+(sd*(e+Math.max(0,ro-1.2))-q.lat)*u}}
+      if(I.kind!=='spin')o.state='out';continue}
+    else{if(I.gone!=null&&tau>=I.gone){o.fi=null;o.state='out';o.p=mapPt(r,fi,I.side*edge);return o} /* a car pulling off with a failure */
+      w=sm((tau-I.t0)/Math.max((I.stop??tau+1)-I.t0,0.5));o.cl=base+(I.side*(edge-0.7)-base)*w;o.state='out';o.inc=I.kind}}
   if(o.state==='run'&&!c.out&&k>=c.nv-1&&c.nv>0)o.state='fin';
   o.a=s<0&&tau<c.react?0:(recAt(c,tau+0.12)[1]-recAt(c,tau-0.12)[1])/0.24; // what the car is really doing: braking, accelerating
   if(o.state==='run'&&!o.inc){
@@ -1572,7 +1686,7 @@ function carAt(c,tau){
     // a slide on the way out: the rear steps out, the driver catches it
     for(const[t0,kk,dd]of c.slides||[]){if(tau<t0||tau>t0+9)continue;const C=r.C[kk];if(!C)continue;const past=(fi-C.ap+N)%N;
       const ts=past*DS/Math.max(v,8);if(past<60&&ts<slideLen(1,0.35))o.slide=0.09*slideShape(ts,1,0.35)}}
-  o.p=mapPt(r,fi,o.cl??0);return o;
+  o.p=mapPt(r,o.fi,o.cl??0);return o;
 }
 function paint(force){
   if(!st.race)return;const res=st.race.res,tau=rp.t,ncp=res.ncp;
@@ -2215,6 +2329,28 @@ function fxCar(m,v,a,fi,dt,o){if(!FX.spark||dt<=0)return;const u=m.userData,T=TH
   if(o.impact)puff(0,0,260,true,true);
 }
 function setTyre(m,c){if(m.userData.tyre!==c&&TY[c]){m.userData.tyre=c;m.userData.band.color.set(TY[c].col)}}
+/* the run-off each side of the road at every point (metres from the road's edge to the barrier): about 1 m on a street circuit; on a
+   permanent circuit about 9 m of grass beside the straights and on the outside of each corner as much as the entry speed asks for. Worked
+   out from the circuit alone, so the race simulation knows where the walls are as well as the 3D view does */
+function runOffs(r,PERM,EV,CN){const N=r.N,W=r.Wd,wrap=k=>((k%N)+N)%N;
+  if(!CN)CN=r.C.map(c=>{let b=c.ap,k=0;while(k<200&&r.v[wrap(b-1)]>r.v[wrap(b)]+1e-3){b=wrap(b-1);k++}const vin=r.v[b]*3.6,D=clamp(4+0.125*vin,12,44);
+    return{c,b,so:c.ang>0?-1:1,D,a:c.i0-Math.round(10/DS),f:c.i1+Math.round((25+D*1.2)/DS)}});
+  // a permanent circuit's run-off, as on a modern Grade 1 track: about 9 m of grass beside the straights, and on the outside of each corner
+  // a run-off as deep as the entry speed asks for (about 20 m at a hairpin, 40 m and more after a fast straight), tighter on the inside
+  const TG=[new Float64Array(N).fill(9),new Float64Array(N).fill(9)];
+  if(PERM)CN.forEach(({c,so,D,a,f})=>{const o=TG[so>0?0:1],ii=TG[so>0?1:0];for(let i=a-6;i<=f+8;i++){const u=i<a?(i-a+6)/6:i>f?1-(i-f)/8:1,sm=u*u*(3-2*u);o[wrap(i)]=Math.max(o[wrap(i)],9+(D-9)*sm)}
+    for(let i=c.i0;i<=c.i1;i++)ii[wrap(i)]=Math.min(ii[wrap(i)],6)});
+  const RO=[1,-1].map((s,si)=>{const o=new Float64Array(N).fill(1.0);if(!PERM)return o;const pr=pitSd(r)===s,T0=TG[si];
+    for(let i=0;i<N;i++){let x=T0[i];const q=obPos(r,i,0),p1=obPos(r,i,s),nx=(p1.x-q.x),nz=(p1.z-q.z),R=2*x+W[i]+14;
+      for(let j=0;j<N;j+=2){const di=Math.abs(j-i),dd=Math.min(di,N-di);if(dd<30)continue;const dx=r.S[j][0]-q.x,dy=r.S[j][1]+q.z,d2=dx*dx+dy*dy;if(d2>R*R)continue;
+        const along=dx*nx-dy*nz;if(along<=0)continue;if(Math.sqrt(Math.max(0,d2-along*along))>along+12)continue; // only another part of the lap that lies out to this side
+        x=Math.min(x,(along-W[i]/2-W[j]/2)/2-1)}
+      if(pr){const k=Math.min(Math.abs(i),Math.abs(N-i)),pe=i<N/2?Math.min(44,Math.round(r.grid/DS))+10:Math.min(36,Math.round(r.run/DS))+10;if(k<=pe)x=Math.min(x,1+Math.max(0,k-pe+8)*0.8)}
+      o[i]=Math.max(1.0,x)}
+    const m=Float64Array.from(o);for(let i=0;i<N;i++){let v=1e9;for(let d=-6;d<=6;d++)v=Math.min(v,o[wrap(i+d)]);m[i]=v}
+    for(let i=0;i<N;i++){let a=0;for(let d=-4;d<=4;d++)a+=m[wrap(i+d)];o[i]=a/9}
+    if(EV)for(let i=0;i<N;i++){let e=0;for(let d=-6;d<=6;d++)e=Math.max(e,EV[wrap(i+d)]);if(e)o[i]=1.0}return o});
+  return RO}
 function buildScene(r){
   const T=THREE,N=r.N,night=obNight(),L=r.rl,city=(st.city||'Street').toUpperCase();
   if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
@@ -2376,21 +2512,7 @@ function buildScene(r){
     for(const{c,b,so,vin,va}of CN){if(vin-va<25)continue;const i1=b<=c.ap?c.ap:c.ap+N;
       band(i=>Lo[wrap(i)]+1.1,i=>Lo[wrap(i)]-1.1,0.041,0.041,skM,{i0:b,i1,trk:1,uv:(k,o,sd)=>[sd,k*DS/24]});
       const e1=c.i1>=c.i0?c.i1+3:c.i1+N+3;band(i=>Lo[wrap(i)]+so*1.8,i=>so*(W[wrap(i)]/2-1.3),0.041,0.041,mbM,{i0:c.i0,i1:e1,trk:1,keep:i=>so*(W[i]/2-1.3-Lo[i])>2.2,uv:(k,o)=>[o/6,k*DS/6]})}}
-  // a permanent circuit's run-off, as on a modern Grade 1 track: about 9 m of grass beside the straights, and on the outside of each corner
-  // a run-off as deep as the entry speed asks for (about 20 m at a hairpin, 40 m and more after a fast straight), tighter on the inside
-  const TG=[new Float64Array(N).fill(9),new Float64Array(N).fill(9)];
-  if(PERM)CN.forEach(({c,so,D,a,f})=>{const o=TG[so>0?0:1],ii=TG[so>0?1:0];for(let i=a-6;i<=f+8;i++){const u=i<a?(i-a+6)/6:i>f?1-(i-f)/8:1,sm=u*u*(3-2*u);o[wrap(i)]=Math.max(o[wrap(i)],9+(D-9)*sm)}
-    for(let i=c.i0;i<=c.i1;i++)ii[wrap(i)]=Math.min(ii[wrap(i)],6)});
-  const RO=[1,-1].map((s,si)=>{const o=new Float64Array(N).fill(1.0);if(!PERM)return o;const pr=pitSd(r)===s,T0=TG[si];
-    for(let i=0;i<N;i++){let x=T0[i];const q=obPos(r,i,0),p1=obPos(r,i,s),nx=(p1.x-q.x),nz=(p1.z-q.z),R=2*x+W[i]+14;
-      for(let j=0;j<N;j+=2){const di=Math.abs(j-i),dd=Math.min(di,N-di);if(dd<30)continue;const dx=r.S[j][0]-q.x,dy=r.S[j][1]+q.z,d2=dx*dx+dy*dy;if(d2>R*R)continue;
-        const along=dx*nx-dy*nz;if(along<=0)continue;if(Math.sqrt(Math.max(0,d2-along*along))>along+12)continue; // only another part of the lap that lies out to this side
-        x=Math.min(x,(along-W[i]/2-W[j]/2)/2-1)}
-      if(pr){const k=Math.min(Math.abs(i),Math.abs(N-i)),pe=i<N/2?Math.min(44,Math.round(r.grid/DS))+10:Math.min(36,Math.round(r.run/DS))+10;if(k<=pe)x=Math.min(x,1+Math.max(0,k-pe+8)*0.8)}
-      o[i]=Math.max(1.0,x)}
-    const m=Float64Array.from(o);for(let i=0;i<N;i++){let v=1e9;for(let d=-6;d<=6;d++)v=Math.min(v,o[wrap(i+d)]);m[i]=v}
-    for(let i=0;i<N;i++){let a=0;for(let d=-4;d<=4;d++)a+=m[wrap(i+d)];o[i]=a/9}
-    if(EV)for(let i=0;i<N;i++){let e=0;for(let d=-6;d<=6;d++)e=Math.max(e,EV[wrap(i+d)]);if(e)o[i]=1.0}return o});
+  const RO=runOffs(r,PERM,EV,CN);
   // concrete where the barrier stands close to the road (the pit straight, tight spots); Armco guardrail behind the grass everywhere else
   const CONC=RO.map(o=>Uint8Array.from(o,v=>!PERM||v<3.2?1:0));
   // the cut reaches just behind the barriers: on a permanent circuit that takes in the run-off, out to the wall
@@ -3311,6 +3433,13 @@ function obFrame(ts){
       const mine=Math.min(2.4,room(sd)),give=Math.min(room(-sd),Math.max(0,3.2-mine));e.want=sd*mine;A.want=sd*Math.min(sd*(A.want||0),mine-3.2,-give)});
     // the start: two by two, each car on its own column's side of the road, until the field has funnelled into single file
     list.forEach(e=>{const s=e.s;if(s.colW&&s.state==='run'&&!s.launch&&s.cl==null)e.want=e.want*(1-s.colW)+s.colS*1.6*s.colW});
+    /* a car spinning, stopped or wrecked up the road: the drivers coming see it (the marshals wave yellow) and steer for the side with room,
+       a car's width and a margin clear of it, in good time */
+    {const L=rlRoom(r),inc=list.filter(e=>e.s.cl!=null&&e.s.inc);if(inc.length)list.forEach(e=>{const s=e.s;if(s.state!=='run'||s.cl!=null||s.launch)return;const v=Math.max(s.v||0,5),rg=Math.max(70,2.8*v);let best=null;
+      for(const X of inc){let d=((X.D-e.D)%LL+LL)%LL;if(d>LL-10)d-=LL;if(d>rg||d<-8)continue;const k=Math.floor(X.s.fi)%N,xl=X.s.cl-r.rl.off[k],he=Math.abs(Math.cos(X.s.yaw||0))+2.8*Math.abs(Math.sin(X.s.yaw||0)),mg=he+1.7;
+        if(Math.abs(e.want-xl)>=mg&&d>0)continue;const lo=L.rmL[k]-0.6,hi=L.rmR[k]+0.6,up=xl+mg,dn=xl-mg,cur=e.m.userData.lat??e.want;
+        let tg=up<=hi&&(dn<lo||Math.abs(up-cur)<=Math.abs(dn-cur))?up:dn>=lo?dn:(hi-xl>xl-lo?hi:lo);const w=clamp(1-(d-30)/(rg-30),0,1);if(!best||d<best.d)best={d,tg,w}}
+      if(best)e.want=e.want*(1-best.w)+best.tg*best.w})}
     // where the road narrows ahead, aim inside the room there already, so the car eases over in time
     {const L=rlRoom(r);list.forEach(e=>{const s=e.s;if(s.state!=='run'||s.cl!=null||s.launch)return;const i=Math.floor(s.fi)%N,n=Math.ceil((10+(s.v||0)*1.0)/DS);let lo=-1e9,hi=1e9;for(let k=0;k<=n;k++){const m=(i+k)%N;lo=Math.max(lo,L.rmL[m]);hi=Math.min(hi,L.rmR[m])}e.want=clamp(e.want,lo,hi)})}
     // seeing it coming: a car closing on another (within 3 s, or already alongside) aims for a line a car's width and a bit to one side of it,
@@ -3347,8 +3476,8 @@ function obFrame(ts){
     ob.list=list;
     // sparks and smoke, in race time, for the cars near the camera (not when the replay races along)
     {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0;if(fdt>0)list.forEach(e=>{const s=e.s,m=e.m,u=m.userData;if(m.position.distanceToSquared(ob.cam.position)>180*180)return;
-      const I=e.c.incs.find(I=>rp.t>=I.t0&&rp.t<I.t0+12),imp=I&&I.kind==='crash'&&!I.beach&&rp.t-I.t0>0.85&&rp.t-I.t0<1.25;
-      fxCar(m,s.state==='pit'||s.state==='grid'?0:s.launch?s.lv||0:s.v,s.a||0,s.fi,fdt,{lock:s.lock||0,lockSide:(r.C.find(C=>C.i0>=s.fi)||r.C[0]||{ang:1}).ang>0?1:-1,slide:s.slide||0,
+      const I=e.c.incs.find(I=>rp.t>=I.t0&&rp.t<I.t0+40),imp=!!(I&&I.P&&I.P.imp.some(q=>rp.t-I.t0>=q.t&&rp.t-I.t0<q.t+0.1+0.02*q.vn)); /* sparks the moment the body hits the barrier */
+      fxCar(m,s.state==='pit'||s.state==='grid'?0:s.launch?s.lv||0:s.v,s.a||0,s.fi,fdt,{lock:s.lock||(s.lockF?1:0),lockSide:(r.C.find(C=>C.i0>=s.fi)||r.C[0]||{ang:1}).ang>0?1:-1,slide:s.slide||0,
         spin:!!s.spin,dust:s.dust||0,wheelspin:s.launch&&s.state!=='grid'&&rp.t-e.c.react<1.4&&rp.t>e.c.react||s.inc==='spin'&&I&&I.t2!=null&&rp.t>I.t2&&rp.t<I.t2+0.8,impact:imp})});
       fxStep(fdt)}
     // start lights: one more every 0.9 s, all out at -T0
