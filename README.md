@@ -83,6 +83,10 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - "box this lap" after two timed laps, "copy" or "staying out" when you press **Box**, "limiter, limiter" into the pit lane, the stop in the box, and your best and position back in the garage
   In the race: the gap to the car ahead in seconds and where you'll have DRS, "DRS is open, go for it", blue flags for a lapped car, a car closing behind with DRS and where to defend, places gained and lost, the call to box with the tyre you're going onto, and safety car, VSC and green flags.
 **Onboard with the leader** (Race tab) rides along in the race replay with any driver you pick.
+- **Scrub through the race**: a timeline over the controls covers the whole race. Drag it to go anywhere; hover over it (on a computer) to see the lap and time.
+  - It ticks each lap of the driver you're riding with and shades the safety-car periods.
+  - It marks that driver's moments: passes made (green), places lost (red), pit stops (white), mistakes and crashes (orange) and the fastest lap (purple). Crashes and safety cars for other drivers show smaller, below the line. Tap a mark to watch that moment, with its caption.
+  - Buttons step back and forward 10 seconds, a lap, or a moment. Keys: Left/Right 5 s, Shift+Left/Right a lap, [ and ] a moment, Home back to the grid, Space to pause.
 - **Day or night**: a picker in the onboard controls sets the time of day, or matches the light/dark theme. The scene is rebuilt in the new light without stopping the replay, and the choice is remembered.
 - **Floodlit night races**: at night the circuit is lit like Singapore, Las Vegas or Bahrain. Floodlight poles every 20 m on both sides carry lamp banks over the track, with a glow around each one. The track, kerbs, lines and barriers are lit far brighter than the city, and a light above the camera's car keeps the cars bright too. The side streets, pavements and buildings stay dark, apart from their street lamps and lit windows, so the track stands out.
 - A 3D scene built with three.js and dressed like an F1 street circuit:
