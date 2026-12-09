@@ -1571,7 +1571,7 @@ function carAt(c,tau){
         if(ro>3.5&&hs(t0+kk)<0.5){const X=Math.min(ro-0.3,2.6+2.5*hs(t0*3.1));o.wide=sd*3*b;o.xo=sd*X*Math.pow(b,1.4);o.dust=Math.abs(o.xo)>1.4?1:0}}}
     // a slide on the way out: the rear steps out, the driver catches it
     for(const[t0,kk,dd]of c.slides||[]){if(tau<t0||tau>t0+9)continue;const C=r.C[kk];if(!C)continue;const past=(fi-C.ap+N)%N;
-      if(past<36){const f=past/36;o.slide=0.11*Math.sin(Math.PI*f)*(1+0.35*Math.sin(f*Math.PI*3*dd))}}}
+      const ts=past*DS/Math.max(v,8);if(past<60&&ts<slideLen(1,0.35))o.slide=0.09*slideShape(ts,1,0.35)}}
   o.p=mapPt(r,fi,o.cl??0);return o;
 }
 function paint(force){
@@ -2078,7 +2078,7 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     ob.ckpit.userData.mB.color.set(B);ch.add(ob.ckpit);ob.ckpit.visible=true}
   W.matrix.multiplyMatrices(ch.matrixWorld,ob.wLocal);W.matrixWorldNeedsUpdate=true;
   // steering: about eight times the front wheels' angle, a quarter turn at a hairpin
-  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/(Math.abs(car.userData.slide||0)>0.012?0.016:0.05))); /* hands are quick when the car steps out */U.rot.rotation.z=U.ang;
+  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/0.016)); /* (the front wheels already carry the driver's timing) */U.rot.rotation.z=U.ang;
   // wrists follow the grips round; elbows stay put
   U.rot.updateMatrix();U.arms.forEach((a,k)=>{const sd=k?1:-1,w=new T.Vector3(sd*.13,-.035,.02).applyMatrix4(U.rot.matrix),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w);a.position.copy(w).add(e).multiplyScalar(.5);a.scale.set(1,d.length(),1);a.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())});
   // shift lights: fill from 9,600 rpm, all blue and flashing at the limit
@@ -2140,9 +2140,18 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
   {const r=st.track,sy=Math.sin(yaw),cy=Math.cos(yaw),H=(a,b)=>surfH(r,p.x-a*sy+b*cy,p.z-a*cy-b*sy,fi),fl=H(1.8,0.8),fr=H(1.8,-0.8),rl=H(-1.8,0.8),rr=H(-1.8,-0.8);
     m.position.set(p.x,(fl+fr+rl+rr)/4,p.z);m.rotation.set(Math.atan((fl+fr-rl-rr)/2/3.6),yaw,Math.atan((fl+rl-fr-rr)/2/1.6),'YXZ')}
   if(!u.spin)return;const r=st.track,N=r.N,i=p.i,j=(i+1)%N;
-  const sd=(u.slide||0)*Math.sign(u.lg||1),sdr=(sd-(u.sdp??sd))/Math.max(dt,1e-3);u.sdp=sd;u.sdr=(u.sdr||0)+(sdr-(u.sdr||0))*Math.min(1,dt/0.04); // how fast the slide is growing: the driver reacts to that, not to the angle
-  const saw=Math.abs(sd)>0.015?0.35*Math.abs(sd)*Math.sin(performance.now()/1000*2*Math.PI*3.4):0,
-    sa=clamp(Math.atan(3.6*p.k)*1.15-1.6*(u.pslip||0)-1.1*sd-0.1*u.sdr+saw,-0.45,0.45);u.fw.forEach(w=>w.rotation.y=mode==='grid'?0:mode==='pit'?clamp(Math.atan(3.6*(p.k||0))*1.15,-0.6,0.6):sa); // in the pit lane and in and out of the garage it steers round the path's own bends // wheelbase 3.6 m; counter-steer when the rear steps out
+  /* the steering, from what the car is really doing. The front wheels point along the path the car is running (its line's curvature, plus how
+     fast its heading turns as it moves across the road), a little more for the front tyres' own slip angle in a corner (about 2.5 degrees at the
+     limit), and against the slide by as much as the rear has stepped out (opposite lock), a little ahead of it as the slide grows. The driver's
+     hands are a few hundredths of a second behind that and no quicker than about 2 rad/s at the wheels. In a spin: full opposite lock */
+  const h=Math.max(dt,1e-4),jump=!(dt>0)||dt>0.3,sd0=(u.slide||0)*Math.sign(u.lg||1);
+  u.sld=u.sld==null||jump?sd0:u.sld+(sd0-u.sld)*(1-Math.exp(-h/0.03));const sd=u.sld,sdr=(sd-(u.sdp??sd))/h;u.sdp=sd;u.sdr=jump?0:(u.sdr||0)+(sdr-(u.sdr||0))*Math.min(1,h/0.05);
+  const yo=u.yaw||0,dy=yo-(u.yawP??yo),yw=Math.atan2(Math.sin(yo),Math.cos(yo));u.yawP=yo;const jmp=jump||Math.abs(dy)>0.5,yr=jmp?0:dy/h,
+    kx=jmp?0:clamp(dy/Math.max(Math.max(v,0.5)*h,0.05),-0.1,0.1);u.kx=jmp?0:(u.kx||0)+(kx-(u.kx||0))*(1-Math.exp(-h/0.1));
+  const spinning=Math.abs(yw)>0.6||Math.abs(yr)>1.5,grip=ayMax(Math.max(v,5),0)/g,use=clamp((u.lg||0)/grip,-1.2,1.2),
+    cmd=spinning?-Math.sign(yr||yw)*0.42:clamp(Math.atan(3.6*((p.k||0)+u.kx))+0.045*use-(u.pslip||0)-sd-0.07*u.sdr,-0.45,0.45);
+  u.sa=u.sa==null||jmp?cmd:u.sa+clamp((cmd-u.sa)*(1-Math.exp(-h/0.035)),-2.2*h,2.2*h);
+  u.fw.forEach(w=>w.rotation.y=mode==='grid'?0:mode==='pit'?clamp(Math.atan(3.6*(p.k||0))*1.15,-0.6,0.6):u.sa); // (in the pit lane and in and out of the garage it steers round the path's own bends)
   {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);u.spin.forEach(s=>s.rotation.x=u.wrot)}
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
@@ -2153,7 +2162,7 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
   // ~1.3 deg of dive at 5 g braking, a little squat under power, ~1 deg of roll at 5 g, 25 mm of aero squat at top speed
   // the body points a little into the corner (slip angle): more at low speed, where there's less downforce, and more again on the throttle out of slow corners
   {const low=clamp((190-vv*3.6)/110,0,1),lg=u.lg,pw=u.og>0.3&&Math.abs(lg)>0.5?Math.sign(lg)*0.016*Math.min(u.og,1.5)*Math.min(Math.abs(lg),2)/2*low:0,want=mode==='pit'||mode==='grid'?0:lg*(0.0075*low+0.003*(1-low))+pw;
-    const sl=(u.slide||0)*Math.sign(lg||1);u.pslip=(u.pslip||0)+(pw+sl-(u.pslip||0))*e;u.slip=(u.slip||0)+(want+sl-(u.slip||0))*e}
+    u.pslip=(u.pslip||0)+(pw-(u.pslip||0))*e;u.sN=(u.sN||0)+(want-(u.sN||0))*e;u.slip=u.sN+(u.sld||0)} /* (the body: its natural slip angle eased, a slide as it comes) */
   if(u.light){const L=u.light,want=(mode==='pit'&&v>0.05)||(mode!=='grid'&&u.og<-0.8&&vv>15),on=want&&Math.floor(performance.now()/100)%2===0; // flashes five times a second
     if(on!==L.on){L.on=on;L.m.color.setHex(on?0xff2a1a:0x2a0606);L.gl.visible=on}}
   const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=CARLIFT-0.025*(vv/VMAX)**2+bump*0.02;
@@ -3505,21 +3514,32 @@ function cornersOf(r){if(r._cc)return r._cc;const N=r.N,wr=i=>((i%N)+N)%N;
    - a twitch through a fast corner or over a kerb
    Each turns the car's body against its path (sl, radians: + oversteer, - understeer; the steering wheel counter-steers from it), moves it
    across the road (lat), and, when it costs time (cost), slows it where it happens (mf). */
+/* how a slide plays out in time, t seconds after it starts: the angle builds quickly as the grip goes, the driver's opposite lock catches it,
+   and it swings back the other way, smaller (rho times), and smaller again, before it settles. A damped oscillation of period T, 1 at its first
+   peak; it ends at a zero crossing once the swings are down to a few percent, so nothing jumps */
+function slideShape(t,T,rho){if(t<=0)return 0;const lam=-Math.log(rho)*2/T,w=2*Math.PI/T,tp=Math.atan(w/lam)/w,n=Math.ceil(Math.log(0.04)/Math.log(rho));
+  if(t>=n*T/2)return 0;return Math.exp(-lam*t)*Math.sin(w*t)/(Math.exp(-lam*tp)*Math.sin(w*tp))}
+const slideLen=(T,rho)=>Math.ceil(Math.log(0.04)/Math.log(rho))*T/2;
+// a push (understeer): the front lets go over a third of a second or so and comes back more slowly, with no swing back
+const pushShape=(t,tr)=>t<=0||t>6*tr?0:(t/tr)*Math.exp(1-t/tr)*(t>4*tr?(6*tr-t)/(2*tr):1);
 function limitMoments(r,q,rnd,cost){const N=r.N,wr=i=>((i%N)+N)%N,sl=new Float32Array(N+1),lat=new Float32Array(N+1),mf=new Float64Array(N+1).fill(1),mo=[];
   const put=(A,j,x)=>{const i=wr(j);A[i]+=x;if(i===0)A[N]+=x},dip=(j,f)=>{if(!cost)return;const i=wr(j);mf[i]=Math.min(mf[i],1-f);if(i===0)mf[N]=mf[0]},
-    over=(j0,L,fn)=>{for(let j=0;j<=L;j++)fn(j0+j,j/L)};
+    over=(j0,L,fn)=>{for(let j=0;j<=L;j++)fn(j0+j,j/L)},
+    tAt=j=>r.T[wr(j)]+Math.floor(j/N)*r.T[N],overT=(j0,dur,fn)=>{const t0=tAt(j0);for(let j=j0;j<j0+N;j++){const t=tAt(j)-t0;if(t>dur)break;fn(j,t)}}; // (by the time the lap takes to get there, not by the metre)
   for(const C of cornersOf(r)){if(C.drop<1.5)continue;
     // always: the small corrections at the limit, a few hundredths of a radian
     {const ph=rnd()*6.28,fq=1.5+rnd()*2,a=0.006*(1+q);over(C.b,C.e-C.b,(j,f)=>put(sl,j,a*Math.sin(Math.PI*f)*Math.sin(ph+fq*6.28*f)))}
     if(rnd()>0.34+0.26*q)continue;
     const va=r.v[C.ap],slow=va<42,fast=va>60,u=rnd(),A=(0.6+0.8*rnd())*(0.7+0.6*q),o=C.out||1;
     const ty=slow?(u<0.55?'exit':u<0.78?'entry':'push'):fast?(u<0.45?'push':u<0.75?'twitch':'entry'):(u<0.4?'exit':u<0.7?'push':u<0.88?'entry':'twitch');
-    if(ty==='exit'){const a=0.05+0.05*A,L=6+Math.round(rnd()*4); // the snap and the catch
-      over(C.ap+1,L,(j,f)=>{put(sl,j,a*Math.sin(Math.PI*f));put(lat,j,o*0.7*A*Math.sin(Math.PI*f));dip(j,0.025*A*Math.sin(Math.PI*f))});
-      over(C.ap+1+L,4,(j,f)=>put(sl,j,-0.35*a*Math.sin(Math.PI*f)))}
-    else if(ty==='entry'){const a=0.025+0.03*A,L=Math.max(4,C.ap-C.b);over(C.b+Math.round(L*0.4),Math.round(L*0.7),(j,f)=>{put(sl,j,a*Math.sin(Math.PI*f));dip(j,0.01*A*Math.sin(Math.PI*f))})}
-    else if(ty==='push'){const a=0.03+0.03*A,L=8+Math.round(rnd()*4);over(C.ap-4,L,(j,f)=>{const s=Math.sin(Math.PI*f);put(sl,j,-a*s);put(lat,j,o*(0.8+1.2*A)*s);dip(j,0.03*A*s)})}
-    else{const a=0.03+0.03*A;over(C.ap-2,5,(j,f)=>put(sl,j,a*Math.sin(2*Math.PI*f)*(1-0.4*f)))}
+    if(ty==='exit'){const a=0.05+0.05*A,T=0.8+0.4*rnd(),rho=0.3+0.12*rnd(),D=slideLen(T,rho),W=1.4*T; // the snap on the power, the catch, the fishtail
+      overT(C.ap+1,D,(j,t)=>put(sl,j,a*slideShape(t,T,rho)));
+      overT(C.ap+1,W,(j,t)=>{const b=Math.sin(Math.PI*t/W)**2;put(lat,j,o*0.7*A*b);dip(j,0.025*A*b)})} // (running a little wide while it's caught, a lift that costs a little)
+    else if(ty==='entry'){const a=0.025+0.03*A,T=1.2+0.4*rnd(),rho=0.2,j0=C.b+Math.round(Math.max(4,C.ap-C.b)*0.4); // the rear light on the brakes into the turn
+      overT(j0,slideLen(T,rho),(j,t)=>{const x=slideShape(t,T,rho);put(sl,j,a*x);dip(j,0.01*A*Math.max(0,x))})}
+    else if(ty==='push'){const a=0.03+0.03*A,tr=0.3+0.15*rnd(); // the front washes out mid-corner: wide of the apex, then it bites again
+      overT(C.ap-4,6*tr,(j,t)=>{const x=pushShape(t,tr);put(sl,j,-a*x);put(lat,j,o*(0.8+1.2*A)*pushShape(t-0.15,tr));dip(j,0.03*A*x)})}
+    else{const a=0.03+0.03*A,T=0.3+0.1*rnd();overT(C.ap-2,slideLen(T,0.3),(j,t)=>put(sl,j,a*slideShape(t,T,0.3)))} // a twitch over a kerb or a bump
     mo.push({k:C.k,ty,a:A})}
   return{sl,lat,mf,mo}}
 // the pole lap: the lap model's own speeds and time, the car still moving around under the driver at the limit
@@ -3555,7 +3575,7 @@ function drvLap(r,dv,v0){
     else if(ty==='off'){const h=Math.max(5,(C.to-C.ap)/2),c=C.to,X=Math.min(ro-0.3,2.6+rnd()*3);addB(lat,c-h*0.3,h,C.out*3);addB(xo,c+h*0.2,h*1.1,C.out*X);dip(c,h*1.2,0.14+0.06*rnd())}
     // straight on at a street corner, down the escape road (hotStep drives that); if there is no room to stop in it, it's a lock-up after all
     else if(ty==='esc'){dip(C.ap+1,4,0.13);addB(lat,C.ap+2,6,C.out*2.4)}
-    else{dip(C.ap+3,3,0.12);addB(lat,C.ap+3,4,C.out*0.8);const d0=C.ap;for(let j=0;j<9;j++){const f=j/8;sl[wr(d0+j)]=0.11*Math.sin(Math.PI*f)*(1+0.35*Math.sin(f*Math.PI*3))}}
+    else{dip(C.ap+3,3,0.12);addB(lat,C.ap+3,4,C.out*0.8);const a=0.1+0.05*rnd(),T=1.0+0.3*rnd(),rho=0.42,t0=r.T[C.ap];for(let j=C.ap;j<C.ap+N;j++){const t=r.T[wr(j)]+Math.floor(j/N)*r.T[N]-t0;if(t>slideLen(T,rho))break;const i=wr(j);sl[i]+=a*slideShape(t,T,rho);if(i===0)sl[N]=sl[0]}} // a big snap: caught, with a bigger swing back
     ev.push({k:C.k,ty})}
   // and the moments at the limit, which cost a little where they happen
   const MO=limitMoments(r,q,rnd,true);for(let i=0;i<=N;i++){sl[i]+=MO.sl[i];lat[i]+=MO.lat[i];mf[i]=Math.min(mf[i],MO.mf[i])}
