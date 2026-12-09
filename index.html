@@ -2025,7 +2025,7 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     ob.ckpit.userData.mB.color.set(B);ch.add(ob.ckpit);ob.ckpit.visible=true}
   W.matrix.multiplyMatrices(ch.matrixWorld,ob.wLocal);W.matrixWorldNeedsUpdate=true;
   // steering: about eight times the front wheels' angle, a quarter turn at a hairpin
-  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/0.06));U.rot.rotation.z=U.ang;
+  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/(Math.abs(car.userData.slide||0)>0.012?0.016:0.05))); // hands are quick when the car steps outU.rot.rotation.z=U.ang;
   // wrists follow the grips round; elbows stay put
   U.rot.updateMatrix();U.arms.forEach((a,k)=>{const sd=k?1:-1,w=new T.Vector3(sd*.13,-.035,.02).applyMatrix4(U.rot.matrix),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w);a.position.copy(w).add(e).multiplyScalar(.5);a.scale.set(1,d.length(),1);a.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())});
   // shift lights: fill from 9,600 rpm, all blue and flashing at the limit
@@ -2084,7 +2084,9 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
   {const r=st.track,sy=Math.sin(yaw),cy=Math.cos(yaw),H=(a,b)=>surfH(r,p.x-a*sy+b*cy,p.z-a*cy-b*sy,fi),fl=H(1.8,0.8),fr=H(1.8,-0.8),rl=H(-1.8,0.8),rr=H(-1.8,-0.8);
     m.position.set(p.x,(fl+fr+rl+rr)/4,p.z);m.rotation.set(Math.atan((fl+fr-rl-rr)/2/3.6),yaw,Math.atan((fl+rl-fr-rr)/2/1.6),'YXZ')}
   if(!u.spin)return;const r=st.track,N=r.N,i=p.i,j=(i+1)%N;
-  const sa=clamp(Math.atan(3.6*p.k)*1.15-1.6*(u.pslip||0),-0.4,0.4);u.fw.forEach(w=>w.rotation.y=mode==='pit'||mode==='grid'?0:sa); // wheelbase 3.6 m; counter-steer when the rear steps out
+  const sd=(u.slide||0)*Math.sign(u.lg||1),sdr=(sd-(u.sdp??sd))/Math.max(dt,1e-3);u.sdp=sd;u.sdr=(u.sdr||0)+(sdr-(u.sdr||0))*Math.min(1,dt/0.04); // how fast the slide is growing: the driver reacts to that, not to the angle
+  const saw=Math.abs(sd)>0.015?0.35*Math.abs(sd)*Math.sin(performance.now()/1000*2*Math.PI*3.4):0,
+    sa=clamp(Math.atan(3.6*p.k)*1.15-1.6*(u.pslip||0)-1.1*sd-0.1*u.sdr+saw,-0.45,0.45);u.fw.forEach(w=>w.rotation.y=mode==='pit'||mode==='grid'?0:sa); // wheelbase 3.6 m; counter-steer when the rear steps out
   {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);u.spin.forEach(s=>s.rotation.x=u.wrot)}
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
@@ -3418,7 +3420,7 @@ function limitMoments(r,q,rnd,cost){const N=r.N,wr=i=>((i%N)+N)%N,sl=new Float32
     else if(ty==='entry'){const a=0.025+0.03*A,L=Math.max(4,C.ap-C.b);over(C.b+Math.round(L*0.4),Math.round(L*0.7),(j,f)=>{put(sl,j,a*Math.sin(Math.PI*f));dip(j,0.01*A*Math.sin(Math.PI*f))})}
     else if(ty==='push'){const a=0.03+0.03*A,L=8+Math.round(rnd()*4);over(C.ap-4,L,(j,f)=>{const s=Math.sin(Math.PI*f);put(sl,j,-a*s);put(lat,j,o*(0.8+1.2*A)*s);dip(j,0.03*A*s)})}
     else{const a=0.03+0.03*A;over(C.ap-2,5,(j,f)=>put(sl,j,a*Math.sin(2*Math.PI*f)*(1-0.4*f)))}
-    mo.push({k:C.k,ty})}
+    mo.push({k:C.k,ty,a:A})}
   return{sl,lat,mf,mo}}
 // the pole lap: the lap model's own speeds and time, the car still moving around under the driver at the limit
 function poleLap(r){const M=limitMoments(r,0,Math.random,false);return{N:r.N,T:r.T,v:r.v,lap:r.lap,lat:M.lat,sl:M.sl,ev:[],mo:M.mo,code:null,pole:true}}
@@ -3478,7 +3480,7 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   if(H.start&&H.start!=='garage'){const m=H.start;H.start=null;H.run=1;if(m==='out'){H.ph='out';H.n=0;drive(PL.i1,L.cAt(PL.i1),L.exitLat(PL.i1),'cool')}else{H.ph='fly';H.e=null;H.legs=null;H.n=1;ob.t=flyNew(r,H,0,0,null)}hotBtn()}else H.start=null;
   let left=h;
   while(left>1e-6){const q=Math.min(left,0.05);left-=q;
-    if(H.ph==='garage'||H.ph==='parked'){if(H.go||H.ph==='garage'&&(H.w+=q)>3){H.go=false;H.run=(H.run||0)+1;H.ph='out';H.e=null;H.legs=L.out;H.li=0;H.s=0;H.v=0;H.n=0;H.auto=false;hotBtn()}continue}
+    if(H.ph==='garage'||H.ph==='parked'){if(H.go||H.ph==='garage'&&(H.w+=q)>3){H.go=false;H.run=(H.run||0)+1;H.runMo=[];H.ph='out';H.e=null;H.legs=L.out;H.li=0;H.s=0;H.v=0;H.n=0;H.auto=false;hotBtn()}continue}
     if(H.ph==='box'){if((H.w+=q)>2.2){H.ph='push';H.legs=[L.push];H.li=0;H.s=0;H.v=0;hotBtn()}continue}
     if(H.e){const e=H.e,prev=H.ef;H.ef=e.fi;H.v=e.v;
       // heading in: it slows in time for the approach to the pit entry, as fast as that bend and the lane line ahead allow
@@ -3490,7 +3492,7 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
         if(e.ph==='push'&&(e.v>=vl-0.5&&Math.abs(e.lat)<0.3||line)||line&&e.ph==='cool'&&prev>N/2){ // up to speed and on the line: the flying lap from here
           H.ph='fly';H.n=e.fi<N/2?1:0;ob.t=flyNew(r,H,wr(e.fi),e.lat,null);H.e=null;hotBtn()}}
       continue}
-    if(H.ph==='fly'){const D0=H.D||r;ob.t+=q;if(ob.t>=D0.lap){ob.t-=D0.lap;if(H.n>0){H.last=D0.lap;H.best=Math.min(H.best??1e9,D0.lap);H.lastEv=H.D?H.D.ev:null;(H.laps=H.laps||[]).push({run:H.run||1,n:H.n,lap:D0.lap,T:D0.T,v:D0.v,ev:H.D?H.D.ev:[],code:H.D?H.D.code:null})}H.n++;{const la=flyLat(H,N),ve=H.D?H.D.v[N]:null;flyNew(r,H,0,la,ve)}
+    if(H.ph==='fly'){const D0=H.D||r;ob.t+=q;if(ob.t>=D0.lap){ob.t-=D0.lap;if(H.n>0){H.last=D0.lap;H.best=Math.min(H.best??1e9,D0.lap);H.lastEv=H.D?H.D.ev:null;H.lastMo=H.D&&H.D.mo||[];(H.runMo=H.runMo||[]).push(...H.lastMo);(H.laps=H.laps||[]).push({run:H.run||1,n:H.n,lap:D0.lap,T:D0.T,v:D0.v,ev:H.D?H.D.ev:[],code:H.D?H.D.code:null})}H.n++;{const la=flyLat(H,N),ve=H.D?H.D.v[N]:null;flyNew(r,H,0,la,ve)}
         if(H.n>=3&&!H.box){H.box=true;H.auto=true} // two timed laps on these tyres: the engineer calls it in
         if(H.box){const Q=idxAtS(H.D||r,ob.t);H.ph='in';drive(Q.fi,Q.v,flyLat(H,Q.fi),'cool');hotBtn()}}
       continue}
@@ -3635,7 +3637,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
     if(R.cur&&pri>=3&&R.cur.pri<3)R.until=now}; // urgent calls cut in
   // show the next message: the most urgent first, stale traffic calls dropped
   if(!R.until&&R.q.length){R.q=R.q.filter(m=>m.pri>=3||now-m.t<6000);R.q.sort((a,b)=>b.pri-a.pri||a.t-b.t);const m=R.q.shift();
-    if(m){R.cur=m;R.until=now+Math.min(7000,2400+m.txt.length*45);el.querySelector('span').textContent=m.txt;el.style.setProperty('--tc',m.col||'#e10600');
+    if(m){R.cur=m;R.until=now+Math.min(9500,2400+m.txt.length*45);el.querySelector('span').textContent=m.txt;el.style.setProperty('--tc',m.col||'#e10600');
       el.hidden=false;obRadioPlace(el);sndRadio();el.style.animation='none';void el.offsetWidth;el.style.animation=''}}
   if(ob.play&&ob.speed<=4&&fi!=null){
     const gapTo=f=>((f-fi)%N+N)%N*DS,turnN=k=>'Turn '+(k+1),
@@ -3675,7 +3677,9 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         if(H.ph==='fly'&&was==='out'&&!R.pushSaid){R.pushSaid=1;say('push'+R.runs,`Push now, push now. ${trafficNote(ahead(r.L*0.5))}`,3)}
         if(H.ph==='in')R.lim=0;
         if(H.ph==='box')say('stop'+R.runs,'Stop, stop. Neutral. Car is going back in.',2);
-        if(H.ph==='parked')say('park'+R.runs,myBest?`Car's back in the garage. Your best is a ${fmtLap(myBest)}: ${standing(myBest)}. Go again when you're ready.`:'Car\'s in the garage, no time from that run. Go again when you\'re ready.',2)}
+        if(H.ph==='parked'){const M=H.runMo||[],ov=M.filter(x=>x.ty==='exit'||x.ty==='entry').length,un=M.filter(x=>x.ty==='push').length,
+          bal=ov+un<2?' Balance looked good, no changes.':ov>un*1.5?` Balance: ${ov} oversteer moments, mostly ${M.filter(x=>x.ty==='exit').length>=M.filter(x=>x.ty==='entry').length?'on traction':'on entry'}. We'll ${M.filter(x=>x.ty==='exit').length>=M.filter(x=>x.ty==='entry').length?'take a click of diff off on exit':'move the brake balance forward a touch'} for the next run.`:un>ov*1.5?` Balance: ${un} understeer moments mid-corner. We'll add a click of front wing.`:` Balance: ${ov} oversteer and ${un} understeer moments, it's in the window. Small tweak on the diff, nothing big.`;
+        say('park'+R.runs,myBest?`Car's back in the garage. Your best is a ${fmtLap(myBest)}: ${standing(myBest)}.${bal} Go again when you're ready.`:'Car\'s in the garage, no time from that run. Go again when you\'re ready.',2)}}
       // the push starts where the out lap's last braking zone is, not at the line
       if(H.ph==='out'&&H.e&&H.e.ph==='push'&&!R.pushSaid){R.pushSaid=1;say('push'+R.runs,`Push now, push now. ${trafficNote(ahead(r.L*0.5))}`,3)}
       if(H.ph==='in'&&!R.lim&&ob.hmode==='pit'){R.lim=1;say('lim'+R.runs,'Limiter, limiter. Box, box.',3)}
@@ -3690,6 +3694,10 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       if((H.ph==='fly'||H.ph==='in')&&R.n!==H.n){const prev=R.n;R.n=H.n;
         if(prev!=null&&prev>0&&H.n===prev+1&&H.last){const t=H.last,pb=R.myB,ev=H.lastEv||[],EV={lock:'the lock-up into ',wide:'running wide out of ',snap:'the snap in ',early:'braking early for '};
           let m=`Lap time ${fmtLap(t)}. `;if(ev.length)m+=`Lost time with ${listJoin(ev.map(x=>EV[x.ty]+turnN(x.k)))}. `;
+          {const MO=(H.lastMo||[]).filter(x=>!ev.some(e=>e.k===x.k)),rank={exit:3,push:2,entry:1,twitch:0},top=[...MO].sort((a,b)=>rank[b.ty]-rank[a.ty]||b.a-a.a).slice(0,2);
+            const DES={exit:k=>`oversteer on the exit of ${turnN(k)}`,push:k=>`understeer through ${turnN(k)}`,entry:k=>`the rear loose into ${turnN(k)}`,twitch:k=>`a twitch through ${turnN(k)}`},
+              TIP={exit:k=>`Be patient with the throttle out of ${turnN(k)}.`,push:k=>`Slow in, fast out at ${turnN(k)}, don't over-drive the entry.`,entry:k=>`Get the braking done a little earlier for ${turnN(k)}.`,twitch:()=>''};
+            if(top.length)m+=`We saw ${listJoin(top.map(x=>DES[x.ty](x.k)))}. ${TIP[top[0].ty](top[0].k)} `.replace(/  $/,' ')}
           if(R.sx&&R.sx[1]!=null){const s3=t-R.sx[1],bs=(R.bs=R.bs||[])[2];if(bs!=null&&s3<bs-5e-4)m+='Personal best in the final sector. ';if(bs==null||s3<bs)R.bs[2]=s3}
           if(pb!=null)m+=Math.abs(t-pb)<5e-4?'Identical to your best. ':t<pb?`Personal best by ${g3(pb-t)}. `:`No improvement, ${g3(t-pb)} off your best. `;
           m+=t<=(pb??1e9)?`That's ${standing(t)}.`:`You stay ${standing(H.best)}.`;
