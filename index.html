@@ -2865,13 +2865,7 @@ function landLayer(r,data,o){
   for(const e of L.named){if(e.k==='water')continue;const P=e.g.map(toXY);if(P.length<4)continue;let n=0,tot=0;for(let i=0;i<r.N;i+=8){tot++;if(inPoly(P,r.S[i][0],r.S[i][1]))n++}
     let A=0;P.forEach((p,i)=>{const q=P[(i+1)%P.length];A+=p[0]*q[1]-q[0]*p[1]});areas.push({n:e.n,k:e.k,f:n/Math.max(1,tot),A:Math.abs(A/2)})}
   // (of the places holding as much of it, the most particular: the park itself, not the regional park round it)
-  areas.sort((a,b)=>Math.round(b.f*10)-Math.round(a.f*10)||a.A-b.A);const main=areas[0]&&areas[0].f>=0.25?areas[0].n:'';ob.placeName=main;obPlace()}
-function obPlace(){ // a title over the onboard view, for a few seconds: the place and the city
-  const host=$('#obmsg')&&$('#obmsg').parentNode;if(!host||!ob.open)return;let d=$('#obplace');
-  if(!d){d=document.createElement('div');d.id='obplace';d.style.cssText='position:absolute;left:0;right:0;top:18%;text-align:center;pointer-events:none;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.7);transition:opacity 1.2s;opacity:0;z-index:5;font-family:Titillium Web,Arial,sans-serif';host.appendChild(d)}
-  const nm=ob.placeName||'',ct=st.city||'';if(!nm&&!ct)return;if(ob.placeShown===nm+'|'+ct)return;ob.placeShown=nm+'|'+ct;
-  d.innerHTML=`<div style="font:900 clamp(26px,5vw,54px)/1.05 Titillium Web,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase">${esc(nm||ct)}</div>${nm&&ct?`<div style="font:600 clamp(14px,2.2vw,22px) Titillium Web,Arial,sans-serif;margin-top:6px;letter-spacing:.2em;text-transform:uppercase;opacity:.9">${esc(ct)}</div>`:''}`;
-  d.style.opacity=1;clearTimeout(ob.placeT);ob.placeT=setTimeout(()=>d.style.opacity=0,6000)}
+  areas.sort((a,b)=>Math.round(b.f*10)-Math.round(a.f*10)||a.A-b.A);const main=areas[0]&&areas[0].f>=0.25?areas[0].n:'';ob.placeName=main}
 function mergeG(gs){const pos=[],nor=[];gs.forEach(g=>{const n=g.index?g.toNonIndexed():g;pos.push(...n.attributes.position.array);nor.push(...n.attributes.normal.array)});
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));return g}
 function landmarkLabels(marks){ // names floating over the mapped landmarks, so you know what you are looking at
@@ -3152,7 +3146,7 @@ function obWho(){
   s.innerHTML='<option value="-1">Hot laps from the garage</option>'+(res?res.order.map(c=>`<option value="${c.id}">${esc(c.code)} · ${esc(c.name)} (race replay)</option>`).join(''):'');
   s.value=String(ob.follow);
 }
-async function openOnboard(follow){ob.placeShown=null;setTimeout(()=>{try{obPlace()}catch(e){}},1800);
+async function openOnboard(follow){
   if(!st.track)return;ob.follow=follow??-1;ob.mode=ob.follow>=0?'race':'hot';
   $('#onboard').hidden=false;$('.mapwrap').classList.add('obopen');ob.open=true;obMsg('Loading the 3D engine…');obWho();
   try{await loadThree()}catch(e){obMsg(e.message);return}
