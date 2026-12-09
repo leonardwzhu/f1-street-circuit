@@ -1095,6 +1095,8 @@ function raceSetup(r){
     for(let k=0;k<2*N;k++){const i=(m-k+2*N)%N,j=(i-1+N)%N,d=open&&dz[i];vb[j]=Math.min(vb[j],Math.sqrt(vb[i]*vb[i]+2*dec(vb[i],vb[i]*vb[i]*rl.kr[i],d)*ds[j]))}
     const v=new Float64Array(N),pw=new Uint8Array(N);for(let i=0;i<N;i++){v[i]=Math.min(vf[i],vb[i]);pw[i]=vf[i]<=vb[i]+1e-6&&vl[i]>v[i]+0.5?1:0}return{v,pw}};
   const A=prof(false),B=prof(true);
+  /* the grip a car has to accelerate with at each point on each profile (worked out once here, not every step of every race) */
+  const aA=Float64Array.from(A.v,(v,j)=>acc(v,v*v*rl.kr[j],0)),aB=Float64Array.from(B.v,(v,j)=>acc(v,v*v*rl.kr[j],1));
   // where each corner's braking starts (the profile falls from there to the apex): that is where a pass is decided
   const brk=r.C.map(c=>{let j=c.ap,k=0;while(k<300&&A.v[(j-1+N)%N]>A.v[j]+1e-3){j=(j-1+N)%N;k++}return j});
   const zone=new Int16Array(N).fill(-1);r.C.forEach((c,k)=>{for(let i=brk[k],m=0;m<N;i=(i+1)%N,m++){if(zone[i]<0)zone[i]=k;if(i===c.i1)break}});
@@ -1102,7 +1104,7 @@ function raceSetup(r){
   const pg=pitGeo(r),pe=(N+pg.i0)%N,px=Math.max(1,pg.i1);
   // what a stop costs: the pit lane at 80 km/h against the same stretch at racing speed, plus the stop
   let tTrack=0;for(let i=pe;i!==px;i=(i+1)%N)tTrack+=ds[i]/A.v[i];const Lp=(N-pe+px)*DS,tLane=pitTime(r),pr=TEAMS.map((_,ti)=>pitRoute(r,ti));
-  return{cp,base,Q,n,pitLen,pitLoss:tLane-tTrack+2.4,pr,cum,Lr:cum[N],vA:A.v,vB:B.v,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
+  return{cp,base,Q,n,pitLen,pitLoss:tLane-tTrack+2.4,pr,cum,Lr:cum[N],vA:A.v,vB:B.v,aA,aB,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
 }
 // index (with fraction) along the lap for a distance in metres along the racing line
 function t1End(x,brk,cum){ // two by two out of Turn 1 for a few hundred metres, but single file again before the next braking zone
@@ -1115,7 +1117,10 @@ function idxOfS(S,x){const c=S.cum,N=c.length-1;x=((x%S.Lr)+S.Lr)%S.Lr;let lo=0,
    car all happen at a place on the track, so the replay shows them where and when they happened. */
 function simRace(r,S,M,seed,full){
   const rand=rng(seed),gs=()=>gauss(rand),N=r.N,ncp=S.cp.length,n=S.n,laps=clamp(Math.ceil(305000/r.L),20,90);
-  const{cum,Lr,vA,vB,pw,dz,brk,zone,nextK,Q,pg,pe,px,Lp}=S,dt=0.25,REC=0.25,CL=5.6,PV=80/3.6;
+  const{cum,Lr,vA,vB,aA,aB,pw,dz,brk,zone,nextK,Q,pg,pe,px,Lp}=S,dt=0.25,REC=0.25,CL=5.6,PV=80/3.6;
+  /* a straight-line car's pull, braking and drag by speed, looked up from tables made once per race (each costs a power law to work out) */
+  const VS=0.25,nV=Math.ceil(130/VS)+2,tb=f=>{const a=new Float64Array(nV);for(let k=0;k<nV;k++)a[k]=f(k*VS);return a},tA=[tb(v=>acc(v,0,0)),tb(v=>acc(v,0,1))],tD=[tb(v=>dec(v,0,0)),tb(v=>dec(v,0,1))],tR=tb(v=>drag(v,0));
+  const lu=(T,v)=>{const u=Math.min(Math.max(v,0)/VS,nV-1.001),k=u|0;return T[k]+(T[k+1]-T[k])*(u-k)},accV=(v,d)=>lu(tA[d?1:0],v),decV=(v,d)=>lu(tD[d?1:0],v);
   const cars=M.drivers.map((d,i)=>({id:i,name:d.name,code:d.code,team:d.team.name,col:d.team.col,second:d.team.d[1][1]===d.code,
     pace:1+d.off+gs()*0.0009,cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6}));
   cars.forEach(c=>c.q=r.lap*(c.pace-0.012)*(1+gs()*0.0012));
@@ -1172,12 +1177,14 @@ function simRace(r,S,M,seed,full){
       c.A=A;c.ad=ad;c.ob=ob;c.od=od;c.tow=0;
       const lap=lapOf(c);
        // the fastest this car may go now: the grip-limited profile over the stretch it covers in this step (it must already be braking for a corner inside it)
-       let lim=1e9;{let j=i,d=-((x-cum[i])),g2=0;const run=c.v*dt,reach=run+2;do{const op=c.drsOn&&dz[j],pv=op?vB[j]:vA[j],ex=Math.max(0,run-d);const cap=ex>0?Math.sqrt(pv*pv+2*acc(pv,pv*pv*r.rl.kr[j],op)*ex):pv;if(cap<lim)lim=cap;d+=cum[j+1]-cum[j];j=(j+1)%N}while(d<reach&&++g2<N)} // c.v is the speed at the end of the step: on an exit the cap is what the profile allows there, not where the step began (that held every car ~3 m/s under it out of every corner)
+       /* close behind another car (within about half a second) and not lining up a pass, a driver brakes a few metres earlier: less downforce in its dirty air, so less braking grip, and a margin for not knowing to the metre where the car ahead will brake */
+       const tgA=A&&!nt&&c.s>sT1?(ad-CL)/Math.max(c.v,10):9,early=tgA<0.6&&c.att==null?4*(1-tgA/0.6):0;
+       let lim=1e9;{let j=i,d=-((x-cum[i])),g2=0;const run=c.v*dt,reach=run+2+early;do{const op=c.drsOn&&dz[j],pv=op?vB[j]:vA[j],ex=Math.max(0,run-d);const cap=ex>0?Math.sqrt(pv*pv+2*(op?aB[j]:aA[j])*ex):pv;if(cap<lim)lim=cap;d+=cum[j+1]-cum[j];j=(j+1)%N}while(d<reach&&++g2<N)} // c.v is the speed at the end of the step: on an exit the cap is what the profile allows there, not where the step began (that held every car ~3 m/s under it out of every corner)
        let vt=lim/c.m;
       if(t<c.react)vt=0;
       // the tow on the straights, dirty air in the corners
       // the tow: within about half a second on a straight, less drag; dirty air: within about a second in a corner, less downforce (worst in fast corners)
-      if(A&&!nt&&c.s>sT1){const tg=(ad-CL)/Math.max(c.v,10);if(pw[i]&&c.v>45){if(tg<0.45){c.tow=1-tg/0.45;vt*=1+0.008*c.tow}}else if(!pw[i])vt*=1-0.05*(c.v>55?1:c.v>35?0.6:0.25)*clamp(1-tg/1.2,0,1)}
+      if(A&&!nt&&c.s>sT1){const tg=(ad-CL)/Math.max(c.v,10);if(pw[i]&&c.v>45){if(tg<0.45){c.tow=1-tg/0.45;vt*=1+0.008*c.tow}}else if(!pw[i])vt*=1-0.045*(c.v>55?1:c.v>35?0.6:0.25)*clamp(1-tg/1.2,0,1)}
       if(c.err&&zone[i]===c.err.k)vt*=c.err.f;
       if(zone[i]>=0&&zone[i]===c.zk)vt=Math.min(vt*c.zf,lim); // no two corners driven quite alike
       if(c.dive>=0&&zone[i]===c.dive)vt=Math.min(vt*(c.late?1.08:1.05),lim); // later on the brakes, but never past the grip there is
@@ -1185,10 +1192,15 @@ function simRace(r,S,M,seed,full){
       if(c.blue)vt*=0.97;
       if(nt)vt=Math.min(vt,vA[i]/c.m*(sc.mode==='VSC'?0.6:0.8));
       if(c.fin)vt=Math.min(vt,vA[i]*0.55);
-      if(c.pitNow){const de=(cum[pe]-x+Lr)%Lr,vI=S.pr[c.ti].vIn;if(de<600)vt=Math.min(vt,Math.sqrt(vI*vI+2*0.9*dec(vI)*de))}
+      if(c.pitNow){const de=(cum[pe]-x+Lr)%Lr,vI=S.pr[c.ti].vIn;if(de<600)vt=Math.min(vt,Math.sqrt(vI*vI+2*0.9*decV(vI)*de))}
       if(c.inc&&c.inc.kind==='spin'&&!(c.inc.t2<t))vt=0;
       c.free=vt;
-      if(ob){const gapM=od-CL,gmin=nt||scCar&&ob.id===-1?14+0.12*c.v:3+0.12*c.v;vt=Math.min(vt,Math.max(ob.v+(gapM-gmin)/0.55,ob.v-(gapM>1?1.5:2.5)),Math.sqrt(ob.v*ob.v+2*0.85*dec(c.v,0,0)*Math.max(0,gapM-1)))} // close up rather than stack up: a queue doesn't concertina to a stop // and brake in time if the car ahead is slowing harder
+      if(ob){const gapM=od-CL,gmin=nt||scCar&&ob.id===-1?14+0.12*c.v:3+0.12*c.v;
+        /* braking for the car ahead: where it is about to slow (its own corner coming, as far as this step shows) and a step's reaction before this
+           one can answer it, and still able to stop behind it if it then brakes as hard as it can */
+        const b=0.85*decV(c.v,0),vL=Math.max(0,ob.v),vLp=Math.max(vL-decV(vL,0)*dt,Math.min(vL,ob.free!=null?ob.free:vL)),
+          safe=-b*dt+Math.sqrt(b*b*dt*dt+vLp*vLp+2*b*Math.max(0,gapM-1+(vL+vLp)/2*dt));
+        vt=Math.min(vt,Math.max(ob.v+(gapM-gmin)/0.55,ob.v-(gapM>1?1.5:2.5)),safe)} // close up rather than stack up: a queue doesn't concertina to a stop // and brake in time if the car ahead is slowing harder
       c.vt=Math.max(0,vt);
     }
     // decisions: attack, defend, resolve at the braking point
@@ -1208,8 +1220,8 @@ function simRace(r,S,M,seed,full){
         c.s=w.s0+sp*w.k;c.v=pv;if(tau>=w.tout-w.tin){c.st='run';c.v=w.vx;c.rj=t}}
       else if(c.inc&&(c.inc.kind==='crash'||c.inc.kind==='fail')){const I=c.inc,v0=c.v;c.v=Math.max(0,c.v-(I.kind==='crash'?(t-I.t0<0.9?22:140):4)*dt);if(c.v===0&&I.stop==null)I.stop=t;c.s+=(v0+c.v)/2*dt}
       else{const I=c.inc,v0=c.v;if(I&&I.kind==='spin'&&I.t1==null){c.v=Math.max(0,c.v-14*dt);c.s+=(v0+c.v)/2*dt}
-        else if(c.vt!=null){const vt=c.vt;if(c.v<vt)c.v=Math.min(vt,c.v+(acc(c.v,0,c.drsOn&&dz[c.i])+(c.tow?drag(c.v,0)/MASS*0.05*c.tow:0))*(t-c.react<4?c.lq:1)*dt);else c.v=Math.max(vt,c.v-dec(c.v,0,c.drsOn&&dz[c.i])*1.02*dt);
-          if(c.ob&&!(c.inc&&c.inc.kind==='spin')){const room=c.od-CL-0.6;if(room<(v0+c.v)/2*dt-c.ob.v*dt){const want=Math.max(0,room<0?Math.min(c.v,c.ob.v-Math.min(-room,4)*0.6):2*(c.ob.v+room/dt)-v0);c.v=room<-1.5?want:Math.max(want,c.v-dec(c.v,0,0)*(c.s<Lr?1.3:1.1)*dt)}} // the first-lap scramble: whatever it takes not to hit anyone // never into the back of the car ahead; half alongside, drop back behind it
+        else if(c.vt!=null){const vt=c.vt;if(c.v<vt)c.v=Math.min(vt,c.v+(accV(c.v,c.drsOn&&dz[c.i])+(c.tow?lu(tR,c.v)/MASS*0.05*c.tow:0))*(t-c.react<4?c.lq:1)*dt);else c.v=Math.max(vt,c.v-decV(c.v,c.drsOn&&dz[c.i])*1.02*dt);
+          if(c.ob&&!(c.inc&&c.inc.kind==='spin')){const room=c.od-CL-0.6;if(room<(v0+c.v)/2*dt-c.ob.v*dt){const want=Math.max(0,room<0?Math.min(c.v,c.ob.v-Math.min(-room,4)*0.6):2*(c.ob.v+room/dt)-v0);c.v=room<-1.5?want:Math.max(want,c.v-decV(c.v,0)*(c.s<Lr?1.3:1.1)*dt)}} // the first-lap scramble: whatever it takes not to hit anyone // never into the back of the car ahead; half alongside, drop back behind it
           let mvd=(v0+c.v)/2*dt;if(c.ob&&!(c.inc&&c.inc.kind==='spin')){const rm=c.od-CL-0.6;mvd=Math.min(mvd,Math.max(0,rm)+Math.max(0,c.ob.v)*dt*(rm<0?0.9:1))} // and never further into the car ahead than it moves away
           c.s+=mvd}} // moved at the step's average speed, so the replay's smooth curve through position and speed fits it exactly
       // index along the lap
@@ -1308,13 +1320,19 @@ function simRace(r,S,M,seed,full){
 function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CDA=${CDA},CDA_DRS=${CDA_DRS},CLA_DRS=${CLA_DRS},PWHEEL=${PWHEEL},CRR=${CRR};`,
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
   `const fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap};`,
-  rng,idxOfS,t1End,pitSp,pitProf,pitPlan,profAt,simRace,`onmessage=e=>{const{r,S,M,seeds}=e.data;postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
+  rng,idxOfS,t1End,pitSp,pitProf,pitPlan,profAt,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
+// what a background thread needs to run a race: the parts of the track, the grid and the setup the simulation reads (no functions, no map layers)
+function raceMsg(r,S,M){const SS={...S};delete SS.dbg;return{rr:{N:r.N,L:r.L,lap:r.lap,C:r.C.map(c=>({ang:c.ang,ap:c.ap,i1:c.i1}))},
+  MM:{drivers:M.drivers.map(d=>({name:d.name,code:d.code,off:d.off,team:{name:d.team.name,col:d.team.col,d:d.team.d}}))},SS}}
+/* the race itself, simulated on a background thread so the page doesn't freeze while it runs (null where a thread can't be had: then it runs here) */
+function simRaceBg(r,S,M,seed){return new Promise(res=>{let w=null,url=null;const done=x=>{if(w)w.terminate();if(url)URL.revokeObjectURL(url);res(x)};
+  try{url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'}));w=new Worker(url);const{rr,MM,SS}=raceMsg(r,S,M);
+    w.onmessage=e=>done(e.data&&e.data.res||null);w.onerror=e=>{e.preventDefault&&e.preventDefault();done(null)};w.postMessage({r:rr,S:SS,M:MM,seeds:[seed],full:1})}catch(e){done(null)}})}
 async function monteCarlo(r,S,M,seed,onProg,alive){
   const n=S.n,cnt=new Float64Array(n),drs=new Float64Array(n),runs=40,seeds=Array.from({length:runs},(_,i)=>seed*7919+i*104729+11);let tot=0,l1=0,wins={},done=0;
   const add=x=>{x.ot.forEach(([k,d,lap])=>{if(k<0)return;tot++;if(lap===1){l1++;return}cnt[k]++;if(d)drs[k]++});wins[x.w]=(wins[x.w]||0)+1;done++;onProg&&onProg(done,runs)};
   let ok=false;
-  try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4),
-      rr={N:r.N,L:r.L,lap:r.lap,C:r.C.map(c=>({ang:c.ang,ap:c.ap}))},MM={drivers:M.drivers.map(d=>({name:d.name,code:d.code,off:d.off,team:{name:d.team.name,col:d.team.col,d:d.team.d}}))},SS={...S};delete SS.dbg;
+  try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4),{rr,MM,SS}=raceMsg(r,S,M);
     const queue=[];for(let i=0;i<runs;i+=2)queue.push(seeds.slice(i,i+2));
     await Promise.all(Array.from({length:nw},()=>new Promise((res,rej)=>{const w=new Worker(url);const next=()=>{if(alive&&!alive()||!queue.length){w.terminate();res();return}w.postMessage({r:rr,S:SS,M:MM,seeds:queue.shift()})};
       w.onmessage=e=>{e.data.forEach(add);next()};w.onerror=er=>{w.terminate();rej(er)};next()})));
@@ -1353,8 +1371,10 @@ function getMatch(){if(!st.match&&st.track)st.match=matchTrack(st.track);return 
 function runRace(fresh){
   if(!st.track)return;const r=st.track;if(fresh||!st.raceSeed)st.raceSeed=Math.floor(Math.random()*1e9);
   busy('Simulating the race…');pause();
+  const tok=st.raceTok=(st.raceTok||0)+1,seed=st.raceSeed;
   setTimeout(async()=>{let race;
-    try{const M=getMatch(),S=raceSetup(r),res=simRace(r,S,M,st.raceSeed,true);race=st.race={res,mc:null,S};busy(false);renderRace()}catch(e){busy(false);status('Race simulation failed: '+e.message,true);return}
+    try{const M=getMatch(),S=raceSetup(r);let res=await simRaceBg(r,S,M,seed);if(st.raceTok!==tok||st.track!==r){if(st.raceTok===tok)busy(false);return} /* (a new circuit or another race asked for meanwhile) */
+      if(!res)res=simRace(r,S,M,seed,true);res.S=S;race=st.race={res,mc:null,S};busy(false);renderRace()}catch(e){if(st.raceTok===tok){busy(false);status('Race simulation failed: '+e.message,true)}return}
     const mc=await monteCarlo(r,race.S,getMatch(),st.raceSeed,(i,n)=>{$('#hotsub').textContent=`Averaging ${n} simulated races to find the overtaking hotspots… ${i} of ${n}`},()=>st.race===race);
     if(mc&&st.race===race){race.mc=mc;renderHot()}},20);
 }
