@@ -2096,6 +2096,9 @@ function surfH(r,x,z,fi0){ // height of the road (or the kerb on it) at world po
   return h+up}
 function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, work the DRS flap; the body moves on its suspension
   const u=m.userData,yaw=Math.atan2(-p.dx,-p.dz)+(u.slip||0)+(u.yaw||0);
+  /* beyond 60 m the small parts (tyre bands, visor, number, rear light: none over 120 triangles) aren't drawn: too small to see, a draw call each */
+  if(ob.cam){const far=m.position.distanceToSquared(ob.cam.position)>3600;if(u.far!==far){u.far=far;if(!u.small){u.small=[];m.traverse(o=>{if(!o.isMesh||o===u.helmet||o.userData.noShadow)return;for(let a=o;a;a=a.parent)if(a.name==='crew screen')return;
+      const g=o.geometry,t=(g.index?g.index.count:g.attributes.position.count)/3;if(t<=120)u.small.push(o)})}for(const o of u.small)o.visible=!far}}
   // stood on its four wheels: each on the surface under it, so up and down hills, over crests and dips, and up onto kerbs, the car sits on the road and tilts with it
   {const r=st.track,sy=Math.sin(yaw),cy=Math.cos(yaw),H=(a,b)=>surfH(r,p.x-a*sy+b*cy,p.z-a*cy-b*sy,fi),fl=H(1.8,0.8),fr=H(1.8,-0.8),rl=H(-1.8,0.8),rr=H(-1.8,-0.8);
     m.position.set(p.x,(fl+fr+rl+rr)/4,p.z);m.rotation.set(Math.atan((fl+fr-rl-rr)/2/3.6),yaw,Math.atan((fl+rl-fr-rr)/2/1.6),'YXZ')}
@@ -2176,7 +2179,7 @@ function buildScene(r){
   const sun=ob.sun=new T.DirectionalLight(night?0xfff1d6:0xfff0dc,night?0.35:1.2);sun.position.copy(sunDir).multiplyScalar(500);sc.add(sun);sc.add(sun.target);
   // under the floodlights the cars are lit from above as brightly as the track: a light over the camera's car keeps it (and its neighbours) out of the dark
   ob.flood=null;if(night){ob.flood=new T.PointLight(0xfff4e2,1.1,38,1);sc.add(ob.flood)}
-  ob.ren.shadowMap.enabled=!night;ob.ren.shadowMap.type=T.PCFShadowMap;ob.perf={n:0,t:0,done:false};
+  ob.ren.shadowMap.enabled=!night;ob.ren.shadowMap.type=T.PCFShadowMap;ob.q=null;
   if(!night){sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);const c=sun.shadow.camera;c.left=c.bottom=-95;c.right=c.top=95;c.near=50;c.far=1100;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.04}
   {const R=2200,g=new T.SphereGeometry(R,40,20),pa=g.attributes.position,col=[],top=new T.Color(night?0x02040c:0x2f6fc6),hor=new T.Color(sky),glow=new T.Color(night?0x1a2238:0xfff6e0),c=new T.Color(),v=new T.Vector3();
     for(let i=0;i<pa.count;i++){v.set(pa.getX(i),pa.getY(i),pa.getZ(i)).normalize();c.copy(hor).lerp(top,Math.pow(clamp(v.y,0,1),0.55));if(v.y<0)c.copy(hor);const d=Math.max(0,v.dot(sunDir));c.lerp(glow,Math.pow(d,24)*0.9+Math.pow(d,4)*0.18);col.push(c.r,c.g,c.b)}
@@ -3067,7 +3070,7 @@ async function loadBuildings(r){
       if(m===ab){const q=mid(a,b);sub(a,q,c,d+1);sub(q,b,c,d+1)}else if(m===bc){const q=mid(b,c);sub(a,b,q,d+1);sub(a,q,c,d+1)}else{const q=mid(c,a);sub(a,b,q,d+1);sub(q,b,c,d+1)}};
     for(const t of ts){const[a,b,c]=t.map(q=>[v2[q].x,v2[q].y]);sub(a,b,c,0)}};
   const mesh=(pos,mat,uv,cols)=>{if(!pos.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));if(uv)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));if(cols)g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();const m=new T.Mesh(g,mat);ob.scene.add(m);ob.city.push(m);return m};
-  (ob.city||[]).forEach(m=>ob.scene.remove(m));ob.city=[];
+  (ob.city||[]).forEach(m=>ob.scene.remove(m));ob.city=[];ob.trees=[];
   // parks, grass, woods and water
   const gp=[],wp=[],wdp=[],trees=[],ptrees=[];
   // planted parks and woods are filled with trees near the track first (within 300 m), where they're seen, not wherever the outline starts
@@ -3135,18 +3138,25 @@ async function loadBuildings(r){
     const keep=Math.min(1,3600/Math.max(1,cand.length));for(const c of cand){if(wtrees.length>=3200)break;if(hs(c[2],7)<keep&&clear(c[0],c[1],25))wtrees.push([c[0],c[1],c[2],1])}
     for(let k=ptrees.length-1;k>=0;k--){const[x,y]=ptrees[k];if(x<bx0-900||x>bx1+900||y<by0-900||y>by1+900)ptrees.splice(k,1)}} // mapped woods beyond the haze add nothing
   const tv=trees.concat(wtrees,ptrees).filter(t=>clear(t[0],t[1],3.2)).slice(0,st.G.real&&!st.G.real.street?5000:5000);
-  if(tv.length){const crown=new T.IcosahedronGeometry(1,1),trunk=new T.CylinderGeometry(0.18,0.26,1,6);trunk.translate(0,0.5,0);
-    const cm=new T.InstancedMesh(crown,new T.MeshLambertMaterial({color:0xffffff}),tv.length),tm=new T.InstancedMesh(trunk,new T.MeshLambertMaterial({color:0x5a4634}),tv.length),M=new T.Matrix4(),S=new T.Vector3(),Q=new T.Quaternion(),V=new T.Vector3(),col=new T.Color();
-    // conifers (pines, cypresses) in the woods and among the park trees: a tall dark cone, where a broadleaf tree has a round crown
-    const nc=tv.filter(t=>t[4]).length,cn=nc?new T.InstancedMesh(new T.ConeGeometry(1,1,8),new T.MeshLambertMaterial({color:0xffffff}),nc):null;let kc=0;
-    tv.forEach(([x,y,hh,wd,con],k)=>{const s=(wd?1.35:0.8)+(Math.abs(hh)%40)/100,ht=(5+(Math.abs(hh)%5))*s,cr=(2.4+(Math.abs(hh>>3)%10)/10)*s;
-      const gy=tH(x,y);
-      if(con){const H2=ht*1.9,R2=cr*0.85;M.compose(V.set(x,gy,-y),Q,S.set(1.2,ht*0.35,1.2));tm.setMatrixAt(k,M);M.compose(V.set(x,gy+ht*0.3+H2/2,-y),Q,S.set(R2,H2,R2));cn.setMatrixAt(kc,M);
-        col.setHSL(0.30+(Math.abs(hh)%6)/100,0.35,night?0.12:0.19+(Math.abs(hh>>4)%8)/100);cn.setColorAt(kc++,col);M.makeScale(0,0,0);cm.setMatrixAt(k,M);return}
-      M.compose(V.set(x,gy,-y),Q,S.set(1,ht*0.62,1));tm.setMatrixAt(k,M);M.compose(V.set(x,gy+ht*0.62+cr*0.7,-y),Q,S.set(cr,cr*0.9,cr));cm.setMatrixAt(k,M);
-      col.setHSL(0.24+(Math.abs(hh)%9)/100,0.38+(Math.abs(hh>>2)%15)/100,night?0.16:0.27+(Math.abs(hh>>4)%10)/100);cm.setColorAt(k,col)});
-    if(cn){cn.name='conifers';ob.scene.add(cn);ob.city.push(cn)}
-    ob.scene.add(cm);ob.scene.add(tm);ob.city.push(cm,tm)}
+  /* The trees: every tree as a plain crown (20 triangles, no trunk), in 800 m blocks, each drawn only when the camera looks its way and it is nearer
+     than the haze; and close up, in 200 m squares, the full tree too (its rounder crown hides the plain one inside it), trunk and shadow included
+     (treeCull, every frame). As one mesh the whole forest, thousands of trees, was drawn every frame, and again into the shadow map; as small
+     squares alone it took hundreds of draw calls. */
+  ob.trees=[];if(tv.length){const crown=new T.IcosahedronGeometry(1,1),crownLo=new T.IcosahedronGeometry(0.97,0),trunk=new T.CylinderGeometry(0.18,0.26,1,6,1,true),cone=new T.ConeGeometry(1,1,8),coneLo=new T.ConeGeometry(0.9,1,5,1,true); /* (a little smaller, so close up the full tree's crown covers it) */trunk.translate(0,0.5,0);
+    const mC=new T.MeshLambertMaterial({color:0xffffff}),mT=new T.MeshLambertMaterial({color:0x5a4634}),M=new T.Matrix4(),S=new T.Vector3(),Q=new T.Quaternion(),V=new T.Vector3(),col=new T.Color();
+    const cellsOf=CS=>{const m=new Map();for(const t of tv){const k=Math.floor(t[0]/CS)*100003+Math.floor(t[1]/CS);let a=m.get(k);if(!a)m.set(k,a=[]);a.push(t)}return[...m.values()]};
+    // each tree's crown (or cone) and trunk, where they stand and their colour
+    const pose=([x,y,hh,wd,con])=>{const s=(wd?1.35:0.8)+(Math.abs(hh)%40)/100,ht=(5+(Math.abs(hh)%5))*s,cr=(2.4+(Math.abs(hh>>3)%10)/10)*s,gy=tH(x,y),o={top:new T.Matrix4(),tr:new T.Matrix4(),col:new T.Color(),y:gy+ht*0.7};
+      // conifers (pines, cypresses) in the woods and among the park trees: a tall dark cone, where a broadleaf tree has a round crown
+      if(con){const H2=ht*1.9,R2=cr*0.85;o.tr.compose(V.set(x,gy,-y),Q,S.set(1.2,ht*0.35,1.2));o.top.compose(V.set(x,gy+ht*0.3+H2/2,-y),Q,S.set(R2,H2,R2));o.col.setHSL(0.30+(Math.abs(hh)%6)/100,0.35,night?0.12:0.19+(Math.abs(hh>>4)%8)/100)}
+      else{o.tr.compose(V.set(x,gy,-y),Q,S.set(1,ht*0.62,1));o.top.compose(V.set(x,gy+ht*0.62+cr*0.7,-y),Q,S.set(cr,cr*0.9,cr));o.col.setHSL(0.24+(Math.abs(hh)%9)/100,0.38+(Math.abs(hh>>2)%15)/100,night?0.16:0.27+(Math.abs(hh>>4)%10)/100)}
+      return o};const PO=new Map();for(const t of tv)PO.set(t,pose(t));
+    const block=(list,hi)=>{const br=list.filter(t=>!t[4]),cf=list.filter(t=>t[4]),C={m:[],hi,r:0,c:new T.Vector3()};
+      const im=(g,m,L,nm,tr)=>{if(!L.length)return;const o=new T.InstancedMesh(g,m,L.length);o.name=nm;o.frustumCulled=false;o.castShadow=hi;o.receiveShadow=false;o.visible=false;
+        L.forEach((t,k)=>{const P=PO.get(t);o.setMatrixAt(k,tr?P.tr:P.top);if(!tr)o.setColorAt(k,P.col)});ob.scene.add(o);C.m.push(o);o.userData[hi?'los':'noLos']=1;ob.city.push(o)};
+      if(hi){im(crown,mC,br,'trees');im(cone,mC,cf,'conifers');im(trunk,mT,list,'tree trunks',true)}else{im(crownLo,mC,br,'trees far');im(coneLo,mC,cf,'conifers far')}
+      let mx=0,my=0,mz=0;for(const t of list){mx+=t[0];my+=PO.get(t).y;mz-=t[1]}C.c.set(mx/list.length,my/list.length,mz/list.length);for(const[x,y]of list)C.r=Math.max(C.r,Math.hypot(x-C.c.x,-y-C.c.z));C.r+=12;ob.trees.push(C)};
+    for(const L of cellsOf(800))block(L,false);for(const L of cellsOf(200))block(L,true)}
   if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
     quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|mosque|temple|synagogue|stadium)$"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P}););out geom qt;`)
       .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
@@ -3185,6 +3195,26 @@ function obSnd(){$('#obsnd').textContent=ob.mute?'Sound off':'Sound on';$('#obsn
 function closeOnboard(){endReel(false);showCap(null);if(ob.viewSaved){ob.view=ob.viewSaved;$('#obcam').value=ob.view;$('#obtv').hidden=ob.view!=='tv';ob.viewSaved=null}if(ob.snd){sndSet(false,0,0,0,0);setTimeout(()=>ob.snd&&!ob.open&&ob.snd.ac.suspend(),300)}ob.open=false;$('.mapwrap').classList.remove('obopen');cancelAnimationFrame(ob.raf);$('#onboard').hidden=true;if(tab!=='race')$('#tower').hidden=true}
 function obSize(){if(!ob.ren)return;const c=$('#obc'),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;ob.ren.setSize(w,h,false);ob.cam.aspect=w/h;ob.cam.updateProjectionMatrix()}
 const obro=new ResizeObserver(()=>obSize());obro.observe($('#obc'));
+// which trees to draw this frame: the plain-crown blocks the camera faces, short of the haze; the full-tree squares it faces within 300 m,
+// and those near enough the car to cast a shadow into view
+/* Quality that keeps up with the device: the frame rate is measured over 2 s at a time, and when it is under about 26 the next step down is
+   taken (less resolution, then shadows off, then less resolution again and the trees not drawn so far out); with room to spare (56 or more,
+   three times running) it steps back up, but never straight back to a step it just had to leave (not for a minute) */
+const QL=[{pr:2,sh:1,far:1},{pr:1.5,sh:1,far:1},{pr:1.25,sh:0,far:1},{pr:1,sh:0,far:0.75},{pr:0.8,sh:0,far:0.55}];
+function obQual(ts){if(!ob.ren||!ob.sun)return;let Q=ob.q;
+  if(!Q){Q=ob.q={l:0,sh0:!!ob.sun.castShadow&&ob.ren.shadowMap.enabled,n:0,t0:ts,last:ts,good:0,ban:{}};qApply(ob.qL||0);return} /* (a new scene starts where the last one settled) */
+  const gap=ts-Q.last;Q.last=ts;if(gap>400||document.hidden){Q.n=0;Q.t0=ts;return} // a hitch (a tab switch, shaders compiling): start the count again
+  Q.n++;if(ts-Q.t0<2000)return;const fps=Q.n*1000/(ts-Q.t0);Q.n=0;Q.t0=ts;Q.fps=fps;
+  if(fps<26&&Q.l<QL.length-1){Q.ban[Q.l]=ts+60000;qApply(Math.min(QL.length-1,Q.l+(fps<15?2:1)));Q.good=0}
+  else if(fps>=56&&Q.l>0){if(++Q.good>=3&&!(Q.ban[Q.l-1]>ts)){qApply(Q.l-1);Q.good=0}}else Q.good=0}
+function qApply(l){const Q=ob.q,L=QL[l],had=!!ob.sun.castShadow,sh=!!(Q.sh0&&L.sh);Q.l=ob.qL=l;ob.tFar=L.far;ob.ren.setPixelRatio(Math.min(devicePixelRatio,L.pr));obSize();
+  if(sh!==had){ob.sun.castShadow=sh;if(!sh){obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
+function treeCull(car){if(!ob.trees||!ob.trees.length)return;const T=THREE,F=ob.tFr||(ob.tFr=new T.Frustum()),Mx=ob.tMx||(ob.tMx=new T.Matrix4()),Sp=ob.tSp||(ob.tSp=new T.Sphere()),cp=ob.cam.position,far=(ob.scene.fog?ob.scene.fog.far:1500)*(ob.tFar||1),
+    sh=ob.sun&&ob.sun.castShadow,cx=car&&car.visible?car.position:cp,hiD=300*(ob.tFar||1);
+  ob.cam.updateMatrixWorld();Mx.multiplyMatrices(ob.cam.projectionMatrix,ob.cam.matrixWorldInverse);F.setFromProjectionMatrix(Mx);
+  for(const C of ob.trees){const d=C.c.distanceTo(cp)-C.r;Sp.set(C.c,C.r);let on;
+    if(C.hi){const shad=sh&&C.c.distanceTo(cx)-C.r<140;on=shad||d<hiD&&F.intersectsSphere(Sp)}else on=d<far&&F.intersectsSphere(Sp);
+    for(const o of C.m)o.visible=on}}
 function obFrame(ts){
   if(!ob.open)return;ob.raf=requestAnimationFrame(obFrame);
   const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;sigTick(ts);
@@ -3323,14 +3353,14 @@ function obFrame(ts){
   if(ob.flood)ob.flood.position.set(p.x,p.y+13,p.z);if(ob.sun){const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;ob.sun.target.position.set(sx,p.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
-  if(ob.perf&&!ob.perf.done&&ob.sun&&ob.sun.castShadow){const P=ob.perf;P.n++;P.t+=dt;if(P.t>3.5){P.done=true;if(P.n/P.t<28){ob.sun.castShadow=false;ob.ren.setPixelRatio(Math.min(devicePixelRatio,1.25));obSize();obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
+  obQual(ts);
   {const I=ob.whI||{};wheelUpdate(car,cam==='cockpit'&&car&&car.visible,dts,{rpm:F.rpm,gear:F.gear>0&&v*3.6>=3?F.gear:0,kv:v*3.6,acc,thr:F.thr||0,v,drs:!!I.drs,pit:!!I.pit,box:!!I.box,flag:ob.flag,posTxt:I.pos,lapTxt:I.lap,timeTxt:fmtLap(lapT||0),timeLbl:ob.mode==='hot'?(ob.hs&&ob.hs.ph==='fly'?'LAP '+ob.hs.n:ob.hs&&ob.hs.ph==='out'?'OUT LAP':'GARAGE'):'LAP TIME',tyre:I.ty,tyreCol:I.tyc})}
   {const c=ob.ren.domElement,w=c.clientWidth,h=c.clientHeight;if(w&&h&&(Math.abs(ob.cam.aspect-w/h)>1e-3||c.width!==Math.floor(w*ob.ren.getPixelRatio())||c.height!==Math.floor(h*ob.ren.getPixelRatio())))obSize()}
   // in and around the garage the outside cameras stand in the pit lane, looking in at the car
   if(ob.mode==='hot'&&ob.hs&&car&&!/cockpit|tcam|wing|rear/.test(cam)&&(/garage|parked|push/.test(ob.hs.ph)||ob.hs.ph==='out'&&ob.hs.li===0)){const PLh=pitLane(r),kG=ob.kG??0,f=kG+3.6/DS,ii=((Math.floor(f)%N)+N)%N,q=obPos(r,f,PLh.sd*(r.Wd[ii]/2+14));
     // just inside the door, up at head height and to one side: the car, its blankets, cooling ducts and the crew all in view
     ob.cam.up.set(0,1,0);ob.cam.position.set(q.x,q.y+2.7,q.z);ob.cam.lookAt(car.position.x,car.position.y+0.3,car.position.z);ob.cam.fov=64;ob.cam.near=0.25}
-  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n?0.45:1;ob.wDir.intensity=n?0.25:0.7;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
+  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}treeCull(car);ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n?0.45:1;ob.wDir.intensity=n?0.25:0.7;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   // gearbox, revs, sound
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*UPS)gr++;while(gr>1&&kv<TOPS[gr-1]*DNS&&(gr>2||kv<62))gr--;if(gr!==F.gear&&run&&!ob.mute&&kv>20&&ob.speed<=2)sndShift(gr>F.gear);F.gear=gr;
   const rpm=v<0.5?(idle?4200+Math.sin(t*9)*150:4000):clamp(12000*kv/TOPS[gr],4500,12200);
@@ -4003,11 +4033,11 @@ function buildGarage(sc,r,kG,sd,ti,night){
 function inDRS(r,i){return r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1)}
 function losClear(a,b){ // nothing of the city (buildings, trees) between two points
   const T=THREE,rc=ob.rc||(ob.rc=new T.Raycaster()),d=new T.Vector3().subVectors(b,a),len=d.length();rc.set(a,d.normalize());rc.near=0.5;rc.far=Math.max(1,len-3);
-  return rc.intersectObjects(ob.city.filter(o=>(o.isMesh||o.isInstancedMesh)&&o.visible),false).length===0}
+  return rc.intersectObjects((ob.city||[]).filter(o=>(o.isMesh||o.isInstancedMesh)&&!o.userData.noLos&&(o.visible||o.userData.los)),false).length===0}
 function camSees(r,c,fi){const T=THREE,k=Math.round(fi),q=obPos(r,k,0);return losClear(new T.Vector3(c.x,c.y,c.z),new T.Vector3(q.x,q.y+1,q.z))}
 function tvCam(r,p,fi,v,dt){ // broadcast director: trackside cameras that pan with the car, cut as it passes, and a helicopter
   const N=r.N,C=ob.tvCams,now=performance.now()/1000,i=p.i,ahead=c=>((c.i-i+N)%N)*DS,L=N*DS;
-  let S=ob.tv;const sees=c=>{if(c.losN!==ob.city.length){c.losN=ob.city.length;c.los=camSees(r,c,c.i-50/DS)||camSees(r,c,c.i-15/DS)}return c.los};
+  let S=ob.tv;const sees=c=>{const nc=(ob.city||[]).length;if(c.losN!==nc){c.losN=nc;c.los=camSees(r,c,c.i-50/DS)||camSees(r,c,c.i-15/DS)}return c.los};
   const pick=()=>{let b=-1,bd=240;C.forEach((c,k)=>{const d=ahead(c);if(d>25&&d<bd&&sees(c)){bd=d;b=k}});return b}; // nearest camera up the road, if one is close enough to see the car
   const heli=()=>{S.heli=now+6.5;S.lastHeli=now;S.hp=null};
   const cut=()=>{const k=pick();if(k<0||(now-S.lastHeli>22&&Math.random()<0.3)){if(!S.heli||now>S.heli)heli()}else{S.heli=0;S.k=k}S.aim=null};
