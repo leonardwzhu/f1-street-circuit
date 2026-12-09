@@ -316,7 +316,7 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
         <canvas id="obc" aria-label="Onboard 3D view"></canvas>
         <div class="obtop"><span id="oblap">Pole lap 0:00.000</span><span id="obst" hidden></span><span id="obnext"></span><span id="obel" hidden></span><span id="obtv" hidden>TV</span><svg id="obmini" viewBox="0 0 150 150" aria-hidden="true"></svg></div>
         <div class="hud"><div class="leds" id="obled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pedals"><i id="obthr"></i><i id="obbrk"></i></div><div class="spd"><b id="obv">0</b><span>km/h</span></div><div class="gear"><b id="obg">N</b><span>gear</span></div><div class="gfo"><b id="obgf">0.0</b><span>lateral G</span></div><div class="drs" id="obdrs">DRS</div><div class="rinfo" id="obri" hidden><div><span>Ahead</span><b id="obga">–</b></div><div><span>Behind</span><b id="obgb">–</b></div><div class="tyre"><i id="obty">S</i><span id="obta">New</span></div></div></div><div class="obflag" id="obflag" hidden></div><div class="obcap" id="obcap" hidden><small></small><span></span></div>
-        <div class="obctl"><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><select id="obwho" class="obsec" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select class="obsec" id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select class="obsec" id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn obsec" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn go" id="obbox" hidden aria-pressed="false">Box</button><button class="btn obmore" id="obmore" aria-expanded="false">More</button><button class="btn go" id="obclose">Close</button></div>
+        <div class="obctl"><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><select id="obwho" class="obsec" aria-label="Whose car to ride in"></select><select id="obcar" aria-label="Your car"></select><select id="obstart" aria-label="How the run starts"><option value="garage">From the garage</option><option value="out">Out lap</option><option value="fly">Flying lap</option></select><button class="btn" id="obplay">Pause</button><select class="obsec" id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select class="obsec" id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn obsec" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn go" id="obbox" hidden aria-pressed="false">Box</button><button class="btn obmore" id="obmore" aria-expanded="false">More</button><button class="btn go" id="obclose">Close</button></div>
         <div class="obmsg" id="obmsg" hidden></div>
         <div class="obradio" id="obradio" hidden aria-live="polite"><small>Team radio</small><span></span></div>
       </div>
@@ -2466,7 +2466,7 @@ function buildScene(r){
     const white=lam({color:night?0x8a8c92:0xeef0f3}),grey=lam({color:night?0x5a5d63:0xb4b8bf}),dark=lam({color:0x2a2c32});
     band(edge(sd,8.6),edge(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:gS,i1:Math.min(g1,gS+Math.round(PL/DS)),uv:gu});
     // the hot-lap car's garage, open: the team whose garage is nearest the middle
-    const tG=TEAMS.map((_,t)=>t).sort((a,b)=>Math.abs(PLn.slot(a)-(g0+g1)/2)-Math.abs(PLn.slot(b)-(g0+g1)/2))[0],kG=ob.kG=Math.round(PLn.slot(tG)),gOpen=i=>{const d=((i-kG)%N+N)%N;return d===N-1||d===0}; // the hot-lap car's garage, open, 10 m wide
+    const tG=ob.myTeam!=null&&TEAMS[ob.myTeam]?ob.myTeam:TEAMS.map((_,t)=>t).sort((a,b)=>Math.abs(PLn.slot(a)-(g0+g1)/2)-Math.abs(PLn.slot(b)-(g0+g1)/2))[0],kG=ob.kG=Math.round(PLn.slot(tG)),gOpen=i=>{const d=((i-kG)%N+N)%N;return d===N-1||d===0}; // the hot-lap car's garage, open, 10 m wide
     band(edge(sd,14.5),edge(sd,14.5),-0.3,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:i=>!gOpen(i),uv:gu});
     band(edge(sd,14.5),edge(sd,14.5),3.75,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:gOpen,uv:(k,o,q)=>[gu(k,o,q)[0],0.83+0.17*q]});
     ob.gTeam=tG;buildGarage(sc,r,kG,sd,tG,night); // fitted out for that team
@@ -3143,8 +3143,9 @@ async function loadBuildings(r){
 }
 function obWho(){
   const s=$('#obwho'),res=st.race&&st.race.res;
-  s.innerHTML='<option value="-1">Hot laps from the garage</option>'+(res?res.order.map(c=>`<option value="${c.id}">${esc(c.code)} · ${esc(c.name)} (race replay)</option>`).join(''):'');
+  s.innerHTML='<option value="-1">Your qualifying run</option>'+(res?res.order.map(c=>`<option value="${c.id}">${esc(c.code)} · ${esc(c.name)} (race replay)</option>`).join(''):'');
   s.value=String(ob.follow);
+  const c=$('#obcar');c.innerHTML=TEAMS.map((t,k)=>`<option value="${k}">${esc(t.name)}</option>`).join('');c.value=String(ob.gTeam??0);$('#obstart').value=ob.startAs||'garage';
 }
 async function openOnboard(follow){
   if(!st.track)return;ob.follow=follow??-1;ob.mode=ob.follow>=0?'race':'hot';
@@ -3346,7 +3347,7 @@ $('#obcam').onchange=e=>{ob.view=e.target.value;ob.viewSaved=null;ob.tv=null;ob.
 // a qualifying run from the garage: out of the garage and down the pit lane at the limit, an out lap, timed flying laps,
 // and when called in, down the pit lane into the box, where the crew push the car back into the garage
 const PITV=80/3.6;
-function hotInit(){ob.hP=ob.hOff=null;ob.hs={ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=0;hotBtn()}
+function hotInit(){ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=0;hotBtn()}
 function hotLegs(r,kG0){ // the paths, built for this track's pit lane and a garage (the onboard car's, unless another is given)
   const N=r.N,W=r.Wd,PL=pitLane(r),sd=PL.sd,kG=kG0??ob.kG??Math.round((PL.g0+PL.g1)/2),wr=f=>((f%N)+N)%N,sP=(f,lat)=>{ // the centreline as a smooth curve (obPos is straight between its 5 m points: a kink at each, felt at speed)
     const fl=Math.floor(f),t=f-fl,u=1-t,w=[u*u*u/6,(3*t*t*t-6*t*t+4)/6,(-3*t*t*t+3*t*t+3*t+1)/6,t*t*t/6];let x=0,z=0;
@@ -3393,6 +3394,8 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   // brakes onto the lap's own speeds there and is exactly on them from then on (from the corner's exit it could never catch them up)
   if(H.pp==null){let k=N-1,n=0;while(n<N*0.4&&r.v[wr(k-1)]<=r.v[wr(k)]+0.05){k--;n++}while(n<N*0.4&&r.v[wr(k-1)]>=r.v[wr(k)]-0.05){k--;n++}H.pp=Math.max(wr(k-Math.round(120/DS)),Math.round(N*0.55))} // (in the lap's last part) // back from the line: the last corner, then its braking
   const drive=(fi,v,lat,ph)=>{H.e={me:true,id:99,fi:wr(fi),v,lat,lv:0,a:0,ph,pace:1,side:0,cs:Math.sign(lat),n:0};H.ef=H.e.fi;H.legs=null;H.v=v};
+  // a run can start straight on the track instead: on the out lap from the pit exit, or already at speed across the line on a flying lap
+  if(H.start&&H.start!=='garage'){const m=H.start;H.start=null;if(m==='out'){H.ph='out';H.n=0;drive(PL.i1,L.cAt(PL.i1),L.exitLat(PL.i1),'cool')}else{H.ph='fly';H.e=null;H.legs=null;ob.t=0;H.n=1}hotBtn()}else H.start=null;
   let left=h;
   while(left>1e-6){const q=Math.min(left,0.05);left-=q;
     if(H.ph==='garage'||H.ph==='parked'){if(H.go||H.ph==='garage'&&(H.w+=q)>3){H.go=false;H.ph='out';H.e=null;H.legs=L.out;H.li=0;H.s=0;H.v=0;H.n=0;H.auto=false;hotBtn()}continue}
@@ -3608,7 +3611,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       // positions gained or lost
       const pos=L.indexOf(me)+1;if(pos&&R.pos&&pos!==R.pos)say('p'+lap+'_'+pos,pos<R.pos?`P${pos}. Good job, keep it going.`:`P${pos} now. Head down, we go again.`,1);if(pos)R.pos=pos}}
 }
-function hotBtn(){const b=$('#obbox');if(!b)return;const H=ob.hs;b.hidden=ob.mode!=='hot'||!H;if(!H)return;
+function hotBtn(){const b=$('#obbox');if(!b)return;{const own=ob.mode==='hot';$('#obcar').hidden=$('#obstart').hidden=!own;if(own&&ob.gTeam!=null)$('#obcar').value=String(ob.gTeam)}const H=ob.hs;b.hidden=ob.mode!=='hot'||!H;if(!H)return;
   const t={garage:['Leave the garage',false],out:[H.box?'Boxing this lap':'Box',false],fly:[H.box?'In lap next':'Box',false],in:['In lap',true],box:['In the box',true],push:['Into the garage',true],parked:['Go out again',false]}[H.ph];
   b.textContent=t[0];b.disabled=t[1];b.setAttribute('aria-pressed',String(!!H.box))}
 // the onboard car's garage, fitted out: branded walls and floor, a gantry with timing screens, cooling units ducted into the sidepods,
@@ -3729,6 +3732,10 @@ $('#obtime').onchange=e=>{localStorage.setItem('obtime',e.target.value);if(!ob.o
   const old=ob.scene;try{buildScene(st.track);ob.elFor=ob.el;ob.f=null}catch(err){obMsg(err.message);return}
   old.traverse(o=>{if(o.geometry)o.geometry.dispose();const m=o.material;(Array.isArray(m)?m:m?[m]:[]).forEach(x=>{x.map&&x.map.dispose();x.dispose()})})};
 $('#obclose').onclick=closeOnboard;
+// your car (the team you drive for, and its garage), and how your run starts; both remembered
+{const t=localStorage.getItem('obteam'),a=localStorage.getItem('obstart');if(t!=null&&TEAMS[+t])ob.myTeam=+t;if(/^(garage|out|fly)$/.test(a||''))ob.startAs=a}
+$('#obcar').onchange=e=>{ob.myTeam=+e.target.value;localStorage.setItem('obteam',ob.myTeam);if(ob.open&&st.track){buildScene(st.track);hotInit();hotBtn()}};
+$('#obstart').onchange=e=>{ob.startAs=e.target.value;localStorage.setItem('obstart',ob.startAs);if(ob.mode==='hot'){hotInit();ob.rad=null}};
 $('#obwho').onchange=e=>{endReel(false);showCap(null);ob.follow=+e.target.value;ob.mode=ob.follow>=0?'race':'hot';if(ob.mode==='hot')hotInit();hotBtn();if(ob.mode==='race'){pause();$('#tower').hidden=false;if(ob.raceFor!==st.race)buildScene(st.track)}else if(tab!=='race')$('#tower').hidden=true};
 $('#onboardBtn').onclick=()=>openOnboard(-1);
 $('#rob').onclick=()=>{if(st.race){const lead=st.race.res.order[0];openOnboard(lead.id)}};
