@@ -93,6 +93,11 @@ td small.up{color:var(--ok)}td small.dn{color:var(--bad)}
 .obflag{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#f5c400;color:#15151e;font-weight:900;letter-spacing:.06em;padding:6px 16px;border-radius:4px;text-transform:uppercase;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 .obflag.pit{background:#fff}
 .obcap{position:absolute;left:50%;bottom:196px;transform:translateX(-50%);max-width:min(560px,calc(100% - 24px));background:rgba(21,21,30,.9);color:#fff;border-left:5px solid #e10600;padding:6px 14px;border-radius:4px;font-weight:700;text-align:left;pointer-events:none}
+.obradio{position:absolute;left:50%;top:58px;transform:translateX(-50%);max-width:min(460px,calc(100% - 24px));background:rgba(21,21,30,.92);color:#fff;border-left:5px solid var(--tc,#e10600);padding:6px 14px 7px;border-radius:4px;font-weight:700;pointer-events:none;animation:obrIn .25s ease-out}
+.obradio small{display:flex;align-items:center;gap:6px;color:#9aa0ad;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.obradio small::before{content:'';width:8px;height:8px;border-radius:50%;background:#18c040;box-shadow:0 0 6px #18c040}
+.obradio span{display:block;font-style:italic}
+@keyframes obrIn{from{opacity:0;translate:0 -6px}}
 .obcap small{display:block;color:#f5c400;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
 @media(max-width:520px){.obcap{bottom:262px;font-size:14px}}
 .log li[data-i]{cursor:pointer}.log li[data-i]:hover,.log li[data-i]:focus-visible{background:var(--bg2,rgba(127,127,127,.12))}.log li[data-i] span::after{content:' ▶ Watch';color:var(--mut);font-size:12px;opacity:0}.log li[data-i]:hover span::after,.log li[data-i]:focus-visible span::after{opacity:1}
@@ -313,6 +318,7 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
         <div class="hud"><div class="leds" id="obled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pedals"><i id="obthr"></i><i id="obbrk"></i></div><div class="spd"><b id="obv">0</b><span>km/h</span></div><div class="gear"><b id="obg">N</b><span>gear</span></div><div class="gfo"><b id="obgf">0.0</b><span>lateral G</span></div><div class="drs" id="obdrs">DRS</div><div class="rinfo" id="obri" hidden><div><span>Ahead</span><b id="obga">–</b></div><div><span>Behind</span><b id="obgb">–</b></div><div class="tyre"><i id="obty">S</i><span id="obta">New</span></div></div></div><div class="obflag" id="obflag" hidden></div><div class="obcap" id="obcap" hidden><small></small><span></span></div>
         <div class="obctl"><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><select id="obwho" class="obsec" aria-label="Whose car to ride in"></select><button class="btn" id="obplay">Pause</button><select class="obsec" id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option></select><select class="obsec" id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select><button class="btn obsec" id="obsnd" aria-pressed="true">Sound on</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn go" id="obbox" hidden aria-pressed="false">Box</button><button class="btn obmore" id="obmore" aria-expanded="false">More</button><button class="btn go" id="obclose">Close</button></div>
         <div class="obmsg" id="obmsg" hidden></div>
+        <div class="obradio" id="obradio" hidden aria-live="polite"><small>Team radio</small><span></span></div>
       </div>
       <div class="tower" id="tower" hidden><header></header><ol></ol><div class="tick"></div></div>
       <div class="busy" id="busy"><div id="busytxt">Working…</div></div>
@@ -2557,7 +2563,7 @@ function buildScene(r){
   ob.hot=carMesh(ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].id:'F1','','S');ob.carGroup.add(ob.hot);fxInit(sc);
   // the other teams' cars out in the same session, one from each team (not the onboard car's own)
   {ob.tfM=[];const M=getMatch(),seen=new Set([ob.gTeam]);for(const d of M.drivers){const ti=TEAMS.findIndex(t=>t.name===d.team.name);if(ti<0||seen.has(ti)||ob.tfM.length>=7)continue;seen.add(ti);
-    const m=carMesh(TEAMS[ti].id,d.code,'S');m.visible=false;m.userData.code=d.code;ob.carGroup.add(m);ob.tfM.push(m)}ob.tf=null}
+    const m=carMesh(TEAMS[ti].id,d.code,'S');m.visible=false;m.userData.code=d.code;m.userData.col=TEAMS[ti].col;m.userData.name=d.name;ob.carGroup.add(m);ob.tfM.push(m)}ob.tf=null}
   {const g=new T.Group(),bm=new T.MeshPhongMaterial({color:0xc8ccd2,shininess:70}),dm=new T.MeshPhongMaterial({color:0x111216,shininess:90}),gm=new T.MeshLambertMaterial({color:0x101012}),B=(w,h,d,x,y,z,m)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o);return o};
     B(1.95,0.62,4.6,0,0.6,0,bm);B(1.7,0.5,2.1,0,1.15,0.35,dm);B(1.72,0.06,1.6,0,1.42,0.45,bm);B(1.9,0.05,0.3,0,1.0,2.35,dm);
     const wg=new T.CylinderGeometry(0.36,0.36,0.3,14);wg.rotateZ(Math.PI/2);[[-0.86,-1.45],[0.86,-1.45],[-0.86,1.45],[0.86,1.45]].forEach(([x,z])=>{const w=new T.Mesh(wg,gm);w.position.set(x,0.36,z);g.add(w)});
@@ -2576,7 +2582,7 @@ function buildScene(r){
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;r.S.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])});
   const kk=Math.min(130/(x1-x0||1),130/(y1-y0||1));ob.mm=p=>[10+(p[0]-x0)*kk,140-(p[1]-y0)*kk];
   let d='';for(let i=0;i<N;i+=3){const q=ob.mm(r.S[i]);d+=(d?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)}
-  $('#obmini').innerHTML=`<path d="${d}Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" opacity=".9"/><circle id="obdot" r="5" fill="#e10600" stroke="#fff" stroke-width="2"/>`;
+  $('#obmini').innerHTML=`<path d="${d}Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" opacity=".9"/><g id="obcars"></g><circle id="obdot" r="6.5" fill="#e10600" stroke="#fff" stroke-width="2"/>`;
   loadBuildings(r);
 }
 function signStyle(){ // street-name plates in the local style
@@ -3157,6 +3163,7 @@ function obFrame(ts){
     $('#obgb').textContent=n>=0&&n<L.length-1?`${L[n+1].c.code} ${gapTxt(L[n],L[n+1])}`:'–';
     const sn=c.stints.find(x=>lap>=x.from&&lap<=x.to)||c.stints[0],age=Math.max(0,lap-sn.from);$('#obty').textContent=sn.c;Object.assign(ob.whI,{pos:n>=0?'P'+(n+1):'',lap:`LAP ${lap}/${res.laps}`,ty:sn.c,tyc:TY[sn.c].col,box:[...c.pw.values()].some(w=>w.tin>rp.t&&w.tin-rp.t<35)});$('#obty').style.setProperty('--tc',TY[sn.c].col);$('#obta').textContent=age?age+(age>1?' laps':' lap'):'New'}if(ob.el){const gr=(hAt(fi+3)-hAt(fi-3))/(6*DS)*100;$('#obel').hidden=false;$('#obel').textContent=`${Math.round(ob.el.base+hAt(fi))} m above sea · ${gr>=0?'+':'−'}${Math.abs(gr).toFixed(1)}%`}else $('#obel').hidden=true;$('#obnext').textContent=nc!=null?`Turn ${nc+1} in ${Math.round(nd)} m`:'';{const sn=ob.sname?ob.sname(i):'';if(sn!==ob.lastSn){ob.lastSn=sn;$('#obst').hidden=!sn;$('#obst').textContent=sn}}
   const q=ob.mm(r.S[i]);const dot=$('#obdot');if(dot){dot.setAttribute('cx',q[0]);dot.setAttribute('cy',q[1])}
+  obDots(r);obRadio(r,fi,v,ts);
   $('#onboard').classList.toggle('cockpit',cam==='cockpit');$('#onboard').classList.toggle('tvmode',cam==='tv');
 }
 $('#obsnd').onclick=()=>{ob.mute=!ob.mute;localStorage.setItem('obmute',ob.mute?'1':'0');if(!ob.mute)sndInit();if(ob.mute)sndSet(false,0,0,0,0);obSnd()};
@@ -3277,7 +3284,31 @@ function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, l
 function tfDraw(r,dt){if(!ob.tf)return;const N=r.N;ob.list=[];
   for(const e of ob.tf){const m=e.m,u=m.userData,p=rlPos(r,e.fi,e.lat),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.lvS=(u.lvS||0)+(e.lv-(u.lvS||0))*(1-Math.exp(-dt/0.15));u.yaw=Math.atan2(u.lvS,Math.max(e.v,3));u.slide=0;
     carPose(m,p,e.fi,Math.max(e.v,0.01),e.ph==='push'&&inDRS(r,i)&&e.v>40/3.6,dt,'');u.halo.visible=u.helmet.visible=true;
-    ob.list.push({c:{id:e.id},m,s:{state:'run',v:e.v,a:e.a}})}}
+    ob.list.push({c:{id:e.id,col:u.col},m,s:{state:'run',v:e.v,a:e.a,fi:e.fi}})}}
+// every other car on the onboard mini map, in its team's colour, under the onboard car's own dot
+function obDots(r){const g=$('#obcars');if(!g)return;const N=r.N,L=(ob.list||[]).filter(e=>e.m!==ob.hot&&e.c&&(ob.mode==='hot'||e.c.id!==ob.follow));
+  while(g.children.length<L.length){const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('r','5');c.setAttribute('stroke','#15151e');c.setAttribute('stroke-width','1.5');g.appendChild(c)}
+  [...g.children].forEach((c,k)=>{const e=L[k],f=e&&e.s.fi;if(f==null){c.style.display='none';return}
+    const i=((Math.floor(f)%N)+N)%N,j=(i+1)%N,t=f-Math.floor(f),A=ob.mm(r.S[i]),B=ob.mm(r.S[j]);c.style.display='';
+    c.setAttribute('cx',(A[0]+(B[0]-A[0])*t).toFixed(1));c.setAttribute('cy',(A[1]+(B[1]-A[1])*t).toFixed(1));c.setAttribute('fill',e.c.col||'#ccc')})}
+// the radio sits in the clear space at the top: between the race's timing tower (when it shows) and the lap and turn chips, or below the chips if that's too narrow
+function obRadioPlace(el){const O=$('#onboard').getBoundingClientRect(),tw=$('#tower'),tp=$('.obtop').getBoundingClientRect();
+  const l=tw&&!tw.hidden&&tw.offsetParent?Math.max(12,tw.getBoundingClientRect().right-O.left+12):12,rt=O.right-tp.left+12,w=O.width-l-rt;
+  Object.assign(el.style,w>=300?{left:l+'px',right:rt+'px',top:'10px',transform:'none',maxWidth:'none',width:'auto'}:{left:l+'px',right:'12px',top:(tp.bottom-O.top+8)+'px',transform:'none',maxWidth:'none',width:'auto'})}
+// a word from the pit wall when the onboard car is about to catch and pass another: who it is, how far, and what they're doing
+function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const R=ob.rad||(ob.rad={until:0,said:{}}),now=ts||performance.now(),N=r.N;
+  if(R.until&&now>R.until){el.hidden=true;R.until=0}
+  if(!ob.play||ob.speed>4||fi==null)return;
+  const say=(id,txt,col)=>{if(R.said[id]||R.until&&now<R.until-2500)return;R.said[id]=1;R.until=now+5000;el.querySelector('span').textContent=txt;el.style.setProperty('--tc',col||'#e10600');el.hidden=false;obRadioPlace(el);el.style.animation='none';void el.offsetWidth;el.style.animation=''};
+  const gapTo=f=>((f-fi)%N+N)%N*DS;
+  if(ob.mode==='hot'){const H=ob.hs;if(!H||!ob.tf||!(H.ph==='fly'||H.ph==='out'))return;let T=null,g=1e9;
+    for(const e of ob.tf){const d=gapTo(e.fi);if(d>450)delete R.said['h'+e.id];if(d>8&&d<g){g=d;T=e}}if(!T)return;const cv=v-T.v;if(g>320||cv<3||g/cv>9)return;
+    const u=T.m.userData,who=(u.name||u.code||'Car').split(' ').pop(),m=Math.round(g/10)*10,mine=ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].col:'#e10600';
+    say('h'+T.id,T.ph==='cool'?`${who} ahead, ${m} metres, on a cool-down lap. They know you're coming and will move over.`:H.ph==='out'?`${who} ahead on a push lap. Give them room, don't hold them up.`:`${who} ahead, ${m} metres, on a flying lap. You're quicker, go by where there's room.`,mine);return}
+  const me=ob.me;if(!me||me.s.state!=='run'||me.s.launch)return;const L=ob.list||[];let T=null,g=1e9;
+  for(const e of L){if(e===me||e.s.fi==null)continue;const d=gapTo(e.s.fi);if(d>300){delete R.said['r'+e.c.id];delete R.said['r'+e.c.id+'b']}if(e.s.state!=='run')continue;if(d>4&&d<g){g=d;T=e}}if(!T)return;
+  const cv=(me.s.v||0)-(T.s.v||0);if(g>140||cv<1.5||g/cv>6)return;const lapped=T.D<me.D-g*0.5,sec=(g/Math.max(me.s.v||1,1)).toFixed(1);
+  say('r'+T.c.id+(lapped?'b':''),lapped?`Blue flags for ${T.c.code} ahead. They're a lap down and have to let you through.`:me.s.drs?`${T.c.code} ahead, ${sec} s. DRS is open, go for it.`:`${T.c.code} ahead, ${sec} s and closing. You're quicker, have a look.`,me.c.col)}
 function hotBtn(){const b=$('#obbox');if(!b)return;const H=ob.hs;b.hidden=ob.mode!=='hot'||!H;if(!H)return;
   const t={garage:['Leave the garage',false],out:[H.box?'Boxing this lap':'Box',false],fly:[H.box?'Boxing this lap':'Box',false],in:['In the pit lane',true],box:['In the box',true],push:['Into the garage',true],parked:['Go out again',false]}[H.ph];
   b.textContent=t[0];b.disabled=t[1];b.setAttribute('aria-pressed',String(!!H.box))}
