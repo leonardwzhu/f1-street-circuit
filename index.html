@@ -1650,6 +1650,14 @@ function sndInit(){
     const cf=mk('bandpass',1100,0.5),cg=G();ns.connect(cf);cf.connect(cg); // the crowd
     Object.assign(S,{kg,rg:rg2,wg,sq,sf,cg,thr0:0,t0:ac.currentTime});ob.snd=S}catch(e){console.warn(e);ob.snd=null}
 }
+// the team radio opening: a quick rising two-tone chirp, then a crackle of squelch, all through a radio's narrow band (and the master volume, so Sound off mutes it)
+function sndRadio(){if(ob.mute)return;sndInit();const S=ob.snd;if(!S)return;const ac=S.ac;const t=ac.currentTime+0.02;
+  const band=ac.createBiquadFilter();band.type='bandpass';band.frequency.value=1700;band.Q.value=0.8;const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=380;
+  const g=ac.createGain();g.gain.value=1;band.connect(hp);hp.connect(g);g.connect(S.out);
+  [[0,1175,0.065],[0.09,1760,0.11]].forEach(([d,f,len])=>{for(const [ty,lv] of [['sine',0.32],['square',0.05]]){const o=ac.createOscillator(),e=ac.createGain();o.type=ty;o.frequency.value=f;
+    e.gain.setValueAtTime(0,t+d);e.gain.linearRampToValueAtTime(lv,t+d+0.006);e.gain.setValueAtTime(lv,t+d+len-0.015);e.gain.linearRampToValueAtTime(0,t+d+len);o.connect(e);e.connect(band);o.start(t+d);o.stop(t+d+len+0.02)}});
+  const n=ac.createBufferSource();n.buffer=S.nb;const nf=ac.createBiquadFilter();nf.type='bandpass';nf.frequency.value=2600;nf.Q.value=0.6;const ng=ac.createGain();
+  ng.gain.setValueAtTime(0,t+0.2);ng.gain.linearRampToValueAtTime(0.16,t+0.215);ng.gain.setValueAtTime(0.1,t+0.26);ng.gain.exponentialRampToValueAtTime(0.002,t+0.42);n.connect(nf);nf.connect(ng);ng.connect(band);n.start(t+0.2,Math.random());n.stop(t+0.45)}
 function sndBurst(S,at,len,fq,q,g){const ac=S.ac,src=ac.createBufferSource();src.buffer=S.nb;const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=fq;bp.Q.value=q;const gn=ac.createGain();
   gn.gain.setValueAtTime(0,at);gn.gain.linearRampToValueAtTime(g,at+0.003);gn.gain.exponentialRampToValueAtTime(0.001,at+len);src.connect(bp);bp.connect(gn);gn.connect(S.bus);gn.connect(S.rev);src.start(at,Math.random()*1.5);src.stop(at+len+0.02)}
 function sndShift(up){ // ignition-cut crack on upshifts, throttle-blip pops on downshifts
@@ -3241,9 +3249,15 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
 // with the same car (a flying lap at the profile, give or take a few tenths; a cool-down lap at about 60% of it, building back up to speed on the
 // last straight before the next flying lap). A slow car moves off the racing line when a faster one comes up behind it, and stays over until it has
 // gone by; a car that catches another goes by alongside where there is room, or backs off and follows where there isn't
-function tfInit(r){const N=r.N,L=ob.tfM||[],rnd=rng(N*31+7),lc=r.C.length?r.C[r.C.length-1]:null;
+function tfCool(r){ // the cool-down lap's speed at every point: a cruise of about 170 km/h at most, corners a little under the limit,
+  // braking at half the car's stopping power and accelerating at under half its pull, each in time for the next (planned as the lap is)
+  const N=r.N,RL=r.rl,v=new Float64Array(N);for(let i=0;i<N;i++)v[i]=Math.min(r.v[i]*0.85,47);
+  for(let n=0;n<2;n++){for(let k=2*N;k>0;k--){const i=k%N,j=(i+N-1)%N,u=v[i],ds=RL.ds[j]||DS;v[j]=Math.min(v[j],Math.sqrt(u*u+2*0.5*dec(u,u*u*Math.abs(RL.kr[i]))*ds))}
+    for(let k=0;k<2*N;k++){const i=k%N,j=(i+1)%N,u=v[i],ds=RL.ds[i]||DS;v[j]=Math.min(v[j],Math.sqrt(u*u+2*0.4*acc(u,u*u*Math.abs(RL.kr[i]))*ds))}}
+  return v}
+function tfInit(r){const N=r.N,L=ob.tfM||[],rnd=rng(N*31+7),lc=r.C.length?r.C[r.C.length-1]:null;ob.tfV=tfCool(r);
   ob.tfPrep=lc&&lc.i1>N/2?lc.i1:Math.round(N*0.9);
-  ob.tf=L.map((m,k)=>{const push=rnd()<0.4,fi=(N*(k+0.5)/L.length+rnd()*N/(3*L.length))%N,pace=1-0.004-rnd()*0.008,v=r.v[Math.floor(fi)]*(push?pace:0.6);
+  ob.tf=L.map((m,k)=>{const push=rnd()<0.4,fi=(N*(k+0.5)/L.length+rnd()*N/(3*L.length))%N,pace=1-0.004-rnd()*0.008,v=push?r.v[Math.floor(fi)]*pace:ob.tfV[Math.floor(fi)];
     return{m,id:100+k,fi,v,a:0,ph:push?'push':'cool',n:1,pace,lat:0,lv:0,side:0}})}
 function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, lat off the racing line, v}), or null
   if(!ob.tf)tfInit(r);const T=ob.tf,N=r.N,L=rlRoom(r),RL=r.rl,vAt=f=>{const i=Math.floor(f)%N;return r.v[i]+(r.v[(i+1)%N]-r.v[i])*(f-Math.floor(f))},gapOf=(a,b)=>((b-a)%N+N)%N*DS;
@@ -3251,21 +3265,22 @@ function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, l
   while(h>1e-6){const q=Math.min(h,0.05);h-=q;
     const all=T.map(e=>({fi:e.fi,lat:e.lat,v:e.v,e}));if(me)all.push({fi:me.fi,lat:me.lat,v:me.v,e:null});
     for(const e of T){const i=Math.floor(e.fi)%N,vl=vAt(e.fi),[lo,hi]=room(e.fi);
-      let vt=e.ph==='push'?vl*e.pace:Math.min(vl*0.6,52);
+      const CV=ob.tfV,vc=CV[i]+(CV[(i+1)%N]-CV[i])*(e.fi-Math.floor(e.fi));let vt=e.ph==='push'?vl*e.pace:vc;
       // caught from behind by something faster: over to whichever side has room for it to go by over the next 150 m, and stay there until it has;
       // where neither has (a narrow street), keep going at full speed until a place that does, rather than block it in a corner
       let P=null;for(const o of all){if(o.e===e)continue;const g=gapOf(o.fi,e.fi),cv=o.v-e.v;if(g>0.5&&g<500&&cv>1.5&&g/cv<15&&(!P||g<P.g))P={...o,g}}
       if(P){let rl=1e9,rr=1e9;for(let k=0;k<=30;k++){const m=(i+k)%N;rl=Math.min(rl,-L.rmL[m]);rr=Math.min(rr,L.rmR[m])}const fitR=rr-P.lat>=2.7,fitL=P.lat+rl>=2.7;
         if(e.side&&!(e.side>0?fitR:fitL)&&P.g>25)e.side=0;if(!e.side&&P.g>12)e.side=fitR&&(!fitL||rr>=rl)?1:fitL?-1:0;
-        if(!e.side){vt=Math.max(vt,vl*1.005);if(P.g<10&&Math.abs(P.lat-e.lat)<2.4)e.v=Math.max(e.v,P.v)}}
-      else if(e.side&&e.ph==='push')e.side=0;
-      let want=e.side?(e.side>0?hi:lo)*0.88:e.ph==='cool'?(hi>-lo?hi:lo)*0.4:0;
+        if(!e.side){vt=Math.max(vt,vl);if(P.g<10&&Math.abs(P.lat-e.lat)<2.4)e.v=Math.max(e.v,P.v)}}
+      if(P)e.hold=2.5;else if(e.side&&(e.hold=(e.hold||0)-q)<=0)e.side=0; // back onto the line a couple of seconds after it has gone by
+      if(e.ph==='cool'){const rm=sd=>sd>0?hi:-lo;if(!e.cs||rm(e.cs)<1.2&&rm(-e.cs)>3)e.cs=hi>=-lo?1:-1}else e.cs=0;
+      let want=e.side?(e.side>0?hi:lo)*0.88:e.cs?e.cs*Math.min(Math.max(0,(e.cs>0?hi:-lo)-0.6)*0.6,3):0;
       // catching the car ahead: alongside if there's room, otherwise sit behind it
       let best=null,bg=1e9;for(const o of all){if(o.e===e)continue;const g=gapOf(e.fi,o.fi);if(g>0.5&&g<200&&g<bg){bg=g;best=o}}
       if(best&&Math.abs(best.lat-e.lat)<2.6&&e.v>best.v-0.5){const sdp=best.lat>(lo+hi)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,lo,hi);
         if(Math.abs(tgt-best.lat)>=2.6&&e.v>best.v+2&&bg<60)want=tgt;else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
       // speed: up inside the grip that cornering leaves, down as hard as the brakes allow
-      const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]);if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*q);else e.v=Math.max(vt,v0-(e.ph==='push'?dec(v0,ay):dec(v0,ay)*0.5)*q);
+      const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]);if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*q);else e.v=Math.max(vt,v0-(e.ph==='push'||P?dec(v0,ay):dec(v0,ay)*0.5)*q);e.v=Math.min(e.v,Math.max(vl,v0-dec(v0,ay)*q));
       e.a=(e.v-v0)/q;
       // steering across, as in the race: a couple of metres a second at most
       want=clamp(want,lo,hi);const vmax=Math.min(2.4,0.3+0.04*e.v),ac=clamp(9*(want-e.lat)-6*e.lv,-4.5,4.5);e.lv=clamp(e.lv+ac*q,-vmax,vmax);e.lat=clamp(e.lat+e.lv*q,lo-0.3,hi+0.3);
@@ -3299,7 +3314,7 @@ function obRadioPlace(el){const O=$('#onboard').getBoundingClientRect(),tw=$('#t
 function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const R=ob.rad||(ob.rad={until:0,said:{}}),now=ts||performance.now(),N=r.N;
   if(R.until&&now>R.until){el.hidden=true;R.until=0}
   if(!ob.play||ob.speed>4||fi==null)return;
-  const say=(id,txt,col)=>{if(R.said[id]||R.until&&now<R.until-2500)return;R.said[id]=1;R.until=now+5000;el.querySelector('span').textContent=txt;el.style.setProperty('--tc',col||'#e10600');el.hidden=false;obRadioPlace(el);el.style.animation='none';void el.offsetWidth;el.style.animation=''};
+  const say=(id,txt,col)=>{if(R.said[id]||R.until&&now<R.until-2500)return;R.said[id]=1;R.until=now+5000;el.querySelector('span').textContent=txt;el.style.setProperty('--tc',col||'#e10600');el.hidden=false;obRadioPlace(el);sndRadio();el.style.animation='none';void el.offsetWidth;el.style.animation=''};
   const gapTo=f=>((f-fi)%N+N)%N*DS;
   if(ob.mode==='hot'){const H=ob.hs;if(!H||!ob.tf||!(H.ph==='fly'||H.ph==='out'))return;let T=null,g=1e9;
     for(const e of ob.tf){const d=gapTo(e.fi);if(d>450)delete R.said['h'+e.id];if(d>8&&d<g){g=d;T=e}}if(!T)return;const cv=v-T.v;if(g>320||cv<3||g/cv>9)return;
