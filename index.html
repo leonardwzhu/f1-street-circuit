@@ -2640,8 +2640,29 @@ function buildScene(r){
     const quad=(f0,f1,o0,o1,c,yy=0.045)=>{const A=obPos(r,f0,o0),B=obPos(r,f0,o1),C=obPos(r,f1,o0),D=obPos(r,f1,o1);for(const q of[A,B,C,B,D,C])pos.push(q.x,q.y+yy,q.z);for(let k=0;k<6;k++)cols.push(...c)};
     const lines=i=>{const e=G.E[r.E[i]]||{},w=W[i];let n=e.ln||(e.ow?Math.max(1,Math.round(w/3.5)):Math.max(2,2*Math.round(w/7)));if(w/n<2.6)n=Math.max(1,Math.floor(w/2.6));const out=[];
       if(e.ow)for(let k=1;k<n;k++)out.push([-w/2+k*w/n,'d']);else{out.push([0,'c']);const m=Math.max(1,Math.floor(n/2));for(let k=1;k<m;k++){out.push([k*w/2/m,'d']);out.push([-k*w/2/m,'d'])}}return out};
-    for(let i=0;i<N;i++){if(gridZ(i)||mouth[i]||mouth[wrap(i+1)])continue;const Ls=lines(i),Ln=lines(wrap(i+1));if(Ls.length!==Ln.length)continue;
-      for(const[o,t]of Ls){if(t==='c'&&us){quad(i,i+1,o-0.2,o-0.08,ye);quad(i,i+1,o+0.08,o+0.2,ye)}else if(t==='c'){if(i%2===0)quad(i,i+0.8,o-0.07,o+0.07,wh)}else if(i%3===0)quad(i,i+0.6,o-0.07,o+0.07,wh)}}
+    /* the lines are the street's, not the circuit's: painted along each street's own centreline (from the map), so where the lap turns from one
+       street into another they stop short of the junction and the next street's lines start beyond it, rather than bending round with the
+       racing line. Streets the lap follows straight on through a junction are one run of paint. Where the circuit's road leaves the street's
+       line (a corner rounded off across a junction) there is no paint */
+    {const S=r.S,runs=[];let s0=0;while(s0<N&&r.E[s0]===r.E[wrap(s0-1)])s0++;if(s0>=N)s0=0;
+      for(let n=0;n<N;n++){const i=wrap(s0+n),k=r.E[i];if(runs.length&&runs[runs.length-1].k===k)runs[runs.length-1].i1=i;else runs.push({k,i0:i,i1:i})}
+      const dirOf=(P,fromEnd)=>{let a=fromEnd?P[P.length-1]:P[0],b=a;const n=P.length;for(let q=1;q<n;q++){const c=fromEnd?P[n-1-q]:P[q];b=c;if(Math.hypot(c[0]-a[0],c[1]-a[1])>10)break}
+        const dx=fromEnd?a[0]-b[0]:b[0]-a[0],dy=fromEnd?a[1]-b[1]:b[1]-a[1],l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]};
+      const chains=[];for(const R of runs){const e=G.E[R.k];if(!e||!e.pts||e.pts.length<2)continue;let P=e.pts;const A=S[R.i0];
+        if(Math.hypot(P[P.length-1][0]-A[0],P[P.length-1][1]-A[1])<Math.hypot(P[0][0]-A[0],P[0][1]-A[1]))P=P.slice().reverse();
+        const C=chains[chains.length-1];if(C){const q=C.P[C.P.length-1],d0=dirOf(C.P,true),d1=dirOf(P,false);
+          if(Math.hypot(P[0][0]-q[0],P[0][1]-q[1])<4&&d0[0]*d1[0]+d0[1]*d1[1]>0.94){C.P=C.P.concat(P.slice(1));continue}}
+        chains.push({P,i0:R.i0})}
+      for(const C of chains){const P=C.P,X=[],Y=[];let need=1;X.push(P[0][0]);Y.push(P[0][1]); /* (a point every metre along it) */
+        for(let q=1;q<P.length;q++){const ax=P[q-1][0],ay=P[q-1][1],sl=Math.hypot(P[q][0]-ax,P[q][1]-ay);if(sl<1e-6)continue;let t=need;while(t<=sl){X.push(ax+(P[q][0]-ax)*t/sl);Y.push(ay+(P[q][1]-ay)*t/sl);t+=1}need=t-sl}
+        const M=X.length;if(M<30)continue;let gi=C.i0;const I=new Int32Array(M),D=new Float32Array(M);
+        for(let m=0;m<M;m++){let bi=gi,bd=1e9;for(let d=-12;d<=40;d++){const i=wrap(gi+d),dd=Math.hypot(S[i][0]-X[m],S[i][1]-Y[m]);if(dd<bd){bd=dd;bi=i}}gi=bi;I[m]=bi;
+          const j=wrap(bi+1),tx=S[j][0]-S[bi][0],ty=S[j][1]-S[bi][1],tl=Math.hypot(tx,ty)||1;D[m]=((X[m]-S[bi][0])*-ty+(Y[m]-S[bi][1])*tx)/tl} /* how far the street's line is from the circuit's, across it */
+        const tr0=clamp(W[I[0]]/2+3,6,14),tr1=clamp(W[I[M-1]]/2+3,6,14),Ls=lines(I[M>>1]);
+        for(let m=Math.ceil(tr0);m<M-1-tr1;m++){const i=I[m];if(gridZ(i)||mouth[i]||Math.abs(D[m])>2.5)continue;
+          const tx=X[m+1]-X[m],ty=Y[m+1]-Y[m],tl=Math.hypot(tx,ty)||1,nx=-ty/tl,ny=tx/tl,h0=obPos(r,i,0).y,h1=obPos(r,I[m+1],0).y;
+          const seg=(o0,o1,c)=>{if(Math.abs(D[m]+(o0+o1)/2)>W[i]/2-0.5)return;const pt=(k,o,h)=>[X[k]+nx*o,h+0.045,-(Y[k]+ny*o)],A=pt(m,o0,h0),B=pt(m,o1,h0),Cc=pt(m+1,o0,h1),Dd=pt(m+1,o1,h1);for(const q of[A,B,Cc,B,Dd,Cc])pos.push(...q);for(let k=0;k<6;k++)cols.push(...c)};
+          for(const[o,t]of Ls){if(t==='c'&&us){seg(o-0.2,o-0.08,ye);seg(o+0.08,o+0.2,ye)}else if(t==='c'){if(m%10<4)seg(o-0.07,o+0.07,wh)}else if(m%15<3)seg(o-0.07,o+0.07,wh)}}}}
     const zs=[];for(const j of junc){for(const dir of[-1,1]){const f=j.i+dir*(j.hw+3)/DS,w=W[j.i];if(gridZ(wrap(Math.round(f))))continue;if(zs.some(z=>{const d=Math.abs(z-f);return Math.min(d,N-d)*DS<25}))continue;zs.push(f);for(let x=-w/2+1.3;x<w/2-1.8;x+=1.2)quad(f,f+0.6,x,x+0.6,wh,0.046)}}
     if(pos.length){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
       const m=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,opacity:0.85,...po(-4)}));m.userData.noCast=1;m.userData.trk=1;sc.add(m)}}
