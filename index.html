@@ -335,7 +335,7 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
   <div class="main">
     <div class="mapwrap">
       <div id="map" aria-label="Map"></div>
-      <div class="hint">Drag a box over 2–5 km of streets</div>
+      <div class="hint">Drag a box over up to 7 × 7 km of streets</div>
       <div class="onboard" id="onboard" hidden>
         <canvas id="obc" aria-label="Onboard 3D view"></canvas>
         <div class="obtop"><span id="oblap">Pole lap 0:00.000</span><span id="obst" hidden></span><span id="obnext"></span><span id="obel" hidden></span><span id="obtv" hidden>TV</span><svg id="obmini" viewBox="0 0 150 150" aria-hidden="true"></svg></div>
@@ -454,8 +454,11 @@ $('#draw').onclick=()=>setDraw(!drawing);
 mapEl.addEventListener('pointerdown',e=>{if(!drawing||e.button>0)return;e.preventDefault();e.stopPropagation();mapEl.setPointerCapture(e.pointerId);const a=map.mouseEventToLatLng(e);box={a,r:L.rectangle([a,a],{color:'#e10600',weight:2,dashArray:'6 6',fillOpacity:.06}).addTo(map)}},true);
 mapEl.addEventListener('pointermove',e=>{if(!box)return;e.stopPropagation();box.r.setBounds([box.a,map.mouseEventToLatLng(e)])},true);
 mapEl.addEventListener('pointerup',e=>{if(!box)return;e.stopPropagation();const b=box.r.getBounds();map.removeLayer(box.r);box=null;setDraw(false);start({s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()})},true);
-$('#view').onclick=()=>{const b=map.getBounds();let bb={s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()};if(areaKm2(bb)>30){const c=b.getCenter(),dy=2.2/110.54,dx=2.2/(111.32*Math.cos(c.lat*Math.PI/180));bb={s:c.lat-dy,n:c.lat+dy,w:c.lng-dx,e:c.lng+dx}}start(bb)};
-$('#preset').onchange=e=>{const v=e.target.value;if(!v)return;const[s,w,n,ee]=v.split(',').map(Number);e.target.value='';start({s,w,n,e:ee})};
+/* the biggest box a circuit could need: the FIA's longest lap is 7 km, and a closed lap can reach no more than half its length (3.5 km) from any point
+   on it, so a box 3.5 km each way from a place holds every lap that could pass through it, whichever way it runs */
+const BOXR=3.5,BOXA=(2*BOXR)*(2*BOXR),boxAt=(lat,lon)=>{const dy=BOXR/110.54,dx=BOXR/(111.32*Math.cos(lat*Math.PI/180));return{s:lat-dy,n:lat+dy,w:lon-dx,e:lon+dx}};
+$('#view').onclick=()=>{const b=map.getBounds();let bb={s:b.getSouth(),w:b.getWest(),n:b.getNorth(),e:b.getEast()};if(areaKm2(bb)>BOXA){const c=b.getCenter();bb=boxAt(c.lat,c.lng)}start(bb)};
+$('#preset').onchange=e=>{const v=e.target.value;if(!v)return;const[s,w,n,ee]=v.split(',').map(Number);e.target.value='';start(boxAt((s+n)/2,(w+ee)/2))}; // the whole reach around the place
 // place search: OpenStreetMap Nominatim, with Photon as a fallback (Nominatim refuses pages opened as local files). Only on submit, as Nominatim's policy asks.
 async function geoSearch(q){
   try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='+encodeURIComponent(q));if(!r.ok)throw 0;const j=await r.json();
@@ -467,7 +470,7 @@ const sr={list:[],sel:-1,busy:0};
 const sOpen=on=>{$('#sres').hidden=!on;$('#q').setAttribute('aria-expanded',String(on))};
 function sNote(t){$('#sres').innerHTML=`<li class="note" role="option" aria-disabled="true">${esc(t)}</li>`;sr.list=[];sr.sel=-1;sOpen(true)}
 function sRender(){$('#sres').innerHTML=sr.list.map((x,k)=>`<li role="option" id="sr${k}" aria-selected="${k===sr.sel}" data-k="${k}"><b>${esc(x.name)}</b><small>${esc(x.rest)}</small></li>`).join('');$('#q').setAttribute('aria-activedescendant',sr.sel>=0?'sr'+sr.sel:'');sOpen(true)}
-function sGo(x){sOpen(false);$('#q').value=x.name;$('#q').blur();const dy=1.3/110.54,dx=1.7/(111.32*Math.cos(x.lat*Math.PI/180));start({s:x.lat-dy,n:x.lat+dy,w:x.lon-dx,e:x.lon+dx})}
+function sGo(x){sOpen(false);$('#q').value=x.name;$('#q').blur();start(boxAt(x.lat,x.lon))}
 $('#search').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q)return;
   if(sr.sel>=0&&sr.list[sr.sel])return sGo(sr.list[sr.sel]);
   const ll=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/);if(ll&&Math.abs(+ll[1])<=90&&Math.abs(+ll[2])<=180)return sGo({name:q,lat:+ll[1],lon:+ll[2]});
@@ -865,7 +868,7 @@ function generate(G,target,seed,opt,onProg){
 /* ---------- flow ---------- */
 async function start(b,keep){
   const a=areaKm2(b);
-  if(a>36){status(`That box is ${a.toFixed(0)} km². Keep it under 36 km² (about 6 × 6 km).`,true);return}
+  if(a>BOXA*1.01){status(`That box is ${a.toFixed(0)} km². A circuit (at most 7 km a lap) can't reach further than 3.5 km either way, so keep it within ${BOXA} km² (${2*BOXR} × ${2*BOXR} km).`,true);return}
   if(a<0.8){status(`That box is ${a.toFixed(1)} km². A 3.5 km lap needs at least about 1 km².`,true);return}
   if(!keep){st.seed=Math.floor(Math.random()*1e6);st.idx=0;st.rev=false}
   const box=b=>{st.bbox=b;if(st.rect)map.removeLayer(st.rect);st.rect=L.rectangle([[b.s,b.w],[b.n,b.e]],{color:'#e10600',weight:1,dashArray:'4 6',fill:false,interactive:false}).addTo(map);map.fitBounds([[b.s,b.w],[b.n,b.e]],{padding:[20,20]})};
@@ -2767,7 +2770,7 @@ function buildScene(r){
   // pit lane and garages along the start straight
   const sd=pitSd(r),pi0=PLn.i0,pi1=PLn.i1;
   // always a pit lane (the race uses it); the building is as deep as the space behind it allows
-  const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),DB=free(pi0,pi1,sd,2.5,32)?32:free(pi0,pi1,sd,2.5,24)?24:16;ob.pitOn=true;{
+  const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),DB=free(g0,g1,sd,2.5,32)?32:free(g0,g1,sd,2.5,24)?24:16;ob.pitOn=true;ob.pitDB=DB;{
   {const laneM=raceM,apM=raceM, // the pit lane is laid in the track's own asphalt, its roads, fast lane and working lane alike
     lineM=lam({color:0xf2f2f2,...po(-4)}),pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
     // the entry and exit roads: a 6 m lane branching off the edge, walled on its outer side, with the white line drivers must keep to the right of
@@ -2813,10 +2816,10 @@ function buildScene(r){
     const white=lam({color:night?0x8a8c92:0xeef0f3}),grey=lam({color:night?0x5a5d63:0xb4b8bf}),dark=lam({color:0x2a2c32});
     band(edge(sd,8.6),edge(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:gS,i1:Math.min(g1,gS+Math.round(PL/DS)),uv:gu});
     // the hot-lap car's garage, open: the team whose garage is nearest the middle
-    const tG=ob.myTeam!=null&&TEAMS[ob.myTeam]?ob.myTeam:TEAMS.map((_,t)=>t).sort((a,b)=>Math.abs(PLn.slot(a)-(g0+g1)/2)-Math.abs(PLn.slot(b)-(g0+g1)/2))[0],kG=ob.kG=Math.round(PLn.slot(tG)),gOpen=i=>{for(let t=0;t<NTm;t++){const fs=PLn.slot(t);if(fs>g1-1||fs<g0)continue;const kk=Math.round(fs),d=((i-kk)%N+N)%N;if(d===N-1||d===0)return true}return false}; /* every team's garage open, 10 m wide */ // the hot-lap car's garage, open, 10 m wide
+    const tG=ob.myTeam!=null&&TEAMS[ob.myTeam]?ob.myTeam:TEAMS.map((_,t)=>t).sort((a,b)=>Math.abs(PLn.slot(a)-(g0+g1)/2)-Math.abs(PLn.slot(b)-(g0+g1)/2))[0],kG=ob.kG=Math.round(PLn.slot(tG)),gOpen=i=>{if(DB<24)return false; /* (a building too shallow for a car inside keeps its doors shut) */for(let t=0;t<NTm;t++){const fs=PLn.slot(t);if(fs>g1-1||fs<g0)continue;const kk=Math.round(fs),d=((i-kk)%N+N)%N;if(d===N-1||d===0)return true}return false}; /* every team's garage open, 10 m wide */ // the hot-lap car's garage, open, 10 m wide
     band(edge(sd,14.5),edge(sd,14.5),-0.3,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:i=>!gOpen(i),uv:gu});
     band(edge(sd,14.5),edge(sd,14.5),3.75,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:gOpen,uv:(k,o,q)=>[gu(k,o,q)[0],0.83+0.17*q]});
-    ob.gTeam=tG;buildGarage(sc,r,kG,sd,tG,night); // fitted out for that team
+    ob.gTeam=tG;ob.garAtt=null;if(DB>=24)buildGarage(sc,r,kG,sd,tG,night); // fitted out for that team (where the building is deep enough to hold a car)
     band(edge(sd,14.5),edge(sd,14.1),4.6,4.6,white,{i0:g0,i1:g1,uv:()=>[0,0]});band(edge(sd,14.1),edge(sd,14.1),4.6,5.2,white,{i0:g0,i1:g1,uv:()=>[0,0]});
     band(edge(sd,14.1),edge(sd,14.5),5.2,5.2,white,{i0:g0,i1:g1,uv:()=>[0,0]});
     band(edge(sd,14.5),edge(sd,14.5),5.2,8.6,lam({map:tGlass}),{i0:g0,i1:g1,uv:(k,o,q)=>[k*DS/6,q]});
@@ -2856,7 +2859,7 @@ function buildScene(r){
         x.font='700 18px Titillium Web,sans-serif';x.fillStyle='rgba(255,255,255,.7)';x.fillText('FORMULA 1 TEAM',x0+256,y0+122);
         for(let q=0;q<4;q++){x.fillStyle='rgba(255,255,255,.08)';x.fillRect(x0+20+q*122,y0+186,108,44)}})});
       for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const F=frame(fi),c=cols[k];
-        if(k!==tG){const cx=k%4,cy=Math.floor(k/4);
+        if(k!==tG&&DB>=24){const cx=k%4,cy=Math.floor(k/4);
           put('floor',PLg,F,0,19,0.04,-Math.PI/2,0,null,10,9);
           put('atlas',PLg,F,0,23.4,2.3,0,F.toLane,null,10,4.6,1,(u,v)=>[(cx+u)/4,(3-cy+v)/4]);
           for(const sg of[-1,1])put('white',PLg,F,sg*4.97,19,2.3,0,-sg*Math.PI/2,null,9,4.6);
@@ -2889,7 +2892,7 @@ function buildScene(r){
     for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+BW+0.12)),ang=Math.atan2(-q.dz,q.dx);
       const m=new THREE.Mesh(new THREE.BoxGeometry(5,0.12,1.3),dark);m.position.set(q.x,q.y+2.6,q.z);m.rotation.y=ang;sc.add(m);
       const sc2=new THREE.Mesh(new THREE.BoxGeometry(4.2,0.5,0.06),lam({color:new THREE.Color(TEAMS[k].col)}));sc2.position.set(q.x,q.y+2.25,q.z);sc2.rotation.y=ang;sc.add(sc2)}
-    claim(pi0,pi1,sd,2.5,DB);
+    claim(pi0,pi1,sd,2.5,14.5);claim(g0,g1,sd,2.5,DB); /* (the building's depth is measured, and claimed, only where it stands: along the garages) */
     ob.inPit=(x,y)=>{let bi=-1,bd=1e9;const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of cell.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y);if(d<bd){bd=d;bi=i}}
       if(bi<0||PQ.k(bi)>PQ.L)return false;const j=(bi+1)%N,side=(r.S[j][0]-r.S[bi][0])*(y-r.S[bi][1])-(r.S[j][1]-r.S[bi][1])*(x-r.S[bi][0])>0?1:-1;return side===sd&&bd<W[bi]/2+DB+3}}
   // grandstands: the start straight opposite the pits, and the outside of the slowest corners
@@ -3801,7 +3804,7 @@ $('#obcam').onchange=e=>{ob.view=e.target.value;ob.viewSaved=null;ob.tv=null;ob.
 // and when called in, down the pit lane into the box, where the crew push the car back into the garage
 const PITV=80/3.6;
 function hotInit(){ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=0;hotBtn()}
-function hotLegs(r,kG0,bx=0){ /* bx: where in the garage the car is parked, metres along the lane from its middle (a team's two cars side by side) */ // the paths, built for this track's pit lane and a garage (the onboard car's, unless another is given)
+function hotLegs(r,kG0,bx=0){const GY=(ob.pitDB??32)>=24?19.5:11.6; /* where the car is parked, out from the road's edge: in its garage, or (a building too shallow to hold one) in front of it under the canopy, clear of the box */ /* bx: where in the garage the car is parked, metres along the lane from its middle (a team's two cars side by side) */ // the paths, built for this track's pit lane and a garage (the onboard car's, unless another is given)
   const N=r.N,W=r.Wd,PL=pitLane(r),sd=PL.sd,kG=kG0??ob.kG??Math.round((PL.g0+PL.g1)/2),wr=f=>((f%N)+N)%N,sP=(f,lat)=>{ // the centreline as a smooth curve (obPos is straight between its 5 m points: a kink at each, felt at speed)
     const fl=Math.floor(f),t=f-fl,u=1-t,w=[u*u*u/6,(3*t*t*t-6*t*t+4)/6,(-3*t*t*t+3*t*t+3*t+1)/6,t*t*t/6];let x=0,z=0;
     for(let m=0;m<4;m++){const q=obPos(r,fl-1+m,lat);x+=w[m]*q.x;z+=w[m]*q.z}return{...obPos(r,f,lat),x,z}},Bs=(A,f)=>{const fl=Math.floor(f),t=f-fl,u=1-t,m=k=>A[wr(k)];return u*u*u/6*m(fl-1)+(3*t*t*t-6*t*t+4)/6*m(fl)+(-3*t*t*t+3*t*t+3*t+1)/6*m(fl+1)+t*t*t/6*m(fl+2)},
@@ -3816,7 +3819,7 @@ function hotLegs(r,kG0,bx=0){ /* bx: where in the garage the car is parked, metr
   const CV=ob.tfV||(ob.tfV=tfCool(r)),cAt=f=>{f=wr(f);const i=Math.floor(f),j=(i+1)%N;return CV[i]+(CV[j]-CV[i])*(f-i)}; // the cool-down lap's speed
   const ie=wr(Math.floor(N+PL.i0));let ka=0;while(ka<N/2&&r.v[wr(ie-ka-1)]<=r.v[wr(ie-ka)]+1e-3)ka++;const inD=clamp(Math.min(Math.abs(sd*(W[ie]/2-2)-r.rl.off[ie])*30,ka*DS*0.85),60,290);
   return{PL,kG,vAt,cAt,inD,exitLat:f=>sd*(Wh(f)-2)-Of(f),
-    out:[bez([[bx,19.5],[bx,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],(s,L)=>6,3),
+    out:[bez([[bx,GY],[bx,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],(s,L)=>6,3),
       (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.b1;return{len,mode:'pit',vmax:s=>f0+s/DS<lim?PITV:cAt(f0+s/DS),
         at:s=>{const f=f0+s/DS;return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f}}}})()],
     // in: from wherever the car is on its lap, onto the entry road, down the lane, and over into the box
@@ -3825,8 +3828,8 @@ function hotLegs(r,kG0,bx=0){ /* bx: where in the garage the car is parked, metr
           if(f>=fe)return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f};
           const dI=Math.min(inD,(fe-f0)*DS-5),w=sm(1-(fe-f)*DS/Math.max(dI,20));const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix({...rlPos(r,f,(1-w)*lat0+w*(sd*(Wh(f)-2)-Of(f))),fi:f},E,sm(1-(fe-f)*DS/60))}},
       bez([[-14,LA(kG-14/DS)],[-6,LA(kG-6/DS)],[-3,11.5],[5,11.5]],()=>PITV,null)]},
-    push:bez([[5,11.5],[1+bx/2,11.5],[bx,13],[bx,19.5]],(s,L)=>Math.min(1.4,Math.sqrt(2*0.8*Math.max(0,L-s))),0.8,true),
-    garage:()=>bez([[bx,19.5],[bx,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],()=>0,1)}}
+    push:bez([[5,11.5],[1+bx/2,11.5],[bx,GY>13?13:GY-1.6],[bx,GY]],(s,L)=>Math.min(1.4,Math.sqrt(2*0.8*Math.max(0,L-s))),0.8,true),
+    garage:()=>bez([[bx,GY],[bx,10],[5,LA(kG+5/DS)],[16,LA(kG+16/DS)]],()=>0,1)}}
 function legProf(r,legs,vEnd){ // the fastest the car can be going along each leg of a path (sampled every 2 m): grip in the bends, the leg's own limit,
   // and braking back from all of them with the brakes the lap uses; the last leg ends at vEnd and each leg at the speed the next allows at its start
   for(let m=legs.length-1;m>=0;m--){const L=legs[m];if(L.a!=null){vEnd=L.vmax(0);continue}const n=Math.max(2,Math.ceil(L.len/2)),h=L.len/n,P=[],k=[],v=new Float64Array(n+1);
@@ -4058,7 +4061,7 @@ function tfInit(r){const N=r.N,L=ob.tfM||[],rnd=rng(N*31+7),lc=r.C.length?r.C[r.
 // a qualifying run, as each team runs it: out of its garage and down the pit lane, an out lap, two or three flying laps, a cool-down lap, in at the
 // pit entry, into its box and pushed back into the garage, and out again a while later. The pit-lane paths are the onboard car's, for its own garage
 const tfOn=()=>(ob.tf||[]).filter(e=>!e.st||e.st==='run');
-function tfLegsFor(r,e){const ti=e.m.userData.ti;if(!ob.tfLeg||ob.tfLeg.r!==r)ob.tfLeg={r,m:new Map()};const kG=ti!=null?Math.round(pitLane(r).slot(ti)):null,bx=ti!=null?(e.m.userData.bay?2.4:-2.4):0,key=kG+':'+bx; /* each of a team's two cars parked in its own half of the garage; they share the box */
+function tfLegsFor(r,e){const ti=e.m.userData.ti;if(!ob.tfLeg||ob.tfLeg.r!==r)ob.tfLeg={r,m:new Map()};const kG=ti!=null?Math.round(pitLane(r).slot(ti)):null,bx=ti!=null?((ob.pitDB??32)>=24?(e.m.userData.bay?2.4:-2.4):(e.m.userData.bay?-1.2:-3.5)):0,key=kG+':'+bx; /* each of a team's two cars parked in its own half of the garage; they share the box */
   if(!ob.tfLeg.m.has(key)){const L=hotLegs(r,kG,bx);L.r=r;ob.tfLeg.m.set(key,L)}return ob.tfLeg.m.get(key)}
 function legPoseOf(r,leg,s){const N=r.N,a=leg.at(s-0.6),b=leg.at(s+0.6),q=leg.at(s),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)||1,sg=leg.back?-1:1;
   return{p:{x:q.x,y:q.y,z:q.z,dx:sg*dx/l,dz:sg*dz/l,i:((Math.floor(q.fi)%N)+N)%N,k:q.k||0,o:q.o||0},fi:((q.fi%N)+N)%N}}
@@ -4713,7 +4716,7 @@ $('#lapchart').addEventListener('click',e=>{const d=e.target.closest('circle[dat
 const h=new URLSearchParams(location.hash.slice(1));
 if(h.get('c')&&F1C.some(c=>c[0]===h.get('c')))loadCircuit(h.get('c'));
 else if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.target=+h.get('l')||5000;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';st.fia=h.get('f')==='1';$('#fiaw').value=st.fia?'1':'0';st.turns=clamp(+h.get('t')||0,0,24);if(st.turns&&st.turns<8)st.turns=0;$('#nturn').value=st.turns||7;$('#nval').textContent=st.turns?st.turns+' turns':'Any';$('#target').value=(st.target/1000).toFixed(1);$('#tval').textContent=(st.target/1000).toFixed(1)+' km';start({s,w,n,e},true)}
-else start({s:48.858,w:2.287,n:48.878,e:2.33});
+else start(boxAt(48.868,2.3085));
 }
 </script>
 </body>
