@@ -871,27 +871,13 @@ async function start(b,keep){
   const box=b=>{st.bbox=b;if(st.rect)map.removeLayer(st.rect);st.rect=L.rectangle([[b.s,b.w],[b.n,b.e]],{color:'#e10600',weight:1,dashArray:'4 6',fill:false,interactive:false}).addTo(map);map.fitBounds([[b.s,b.w],[b.n,b.e]],{padding:[20,20]})};
   trackLayer.clearLayers();status('Asking OpenStreetMap for the streets…');busy('Asking for streets…');
   st.city='';
-  // a new box: if none of its layouts meets every FIA rule, the box grows (about 1.4× each way, the same centre, up to the 36 km² limit) and is searched
-  // again, until one does. If none ever does, it settles on the box whose best layout came nearest. (A shared link opens its own box as it is.)
-  let best=null,b1=b,why='';
-  for(let step=0;;step++){box(b1);
-    try{const data=await fetchStreets(b1);busy('Building the street network…');await tick();
-      const G=buildGraph(data,b1);
-      if(G.ce.length<80){if(!step)throw new Error('Not enough connected streets in that box. Try a denser part of town.');break}
-      st.G=G;await build(true);
-      const top=st.cands[0];if(top){const f=top.fia;if(!best||f.pass>best.f.pass||f.pass===best.f.pass&&f.score>best.f.score)best={b:b1,G,cands:st.cands,f}}
-    }catch(err){if(!step||!best){busy(false);status(err.message,true);return}why=' (a bigger box could not be loaded)';break}
-    if(keep||best&&best.f.pass===best.f.total)break;
-    const a=areaKm2(b1);if(a>=35.9)break;
-    const k=Math.min(1.41,Math.sqrt(36/a)),cy=(b1.s+b1.n)/2,cx=(b1.w+b1.e)/2,hy=(b1.n-b1.s)/2*k,hx=(b1.e-b1.w)/2*k;b1={s:cy-hy,n:cy+hy,w:cx-hx,e:cx+hx};
-    const msg=`No layout in that box meets all ${best?best.f.total:6} FIA rules${best?` (the best meets ${best.f.pass})`:''}. Trying a bigger box, ${areaKm2(b1).toFixed(1)} km²…`;status(msg);busy(msg)}
-  busy(false);
-  if(!best){status('No loop of that length fits these streets. Draw a bigger box or lower the target lap.',true);return}
-  box(best.b);st.G=best.G;st.cands=best.cands;if(!keep||st.idx>=st.cands.length)st.idx=0;cityName(best.b);show();
-  const a0=areaKm2(b),a1=areaKm2(best.b),grew=a1>a0*1.05;
-  if(!keep&&grew)status(best.f.pass===best.f.total?`The box you drew had no layout meeting all ${best.f.total} FIA rules, so it was widened to ${a1.toFixed(1)} km², where Layout A meets them all.`
-    :`No box up to 36 km² had a layout meeting all ${best.f.total} FIA rules${why}. This is the nearest: Layout A in a ${a1.toFixed(1)} km² box meets ${best.f.pass} of ${best.f.total}.`);
-  else if(!keep&&best.f.pass<best.f.total)status(`No box up to 36 km² had a layout meeting all ${best.f.total} FIA rules${why}, so this is the box you drew: Layout A meets ${best.f.pass} of ${best.f.total}.`)
+  box(b);cityName(b);
+  try{
+    const data=await fetchStreets(b);busy('Building the street network…');await tick();
+    st.G=buildGraph(data,b);
+    if(st.G.ce.length<80)throw new Error('Not enough connected streets in that box. Try a denser part of town.');
+    await build();
+  }catch(err){busy(false);status(err.message,true)}
 }
 /* How a lap measures up to the FIA's own rules (Appendix O and the Sporting Regulations), not the design guidelines: each rule graded from 0
    (nowhere near) to 1 (met), so two laps that miss the same rule are still told apart by how far off they are */
