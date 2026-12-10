@@ -1866,7 +1866,13 @@ function sndInit(){
     const rf=mk('lowpass',320,0.5),rg2=G();ns.connect(rf);rf.connect(rg2); // tyres on the road
     const wf=mk('bandpass',700,0.5),wf2=mk('highpass',250,0.5),wg=G();ns.connect(wf2);wf2.connect(wf);wf.connect(wg); // wind round the halo and helmet
     const sq=G(),sf=[2100,3050].map(fq=>{const b=mk('bandpass',fq,14);ns.connect(b);b.connect(sq);return b}); // tyre squeal
-    const cf=mk('bandpass',1100,0.5),cg=G();ns.connect(cf);cf.connect(cg); // the crowd
+    /* the crowd: a distant murmur, not a hiss. Its own 9 s loop of soft (brown) noise with slow swells baked in, so it never repeats every couple
+       of seconds, kept between 160 and 900 Hz, where voices carry over distance (the top end, which made it sound like static, is gone) */
+    const cb=ac.createBuffer(1,ac.sampleRate*9,ac.sampleRate),cd=cb.getChannelData(0),nC=cd.length,ph=[0,1,2].map(()=>Math.random()*6.28);let br=0;
+    for(let i=0;i<nC;i++){br=(br+0.02*(Math.random()*2-1))/1.02;const x=i/nC*6.2832,env=0.72+0.14*Math.sin(x*2+ph[0])+0.09*Math.sin(x*5+ph[1])+0.05*Math.sin(x*11+ph[2]);cd[i]=br*3.2*env}
+    const xf=Math.floor(ac.sampleRate*0.25);for(let i=0;i<xf;i++){const w=i/xf;cd[nC-xf+i]=cd[nC-xf+i]*(1-w)+cd[i]*w} /* (the loop's seam crossfaded) */
+    const cs=ac.createBufferSource();cs.buffer=cb;cs.loop=true;cs.start(0,Math.random()*9);
+    const cf=mk('lowpass',900,0.6),cf2=mk('highpass',160,0.6),cg=G();cs.connect(cf2);cf2.connect(cf);cf.connect(cg);
     Object.assign(S,{kg,rg:rg2,wg,sq,sf,cg,thr0:0,t0:ac.currentTime});ob.snd=S}catch(e){console.warn(e);ob.snd=null}
 }
 // the team radio opening: a quick rising two-tone chirp, then a crackle of squelch, all through a radio's narrow band (and the master volume, so Sound off mutes it)
@@ -1917,7 +1923,7 @@ function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
   const ins=inside?1:sp&&sp.chase?0.35:0;
   u(S.kg.gain,kerb?1.3*Math.max(ins,gMe*0.6):0,0.02);u(S.rg.gain,0.35*ins*Math.min(1,v/40),0.1);u(S.wg.gain,0.45*ins*(v/VMAX)**2,0.1);
   u(S.sq.gain,1.4*squeal*Math.max(ins,gMe),0.05);S.sf[0].frequency.setTargetAtTime(1900+500*Math.random(),t,0.08);S.sf[1].frequency.setTargetAtTime(2800+600*Math.random(),t,0.08);
-  u(S.cg.gain,0.5*crowd*(0.75+0.25*Math.sin(t*0.9)),0.3);
+  u(S.cg.gain,0.16*crowd*(inside?0.3:1),0.6); /* (in the cockpit, through a helmet and earplugs, it's faint) */
 }
 function loadThree(){return window.THREE?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onload=res;s.onerror=()=>rej(new Error('Could not load the 3D engine. Check your connection and try again.'));document.head.appendChild(s)})}
 const obMsg=t=>{$('#obmsg').textContent=t||'';$('#obmsg').hidden=!t};
