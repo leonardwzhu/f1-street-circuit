@@ -2031,23 +2031,26 @@ function obPos(r,fi,lat){ // world position + heading on the smoothed centreline
 }
 function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t}
 // ---- detailed procedural F1 car (metres; forward is -z, right is +x) ----
-/* team liveries: colours only (no sponsors or logos), painted by where they are on the car so the split lines are crisp whatever the mesh.
-   t top, b bottom (under a sweeping split line y = s[0] + s[1]*z + s[2]*z*z), p the pinstripe along that line (pw its half-width, 0 for none),
-   r the top colour behind z = s[3] (the rear of the car in a second colour), tip the nose tip, fw the front wing's main plane, fe its flaps
-   and endplates, pa a patch on the sidepod's side {c,z,y,rz,ry}, rw/rf the rear wing's main plane and flap, h the halo, n the car numbers */
+/* team liveries, after the 2026 launch liveries: colours only (no sponsors or logos), painted by where they are on the car so the lines
+   stay crisp whatever the mesh. t top, b bottom (under a sweeping split line y = s[0] + s[1]*z + s[2]*z*z along the sides), p the pinstripe
+   on that line (pw its half-width, 0 for none), r the colour of the rear of the car behind z = s[3] (rA: top and bottom, else the top only),
+   sp the spine (engine cover and cockpit surround, between z sz[0] and sz[1]), pod the whole sidepod, st stripes across the sidepod tops
+   {c,z0,z1,per,w}, sd the car's right-hand side in another colour (a split down the middle), tip the nose tip, fw the front wing's main
+   plane, fe its flaps and endplates, pa a patch on the sidepod's side {c,z,y,rz,ry}, rw/rf the rear wing's main plane and flap, h the halo,
+   n the car numbers, ro the paint's roughness (gloss low, matte high) */
 const LIVS={
-  MER:{t:'#c3c7cc',b:'#121316',p:'#27f4d2',pw:.012,r:'#121316',s:[.40,.06,0,-.25],tip:'#c3c7cc',fw:'#121316',fe:'#121316',rw:'#121316',rf:'#27f4d2',h:'#121316',n:'#27f4d2'},
-  FER:{t:'#e8002d',b:'#e8002d',p:'#f2f2f2',pw:.011,r:'#e8002d',s:[.42,.05,0,9],tip:'#e8002d',fw:'#e8002d',fe:'#121316',rw:'#e8002d',rf:'#e8002d',h:'#e8002d',n:'#f2f2f2'},
-  RBR:{t:'#1b2650',b:'#1b2650',p:'#1b2650',pw:0,r:'#1b2650',s:[.42,.05,0,9],tip:'#ffcc00',fw:'#1b2650',fe:'#e4002b',pa:{c:'#e4002b',z:.55,y:.55,rz:.42,ry:.12},rw:'#1b2650',rf:'#1b2650',h:'#1b2650',n:'#ffcc00'},
-  MCL:{t:'#ff8000',b:'#16181c',p:'#16181c',pw:0,r:'#ff8000',s:[.52,.04,0,9],tip:'#ff8000',fw:'#16181c',fe:'#ff8000',rw:'#ff8000',rf:'#16181c',h:'#16181c',n:'#16181c'},
-  RB:{t:'#f2f3f5',b:'#2f5bd8',p:'#e4002b',pw:.01,r:'#f2f3f5',s:[.47,.06,0,9],tip:'#2f5bd8',fw:'#2f5bd8',fe:'#f2f3f5',rw:'#2f5bd8',rf:'#f2f3f5',h:'#2f5bd8',n:'#2f5bd8'},
-  ALP:{t:'#0a4fb0',b:'#121316',p:'#ff87bc',pw:.009,r:'#ff87bc',s:[.44,.05,0,.3],tip:'#0a4fb0',fw:'#121316',fe:'#ff87bc',rw:'#ff87bc',rf:'#0a4fb0',h:'#121316',n:'#ff87bc'},
-  HAA:{t:'#e9eaec',b:'#121316',p:'#c8102e',pw:.013,r:'#e9eaec',s:[.5,.04,0,9],tip:'#121316',fw:'#121316',fe:'#c8102e',rw:'#121316',rf:'#c8102e',h:'#121316',n:'#c8102e'},
-  AUD:{t:'#787e85',b:'#121316',p:'#d4001a',pw:.01,r:'#9aa0a6',s:[.52,.03,0,9],tip:'#d4001a',fw:'#121316',fe:'#787e85',rw:'#121316',rf:'#d4001a',h:'#121316',n:'#d4001a'},
-  WIL:{t:'#1868db',b:'#0d2350',p:'#f2f2f2',pw:.006,r:'#1868db',s:[.5,.05,0,9],tip:'#0d2350',fw:'#0d2350',fe:'#1868db',rw:'#0d2350',rf:'#1868db',h:'#0d2350',n:'#f2f2f2'},
-  AST:{t:'#0b5e4a',b:'#0b5e4a',p:'#cedc00',pw:.01,r:'#0b5e4a',s:[.45,.03,0,9],tip:'#0b5e4a',fw:'#0b5e4a',fe:'#cedc00',rw:'#0b5e4a',rf:'#cedc00',h:'#0b5e4a',n:'#cedc00'},
-  CAD:{t:'#141414',b:'#f2f2f2',p:'#141414',pw:0,r:'#141414',s:[.38,.05,0,9],tip:'#141414',fw:'#141414',fe:'#f2f2f2',rw:'#141414',rf:'#f2f2f2',h:'#141414',n:'#f2f2f2'},
-  F1:{t:'#e10600',b:'#e10600',p:'#f2f2f2',pw:.01,r:'#e10600',s:[.45,.05,0,9],tip:'#e10600',fw:'#e10600',fe:'#f2f2f2',rw:'#e10600',rf:'#f2f2f2',h:'#e10600',n:'#f2f2f2'}};
+  RBR:{t:'#1f3a7d',b:'#141c3c',p:'#141c3c',pw:0,r:'#1f3a7d',s:[.40,.05,0,9],sp:'#16234f',sz:[-1.15,1.9],tip:'#ffcc00',fw:'#16234f',fe:'#d7102b',pa:{c:'#d7102b',z:.55,y:.55,rz:.42,ry:.12},rw:'#16234f',rf:'#16234f',h:'#16234f',n:'#ffcc00',ro:.22},
+  RB:{t:'#f4f5f7',b:'#1634cb',p:'#1634cb',pw:.012,r:'#f4f5f7',s:[.40,.07,0,9],tip:'#f4f5f7',fw:'#1634cb',fe:'#f4f5f7',pa:{c:'#d7102b',z:.6,y:.62,rz:.3,ry:.08},rw:'#1634cb',rf:'#f4f5f7',h:'#1634cb',n:'#1634cb',ro:.3},
+  FER:{t:'#dc0000',b:'#121316',p:'#121316',pw:0,r:'#dc0000',s:[.30,.05,0,9],sp:'#f4f4f4',sz:[-1.05,1.75],tip:'#dc0000',fw:'#121316',fe:'#121316',rw:'#121316',rf:'#121316',h:'#dc0000',n:'#f4f4f4',ro:.2},
+  MER:{t:'#c6cacf',b:'#0f1012',p:'#00a19b',pw:.014,r:'#0f1012',s:[.34,.06,0,.75],st:{c:'#0f1012',z0:-.55,z1:.55,per:.16,w:.05},tip:'#c6cacf',fw:'#0f1012',fe:'#0f1012',rw:'#0f1012',rf:'#0f1012',h:'#0f1012',n:'#00a19b',ro:.25},
+  MCL:{t:'#ff8000',b:'#2b2e33',p:'#00a19c',pw:.006,r:'#ff8000',s:[.48,.04,0,9],tip:'#ff8000',fw:'#2b2e33',fe:'#ff8000',rw:'#ff8000',rf:'#2b2e33',h:'#2b2e33',n:'#2b2e33',ro:.3},
+  AST:{t:'#00594f',b:'#00473f',p:'#cedc00',pw:.01,r:'#00594f',s:[.45,.03,0,9],tip:'#00594f',fw:'#00473f',fe:'#cedc00',rw:'#00473f',rf:'#cedc00',h:'#00473f',n:'#cedc00',ro:.75},
+  ALP:{t:'#0a4fb0',b:'#121316',p:'#ff87bc',pw:.009,r:'#ff87bc',s:[.44,.05,0,.3],tip:'#0a4fb0',fw:'#121316',fe:'#ff87bc',rw:'#ff87bc',rf:'#0a4fb0',h:'#121316',n:'#ff87bc',ro:.3},
+  WIL:{t:'#0d2a6e',b:'#0a1f52',p:'#0d2a6e',pw:0,r:'#0d2a6e',s:[.45,.05,0,9],sp:'#f4f4f4',sz:[.15,1.9],pod:'#00aeef',tip:'#0d2a6e',fw:'#f4f4f4',fe:'#0d2a6e',rw:'#f4f4f4',rf:'#0d2a6e',h:'#0d2a6e',n:'#f4f4f4',ro:.3},
+  HAA:{t:'#eeeff1',b:'#121316',p:'#e00a1e',pw:.013,r:'#eeeff1',s:[.46,.04,0,9],tip:'#121316',fw:'#121316',fe:'#e00a1e',rw:'#121316',rf:'#e00a1e',h:'#121316',n:'#e00a1e',ro:.3},
+  AUD:{t:'#8a9097',b:'#141416',p:'#141416',pw:0,r:'#141416',rA:1,s:[.45,.04,0,.55],pod:'#d4001a',tip:'#8a9097',fw:'#141416',fe:'#8a9097',rw:'#141416',rf:'#d4001a',h:'#141416',n:'#d4001a',ro:.3},
+  CAD:{t:'#e4e5e7',b:'#e4e5e7',p:'#e4e5e7',pw:0,r:'#e4e5e7',s:[.45,.05,0,9],sd:'#121214',tip:'#121214',fw:'#121214',fe:'#121214',rw:'#121214',rf:'#e4e5e7',h:'#121214',n:'#9a9da2',ro:.3},
+  F1:{t:'#e10600',b:'#e10600',p:'#f2f2f2',pw:.01,r:'#e10600',s:[.45,.05,0,9],tip:'#e10600',fw:'#e10600',fe:'#f2f2f2',rw:'#e10600',rf:'#f2f2f2',h:'#e10600',n:'#f2f2f2',ro:.34}};
 const LIV={};for(const k in LIVS)LIV[k]=[LIVS[k].t,LIVS[k].fe===LIVS[k].t?LIVS[k].p:LIVS[k].fe];
 const NUM={NOR:1,PIA:81,VER:3,HAD:6,ANT:12,RUS:63,LEC:16,HAM:44,LAW:30,LIN:41,GAS:10,COL:43,BEA:87,HUL:27,BOR:5,ALB:23,SAI:55,ALO:14,STR:18,PER:11,BOT:77};
 const carKit={geo:{},tex:null,mat:null};
@@ -2160,22 +2163,29 @@ function carGPiece(nm,key){ // one vertex-coloured geometry for the body or halo
   return c[k]=g}
 /* the painted bodywork: a material per team that colours each pixel by its place on the car (the model's own coordinates: x across, y up, z forward negative) */
 function livMat(key){const K=carKit.lm||(carKit.lm={});if(K[key])return K[key];const T=THREE,L=LIVS[key]||LIVS.F1,C=x=>new T.Color(x);
-  const m=carKit.mat.clone(),u={lC:{value:[L.t,L.b,L.p,L.tip,L.fw,L.fe,L.pa?L.pa.c:L.t,L.r].map(C)},lS:{value:new T.Vector4(...L.s)},lPw:{value:L.pw},
-    lPa:{value:L.pa?new T.Vector4(L.pa.z,L.pa.y,L.pa.rz,L.pa.ry):new T.Vector4(0,0,0,0)}};
+  const m=carKit.mat.clone(),Z=new T.Vector4(0,0,0,0),st=L.st;m.roughness=L.ro??0.34;
+  const u={lC:{value:[L.t,L.b,L.p,L.tip,L.fw,L.fe,L.pa?L.pa.c:L.t,L.r,L.sp||L.t,L.pod||L.t,L.sd||L.t,st?st.c:L.t].map(C)},lS:{value:new T.Vector4(...L.s)},lPw:{value:L.pw},
+    lPa:{value:L.pa?new T.Vector4(L.pa.z,L.pa.y,L.pa.rz,L.pa.ry):Z},lF:{value:new T.Vector4(L.sp?1:0,L.pod?1:0,L.sd?1:0,L.rA?1:0)},lSz:{value:new T.Vector2(...(L.sz||[0,0]))},
+    lSt:{value:st?new T.Vector4(st.z0,st.z1,st.per,st.w):Z}};
   m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,u);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float liv;varying float vLiv;varying vec3 vLp;varying vec3 vLn;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLiv=liv;vLp=position;vLn=normal;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-uniform vec3 lC[8];uniform vec4 lS;uniform float lPw;uniform vec4 lPa;varying float vLiv;varying vec3 vLp;varying vec3 vLn;
+uniform vec3 lC[12];uniform vec4 lS;uniform float lPw;uniform vec4 lPa;uniform vec4 lF;uniform vec2 lSz;uniform vec4 lSt;varying float vLiv;varying vec3 vLp;varying vec3 vLn;
 vec3 livCol(vec3 p,vec3 n){float ax=abs(p.x);
   if(p.y<0.13||n.y<-0.6)return vec3(0.055,0.056,0.062); /* the floor and undersides: bare carbon */
   if(p.z<-2.12&&!(ax<0.3&&p.y>0.2)){if(ax>0.8||p.y>0.2)return lC[5];return lC[4];} /* the front wing: main plane, flaps and endplates */
-  if(p.z<-1.85&&ax<0.3)return lC[3]; /* the nose tip */
+  if(p.z<-2.1&&ax<0.3)return lC[3]; /* the nose tip */
+  if(lF.z>0.5)return p.x>0.0?lC[10]:lC[0]; /* a car split down the middle: one colour each side */
   float sy=lS.x+lS.y*p.z+lS.z*p.z*p.z;bool up=p.y>sy||n.y>0.72;vec3 c=up?lC[0]:lC[1]; /* (the tops in the top colour; the split runs along the sides) */
-  if(up&&p.z>lS.w+0.35*(p.y-0.5))c=lC[7];
+  if((up||lF.w>0.5)&&p.z>lS.w+0.35*(p.y-0.5))c=lC[7];
   if(lPw>0.0&&abs(p.y-sy)<lPw&&abs(n.x)>0.3)c=lC[2];
+  bool pod=ax>0.36&&p.z>-0.9&&p.z<1.5;
+  if(lF.y>0.5&&pod)c=lC[9];
+  if(lF.x>0.5&&ax<0.36&&p.z>lSz.x&&p.z<lSz.y&&(up||n.y>0.3))c=lC[8];
+  if(lSt.z>0.0&&pod&&n.y>0.45&&p.z>lSt.x&&p.z<lSt.y&&mod(p.z-lSt.x,lSt.z)<lSt.w)c=lC[11];
   if(lPa.z>0.0&&ax>0.33){vec2 q=vec2((p.z-lPa.x)/lPa.z,(p.y-lPa.y)/lPa.w);if(dot(q,q)<1.0)c=lC[6];}
   return c;}`).replace('#include <color_fragment>','#include <color_fragment>\nif(vLiv>0.5)diffuseColor.rgb=diffuse*livCol(vLp,normalize(vLn));')};
-  m.customProgramCacheKey=()=>'livery1';return K[key]=m}
+  m.customProgramCacheKey=()=>'livery2';return K[key]=m}
 function carMesh(key,code,tyre){
   if(carGLB())return carModel(key,code,tyre);
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
