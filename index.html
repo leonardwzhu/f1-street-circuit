@@ -365,7 +365,6 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
         <button class="btn go" id="onboardBtn" disabled>Onboard lap</button>
       </div>
       <div class="lens">
-        <label class="len" for="target"><span>Target lap</span><input type="range" id="target" min="3.5" max="7" step="0.1" value="5.0"><output id="tval">5.0 km</output></label>
         <label class="len" for="nturn" title="How many corners the generator aims for. Any lets the streets decide."><span>Turns</span><input type="range" id="nturn" min="7" max="24" step="1" value="7"><output id="nval">Any</output></label>
         <label class="len" for="fiaw" title="As mapped: each street as wide as it really is. Race-legal: widened to the FIA minimum of 12 m (15 m on the grid), taking in parking lanes and pavements."><span>Road width</span><select id="fiaw"><option value="0">As mapped</option><option value="1">Race-legal, 12 m+</option></select><output></output></label>
       </div>
@@ -420,7 +419,7 @@ const g=9.81, DS=5, RC=170;
 const ENDPOINTS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 const CLASSF={motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7};
 const CLASSW={motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6};
-const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,target:5000,turns:0,fia:false,track:null,city:'',rect:null};
+const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,turns:0,fia:false,track:null,city:'',rect:null};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtKm=m=>(m/1000).toFixed(2)+' km';
 const fmtLap=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(3)};
@@ -677,9 +676,10 @@ function analyze(G,raw,eid,full){
   const W=E.map(e=>G.E[e].w);let wsum=0;W.forEach(w=>wsum+=w);const wavg=wsum/N;
   const wide=W.filter(w=>w>=12).length/N;
   const slow=C.filter(c=>c.v<120/3.6).length,med=C.filter(c=>c.v>=120/3.6&&c.v<200/3.6).length,fast=C.filter(c=>c.v>=200/3.6).length;
-  const t=st.target;let sc=0;
-  // FIA Grade 1 limits are close to hard rules: 3.5-7 km, no straight over 2 km, room for a grid and a run to Turn 1, no level crossing
-  sc-=Math.abs(L-t)/t*130+Math.max(0,Math.abs(L-t)/t-0.05)*450;if(L<3500)sc-=(3500-L)/2;if(L>7000)sc-=(L-7000)/2;
+  let sc=0;
+  // FIA Grade 1 limits are close to hard rules: 3.5-7 km, no straight over 2 km, room for a grid and a run to Turn 1, no level crossing.
+  // Any length the FIA allows is as good as any other: only a lap outside 3.5-7 km (with 100 m to spare) loses out
+  if(L<3600)sc-=(3600-L)/2;if(L>6900)sc-=(L-6900)/2;
   if(longest>2000)sc-=(longest-2000)/3;else if(longest<450)sc-=40;else if(longest>=700)sc+=4;
   // the number of corners: about one per 300 m on its own, or as near as the streets allow to the number asked for
   sc-=st.turns?Math.abs(C.length-st.turns)*15:Math.abs(C.length-L/300)*1.2;
@@ -817,7 +817,7 @@ function finish(G,r){
   const Wr=rot(r.W);let minW=99;{let i=0;while(i<N){let j=i;while(j<N&&Wr[j]===Wr[i])j++;if((j-i)*DS>=30&&Wr[i]<minW)minW=Wr[i];i=j}}
   Object.assign(r,{P,E,S,R,C,v,T,rl,Wd,lap,s1,s2,drs,vmax,avg:r.L/lap,run,grid:(s0-a.i0+N)%N<=(a.i1-a.i0+N)%N?0:((s0-a.i1+N)%N)*DS,startW,minW});
 }
-function generate(G,target,seed,opt,onProg){
+function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: each try aims at its own, anywhere from 3.5 to 7 km
   if(typeof opt==='number')opt={min:opt,max:opt};
   const MIN=opt.min??400,MAX=opt.max??1300,QUIET=opt.quiet??350;
   return new Promise(async res=>{
@@ -828,7 +828,6 @@ function generate(G,target,seed,opt,onProg){
     G.E.forEach((e,i)=>{if(e.tu||e.ly<0)fac[i]=Infinity}); // never through a tunnel or underpass: no room for walls, run-off or the cameras
     const mx=new Float64Array(nE),my=new Float64Array(nE),side=new Uint8Array(nE);G.E.forEach((e,i)=>{mx[i]=(G.vx[e.a]+G.vx[e.b])/2;my[i]=(G.vy[e.a]+G.vy[e.b])/2;side[i]=/^(residential|unclassified|tertiary|tertiary_link)$/.test(e.cls)&&e.w>=5.5?1:0});
     // more turns than the length usually brings: dive into side-street districts more often; fewer: keep to the main roads
-    const twisty=st.turns?clamp(0.4+(st.turns-target/300)*0.06,0.05,0.8):0.4;
     // a curving road makes medium and fast corners where a grid of junctions makes only slow ones: bends are cheaper to route along
     if(!G.bend){G.bend=new Float64Array(nE);G.E.forEach((e,i)=>{const q=e.pts;let tb=0;for(let k=1;k<q.length-1;k++){const a=Math.atan2(q[k][1]-q[k-1][1],q[k][0]-q[k-1][0]),b=Math.atan2(q[k+1][1]-q[k][1],q[k+1][0]-q[k][0]);let d=Math.abs(b-a);if(d>Math.PI)d=2*Math.PI-d;tb+=d}
       G.bend[i]=e.len>=30?Math.min(tb/1.2,1):0})}
@@ -838,7 +837,7 @@ function generate(G,target,seed,opt,onProg){
     for(;;){
       const now=performance.now(),el=now-t0;
       if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
-      tries++;
+      tries++;const target=3700+rand()*3100,twisty=st.turns?clamp(0.4+(st.turns-target/300)*0.06,0.05,0.8):0.4; /* (the streets are measured along the middle of the road; the lap comes out a little different) */
       for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(1-0.3*bend[i])*(0.55+rand());
       // now and then, a district where the side streets are as cheap as main roads, so the lap dives in for a few technical corners
       if(rand()<twisty){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
@@ -895,9 +894,9 @@ async function rankCands(){const cur=st.cands[st.idx];busy('Checking each layout
   st.cands.sort((a,b)=>(b.fia.pass-a.fia.pass)||(b.fia.score-a.fia.score)||(b.score-a.score));busy(false);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow){
   busy('Testing layouts…');
-  const cands=await generate(st.G,st.target,st.seed,{},(n,c)=>busy(`Testing layouts… ${n} tried, ${c} good`));
+  const cands=await generate(st.G,st.seed,{},(n,c)=>busy(`Testing layouts… ${n} tried, ${c} good`));
   busy(false);st.cands=cands;
-  if(!cands.length){if(!noShow)status('No loop of that length fits these streets. Draw a bigger box or lower the target lap.',true);return}
+  if(!cands.length){if(!noShow)status('No loop of 3.5–7 km fits these streets. Draw a bigger box, or try a denser part of town.',true);return}
   await rankCands();if(noShow)return;
   if(st.idx>=cands.length)st.idx=0;
   show();
@@ -910,7 +909,7 @@ function show(){
   const fz=c.fia;status(`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from most to least FIA-compliant; press New layout for the next.':''}`);
   ['regen','prev','rev','copy','geojson','gpx','onboardBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
-  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&l='+st.target+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':''))}catch(e){}
+  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':''))}catch(e){}
 }
 /* Real circuit outlines: github.com/bacinger/f1-circuits, MIT licence, Copyright (c) 2019-2025 Tomislav Bacinger.
    Coordinates in 1e-5 degrees, each point stored as the change from the one before. */
@@ -1006,7 +1005,7 @@ function outward(r,c,d){const i=c.ap,a=r.S[(i-2+r.N)%r.N],b=r.S[(i+2)%r.N],tl=Ma
 function panel(r){
   $('#name').textContent=trackName(r);
   const L_=r.C.filter(c=>c.ang>0).length;
-  const RL=st.G.real;$('#nturn').disabled=$('#target').disabled=$('#fiaw').disabled=!!RL;$('#sub').textContent=`${RL?RL.gp+' · '+RL.city:'Layout '+String.fromCharCode(65+st.idx)+(st.rev?' reversed':'')} · runs ${signedArea(r.P)>0?'anticlockwise':'clockwise'} · ${L_} left, ${r.C.length-L_} right`;
+  const RL=st.G.real;$('#nturn').disabled=$('#fiaw').disabled=!!RL;$('#sub').textContent=`${RL?RL.gp+' · '+RL.city:'Layout '+String.fromCharCode(65+st.idx)+(st.rev?' reversed':'')} · runs ${signedArea(r.P)>0?'anticlockwise':'clockwise'} · ${L_} left, ${r.C.length-L_} right`;
   const stats=[[fmtKm(r.L),'Lap length'],[r.C.length,'Turns'],[fmtKm(Math.max(...r.C.map(c=>c.after))),'Longest straight'],[fmtLap(r.lap),'Est. pole lap'],[kmh(r.vmax)+' km/h','Top speed'],[kmh(r.avg)+' km/h','Average speed']];
   $('#stats').innerHTML=stats.map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   const longest=Math.max(...r.C.map(c=>c.after));
@@ -1022,7 +1021,7 @@ function panel(r){
     [r.slow&&r.med&&r.fast?'ok':'warn','Mix of slow, medium and fast corners',`${r.slow} slow, ${r.med} medium, ${r.fast} fast · design guideline`],
     ...(r.flow?[[r.flow.linked>=2&&r.flow.stopgo<=2?'ok':'warn','Flow',`${r.flow.linked} linked corner sequences, ${r.flow.sweep} fast sweepers, ${r.flow.brakes} heavy braking zones for overtaking, ${r.flow.stopgo} stop-start city blocks`]]:[]),
     ...(r.flow&&r.flow.tech?[['ok','Technical section',`${r.flow.tech} corners in a run through narrower side streets`]]:[]),
-    ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow at this length: try another target lap or a bigger box':'')]]:[])
+    ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow: try a bigger box':'')]]:[])
   ];
   {const sec=$('#layssec');sec.hidden=!!RL||!st.cands.length||!st.cands[0].fia;if(!sec.hidden)$('#lays').innerHTML=st.cands.map((c,k)=>{const f=c.fia,cl=f.pass===f.total?'ok':f.pass>=f.total-1?'warn':'bad';
     return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
@@ -1065,8 +1064,6 @@ $('#regen').onclick=async()=>{if(st.idx<st.cands.length-1){st.idx++;show()}else{
 $('#prev').onclick=()=>{if(st.idx>0){st.idx--;show()}};
 $('#lays').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;const k=+b.dataset.k;if(k!==st.idx){st.idx=k;show()}};
 $('#rev').onclick=()=>{st.rev=!st.rev;show()};
-$('#target').oninput=e=>{$('#tval').textContent=(+e.target.value).toFixed(1)+' km'};
-$('#target').onchange=e=>{st.target=Math.round(+e.target.value*1000);if(st.G&&!st.G.real){st.idx=0;build()}};
 const nturnTxt=v=>v<8?'Any':v+' turns';$('#nturn').oninput=e=>{$('#nval').textContent=nturnTxt(+e.target.value)};
 $('#nturn').onchange=e=>{const v=+e.target.value;st.turns=v<8?0:v;if(st.G&&!st.G.real){st.idx=0;build()}};
 $('#fiaw').onchange=async e=>{st.fia=e.target.value==='1';if(st.G&&!st.G.real&&st.cands&&st.cands.length){const k=await rankCands();st.idx=Math.max(0,k);show()}}; /* the width changes how each layout measures up: put them in order again, staying on this one */
@@ -4736,7 +4733,7 @@ $('#lapchart').addEventListener('click',e=>{const d=e.target.closest('circle[dat
 /* ---------- boot ---------- */
 const h=new URLSearchParams(location.hash.slice(1));
 if(h.get('c')&&F1C.some(c=>c[0]===h.get('c')))loadCircuit(h.get('c'));
-else if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.target=+h.get('l')||5000;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';st.fia=h.get('f')==='1';$('#fiaw').value=st.fia?'1':'0';st.turns=clamp(+h.get('t')||0,0,24);if(st.turns&&st.turns<8)st.turns=0;$('#nturn').value=st.turns||7;$('#nval').textContent=st.turns?st.turns+' turns':'Any';$('#target').value=(st.target/1000).toFixed(1);$('#tval').textContent=(st.target/1000).toFixed(1)+' km';start({s,w,n,e},true)}
+else if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';st.fia=h.get('f')==='1';$('#fiaw').value=st.fia?'1':'0';st.turns=clamp(+h.get('t')||0,0,24);if(st.turns&&st.turns<8)st.turns=0;$('#nturn').value=st.turns||7;$('#nval').textContent=st.turns?st.turns+' turns':'Any';start({s,w,n,e},true)}
 else start(boxAt(48.868,2.3085));
 }
 </script>

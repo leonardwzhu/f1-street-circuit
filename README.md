@@ -23,7 +23,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 
   Layouts meeting more rules come first. Among those meeting the same number, the one nearest to meeting the rest comes first (say, 88% of the lap 12 m wide rather than 53%), then the generator's own preference. The panel lists all 12 with how many rules each meets and what it misses; tap one to show it. Changing **Road width** puts them in order again and stays on the layout you're looking at.
 - A loop scores higher when it:
-  - is close to your target lap length
+  - is any length the FIA allows: there's no target lap to set. Each try aims at its own length anywhere from 3.5 to 7 km, so the layouts on offer range from short and tight to long and fast, and only a lap outside the FIA's 3.5–7 km loses out
   - has the number of turns you set with the **Turns** slider (8–24; *Any* lets the streets decide, about one corner every 300 m). Asking for more turns than the length usually brings sends more laps through side-street districts; asking for fewer keeps them on the main roads. The FIA checks show how close the chosen layout came. The setting is saved in the link (`&t=`), and greyed out for real circuits
   - mostly uses main roads, and prefers ones that curve: a bending road makes the medium and fast corners that a grid of junctions can't
   - is interesting to drive: about a quarter of the lap spent cornering, plenty of medium and fast corners, and not much more than 60% of the lap on long straights
