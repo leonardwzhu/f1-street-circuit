@@ -2176,7 +2176,7 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1,parts=carGLB();
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col});
   const halo=new T.Group();g.add(halo); // the model's halo, split off its body: hidden in the cockpit view
-  const helmet=new T.Mesh(carKit.helmet,new T.MeshPhongMaterial({color:A,shininess:80}));helmet.position.set(0,.79,-.12);helmet.scale.set(1,.95,1.15);g.add(helmet);
+  const helmet=new T.Mesh(carKit.helmet,new T.MeshPhongMaterial({color:A,shininess:80}));helmet.position.set(0,.81,-.12);helmet.scale.set(1,.95,1.15);g.add(helmet);
   // the visor: a dark band across the front of the helmet
   {if(!carKit.visor){carKit.visor=new T.SphereGeometry(.128,14,4,1.5*Math.PI-.95,1.9,1.12,.42);carKit.visorM=new T.MeshPhongMaterial({color:0x0b0c10,specular:0x667788,shininess:120})}helmet.add(new T.Mesh(carKit.visor,carKit.visorM))}
   const wm=carKit.wm||(carKit.wm={});if(!wm[key])wm[key]=[B,A].map(c=>new T.MeshStandardMaterial({color:c,roughness:0.4,metalness:0.2}));
@@ -2239,7 +2239,7 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
     // the wheel is drawn in its own pass over the scene, so the bodywork round the cockpit opening never cuts into it
     const S=ob.wScene=new T.Scene();S.add(ob.wheel);ob.wHemi=new T.HemisphereLight(0xe8eeff,0x303030,1);S.add(ob.wHemi);ob.wDir=new T.DirectionalLight(0xffffff,0.7);ob.wDir.position.set(0.4,1,0.7);S.add(ob.wDir);
-    ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.655,-.69),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
+    ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.64,-.69),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
   const W=ob.wheel,U=W.userData,ck=ob.ckpit;W.visible=!!(on&&car);if(ck)ck.visible=W.visible;if(!W.visible)return;
   const ch=car.userData.ch;
   if(U.car!==car){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A);U.suit.color.set(B);
@@ -3518,7 +3518,7 @@ function obFrame(ts){
   {const tw=ts/1000;if(ob.waveN){ob.waveN.offset.set(tw*0.018,tw*0.011)}if(ob.surfU)ob.surfU.tm.value=tw;if(ob.mills)for(const m of ob.mills)m.rotation.z-=dt*0.5}
   let fi,v,lapT,me=null,car=ob.hot,idle=false,myP=null;ob.me=null;ob.flag='';
   if(ob.mode==='hot'){
-    if(!ob.hs)hotInit();const H=hotStep(r,ob.play?dt*ob.speed:0);
+    if(!ob.hs)hotInit();const H=hotStep(r,ob.play?dt*ob.speed:0);ob.hsl=H.slide||0;
     // where the run hands the car from one path to another (pit road to track and back), the two can meet a little apart: the car is carried
     // across the gap over half a second rather than jumped across it in a frame
     {const sdt=ob.play?dt*ob.speed:0,key=(ob.hs.e?'e':'l')+H.mode,P=ob.hP;if(P&&sdt>0&&key!==ob.hKey){const ox=P.x+P.vx*sdt-H.p.x,oz=P.z+P.vz*sdt-H.p.z;if(Math.hypot(ox,oz)<4)ob.hOff={x:ox,z:oz,t:0}}ob.hKey=key;
@@ -3657,7 +3657,7 @@ function obFrame(ts){
   ob.cam.up.set(0,1,0);ob.cam.near=0.25;if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
   if((cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear')&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
     const T=THREE,ch=car.userData.ch;car.updateMatrixWorld(true);
-    const [pos,tgt,fv,fw]={cockpit:[[0,0.815,-0.3],[0,0.56,-30],56,8],tcam:[[0,1.32,0.35],[0,0.95,-16],58,6],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
+    const [pos,tgt,fv,fw]={cockpit:[[0,0.85,-0.3],[0,0.42,-30],58,8],tcam:[[0,1.32,0.35],[0,0.95,-16],58,6],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
     let px=pos[0],pz=pos[2],tx=tgt[0],tz=tgt[2];
     if(cam==='cockpit'){ // the driver's head: turns towards the apex, is pushed outwards by cornering g and forwards under braking
       const q=ch.worldToLocal(new T.Vector3(ah.x,hAt(fi+(14+v*0.45)/DS),ah.z));const want=clamp(Math.atan2(-q.x,-q.z)*0.55,-0.35,0.35);F.hy=(F.hy||0)+(want-(F.hy||0))*ease(0.18);
@@ -3680,6 +3680,7 @@ function obFrame(ts){
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   obQual(ts);
+  if(ob.mode==='hot'&&car&&car===ob.hot)grainStep(car,F.lat,v,ob.play?dt*ob.speed:0,ob.hsl||0,ts);
   {const I=ob.whI||{};wheelUpdate(car,cam==='cockpit'&&car&&car.visible,dts,{rpm:F.rpm,gear:F.gear>0&&v*3.6>=3?F.gear:0,kv:v*3.6,acc,thr:F.thr||0,v,drs:!!I.drs,pit:!!I.pit,box:!!I.box,flag:ob.flag,posTxt:I.pos,lapTxt:I.lap,timeTxt:fmtLap(lapT||0),timeLbl:ob.mode==='hot'?(ob.hs&&ob.hs.ph==='fly'?'LAP '+ob.hs.n:ob.hs&&ob.hs.ph==='out'?'OUT LAP':'GARAGE'):'LAP TIME',tyre:I.ty,tyreCol:I.tyc})}
   {const c=ob.ren.domElement,w=c.clientWidth,h=c.clientHeight;if(w&&h&&(Math.abs(ob.cam.aspect-w/h)>1e-3||c.width!==Math.floor(w*ob.ren.getPixelRatio())||c.height!==Math.floor(h*ob.ren.getPixelRatio())))obSize()}
   // in and around the garage the outside cameras stand in the pit lane, looking in at the car
@@ -4000,6 +4001,50 @@ function pitCap(r,self,leg,s,v,mrg){const TL=r.N*DS,f=(mrg?leg.at(leg.len):leg.a
    What drivers really do: a hand raised at a car that was sitting on the racing line or squeezed them as they came through on a flying lap
    (and, now and then, a hand raised back in apology by the one that held them up), a fist on the cool-down lap after going quickest, a shake
    of the helmet after a lap that went wrong. A hand only comes off the wheel on a straight. And the onboard driver talks to the engineer */
+/* ---------- the front tyres the driver looks down on, and their graining ----------
+   graining: when the tread slides across the road faster than it can grip (understeer, a cold tyre), its surface tears into little
+   rolls of rubber that lie across the tread. It shows on the front tyres, worst on the one on the outside of the corners that load it,
+   and it cleans up again once the tyre is up to temperature. Each run starts on a new set. */
+function tyreLathe(R,W,ri,tread){const T=THREE,V=(r,a)=>new T.Vector2(r,a),c=Math.min(0.035,W*0.12),P=[];
+  if(!tread)for(let i=0;i<=6;i++){const t=i/6;P.push(V(ri+(R-c-ri)*t,-W/2-0.012*Math.sin(Math.PI*t)))}
+  for(let i=tread?0:1;i<=4;i++){const a=Math.PI/2*i/4;P.push(V(R-c+c*Math.sin(a),-W/2+c-c*Math.cos(a)))}
+  for(let i=1;i<=6;i++)P.push(V(R,-W/2+c+(W-2*c)*i/6));
+  for(let i=1;i<=4;i++){const a=Math.PI/2*(1-i/4);P.push(V(R-c+c*Math.sin(a),W/2-c+c*Math.cos(a)))}
+  if(!tread)for(let i=1;i<=6;i++){const t=1-i/6;P.push(V(ri+(R-c-ri)*t,W/2+0.012*Math.sin(Math.PI*t)))}
+  const g=new T.LatheGeometry(P,72);g.rotateZ(-Math.PI/2);return{g,n:P.length}}
+function tyreTex(col){ /* the tyre seen close up: sidewalls with the compound's coloured ring, a scrubbed tread */
+  const K=carKit.tyTex||(carKit.tyTex={});if(K[col])return K[col];
+  return K[col]=canvasTex(512,256,(x,w,h)=>{const n=27,row=j=>j/(n-1)*h; /* (rows by profile point: sidewall 0-6, shoulder 7-10, tread 11-16, shoulder 17-20, sidewall 21-26) */
+    x.fillStyle='#141416';x.fillRect(0,0,w,h);x.fillStyle='#222225';x.fillRect(0,row(8),w,row(18)-row(8));x.fillStyle='#29292c';x.fillRect(0,row(10.5),w,row(15.5)-row(10.5));
+    for(let k=0;k<5000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.25)':'rgba(255,255,255,.035)';x.fillRect(Math.random()*w,row(8)+Math.random()*(row(18)-row(8)),2+Math.random()*6,1)}
+    x.fillStyle=col;[4,22].forEach(j=>x.fillRect(0,row(j)-3,w,6));
+    x.fillStyle='rgba(255,255,255,.18)';for(let k=0;k<4;k++)[2,24].forEach(j=>x.fillRect(k*w/4+w*0.06,row(j)-2,w*0.12,4))})}
+function grainTex(){ /* the graining: short ridges of torn rubber across the tread, and the same smeared round the tyre as it spins */
+  if(carKit.grT)return carKit.grT;const W=1024,Hh=128,cv=document.createElement('canvas');cv.width=W;cv.height=Hh;const x=cv.getContext('2d');
+  for(let k=0;k<2600;k++){const v0=Math.random(),dens=0.55+0.45*Math.sin(v0*Math.PI*3+1.3);if(Math.random()>dens)continue;
+    const u=Math.random()*W,len=(0.06+0.22*Math.random())*Hh,y=0.1*Hh+v0*0.8*Hh-len/2;
+    x.fillStyle='rgba(0,0,0,.55)';x.fillRect(u+1.6,y,1.6,len);{const l=62+Math.random()*26|0;x.fillStyle=`rgba(${l},${l},${l+3},.95)`};x.fillRect(u,y,1.8,len)}
+  const sharp=new THREE.CanvasTexture(cv);sharp.anisotropy=4;
+  const d=x.getImageData(0,0,W,Hh).data,b=document.createElement('canvas');b.width=8;b.height=Hh;const bx=b.getContext('2d');
+  for(let y=0;y<Hh;y++){let a=0,l=0;for(let u=0;u<W;u++){const i=(y*W+u)*4;a+=d[i+3];l+=d[i]*d[i+3]}const A=a/W/255,L=a?l/a:90;bx.fillStyle=`rgba(${L*0.8|0},${L*0.8|0},${(L*0.8+3)|0},${Math.min(1,A*0.75).toFixed(3)})`;bx.fillRect(0,y,8,1)}
+  return carKit.grT={sharp,blur:new THREE.CanvasTexture(b)}}
+function tyreDetail(car){const T=THREE,U=car.userData;U.tg=[];const G=grainTex();
+  for(let k=0;k<2;k++){const sp=U.spin[k];if(!sp||!sp.children[0])continue;const geo=sp.children[0].geometry;geo.computeBoundingBox();const bb=geo.boundingBox,c=bb.getCenter(new T.Vector3());
+    const R=(bb.max.y-bb.min.y)/2+0.004,W=(bb.max.x-bb.min.x)*0.97,L=tyreLathe(R,W,R*0.7,false),Lg=tyreLathe(R+0.0018,W,0,true);L.g.translate(c.x,c.y,c.z);Lg.g.translate(c.x,c.y,c.z);
+    const bm=new T.MeshStandardMaterial({roughness:0.88,metalness:0,side:T.DoubleSide}),base=new T.Mesh(L.g,bm);sp.add(base);
+    const mS=new T.MeshLambertMaterial({map:G.sharp,transparent:true,opacity:0,depthWrite:false}),mB=new T.MeshLambertMaterial({map:G.blur,transparent:true,opacity:0,depthWrite:false});
+    const gs=new T.Mesh(Lg.g,mS);sp.add(gs);const gb=new T.Mesh(Lg.g,mB);gb.scale.copy(sp.scale);gb.position.copy(sp.position);sp.parent.add(gb);[base,gs,gb].forEach(m=>m.userData.noShadow=0);
+    U.tg.push({bm,mS,mB})}U.tgTy=null}
+function grainStep(car,lat,v,dt,sl,ts){const U=car.userData;if(!U.spin||U.spin.length<2)return;if(!U.tg)tyreDetail(car);
+  if(U.tgTy!==U.tyre){U.tgTy=U.tyre;const col='#'+(U.band?U.band.color.getHexString():'d22');for(const t of U.tg){t.bm.map=tyreTex(col);t.bm.needsUpdate=true}}
+  const G=U.gr||(U.gr=[0,0]),H=ob.hs;
+  if(H&&(H.ph==='garage'||H.ph==='parked')){G[0]=G[1]=0;U.grSaid=0}
+  else if(dt>0&&v>3){const base=(Math.min(Math.abs(lat),5)/4.5)**2,us=Math.max(0,-sl)*25,cold=H&&H.ph==='out'?1.5:1;
+    for(let k=0;k<2;k++){const ld=1+0.6*clamp((k?lat:-lat)/4,-1,1); /* (k 0 is the front left: a left-hander loads the right one) */
+      G[k]+=dt*(v/70)*(0.011*base+0.14*us)*ld*cold*(1-0.6*G[k]);if(H&&H.ph==='fly')G[k]-=dt*0.0025*G[k];G[k]=clamp(G[k],0,1)}
+    const m=Math.max(G[0],G[1]);if(m>0.4&&!U.grSaid&&ob.rad&&H&&H.ph==='fly'){U.grSaid=1;const sd=G[0]>G[1]?'left':'right';
+      obSay(`Front-${sd}'s starting to grain. I've got a bit of understeer.`,'gr'+(H.run||1)+sd,ts,myDrvName(),2);obSay(`Copy, we can see the front-${sd}. Keep pushing, it should clean up.`,'grr'+(H.run||1)+sd,ts,null,2)}}
+  const b=clamp((v-2)/6,0,1);U.tg.forEach((t,k)=>{const a=clamp((G[k]-0.06)*1.5,0,0.95);t.mS.opacity=a*(1-b);t.mB.opacity=a*b*0.9})}
 function gestSet(m,ty,delay=0){const u=m&&m.userData;if(!u||u.gest)return false;u.gest={ty,t:-delay,dur:ty==='shake'?1.3:ty==='fist'?1.7:1.5,e:0};return true}
 function gestDraw(m,dt,ok){const u=m.userData,G=u.gest,hm=u.helmet;const off=()=>{if(u.arm)u.arm.visible=false;if(hm)hm.rotation.y=0};
   if(!G){off();return}if(!(dt>0)){return}
