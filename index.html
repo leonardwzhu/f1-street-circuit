@@ -3471,7 +3471,7 @@ function obFrame(ts){
     const LL=res.S.Lr,list=[],ds2=Math.max(dt*ob.speed,1e-4);
     res.cars.forEach(c=>{const m=ob.cars[c.id];if(!m)return;const s=carAt(c,rp.t);if(c.id===ob.follow)me={s,c};
       if(s.fi==null){m.visible=false;return}
-      list.push({c,m,s,D:s.sd})});
+      list.push({c,m,s,D:((s.sd%LL)+LL)%LL})}); // where it is on the lap, not how far into the race: a car being lapped is still beside the one lapping it
     list.sort((a,b)=>b.D-a.D);
     // racing each other: a car within a few lengths of the one ahead pulls out of its wake and alongside, to the inside of the next turn
     // nobody drives exactly the same line: each driver wanders a little off it on the straights (less in the corners), and runs wide after a lock-up
@@ -3528,10 +3528,31 @@ function obFrame(ts){
       const sd=d>=0?1:-1,hard=tc>0?0:Math.min(Math.max(0,2.25-Math.abs(d)),ds2>0.5?9:Math.max(0.01,4*ds2)),soft=Math.min(2.35-Math.abs(d)-hard,ds2>0.5?9:Math.max(0.005,ds2*(tc>0?Math.min(2.5,(2.35-Math.abs(d))/Math.max(tc,0.3)):2.5)));let need=hard+soft;
       const mv=c(c(ue.lat)+sd*need)-c(ue.lat);ue.lv=ds2>0&&ds2<0.5?(ue.lv||0)+(mv/ds2-(ue.lv||0))*0.3:0;ue.lat+=mv;need-=Math.abs(mv);
       if(need>1e-4){const ma=c(c(ua.lat)-sd*need)-c(ua.lat);ua.lv=ds2>0&&ds2<0.5?(ua.lv||0)+(ma/ds2-(ua.lv||0))*0.3:0;ua.lat+=ma}}}
-    list.forEach(e=>{const u=e.m.userData,s=e.s;
-      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...pitPose(r,s,e.m.userData.pOff||0),k:0,o:s.lat,pit:1}:s.xo?rlOff(r,s.fi,u.lat,Math.sign(s.xo),Math.abs(s.xo)):rlPos(r,s.fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0;
+    /* and never through each other. Where two cars can't be got a car's width apart across the road (a tight corner, a wreck, a narrow street),
+       the one behind is held a car's length behind the other until it is alongside: the order they had is kept until it can really change.
+       A car held back eases up to where the race has it, 3 m/s quicker, once it's clear. A spinning or wrecked car is a fixed obstacle, its
+       footprint turned with it. (Found by where cars are on the lap, so a car being lapped counts too.) */
+    {const dT=rp.t-(ob.bkT??rp.t);ob.bkT=rp.t;const reset=!(dT>=0&&dT<1)||ds2>0.5;if(reset||!ob.bkO)ob.bkO=new Map();const MO=ob.bkO,TL=N*DS;
+      const R=list.filter(e=>e.s.state==='run');
+      for(const e of R){const u=e.m.userData;u.back=reset||e.s.cl!=null?0:Math.max(0,(u.back||0)-3*Math.max(0,dT))}
+      const F=e=>{const u=e.m.userData,f=e.s.fi-(u.back||0)/DS;return((f%N)+N)%N},
+        O=e=>{const s=e.s;if(s.cl!=null){const q=obPos(r,s.fi,s.cl),y=s.yaw||0,cy=Math.abs(Math.cos(y)),sy=Math.abs(Math.sin(y));return{x:q.x,z:q.z,dx:q.dx,dz:q.dz,he:cy*0.95+sy*2.75,hl:cy*2.75+sy*0.95,mpf:DS}}
+          const u=e.m.userData,f=F(e),lat=u.lat||0,q=rlPos(r,f,lat),a=rlPos(r,f-0.5,lat),b=rlPos(r,f+0.5,lat),y=u.yaw||0,cy=Math.abs(Math.cos(y)),sy=Math.abs(Math.sin(y));
+          return{x:q.x,z:q.z,dx:q.dx,dz:q.dz,he:cy*0.95+sy*2.75,hl:cy*2.75+sy*0.95,mpf:Math.max(0.5,Math.hypot(b.x-a.x,b.z-a.z))}}; /* where it's really drawn (the road's edge holds it in), turned as it points, and how many metres a step along the lap is there */
+      for(let pass=0;pass<3;pass++)for(let a=0;a<R.length;a++)for(let b=a+1;b<R.length;b++){const A=R[a],B=R[b];if(A.s.cl!=null&&B.s.cl!=null)continue;
+        let g0=(F(A)-F(B))*DS;g0=((g0%TL)+TL)%TL;if(g0>TL/2)g0-=TL;if(Math.abs(g0)>16)continue; /* near each other on the lap */
+        const oa=O(A),ob2=O(B),tx=oa.dx+ob2.dx,tz=oa.dz+ob2.dz,tl=Math.hypot(tx,tz)||1,ddx=oa.x-ob2.x,ddz=oa.z-ob2.z,g=(ddx*tx+ddz*tz)/tl,side=Math.abs(ddx*tz-ddz*tx)/tl; /* g: how far A is ahead of B, along the way they point */
+        const key=Math.min(A.c.id,B.c.id)+':'+Math.max(A.c.id,B.c.id),lowA=A.c.id<B.c.id,clearX=side>=oa.he+ob2.he+0.15,len=oa.hl+ob2.hl+0.15;
+        if(clearX||Math.abs(g)>=len){if(Math.abs(g)>0.5)MO.set(key,(g>0)===lowA?1:-1);continue} /* apart: remember who's ahead */
+        const m=MO.get(key),aAhead=m!=null?(m>0)===lowA:g>0,rr=aAhead?B:A;
+        if(m==null)MO.set(key,aAhead===lowA?1:-1);
+        if(rr.s.cl!=null)continue; /* (a wreck is never moved) */
+        const gap=aAhead?g:-g,u=rr.m.userData;u.back=Math.min(80,(u.back||0)+Math.max(0,len-gap)*DS/(rr===A?oa:ob2).mpf)}
+      if(reset)MO.clear()}
+    list.forEach(e=>{const u=e.m.userData,s=e.s,fi=s.state==='run'&&u.back?((s.fi-u.back/DS)%N+N)%N:s.fi;
+      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...pitPose(r,s,e.m.userData.pOff||0),k:0,o:s.lat,pit:1}:s.xo?rlOff(r,fi,u.lat,Math.sign(s.xo),Math.abs(s.xo)):rlPos(r,fi,u.lat);e.p=p;e.m.visible=true;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0;
       const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);
-      carPose(e.m,p,s.fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:Math.max(s.v,0.01),s.state==='run'&&!s.launch&&!!s.drs,dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
+      carPose(e.m,p,fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:Math.max(s.v,0.01),s.state==='run'&&!s.launch&&!!s.drs,dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
     ob.list=list;
     // sparks and smoke, in race time, for the cars near the camera (not when the replay races along)
     {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0;if(fdt>0)list.forEach(e=>{const s=e.s,m=e.m,u=m.userData;if(m.position.distanceToSquared(ob.cam.position)>180*180)return;
