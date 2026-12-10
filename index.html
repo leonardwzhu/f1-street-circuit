@@ -1848,24 +1848,31 @@ function sndVoice(S,inside){ // one car's engine: pulses -> exhaust resonances -
   const tu=ac.createOscillator(),tg=G(0);tu.type='sine';tu.frequency.value=3000;tu.connect(tg);tg.connect(air); // turbo whistle
   const mg=ac.createOscillator(),mgg=G(0);mg.type='triangle';mg.frequency.value=600;mg.connect(mgg);mgg.connect(air); // the 350 kW electric motor's whine
   const send=G(inside?0.04:0.22);if(pan){vg.connect(pan);pan.connect(S.bus);pan.connect(send)}else{vg.connect(S.bus);vg.connect(send)}send.connect(S.rev);
-  [on,off,fo,tu,mg].forEach(o=>o.start());ns.start(0,Math.random());
+  [on,off,fo,tu,mg].forEach(o=>o.start());ns.start(0,Math.random()*5);
   return{on,off,gOn,gOff,fo,ng,lp,e1,cut,air,vg,pan,tu,tg,mg,mgg,send,id:null,d:null,dop:1,gr:1,boost:0}}
 function sndInit(){
   if(ob.snd||ob.mute)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
   try{const ac=new AC(),out=ac.createGain();out.gain.value=0;const cmp=ac.createDynamicsCompressor();cmp.threshold.value=-16;cmp.knee.value=10;cmp.ratio.value=4;cmp.attack.value=0.004;cmp.release.value=0.2;
     cmp.connect(out);out.connect(ac.destination);const bus=ac.createGain();bus.gain.value=1;bus.connect(cmp);
     const rev=ac.createConvolver();rev.buffer=sndImpulse(ac,1.3,0.32);const rg=ac.createGain();rg.gain.value=0.5;rev.connect(rg);rg.connect(cmp);
-    const nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+    const nb=ac.createBuffer(1,ac.sampleRate*6,ac.sampleRate),nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1; /* (6 s: too long for the loop to be heard) */
     const S={ac,out,bus,rev,nb};
     S.wOn=sndWave(ac,[1,0.93,1.07,0.96,1.04,0.94],[0,0.006,-0.004,0.008,-0.006,0.003],0.2,1.7,4.3,0.4);
     S.wOff=sndWave(ac,[0.7,0.32,0.78,0.28,0.6,0.42],[0,0.012,-0.01,0.015,-0.008,0.006],0.13,1.15,2.6,0.25);
     S.me=sndVoice(S,true);S.out_=[0,1,2].map(()=>sndVoice(S,false));
-    const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;ns.start();
+    // each layer plays the noise from its own point in it, so the kerbs, the road, the wind and the tyres don't all hiss in step as one sound
+    const src=b=>{const n=ac.createBufferSource();n.buffer=b;n.loop=true;n.start(0,Math.random()*b.duration);return n},ns=src(nb);
+    const bb=ac.createBuffer(1,ac.sampleRate*7,ac.sampleRate),bd=bb.getChannelData(0);{let b=0;for(let i=0;i<bd.length;i++){b=(b+0.02*(Math.random()*2-1))/1.02;bd[i]=b*3.5}
+      const xf=Math.floor(ac.sampleRate*0.2),n=bd.length;for(let i=0;i<xf;i++){const w=i/xf;bd[n-xf+i]=bd[n-xf+i]*(1-w)+bd[i]*w}} /* soft (brown) noise, for the wind */
     const mk=(t,f,q)=>{const b=ac.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q;return b},G=()=>{const g=ac.createGain();g.gain.value=0;g.connect(bus);return g};
-    const kf=mk('lowpass',140,0.9),kg=G();ns.connect(kf);kf.connect(kg); // kerbs drummed through the chassis
-    const rf=mk('lowpass',320,0.5),rg2=G();ns.connect(rf);rf.connect(rg2); // tyres on the road
-    const wf=mk('bandpass',700,0.5),wf2=mk('highpass',250,0.5),wg=G();ns.connect(wf2);wf2.connect(wf);wf.connect(wg); // wind round the halo and helmet
-    const sq=G(),sf=[2100,3050].map(fq=>{const b=mk('bandpass',fq,14);ns.connect(b);b.connect(sq);return b}); // tyre squeal
+    // kerbs drummed through the chassis: a buzz that rises with speed as the tyres hit each ridge (about one a metre), not a shapeless rumble
+    const kf=mk('lowpass',260,0.9),km=ac.createGain(),kg=G(),ko=ac.createOscillator(),kd=ac.createGain();km.gain.value=0.5;kd.gain.value=0.5;ko.type='square';ko.frequency.value=30;ko.connect(kd);kd.connect(km.gain);ko.start();
+    src(nb).connect(kf);kf.connect(km);km.connect(kg);
+    const rf=mk('lowpass',320,0.5),rg2=G();src(nb).connect(rf);rf.connect(rg2); // tyres on the road
+    // wind round the halo and helmet: a soft, low rush that comes and goes a little, not a hiss
+    const wf=mk('bandpass',520,0.45),wf2=mk('highpass',180,0.5),wm=ac.createGain(),wo=ac.createOscillator(),wd=ac.createGain(),wg=G();wm.gain.value=0.8;wd.gain.value=0.2;wo.frequency.value=0.37;wo.connect(wd);wd.connect(wm.gain);wo.start();
+    src(bb).connect(wf2);wf2.connect(wf);wf.connect(wm);wm.connect(wg);
+    const sq=G(),sqs=src(nb),sf=[2100,3050].map(fq=>{const b=mk('bandpass',fq,9);sqs.connect(b);b.connect(sq);return b}); // tyre squeal
     /* the crowd: a distant murmur, not a hiss. Its own 9 s loop of soft (brown) noise with slow swells baked in, so it never repeats every couple
        of seconds, kept between 160 and 900 Hz, where voices carry over distance (the top end, which made it sound like static, is gone) */
     const cb=ac.createBuffer(1,ac.sampleRate*9,ac.sampleRate),cd=cb.getChannelData(0),nC=cd.length,ph=[0,1,2].map(()=>Math.random()*6.28);let br=0;
@@ -1873,7 +1880,7 @@ function sndInit(){
     const xf=Math.floor(ac.sampleRate*0.25);for(let i=0;i<xf;i++){const w=i/xf;cd[nC-xf+i]=cd[nC-xf+i]*(1-w)+cd[i]*w} /* (the loop's seam crossfaded) */
     const cs=ac.createBufferSource();cs.buffer=cb;cs.loop=true;cs.start(0,Math.random()*9);
     const cf=mk('lowpass',900,0.6),cf2=mk('highpass',160,0.6),cg=G();cs.connect(cf2);cf2.connect(cf);cf.connect(cg);
-    Object.assign(S,{kg,rg:rg2,wg,sq,sf,cg,thr0:0,t0:ac.currentTime});ob.snd=S}catch(e){console.warn(e);ob.snd=null}
+    Object.assign(S,{kg,ko,rg:rg2,wg,sq,sf,sqT:0,cg,thr0:0,t0:ac.currentTime});ob.snd=S}catch(e){console.warn(e);ob.snd=null}
 }
 // the team radio opening: a quick rising two-tone chirp, then a crackle of squelch, all through a radio's narrow band (and the master volume, so Sound off mutes it)
 function sndRadio(){if(ob.mute)return;sndInit();const S=ob.snd;if(!S)return;const ac=S.ac;const t=ac.currentTime+0.02;
@@ -1921,8 +1928,8 @@ function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
   if(on&&S.thr0>=0.45&&thr===0&&rpm>7500&&Math.random()<0.8)for(let j=0,n=3+Math.floor(Math.random()*5);j<n;j++)sndBurst(S,t+0.04+Math.random()*0.7,0.035+Math.random()*0.03,400+Math.random()*1300,1.3,(0.6+Math.random()*1.1)*gMe);
   S.thr0=thr;
   const ins=inside?1:sp&&sp.chase?0.35:0;
-  u(S.kg.gain,kerb?1.3*Math.max(ins,gMe*0.6):0,0.02);u(S.rg.gain,0.35*ins*Math.min(1,v/40),0.1);u(S.wg.gain,0.45*ins*(v/VMAX)**2,0.1);
-  u(S.sq.gain,1.4*squeal*Math.max(ins,gMe),0.05);S.sf[0].frequency.setTargetAtTime(1900+500*Math.random(),t,0.08);S.sf[1].frequency.setTargetAtTime(2800+600*Math.random(),t,0.08);
+  u(S.kg.gain,kerb?1.5*Math.max(ins,gMe*0.6):0,0.02);u(S.ko.frequency,clamp(v/1.1,6,85),0.05);u(S.rg.gain,0.35*ins*Math.min(1,v/40),0.1);u(S.wg.gain,0.5*ins*(v/VMAX)**2,0.1);
+  u(S.sq.gain,1.4*squeal*Math.max(ins,gMe),0.05);if(t>S.sqT){S.sqT=t+0.3+Math.random()*0.5;S.sf[0].frequency.setTargetAtTime(1950+400*Math.random(),t,0.25);S.sf[1].frequency.setTargetAtTime(2850+500*Math.random(),t,0.25)} /* the screech's pitch drifts, it doesn't jump every frame */
   u(S.cg.gain,0.16*crowd*(inside?0.3:1),0.6); /* (in the cockpit, through a helmet and earplugs, it's faint) */
 }
 function loadThree(){return window.THREE?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onload=res;s.onerror=()=>rej(new Error('Could not load the 3D engine. Check your connection and try again.'));document.head.appendChild(s)})}
