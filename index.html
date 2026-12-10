@@ -1834,7 +1834,8 @@ function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the lef
     smax=(p,q)=>(p+q+Math.sqrt((p-q)*(p-q)+0.25))/2,smin=(p,q)=>(p+q-Math.sqrt((p-q)*(p-q)+0.25))/2; // a soft clamp, rounded over half a metre: a car rolls onto the road's edge and off it, never stopped sideways in a frame
   const sg=(L.qnx[i]*-ty+L.qny[i]*tx)>=0?1:-1,le=Math.min(Math.max(smin(smax(lat,lo),hi),lo),hi);
   const x=cr(0)-ty*le*sg,y=cr(1)+tx*le*sg;
-  return{x,z:-y,dx:tx,dz:-ty,i,k:L.kr[i]+(L.kr[j]-L.kr[i])*f,o:cr(2)+le,y:hAt(fi)};
+  const k0=L.kr[i]+(L.kr[j]-L.kr[i])*f; /* (off the line the car is on a tighter arc inside it, a wider one outside: the steering and the cornering load follow that) */
+  return{x,z:-y,dx:tx,dz:-ty,i,k:k0/Math.max(0.3,1-k0*le),o:cr(2)+le,y:hAt(fi)};
 }
 // ---- sound: a 1.6 L V6 built from its own combustion pulses, cars around you placed in space, the street's echo ----
 function sndWave(ac,amp,jit,dec,f1,f2,mix){ // one engine cycle (two turns of the crank, six firings) as a periodic wave
@@ -2328,7 +2329,7 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
   const vv=v>0.5?v:mode==='grid'?0:r.v[i]+(r.v[j]-r.v[i])*(fi-Math.floor(fi));
-  let lat=mode==='pit'||mode==='grid'?0:vv*vv*p.k/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:u.ax!=null?u.ax/g:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
+  let lat=mode==='pit'||mode==='grid'?0:vv*vv*(p.k+(u.kx||0))/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:u.ax!=null?u.ax/g:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
   const e=1-Math.exp(-Math.max(dt,1e-4)/0.12);u.lg+=(clamp(lat,-6,6)-u.lg)*e;u.og+=(clamp(lon,-6.5,2)-u.og)*e;
   const ew=r.Wd[i]/2-1.1,kerb=vv>8&&mode!=='pit'&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2)),bump=kerb?(Math.random()-0.5):0;
   // ~1.3 deg of dive at 5 g braking, a little squat under power, ~1 deg of roll at 5 g, 25 mm of aero squat at top speed
@@ -3455,7 +3456,7 @@ function obFrame(ts){
       if(sdt>0)ob.hP={x:H.p.x,z:H.p.z,vx:P?(H.p.x-P.x)/sdt:0,vz:P?(H.p.z-P.z)/sdt:0}}
     if(ob.garAtt)ob.garAtt.visible=/garage|parked/.test(ob.hs.ph);const vPrev=ob.hv??H.v;ob.hv=H.v;fi=H.fi;v=Number.isFinite(H.v)?H.v:0;lapT=H.lapT;myP={...H.p,pit:H.mode==='pit'?1:0,off:ob.hs.ph!=='fly'};
     const i=Math.floor(fi)%N;car.visible=true;car.userData.ax=H.mode==='pit'||!H.fx||ob.hs.ph==='fly'?null:(H.v-vPrev)/Math.max(dt*ob.speed,1e-3);
-    ob.hmode=H.mode;{const u=car.userData,k=1-Math.exp(-Math.max(dt*ob.speed,0)/0.15);u.lvS=H.lv!=null?(u.lvS||0)+(H.lv-(u.lvS||0))*k:0;u.yaw=Math.atan2(u.lvS,Math.max(v,3))}
+    ob.hmode=H.mode;{const u=car.userData,k=1-Math.exp(-Math.max(dt*ob.speed,0)/0.15);u.lvS=H.lv!=null?(u.lvS||0)+(H.lv-(u.lvS||0))*k:0;u.yaw=ob.hs.e?tfYaw(r,u,ob.hs.e.fi,ob.hs.e.lat,ob.hs.e.lv,ob.hs.e.v,dt*ob.speed):Math.atan2(u.lvS,Math.max(v,3))} // (on its own out and in laps, as the other cars)
     scrUpdate(car,performance.now());car.userData.yaw=H.yaw||0;car.userData.slide=H.slide||0;carPose(car,H.p,H.fi,v,H.drs,dt*Math.max(ob.speed,1),H.mode);car.userData.halo.visible=car.userData.helmet.visible=ob.view!=='cockpit';
     {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0,j=(i+1)%N;if(fdt>0){if(H.fx)fxCar(car,v,ob.hs.ph==='esc'?-(ob.hs.ex&&ob.hs.ex.a||0):(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]),fi,fdt,H.fo||{});fxStep(fdt)}}
     ob.cars.forEach(m=>m&&(m.visible=false));ob.sc&&(ob.sc.visible=false);ob.lights.forEach(l=>l.material.color.setHex(0x330000));
@@ -3952,10 +3953,11 @@ function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, l
       if(best&&Math.abs(best.lat-e.lat)<(best.e&&best.e.park?2.5:2.6)&&e.v>best.v-0.5){const sdp=best.lat>(lo+hi)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,lo,hi);
         if(Math.abs(tgt-best.lat)>=2.6&&e.v>best.v+2&&bg<60)want=tgt;else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
       // speed: up inside the grip that cornering leaves, down as hard as the brakes allow
-      const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]);if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*q);else e.v=Math.max(vt,v0-(e.ph==='push'||P?dec(v0,ay):dec(v0,ay)*0.5)*q);e.v=Math.min(e.v,Math.max(vl,v0-dec(v0,ay)*q));
+      const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]/Math.max(0.3,1-RL.kr[i]*e.lat)),fl=e.ph==='push'; // (its own arc's load, off the line too) a car not on a flying lap pulls at 70% and lifts or brakes at 60%, harder only to stop where it pulls over
+      if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*(fl?1:0.7)*q);else e.v=Math.max(vt,v0-dec(v0,ay)*(fl||e.park?1:P?0.6:0.5)*q);e.v=Math.min(e.v,Math.max(vl,v0-dec(v0,ay)*q));
       e.a=(e.v-v0)/q;
       // steering across, as in the race: a couple of metres a second at most
-      want=clamp(want,lo,hi);const vmax=Math.min(2.4,0.3+0.04*e.v),ac=clamp(9*(want-e.lat)-6*e.lv,-4.5,4.5);e.lv=clamp(e.lv+ac*q,-vmax,vmax);{const[bl,bh]=rlBounds(r,e.fi),nl=e.lat+e.lv*q;e.lat=clamp(nl,bl-0.3,bh+0.3);if(e.lat!==nl)e.lv=0} // held inside the road's room as rlPos smooths it, not stepped at each 5 m point
+      want=clamp(want,lo,hi);const vmax=Math.min(2.4,0.3+0.04*e.v,0.3*e.v),ac=clamp(9*(want-e.lat)-6*e.lv,-4.5,4.5);e.lv=clamp(e.lv+ac*q,-vmax,vmax);{const[bl,bh]=rlBounds(r,e.fi),nl=e.lat+e.lv*q;e.lat=clamp(nl,bl-0.3,bh+0.3);if(e.lat!==nl)e.lv=0} // held inside the road's room as rlPos smooths it, not stepped at each 5 m point
       
       const f0=e.fi;e.fi=(e.fi+e.v*q/(RL.ds[i]||DS))%N;
       const cr=x=>f0<x&&e.fi>=x||f0>e.fi&&(x>f0||x<=e.fi); // crossed track point x this step
@@ -3982,13 +3984,17 @@ function blendPose(u,key,p,dt){ // carried across the gap where a car changes fr
   const P=u.bP;if(P&&dt>0&&key!==u.bKey){const ox=P.x+P.vx*dt-p.x,oz=P.z+P.vz*dt-p.z;if(Math.hypot(ox,oz)<4)u.bOff={x:ox,z:oz,t:0}}u.bKey=key;
   if(u.bOff){const O=u.bOff,w=(O.t+=dt)/0.2,k=(1+w)*Math.exp(-w);if(w>8)u.bOff=null;else p={...p,x:p.x+O.x*k,z:p.z+O.z*k}}
   if(dt>0)u.bP={x:p.x,z:p.z,vx:P?(p.x-P.x)/dt:0,vz:P?(p.z-P.z)/dt:0};return p}
+// which way the car points: along where it really goes over the next and last couple of metres (the line, its move across the road, and the road's
+// edge where that holds it), so the nose, the front wheels and the steering wheel all follow the path it drives. Eased over a twentieth of a second
+function tfYaw(r,u,fi,lat,lv,v,dt){const N=r.N,i=((Math.floor(fi)%N)+N)%N,ds=(r.rl.ds[i]||DS)*0.5,ta=ds/Math.max(v,0.5),pa=rlPos(r,fi-0.5,lat-lv*ta),pb=rlPos(r,fi+0.5,lat+lv*ta),p=rlPos(r,fi,lat);
+  const y=wrapPi(Math.atan2(-(pb.x-pa.x),-(pb.z-pa.z))-Math.atan2(-p.dx,-p.dz)),y0=u.yawT;u.yawT=y0==null||!(dt>0)||dt>0.3?y:y0+wrapPi(y-y0)*(1-Math.exp(-dt/0.05));return u.yawT}
 function tfDraw(r,dt){if(!ob.tf)return;const N=r.N,O0=e=>e.off.C.out;ob.list=[];
   for(const e of ob.tf){const m=e.m,u=m.userData;
     if(e.st&&e.st!=='run'){if(e.st==='gar'){m.visible=false;u.bP=u.bOff=null;continue}const leg=e.st==='box'?e.boxLeg:e.legs[Math.min(e.li,e.legs.length-1)],s2=e.st==='box'||e.li>=e.legs.length?leg.len:e.s,P=legPoseOf(r,leg,s2);
       m.visible=true;u.ax=null;u.lvS=0;u.yaw=0;u.slide=0;carPose(m,blendPose(u,'l',P.p,dt),P.fi,Math.max(e.v,0.01),false,dt,leg.modeAt?leg.modeAt(s2):leg.mode);u.halo.visible=u.helmet.visible=true;
       ob.list.push({c:{id:e.id,col:u.col},m,s:{state:'pit',v:e.v,a:0,fi:P.fi}});continue}
     let xo=0;if(e.off){const O=e.off,d=((e.fi-O.c0)%N+N)%N;if(d<O.L){xo=O.X*Math.pow(Math.sin(Math.PI*d/O.L),1.4)}} /* run wide, off past the kerb and back */
-    const p=blendPose(u,'r',xo>0.02?rlOff(r,e.fi,e.lat,O0(e),xo):rlPos(r,e.fi,e.lat),dt),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.lvS=(u.lvS||0)+(e.lv-(u.lvS||0))*(1-Math.exp(-dt/0.15));u.yaw=Math.atan2(u.lvS,Math.max(e.v,3));u.slide=e.ph==='push'&&e.mo?lapAt(e.mo,e.fi):0;
+    const p=blendPose(u,'r',xo>0.02?rlOff(r,e.fi,e.lat,O0(e),xo):rlPos(r,e.fi,e.lat),dt),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.yaw=tfYaw(r,u,e.fi,e.lat,e.lv,e.v,dt);u.slide=e.ph==='push'&&e.mo?lapAt(e.mo,e.fi):0;
     carPose(m,p,e.fi,Math.max(e.v,0.01),e.ph==='push'&&inDRS(r,i)&&e.v>40/3.6,dt,'');u.halo.visible=u.helmet.visible=true;
     if(xo>1.4&&ob.play&&ob.speed<=4)fxCar(m,e.v,0,e.fi,dt,{dust:clamp((xo-1.4)/1.2,0,1)});
     ob.list.push({c:{id:e.id,col:u.col},m,s:{state:'run',v:e.v,a:e.a,fi:e.fi}})}}
