@@ -12,6 +12,15 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Search for any city, neighbourhood or address, or type coordinates (`48.85, 2.35`). Pick a result and a circuit is built on the streets around it. You can also draw your own box, use the current map view, or pick from the city list. Press `/` to jump to the search box.
 - Downloads the drivable streets inside your box from OpenStreetMap, using the Overpass API.
 - Tries over a thousand candidate loops per second, using A* routing through the street network, then keeps the best 12.
+- The 12 are then put in order from most to least FIA-compliant, so Layout A is the most compliant and **New layout** steps down the list. Each layout is checked against the FIA's own rules, not the design guidelines:
+  - lap length 3.5–7 km;
+  - no straight over 2 km;
+  - track at least 12 m wide;
+  - start straight at least 15 m wide;
+  - room for the grid and 250 m to Turn 1;
+  - no level crossings.
+
+  Layouts meeting more rules come first. Among those meeting the same number, the one nearest to meeting the rest comes first (say, 88% of the lap 12 m wide rather than 53%), then the generator's own preference. The panel lists all 12 with how many rules each meets and what it misses; tap one to show it. Changing **Road width** puts them in order again and stays on the layout you're looking at.
 - A loop scores higher when it:
   - is close to your target lap length
   - has the number of turns you set with the **Turns** slider (8–24; *Any* lets the streets decide, about one corner every 300 m). Asking for more turns than the length usually brings sends more laps through side-street districts; asking for fewer keeps them on the main roads. The FIA checks show how close the chosen layout came. The setting is saved in the link (`&t=`), and greyed out for real circuits

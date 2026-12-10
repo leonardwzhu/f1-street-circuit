@@ -187,6 +187,12 @@ input[type=range]{width:100%;accent-color:var(--red);height:44px}
 .checks .ok i{background:var(--ok)}.checks .warn i{background:var(--warn)}.checks .bad i{background:var(--bad)}
 .checks small{display:block;color:var(--mut);font-size:13px}
 .checks li.empty{display:block;color:var(--mut)}
+.lays{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.lays li{border-bottom:1px solid var(--line)}
+.lays button{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:8px;align-items:start;width:100%;min-height:44px;padding:8px 4px;background:none;border:0;color:inherit;font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.lays button:hover{background:rgba(127,127,127,.08)}.lays li.on button{background:rgba(225,6,0,.08);box-shadow:inset 3px 0 0 var(--red)}
+.lays b{font-weight:800}.lays small{display:block;color:var(--mut);font-size:13px}.lays em{font-style:normal;font-weight:800;white-space:nowrap}
+.lays em.ok{color:var(--ok)}.lays em.warn{color:var(--warn)}.lays em.bad{color:var(--bad)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut)}
 .legend span::before{content:"";display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
 .scroll{overflow-x:auto;max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
@@ -365,6 +371,7 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
       </div>
       <div class="stats" id="stats"></div>
       <section><h2>FIA checks</h2><ul class="checks" id="checks"><li class="empty">Build a circuit to run the checks.</li></ul></section>
+      <section id="layssec" hidden><h2>Layouts here, most FIA-compliant first</h2><ol class="lays" id="lays"></ol></section>
       <section><h2>Speed trace</h2><div class="fig" id="trace" role="img" aria-label="Speed along the lap"></div></section>
       <section><h2>Corners</h2><div class="scroll"><table><thead><tr><th>Turn</th><th>Dir</th><th class="n">Angle</th><th class="n">Apex</th><th>Street</th></tr></thead><tbody id="turns"><tr><td colspan="5" class="empty">No circuit yet.</td></tr></tbody></table></div></section>
       <section><h2>Streets closed for race weekend</h2><ol class="streets" id="streets"><li class="empty">None yet.</li></ol></section>
@@ -869,11 +876,23 @@ async function start(b,keep){
     await build();
   }catch(err){busy(false);status(err.message,true)}
 }
+/* How a lap measures up to the FIA's own rules (Appendix O and the Sporting Regulations), not the design guidelines: each rule graded from 0
+   (nowhere near) to 1 (met), so two laps that miss the same rule are still told apart by how far off they are */
+function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0;for(const w of r.Wd)if(w>=11.95)w12++;w12/=N;
+  const R=[['Lap length 3.5–7 km',r.L>=3500&&r.L<=7000?1:Math.max(0,1-Math.max(3500-r.L,r.L-7000)/1500)],['Longest straight ≤ 2 km',longest<=2000?1:Math.max(0,1-(longest-2000)/1000)],
+    ['Track width ≥ 12 m',w12,`${Math.round(w12*100)}% of the lap`],['Start straight ≥ 15 m wide',Math.min(1,r.startW/15),`${Math.round(r.startW)} m`],
+    ['Grid fits, 250 m+ to Turn 1',Math.min(1,r.grid/160)*Math.min(1,r.run/250)],['No level crossings',r.cross?0:1]];
+  const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
+// the layouts for this area, put in order: the most rules met first, then the nearest to meeting the rest, then the generator's own preference
+async function rankCands(){const cur=st.cands[st.idx];busy('Checking each layout against the FIA rules…');
+  for(const c of st.cands){await new Promise(z=>setTimeout(z,0));const r=analyze(st.G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0}
+  st.cands.sort((a,b)=>(b.fia.pass-a.fia.pass)||(b.fia.score-a.fia.score)||(b.score-a.score));busy(false);return cur?st.cands.indexOf(cur):-1}
 async function build(){
   busy('Testing layouts…');
   const cands=await generate(st.G,st.target,st.seed,{},(n,c)=>busy(`Testing layouts… ${n} tried, ${c} good`));
   busy(false);st.cands=cands;
   if(!cands.length){status('No loop of that length fits these streets. Draw a bigger box or lower the target lap.',true);return}
+  await rankCands();
   if(st.idx>=cands.length)st.idx=0;
   show();
 }
@@ -882,7 +901,7 @@ function show(){
   if(st.rev){raw=raw.slice().reverse();const n=eid.length;eid=raw.map((_,i)=>c.eid[(n-2-i+n)%n])}
   $('#real').value='';const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
   st.track=r;draw(r);panel(r);resetRace();
-  status(`Layout ${st.idx+1} of ${st.cands.length} for this area. ${st.cands.length>1?'Press New layout for another.':''}`);
+  const fz=c.fia;status(`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from most to least FIA-compliant; press New layout for the next.':''}`);
   ['regen','prev','rev','copy','geojson','gpx','onboardBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
   try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&l='+st.target+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':''))}catch(e){}
@@ -989,7 +1008,8 @@ function panel(r){
     [r.L>=3500&&r.L<=7000?'ok':'bad','Lap length 3.5–7 km',`${fmtKm(r.L)} · FIA Grade 1 limit`],
     [longest<=2000?'ok':'bad','Longest straight ≤ 2 km',`${fmtKm(longest)} · FIA Grade 1 limit`],
     RL?[r.minW>=12?'ok':'warn','Track width ≥ 12 m',`about ${Math.round(r.minW)} m in the model · new circuits need 12 m (Monaco and older street tracks are grandfathered)`]
-      :['ok','Track width ≥ 12 m',`${Math.round((1-r.wide)*100)}% of the lap is streets under 12 m, widened to 12 m by taking in the parking lanes and pavements · narrowest street ${Math.round(r.minW)} m`],
+      :st.fia?['ok','Track width ≥ 12 m',`${Math.round((1-r.wide)*100)}% of the lap is streets under 12 m, widened to 12 m by taking in the parking lanes and pavements · narrowest street ${Math.round(r.minW)} m`]
+      :(()=>{const f=fiaOf(r).w12;return[f>=0.999?'ok':'bad','Track width ≥ 12 m',f>=0.999?'12 m or more all the way round, as mapped':`${Math.round((1-f)*100)}% of the lap is under 12 m as mapped · narrowest ${Math.round(Math.min(...r.Wd))} m · set Road width to Race-legal to widen it`]})(),
     [r.startW>=15?'ok':'warn','Start straight ≥ 15 m wide',`about ${Math.round(r.startW)} m on the grid and run to Turn 1`],
     [r.grid>=160&&r.run>=250?'ok':'warn','Grid fits, 250 m+ to Turn 1',`${Math.round(Math.min(r.grid,9999))} m of grid space, ${Math.round(r.run)} m to the first braking zone · design guideline`],
     [r.cross===0?'ok':'warn','No level crossings of the track',r.cross?`${r.cross} crossing point(s): needs a bridge, Suzuka-style`:'the lap never crosses itself'],
@@ -998,6 +1018,8 @@ function panel(r){
     ...(r.flow&&r.flow.tech?[['ok','Technical section',`${r.flow.tech} corners in a run through narrower side streets`]]:[]),
     ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow at this length: try another target lap or a bigger box':'')]]:[])
   ];
+  {const sec=$('#layssec');sec.hidden=!!RL||!st.cands.length||!st.cands[0].fia;if(!sec.hidden)$('#lays').innerHTML=st.cands.map((c,k)=>{const f=c.fia,cl=f.pass===f.total?'ok':f.pass>=f.total-1?'warn':'bad';
+    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
   $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
   $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.real?'':st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
   if(RL){$('#streets').innerHTML=`<li class="empty">${RL.street?'A street circuit':'A permanent circuit'}: the real ${esc(RL.name)} outline (from bacinger/f1-circuits, MIT), ${Math.round(RL.w)} m wide in the model.</li>`;drawOutline();drawTrace();return}
@@ -1035,12 +1057,13 @@ const ro=new ResizeObserver(()=>{drawOutline();drawTrace()});const mro=new Resiz
 /* ---------- controls ---------- */
 $('#regen').onclick=async()=>{if(st.idx<st.cands.length-1){st.idx++;show()}else{st.seed++;st.idx=0;await build()}};
 $('#prev').onclick=()=>{if(st.idx>0){st.idx--;show()}};
+$('#lays').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;const k=+b.dataset.k;if(k!==st.idx){st.idx=k;show()}};
 $('#rev').onclick=()=>{st.rev=!st.rev;show()};
 $('#target').oninput=e=>{$('#tval').textContent=(+e.target.value).toFixed(1)+' km'};
 $('#target').onchange=e=>{st.target=Math.round(+e.target.value*1000);if(st.G&&!st.G.real){st.idx=0;build()}};
 const nturnTxt=v=>v<8?'Any':v+' turns';$('#nturn').oninput=e=>{$('#nval').textContent=nturnTxt(+e.target.value)};
 $('#nturn').onchange=e=>{const v=+e.target.value;st.turns=v<8?0:v;if(st.G&&!st.G.real){st.idx=0;build()}};
-$('#fiaw').onchange=e=>{st.fia=e.target.value==='1';if(st.G&&!st.G.real&&st.cands&&st.cands.length)show()};
+$('#fiaw').onchange=async e=>{st.fia=e.target.value==='1';if(st.G&&!st.G.real&&st.cands&&st.cands.length){const k=await rankCands();st.idx=Math.max(0,k);show()}}; /* the width changes how each layout measures up: put them in order again, staying on this one */
 const save=(name,text,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)};
 const fname=()=>trackName(st.track).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'circuit';
 $('#geojson').onclick=()=>{const r=st.track,ll=p=>{const q=st.G.toLL(p);return[+q[1].toFixed(6),+q[0].toFixed(6)]};const line=r.P.map(ll);line.push(line[0]);
