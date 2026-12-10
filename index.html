@@ -3618,22 +3618,23 @@ function obFrame(ts){
       list.push({c,m,s,D:((s.sd%LL)+LL)%LL})}); // where it is on the lap, not how far into the race: a car being lapped is still beside the one lapping it
     list.sort((a,b)=>b.D-a.D);
     // racing each other: a car within a few lengths of the one ahead pulls out of its wake and alongside, to the inside of the next turn
-    // nobody drives exactly the same line: each driver wanders a little off it on the straights (less in the corners), and runs wide after a lock-up
+    // nobody drives exactly the same line: each driver drifts a little off it on the straights (less in the corners), and runs wide after a lock-up
     list.forEach(e=>{const s=e.s;if(s.launch){e.want=s.gl-r.rl.off[Math.floor(s.fi)%N];return} // the grid columns are measured from the middle of the road, the car's lateral from the racing line
       if(s.state!=='run'||s.cl!=null){e.want=0;return}
-      const i=Math.floor(s.fi)%N,amp=clamp(1-Math.abs(r.rl.kr[i])*45,0.2,1),ph=e.c.id*2.39;e.want=amp*(0.55*Math.sin(s.sd/67+ph)+0.3*Math.sin(s.sd/29+ph*1.7))+(s.wide||0)});
+      const i=Math.floor(s.fi)%N,amp=clamp(1-Math.abs(r.rl.kr[i])*45,0.2,1),ph=e.c.id*2.39;e.want=amp*0.35*Math.sin(s.sd/240+ph)+(s.wide||0)}); /* (a slow drift a few tens of centimetres either side, never a weave) */
     // a car with another close behind covers the inside before the braking point; the one behind looks out of the tow on the straight
     {const RS=res.S;list.forEach((e,n)=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null||n===0)return;const A=list[n-1];if(A.s.state!=='run'||A.s.launch||A.s.cl!=null)return;const gap=A.D-e.D;if(gap<16||gap>45)return;
       const ia=Math.floor(A.s.fi)%N,kk=RS.nextK[ia];if(kk<0)return;const toB=(RS.cum[RS.brk[kk]]-RS.cum[ia]+RS.Lr)%RS.Lr,C=r.C[kk];if(!C)return;const ins=C.ang>0?1:-1;
       if(toB<260&&toB>20){const w=clamp((260-toB)/120,0,1);A.want=A.want*(1-w)+ins*1.6*w;e.want=e.want*(1-w*0.5)-ins*0.8*w}
-      else if(RS.pw[ia]&&gap<32){const w=clamp((32-gap)/10,0,1);e.want=e.want*(1-w)+1.1*Math.sin(e.s.sd/90+e.c.id)*w}})}
+      else if(RS.pw[ia]&&gap<32){const w=clamp((32-gap)/10,0,1);e.want=e.want*(1-w)+ins*1.1*w}})} /* (out of the tow to the side it'll want for the next corner, and it stays there) */
     list.forEach((e,n)=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null)return;let q=n-1;while(q>=0&&(list[q].s.state!=='run'||list[q].s.cl!=null))q--;const A=q>=0?list[q]:null;
-      if(!A||A.D-e.D>=24||A.s.launch)return;
+      if(!A||A.D-e.D>=34||A.s.launch){e.m.userData.atk=null;return}if(A.D-e.D>=30&&!e.m.userData.atk)return;
       const RL=r.rl,i=Math.floor(s.fi)%N,room=sd=>Math.max(0,(r.Wd[i]/2-1.05)-sd*RL.off[i]), // to the road edge, less half a car
         ml=e.m.userData.lat||0,al=A.m.userData.lat||0;
-      let sd;if(Math.abs(ml)>0.4)sd=Math.sign(ml);else if(Math.abs(al)>0.4)sd=-Math.sign(al);else{sd=1;for(const c of r.C){if(c.i0>=s.fi){sd=c.ang>0?1:-1;break}}if(r.C.length&&r.C[r.C.length-1].i0<s.fi)sd=r.C[0].ang>0?1:-1;if(room(sd)<2.4&&room(-sd)>room(sd))sd=-sd}
-      // the attacker takes the room it has; the car ahead gives up whatever else is needed for a 3.2 m split
-      const mine=Math.min(2.4,room(sd)),give=Math.min(room(-sd),Math.max(0,3.2-mine));e.want=sd*mine;A.want=sd*Math.min(sd*(A.want||0),mine-3.2,-give)});
+      const ue=e.m.userData;let sd;if(ue.atk&&ue.atk.id===A.c.id&&room(ue.atk.sd)>=1.2)sd=ue.atk.sd; /* (it keeps to the side it chose while it's still there) */
+      else{if(Math.abs(ml)>0.4)sd=Math.sign(ml);else if(Math.abs(al)>0.4)sd=-Math.sign(al);else{sd=1;for(const c of r.C){if(c.i0>=s.fi){sd=c.ang>0?1:-1;break}}if(r.C.length&&r.C[r.C.length-1].i0<s.fi)sd=r.C[0].ang>0?1:-1;if(room(sd)<2.4&&room(-sd)>room(sd))sd=-sd}ue.atk={id:A.c.id,sd}}
+      // the attacker takes the room it has; the car ahead keeps its line until the other is alongside, then leaves it a car's width (a 3.1 m split)
+      const mine=Math.min(2.4,room(sd)),give=Math.min(room(-sd),Math.max(0,3.1-mine));const wa=clamp((30-(A.D-e.D))/10,0,1);e.want=e.want*(1-wa)+sd*mine*wa;if(A.D-e.D<6)A.want=sd*Math.min(sd*(A.want||0),mine-3.1,-give)});
     // the start: two by two, each car on its own column's side of the road, until the field has funnelled into single file
     list.forEach(e=>{const s=e.s;if(s.colW&&s.state==='run'&&!s.launch&&s.cl==null)e.want=e.want*(1-s.colW)+s.colS*1.6*s.colW});
     /* a car spinning, stopped or wrecked up the road: the drivers coming see it (the marshals wave yellow) and steer for the side with room,
@@ -3649,9 +3650,9 @@ function obFrame(ts){
     // and the one ahead gives what room the road doesn't, so the steering below takes them apart in good time instead of being shoved at the last moment
     {const L=rlRoom(r);for(let n=1;n<list.length;n++)for(let q=n-1;q>=0&&list[q].D-list[n].D<=60;q--){const e=list[n],A=list[q],s=e.s;if(s.state!=='run'||A.s.state!=='run'||s.launch||A.s.launch||s.cl!=null||A.s.cl!=null)continue;
       const ue=e.m.userData,ua=A.m.userData;if(ue.lat==null||ua.lat==null)continue;const gp=A.D-e.D,cv=(s.v||0)-(A.s.v||0);if(gp>5.6&&(cv<=0.2||(gp-5.6)/cv>3))continue;
-      const i=Math.floor(s.fi)%N,lo=L.rmL[i]+0.2,hi=L.rmR[i]-0.2,d=ue.lat-ua.lat;if(Math.abs(d)>=2.6&&Math.abs(e.want-ua.lat)>=2.6)continue;
-      const sd=Math.abs(d)>0.3?Math.sign(d):(Math.sign(e.want-ua.lat)||(hi-ua.lat>ua.lat-lo?1:-1)),w=clamp(ua.lat+sd*2.6,lo,hi);
-      e.want=w;if(Math.abs(w-ua.lat)<2.6)A.want=clamp(w-sd*2.6,lo,hi)}}
+      const i=Math.floor(s.fi)%N,lo=L.rmL[i]+0.2,hi=L.rmR[i]-0.2,d=ue.lat-ua.lat;if(Math.abs(d)>=3.0&&Math.abs(e.want-ua.lat)>=3.0)continue;
+      const sd=Math.abs(d)>0.3?Math.sign(d):(Math.sign(e.want-ua.lat)||(hi-ua.lat>ua.lat-lo?1:-1)),w=clamp(ua.lat+sd*3.0,lo,hi);
+      e.want=w;if(Math.abs(w-ua.lat)<3.0&&gp<6)A.want=clamp(w-sd*3.0,lo,hi)}} /* (the one ahead moves over only for a car already alongside it) */
     // moving across the road is steering: a car eases over at a couple of metres a second at most, building up to it and settling out of it
     list.forEach(e=>{const u=e.m.userData,s=e.s;
       if(s.cl!=null){u.lat=0;u.lv=0;return} // a spin or a crash has its own path; it ends back on the line
@@ -3665,11 +3666,12 @@ function obFrame(ts){
       while(h>1e-6){const q=Math.min(h,0.02);const ac=clamp(9*(tw-u.lat)-6*(u.lv||0),-amax,amax);u.lv=clamp((u.lv||0)+ac*q,-vmax,vmax);u.lat+=u.lv*q;h-=q}});
     // never let two cars overlap: when one is alongside another, keep them at least a car's width apart
     {const L=rlRoom(r);for(let n=1;n<list.length;n++)for(let q=n-1;q>=0&&list[q].D-list[n].D<=20;q--){const e=list[n],A=list[q];if(e.s.state!=='run'||A.s.state!=='run'||e.s.launch||A.s.launch||e.s.cl!=null||A.s.cl!=null)continue;
-      const ue=e.m.userData,ua=A.m.userData,i=Math.floor(e.s.fi)%N,f=e.s.fi-Math.floor(e.s.fi),wL=j=>Math.max(L.rmL[(j+N-1)%N],L.rmL[j%N],L.rmL[(j+1)%N],L.rmL[(j+2)%N]),wR=j=>Math.min(L.rmR[(j+N-1)%N],L.rmR[j%N],L.rmR[(j+1)%N],L.rmR[(j+2)%N]),lo=wL(i)*(1-f)+wL(i+1)*f+0.2,hi=wR(i)*(1-f)+wR(i+1)*f-0.2,c=x=>clamp(x,lo,hi),d=c(ue.lat)-c(ua.lat);if(Math.abs(d)>=2.35)continue;
+      const ue=e.m.userData,ua=A.m.userData,i=Math.floor(e.s.fi)%N,f=e.s.fi-Math.floor(e.s.fi),wL=j=>Math.max(L.rmL[(j+N-1)%N],L.rmL[j%N],L.rmL[(j+1)%N],L.rmL[(j+2)%N]),wR=j=>Math.min(L.rmR[(j+N-1)%N],L.rmR[j%N],L.rmR[(j+1)%N],L.rmR[(j+2)%N]),lo=wL(i)*(1-f)+wL(i+1)*f+0.2,hi=wR(i)*(1-f)+wR(i+1)*f-0.2,c=x=>clamp(x,lo,hi),d=c(ue.lat)-c(ua.lat);if(Math.abs(d)>=2.6)continue;
       // a car closing in from behind starts to ease out of the way before its nose reaches the other's gearbox, not after
       const gp=A.D-e.D,cv=(e.s.v||0)-(A.s.v||0),tc=gp>5.6?(cv>0.2?(gp-5.6)/cv:1e9):0;if(tc>0.5)continue;
-      // never closer than 2.2 m centre to centre (that would be touching); beyond that, steer apart rather than jump
-      const sd=d>=0?1:-1,hard=tc>0?0:Math.min(Math.max(0,2.25-Math.abs(d)),ds2>0.5?9:Math.max(0.01,4*ds2)),soft=Math.min(2.35-Math.abs(d)-hard,ds2>0.5?9:Math.max(0.005,ds2*(tc>0?Math.min(2.5,(2.35-Math.abs(d))/Math.max(tc,0.3)):2.5)));let need=hard+soft;
+      // side by side, about half a metre between the wheels (2.6 m centre to centre); steered apart at a rate a car can really move across, never jumped:
+      // whatever is still too close after that is sorted out below by the car behind backing off
+      const sd=d>=0?1:-1,lim=ds2>0.5?9:Math.max(0.005,1.6*ds2),need0=Math.min(2.6-Math.abs(d),lim*(tc>0?Math.min(1,(2.6-Math.abs(d))/Math.max(tc,0.3)/1.6):1));let need=need0;
       const mv=c(c(ue.lat)+sd*need)-c(ue.lat);ue.lv=ds2>0&&ds2<0.5?(ue.lv||0)+(mv/ds2-(ue.lv||0))*0.3:0;ue.lat+=mv;need-=Math.abs(mv);
       if(need>1e-4){const ma=c(c(ua.lat)-sd*need)-c(ua.lat);ua.lv=ds2>0&&ds2<0.5?(ua.lv||0)+(ma/ds2-(ua.lv||0))*0.3:0;ua.lat+=ma}}}
     /* and never through each other. Where two cars can't be got a car's width apart across the road (a tight corner, a wreck, a narrow street),
@@ -4236,16 +4238,23 @@ function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, l
         e.offD=false;e.off=null;if(e.ph==='push'&&Math.random()<0.12){const CC=cornersOf(r).filter(C=>C.drop>4&&C.out&&runOff(r,C)>3.5);if(CC.length){const C=CC[Math.floor(Math.random()*CC.length)];e.off={C,c0:C.to-Math.max(12,(C.to-C.ap)*1.4)*0.45,L:Math.max(12,(C.to-C.ap)*1.4),X:Math.min(runOff(r,C)-0.3,2.6+Math.random()*2.5)}}}e.tl=tx;if(e.ph==='push'){if(--e.n<=0){e.ph='cool';e.n=1;e.inLap=true}}else e.n--;e.fp=e.ph==='push'}}
     // (the onboard car is never the one shoved: the other car makes the room)
     // and never through each other: a car within a length of another it isn't clear of beside is held a length behind it (or, ahead of the onboard car, kept ahead of it)
-    // (side by side, it is eased sideways instead, out to 2.3 m apart where the road allows). Compared where the cars really are, the road's edge included
+    // (side by side, it is eased sideways instead, out to 2.45 m apart where the road allows). Compared where the cars really are, the road's edge included
     const offAt=f=>{const i=Math.floor(f)%N;return RL.off[i]+(RL.off[(i+1)%N]-RL.off[i])*(f-Math.floor(f))},LEN=5.8/DS;
     const C=TR.map(e=>({e,fi:e.fi,o:rlPos(r,e.fi,e.lat).o}));
     for(const e of T)if(e.st==='in'&&e.li===0){const lg=e.legs[0],q=lg.at(clamp(e.s,0,lg.len)),c0=obPos(r,q.fi,0),c1=obPos(r,q.fi,1); /* a car slowing for the pit entry is still in the way: the others keep off it */
       C.push({e:{me:true,v:e.v,fi:q.fi},fi:((q.fi%N)+N)%N,o:(q.x-c0.x)*(c1.x-c0.x)+(q.z-c0.z)*(c1.z-c0.z)})}if(me)C.push(me.act?{e:me.act,fi:me.act.fi,o:rlPos(r,me.act.fi,me.act.lat).o}:{e:null,fi:me.fi,o:me.lat+offAt(me.fi)});
-    for(let pass=0;pass<2;pass++)for(const A of C)for(const B of C){if(A===B)continue;const d=((B.fi-A.fi)%N+N)%N,yd=A.e&&A.e.side||B.e&&B.e.side,sep=yd?2.05:2.3;if(d<=0||d>=LEN||Math.abs(A.o-B.o)>=sep)continue; // (a car pulled over to let one by is passed closer: wheels a few centimetres apart)
+    for(let pass=0;pass<2;pass++)for(const A of C)for(const B of C){if(A===B)continue;const d=((B.fi-A.fi)%N+N)%N,yd=A.e&&A.e.side||B.e&&B.e.side,sep=yd?2.25:2.45;if(d<=0||d>=LEN||Math.abs(A.o-B.o)>=sep)continue; // (a car pulled over to let one by is passed closer: wheels a hand's width apart)
       const mv=c=>c.e&&!c.e.me,X=mv(A)?A:mv(B)?B:A.e?A:B,Y=X===A?B:A;if(!X.e)continue;const[lo,hi]=X.e.side?rlBounds(r,X.fi).map((x,k)=>x+(k?0.3:-0.3)):room(X.fi).map((x,k)=>x+(k?0.2:-0.2)),sg=X.o>=Y.o?1:-1,o2=Y.o+sg*sep,l2=X.e.lat+(o2-X.o);
-      if(d<LEN*0.7&&l2>=lo&&l2<=hi){const gap=Math.abs(A.o-B.o),mvB=gap<1.95?l2-X.e.lat:clamp(l2-X.e.lat,-3*q,3*q); /* eased across as a steer, not snapped (only bodywork actually touching is put right at once) */X.e.lat+=mvB;X.e.lv=clamp(mvB/q,-3,3);X.o+=mvB;continue}
-      if(yd){const l3=clamp(l2,lo,hi);X.o+=l3-X.e.lat;X.e.lat=l3;if(Math.abs(A.o-B.o)>=1.95||!(A.e&&!A.e.me))continue; /* no room beside: the one behind stops behind it instead */A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v);continue} // squeezed by on the narrowest streets: never sent off up the road ahead of the car it was letting by
-      if(mv(A)||A.e&&!B.e){A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v)}else{B.e.fi=B.fi=(A.fi+LEN)%N;B.e.v=Math.max(B.e.v,A.e?A.e.v:me.v)}}}}
+      if(d<LEN*0.7&&l2>=lo&&l2<=hi){const gap=Math.abs(A.o-B.o),mvB=gap<2.15?l2-X.e.lat:clamp(l2-X.e.lat,-3*q,3*q); /* eased across as a steer, not snapped (only bodywork actually touching is put right at once) */X.e.lat+=mvB;X.e.lv=clamp(mvB/q,-3,3);X.o+=mvB;continue}
+      if(yd){const l3=clamp(l2,lo,hi);X.o+=l3-X.e.lat;X.e.lat=l3;if(Math.abs(A.o-B.o)>=2.15||!(A.e&&!A.e.me))continue; /* no room beside: the one behind stops behind it instead */A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v);continue} // squeezed by on the narrowest streets: never sent off up the road ahead of the car it was letting by
+      if(mv(A)||A.e&&!B.e){A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v)}else{B.e.fi=B.fi=(A.fi+LEN)%N;B.e.v=Math.max(B.e.v,A.e?A.e.v:me.v)}}
+    /* and a last look where the two cars are really drawn: in a tight corner the line's offset changes fast between one car and the next, so two
+       cars can be further apart across the road on paper than they are on the tarmac. Measured along the way they point, a car closer than a
+       body's width beside and a length behind is held back to a length behind (a hand's width of air between them) */
+    for(let pass=0;pass<2;pass++)for(const A of TR)for(const B of TR){if(A===B)continue;const d=((B.fi-A.fi)%N+N)%N;if(d<=0||d>=LEN*1.4)continue;
+      const pa=rlPos(r,A.fi,A.lat),pb=rlPos(r,B.fi,B.lat),tx=pa.dx+pb.dx,tz=pa.dz+pb.dz,tl=Math.hypot(tx,tz)||1,ddx=pb.x-pa.x,ddz=pb.z-pa.z,
+        g=(ddx*tx+ddz*tz)/tl,side=Math.abs(ddx*tz-ddz*tx)/tl;if(side>=2.15||g>=5.65||g<=0)continue;
+      A.fi=((A.fi-(5.65-g)/Math.max(0.3,r.rl.ds[Math.floor(A.fi)%N]||DS))%N+N)%N;A.v=Math.min(A.v,B.v)}}}
 function blendPose(u,key,p,dt){ // carried across the gap where a car changes from one path to another (pit road and track), over a fifth of a second, eased
   const P=u.bP;if(P&&dt>0&&key!==u.bKey){const ox=P.x+P.vx*dt-p.x,oz=P.z+P.vz*dt-p.z;if(Math.hypot(ox,oz)<4)u.bOff={x:ox,z:oz,t:0}}u.bKey=key;
   if(u.bOff){const O=u.bOff,w=(O.t+=dt)/0.2,k=(1+w)*Math.exp(-w);if(w>8)u.bOff=null;else p={...p,x:p.x+O.x*k,z:p.z+O.z*k}}
