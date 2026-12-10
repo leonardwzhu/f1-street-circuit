@@ -2255,7 +2255,10 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   // steering: about eight times the front wheels' angle, a quarter turn at a hairpin
   const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang+=(want-U.ang)*(1-Math.exp(-dts/0.016)); /* (the front wheels already carry the driver's timing) */U.rot.rotation.z=U.ang;
   // wrists follow the grips round; elbows stay put
-  U.rot.updateMatrix();U.arms.forEach((a,k)=>{const sd=k?1:-1,w=new T.Vector3(sd*.13,-.035,.02).applyMatrix4(U.rot.matrix),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w);a.position.copy(w).add(e).multiplyScalar(.5);a.scale.set(1,d.length(),1);a.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())});
+  /* a gesture: the left hand comes off the wheel and up out of the cockpit (raised at a car, or a fist), and back */
+  const G=car.userData.gest,ge=G&&G.go&&G.ty!=='shake'?G.e||0:0,gP=new T.Vector3(-.3+(G&&G.ty==='wave'?.03*Math.sin(G.t*9):0),.3+(G&&G.ty==='fist'?.035*Math.sin(G.t*13):0),.1);
+  U.rot.updateMatrix();{const h=U.hands[0].h,r0=new T.Vector3(-.122,-.008,0);if(ge>0){const li=gP.clone().applyMatrix4(new T.Matrix4().copy(U.rot.matrix).invert());h.position.lerpVectors(r0,li,ge);h.rotation.z=-.16*(1-ge)}else{h.position.copy(r0);h.rotation.z=-.16}U.hands[0].th.visible=ge<0.15}
+  U.arms.forEach((a,k)=>{const sd=k?1:-1,w=new T.Vector3(sd*.13,-.035,.02).applyMatrix4(U.rot.matrix).lerp(gP.clone().add(new T.Vector3(0,-.07,.03)),k?0:ge),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w);a.position.copy(w).add(e).multiplyScalar(.5);a.scale.set(1,d.length(),1);a.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())});
   // shift lights: fill from 9,600 rpm, all blue and flashing at the limit
   const rpm=st2.rpm||0,fr=clamp((rpm-9600)/2300,0,1),n=Math.round(fr*15),fl=rpm>11850&&(performance.now()/70|0)%2;U.leds.forEach((m,k)=>m.material.color.setHex(rpm>11850?(fl?0x3a6bff:0x111111):k<n?m.userData.c:0x111111));
   // paddles: right pulls for an upshift, left for a downshift
@@ -3530,7 +3533,8 @@ function obFrame(ts){
     {const Hs=ob.hs,onT=H.mode!=='pit'&&(Hs.ph==='fly'||Hs.ph==='out'||Hs.ph==='in');let me=null; // the onboard car, where it's on the track, for the others to keep clear of
       if(Hs.e)me={fi:Hs.e.fi,lat:Hs.e.lat,v:Hs.e.v,act:Hs.e};
       else if(onT){const q=obPos(r,fi,0),ii=Math.floor(fi)%N,o=(H.p.x-q.x)*q.dz-(H.p.z-q.z)*q.dx;me={fi:((fi%N)+N)%N,lat:o-(r.rl.off[ii]+(r.rl.off[(ii+1)%N]-r.rl.off[ii])*(fi-Math.floor(fi))),v}}
-      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,dt*Math.max(ob.speed,1))}
+      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,dt*Math.max(ob.speed,1));if(ob.play)reactStep(r,me,dt*ob.speed,ts);
+      gestDraw(car,ob.play?dt*ob.speed:0,Math.abs(car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0)<0.05&&ob.hs.ph!=='esc')}
   }else{
     const res=st.race.res;if(ob.play){rp.t=Math.min(rp.end,rp.t+dt*ob.speed);if(rp.t>=rp.end){ob.play=false;$('#obplay').textContent='Play'}}sbUI(false);
     if(ob.cap&&(rp.t>=ob.cap.t0+ob.cap.dur||rp.t<ob.cap.t0-1)){if(ob.reel)reelNext();else showCap(null)}
@@ -3992,6 +3996,42 @@ function pitCap(r,self,leg,s,v,mrg){const TL=r.N*DS,f=(mrg?leg.at(leg.len):leg.a
   for(const o of pitQ(r)){if(o.k===self)continue;let d=(((o.fi-f)*DS)%TL+TL)%TL;if(d>TL/2)d-=TL;
     if(mrg){if(s<leg.len*0.35&&!o.early&&d>-30&&d<9)v=Math.min(v,Math.sqrt(2*4*Math.max(0,leg.len*0.35-s)));continue}
     if(o.early)continue;if(d>0&&d<14)v=Math.min(v,Math.max(0,Math.min(o.v+Math.sqrt(2*6*Math.max(0,d-7.5)),Math.sqrt(2*8*Math.max(0,d-6.5)))))}return v}
+/* ---------- the drivers' reactions in qualifying ----------
+   What drivers really do: a hand raised at a car that was sitting on the racing line or squeezed them as they came through on a flying lap
+   (and, now and then, a hand raised back in apology by the one that held them up), a fist on the cool-down lap after going quickest, a shake
+   of the helmet after a lap that went wrong. A hand only comes off the wheel on a straight. And the onboard driver talks to the engineer */
+function gestSet(m,ty,delay=0){const u=m&&m.userData;if(!u||u.gest)return false;u.gest={ty,t:-delay,dur:ty==='shake'?1.3:ty==='fist'?1.7:1.5,e:0};return true}
+function gestDraw(m,dt,ok){const u=m.userData,G=u.gest,hm=u.helmet;const off=()=>{if(u.arm)u.arm.visible=false;if(hm)hm.rotation.y=0};
+  if(!G){off();return}if(!(dt>0)){return}
+  if(G.t<0){G.t+=dt;off();return}
+  if(!G.go){if(!ok&&G.ty!=='shake'){G.w=(G.w||0)+dt;if(G.w>6)u.gest=null;off();return}G.go=true} /* (waits for a straight; given up after a few seconds) */
+  G.t+=dt;const p=G.t/G.dur;if(p>=1){u.gest=null;off();return}
+  const e=G.e=Math.max(0,Math.min(1,p/0.16,(1-p)/0.16));
+  if(G.ty==='shake'){if(hm)hm.rotation.y=0.3*e*Math.sin(G.t*15);if(u.arm)u.arm.visible=false;return}
+  if(!u.arm&&hm){const T=THREE,[B,A]=LIV[u.liv]||LIV.F1,g=new T.Group(),a=new T.Mesh(new T.CylinderGeometry(.04,.05,.5,8),new T.MeshLambertMaterial({color:B}));a.position.y=.25;g.add(a);
+    const h=new T.Mesh(new T.SphereGeometry(.062,10,8),new T.MeshLambertMaterial({color:A}));h.position.y=.53;g.add(h);g.position.set(hm.position.x-.2,hm.position.y-.14,hm.position.z+.05);(hm.parent||m).add(g);u.arm=g}
+  if(!u.arm)return;u.arm.visible=!hm||hm.visible;
+  const sw=G.ty==='wave'?0.16*Math.sin(G.t*9):0,pump=G.ty==='fist'?0.82+0.18*Math.sin(G.t*13):1;
+  u.arm.rotation.set(0,0,(G.ty==='fist'?0.22:0.35)+sw);u.arm.scale.set(1,Math.max(0.02,e*pump),1)}
+// a line said on the team radio, by the driver (who) or the engineer, into the queue the radio box shows
+function obSay(txt,id,ts,who,pri=2){const R=ob.rad;if(!R||R.said[id])return;R.said[id]=1;R.q.push({txt,pri,col:ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].col:'#e10600',t:ts,id,who})}
+function myDrvName(){const d=ob.gTeam!=null?drvOf(ob.gTeam,Math.max(0,ob.lapBy)):null;return d?d.name.split(' ').pop():'Driver'}
+function turnAt(r,f){const N=r.N;f=((f%N)+N)%N;let nx=0,nd=1e9;for(let k=0;k<r.C.length;k++){const C=r.C[k];if(f>=C.i0-4&&f<=C.i1)return k;const d=((C.i0-f)%N+N)%N;if(d<nd){nd=d;nx=k}}return nx}
+// who came up on whom: a car on a flying lap closing on a slower one. Once it is past, was it held up? (the slow car within a metre of the racing
+// line as the quick one came up, or less than a car's width and a bit between them as it went by, closing at over 10 m/s)
+function reactStep(r,me,dt,ts){if(!ob.tf||!(dt>0))return;const N=r.N,TL=N*DS,X=ob.reac||(ob.reac={P:new Map()}),H=ob.hs,nm=m=>{const u=m.userData;return(u.name||u.code||'Car').split(' ').pop()};
+  const C=[];for(const e of ob.tf)if(!e.st||e.st==='run')C.push({id:e.id,fi:e.fi,lat:e.lat,v:e.v,m:e.m,e,fly:e.ph==='push'&&e.fp});
+  if(me)C.push({id:'me',fi:me.fi,lat:me.lat,v:me.v,m:ob.hot,me:true,fly:H.ph==='fly'&&H.n>0});
+  for(const F of C){if(!F.fly)continue;for(const S of C){if(S===F||S.fly)continue;const key=F.id+':'+S.id;let d=((S.fi-F.fi)*DS%TL+TL)%TL;if(d>TL/2)d-=TL;let P=X.P.get(key);
+    if(d>0&&d<70){if(!P)X.P.set(key,P={ml:9,line:false,cv:0,f:S.fi});const dl=Math.abs(S.lat-F.lat),cv=F.v-S.v;P.ml=Math.min(P.ml,dl);P.cv=Math.max(P.cv,cv);if(d>15&&d<60&&Math.abs(S.lat)<1.0&&cv>8)P.line=true;P.f=S.fi;continue}
+    if(!P)continue;X.P.delete(key);if(!(d<=0&&d>-40))continue;
+    if(!((P.line||P.ml<2.25)&&P.cv>10))continue;const k=turnAt(r,P.f),T='Turn '+(k+1);
+    if(F.me&&H.lapImp)gestSet(ob.hot,'wave',0.3);
+    else if(F.me){const wh=myDrvName();obSay(P.line?`${nm(S.m)} was sitting on the racing line in ${T}!`:`${nm(S.m)} didn't move, ${T}. That's cost me.`,'imp'+S.id+'_'+H.n,ts,wh,3);
+      obSay(`Copy. We'll report it to race control. Keep pushing.`,'impr'+S.id+'_'+H.n,ts,null,3);gestSet(ob.hot,'wave',0.3);H.lapImp=T}
+    else{F.e.imp=true;if(Math.random()<0.75)gestSet(F.m,'wave',0.3)}
+    if(S.me&&!(ts-(X.ls||-1e9)<90000)){X.ls=ts;obSay(`Sorry, didn't see ${nm(F.m)} coming.`,'sor'+F.id+'_'+ts,ts,myDrvName(),2);obSay(`${nm(F.m)} was on a flying lap. Keep an eye on the mirrors.`,'sorr'+F.id+'_'+ts,ts,null,2)}
+    else if(Math.random()<0.5)gestSet(S.m,'sorry',0.8)}}}
 function tfPit(r,e,q,TR,me){ // a car off the track: in its garage, on a pit-lane path, or stopped in its box
   const N=r.N,L=tfLegsFor(r,e),PL=L.PL,wr=f=>((f%N)+N)%N;
   if(e.st==='gar'){if((e.w-=q)<=0){ /* its team-mate shares the garage and the box: it waits until that car is out of the pit lane and not on its way in */
@@ -4072,7 +4112,9 @@ function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, l
       if(cr(ob.tfPrep)&&e.ph==='cool'&&e.n<=0&&!e.inLap){e.ph='push';e.n=2+(Math.random()<0.5?1:0);e.side=0} // counted at the line: the one just ahead starts the first flying lap
       if(f0>e.fi){const tx=ob.tfClk-q*e.fi/Math.max(1e-6,e.fi+N-f0); // when it crossed the line, within the step
         e.mo=e.ph==='push'?limitMoments(r,0.4,Math.random,false).sl:null;
-        if(e.ph==='push'&&e.fp&&e.tl!=null&&!e.offD){e.last=tx-e.tl;e.best=Math.min(e.best||1e9,e.last)} /* a lap with all four wheels off the track doesn't count */
+        if(e.ph==='push'&&e.fp&&e.tl!=null&&!e.offD){e.last=tx-e.tl;e.best=Math.min(e.best||1e9,e.last)}
+        if(e.ph==='push'&&e.fp&&e.tl!=null){const lt=tx-e.tl,oth=ob.tf.filter(o=>o!==e&&o.best).map(o=>o.best),top=Math.min(1e9,...oth,ob.hs&&ob.hs.best||1e9); /* quickest of all, with a field on the board: a fist; a lap gone wrong: a shake of the head */
+          if(!e.offD&&lt<=e.best+1e-6&&lt<top&&oth.length>=5)gestSet(e.m,'fist',1.2);else if((e.offD||e.imp||lt>e.best+0.25)&&Math.random()<0.6)gestSet(e.m,'shake',1.0);e.imp=false} /* a lap with all four wheels off the track doesn't count */
         e.offD=false;e.off=null;if(e.ph==='push'&&Math.random()<0.12){const CC=cornersOf(r).filter(C=>C.drop>4&&C.out&&runOff(r,C)>3.5);if(CC.length){const C=CC[Math.floor(Math.random()*CC.length)];e.off={C,c0:C.to-Math.max(12,(C.to-C.ap)*1.4)*0.45,L:Math.max(12,(C.to-C.ap)*1.4),X:Math.min(runOff(r,C)-0.3,2.6+Math.random()*2.5)}}}e.tl=tx;if(e.ph==='push'){if(--e.n<=0){e.ph='cool';e.n=1;e.inLap=true}}else e.n--;e.fp=e.ph==='push'}}
     // (the onboard car is never the one shoved: the other car makes the room)
     // and never through each other: a car within a length of another it isn't clear of beside is held a length behind it (or, ahead of the onboard car, kept ahead of it)
@@ -4097,10 +4139,10 @@ function tfYaw(r,u,fi,lat,lv,v,dt){const N=r.N,i=((Math.floor(fi)%N)+N)%N,ds=(r.
 function tfDraw(r,dt){if(!ob.tf)return;const N=r.N,O0=e=>e.off.C.out;ob.list=[];
   for(const e of ob.tf){const m=e.m,u=m.userData;
     if(e.st&&e.st!=='run'){if(e.st==='gar'){const lg=tfLegsFor(r,e).out[0],P=legPoseOf(r,lg,0);m.visible=true;u.ax=null;u.lvS=0;u.yaw=0;u.slide=0;u.noWall=true;u.bP=u.bOff=null;carPose(m,P.p,P.fi,0.01,false,dt,'pit');u.halo.visible=u.helmet.visible=true;continue} /* parked in its garage, nose to the lane */const leg=e.st==='box'?e.boxLeg:e.legs[Math.min(e.li,e.legs.length-1)],s2=e.st==='box'||e.li>=e.legs.length?leg.len:e.s,P=legPoseOf(r,leg,s2);
-      m.visible=true;u.ax=null;u.lvS=0;u.yaw=0;u.slide=0;u.noWall=true;carPose(m,blendPose(u,'l',P.p,dt),P.fi,Math.max(e.v,0.01),false,dt,leg.modeAt?leg.modeAt(s2):leg.mode);u.halo.visible=u.helmet.visible=true;
+      m.visible=true;u.ax=null;u.lvS=0;u.yaw=0;u.slide=0;u.noWall=true;u.gest=null;gestDraw(m,0,false);carPose(m,blendPose(u,'l',P.p,dt),P.fi,Math.max(e.v,0.01),false,dt,leg.modeAt?leg.modeAt(s2):leg.mode);u.halo.visible=u.helmet.visible=true;
       ob.list.push({c:{id:e.id,col:u.col},m,s:{state:'pit',v:e.v,a:0,fi:P.fi}});continue}
     let xo=0;if(e.off){const O=e.off,d=((e.fi-O.c0)%N+N)%N;if(d<O.L){xo=O.X*Math.pow(Math.sin(Math.PI*d/O.L),1.4)}} /* run wide, off past the kerb and back */
-    const p=blendPose(u,'r',xo>0.02?rlOff(r,e.fi,e.lat,O0(e),xo):rlPos(r,e.fi,e.lat),dt),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.noWall=false;u.yaw=tfYaw(r,u,e.fi,e.lat,e.lv,e.v,dt);u.slide=e.ph==='push'&&e.mo?lapAt(e.mo,e.fi):0;
+    const p=blendPose(u,'r',xo>0.02?rlOff(r,e.fi,e.lat,O0(e),xo):rlPos(r,e.fi,e.lat),dt),i=Math.floor(e.fi)%N;m.visible=true;u.ax=e.a;u.noWall=false;u.yaw=tfYaw(r,u,e.fi,e.lat,e.lv,e.v,dt);gestDraw(m,ob.play?dt:0,Math.abs(u.fw&&u.fw[0]?u.fw[0].rotation.y:0)<0.05);u.slide=e.ph==='push'&&e.mo?lapAt(e.mo,e.fi):0;
     carPose(m,p,e.fi,Math.max(e.v,0.01),e.ph==='push'&&inDRS(r,i)&&e.v>40/3.6,dt,'');u.halo.visible=u.helmet.visible=true;
     if(xo>1.4&&ob.play&&ob.speed<=4)fxCar(m,e.v,0,e.fi,dt,{dust:clamp((xo-1.4)/1.2,0,1)});
     ob.list.push({c:{id:e.id,col:u.col},m,s:{state:'run',v:e.v,a:e.a,fi:e.fi}})}}
@@ -4123,7 +4165,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
     if(R.cur&&pri>=3&&R.cur.pri<3)R.until=now}; // urgent calls cut in
   // show the next message: the most urgent first, stale traffic calls dropped
   if(!R.until&&R.q.length){R.q=R.q.filter(m=>m.pri>=3||now-m.t<6000);R.q.sort((a,b)=>b.pri-a.pri||a.t-b.t);const m=R.q.shift();
-    if(m){R.cur=m;R.until=now+Math.min(9500,2400+m.txt.length*45);el.querySelector('span').textContent=m.txt;el.style.setProperty('--tc',m.col||'#e10600');
+    if(m){R.cur=m;R.until=now+Math.min(9500,2400+m.txt.length*45);el.querySelector('span').textContent=m.who?`“${m.txt}”`:m.txt;el.querySelector('small').textContent=m.who?`Team radio · ${m.who}`:'Team radio';el.style.setProperty('--tc',m.col||'#e10600');
       el.hidden=false;obRadioPlace(el);sndRadio();el.style.animation='none';void el.offsetWidth;el.style.animation=''}}
   if(ob.play&&ob.speed<=4&&fi!=null){
     const gapTo=f=>((f-fi)%N+N)%N*DS,turnN=k=>'Turn '+(k+1),
@@ -4158,6 +4200,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       // the run's milestones
       if(R.ph!==H.ph){const was=R.ph;R.ph=H.ph;const onT=tfOn().length,inP=ob.tf.filter(e=>e.st&&e.st!=='run'&&e.st!=='gar').length,cars=`${onT} car${onT===1?'':'s'} on track${inP?`, ${inP} in the pit lane`:''}.`;
         if(H.ph==='garage'&&was==null)say('gar',`Car's ready when you are. ${cars}${board()}`,1);
+        if(H.ph==='esc'){obSay(`Sorry, locked the fronts into ${turnN(H.escK)}. I'm in the escape road.`,'desc'+R.runs+'_'+H.n,now,myDrvName(),3);gestSet(ob.hot,'shake',0.6)}
         if(H.ph==='esc')say('esc'+R.runs+'_'+H.n,`Escape road, ${turnN(H.escK)}. Lap's gone. Stop there, we'll tell you when it's clear to reverse out.`,3);
         if(H.ph==='out'&&was==='esc'){R.pushSaid=0;R.sx=[];const T=ahead(r.L*0.3);say('rejoin'+R.runs+'_'+H.n,`You're back on. Careful, flat spots on the fronts. Cool-down lap, then we go again, push from the last corner. ${T?`${nm(T)} up ahead, ${what(T)}.`:''}`,2)}
         if(H.ph==='out'&&was!=='esc'){R.runs=(R.runs||0)+1;R.pushSaid=0;R.sx=[];say('out'+R.runs,`Radio check. Out lap: bring the tyres and brakes in, push from the last corner. ${cars}${board()}`,2)}
@@ -4188,6 +4231,9 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       if((H.ph==='fly'||H.ph==='in')&&R.n!==H.n){const prev=R.n;R.n=H.n;
         if(prev!=null&&prev>0&&H.n===prev+1&&H.last){const t=H.last,pb=R.myB,ev=H.lastEv||[],EV={lock:'the lock-up into ',wide:'running wide out of ',snap:'the snap in ',early:'braking early for '};
           const DL=H.lastDel?ev.find(x=>x.ty==='off'):null,ev2=ev.filter(x=>x.ty!=='off');
+          {const pbN=!DL&&(pb==null||t<pb-5e-4),p1=pbN&&posOf(t)===1&&timed.length>=3,x=ev2[0],imp=H.lapImp,MS={lock:k=>`Locked up into ${turnN(k)}, sorry.`,wide:k=>`Ran wide out of ${turnN(k)}. Lost it there.`,snap:k=>`Nearly lost the rear in ${turnN(k)}.`,early:k=>`Braked too early for ${turnN(k)}, too cautious.`};
+            const dm=DL?`Yeah, I know. Too greedy at ${turnN(DL.k)}.`:p1?'Yes! Get in there! That felt good.':pb==null&&pbN?'Okay, that\'s a lap on the board.':pbN?(x?`Better. Still a bit left in ${turnN(x.k)}.`:'That\'s better. Good lap.'):imp?`That lap was ruined in ${imp}.`:x?(MS[x.ty]||(()=>'Lost a bit there.'))(x.k):'Can\'t find any more. The rears are going off.';
+            obSay(typeof dm==='string'?dm:'Lost a bit there.','dl'+R.runs+'_'+H.n,now,myDrvName(),3);if(p1)gestSet(ob.hot,'fist',1.4);else if(DL||imp||x&&!pbN)gestSet(ob.hot,'shake',0.8);H.lapImp=null}
           let m=DL?`Lap time ${fmtLap(t)}, but it's deleted: track limits at ${turnN(DL.k)}. `:`Lap time ${fmtLap(t)}. `;if(ev2.length)m+=`Lost time with ${listJoin(ev2.map(x=>EV[x.ty]+turnN(x.k)))}. `;
           {const MO=(H.lastMo||[]).filter(x=>!ev.some(e=>e.k===x.k)),rank={exit:3,push:2,entry:1,twitch:0},top=[...MO].sort((a,b)=>rank[b.ty]-rank[a.ty]||b.a-a.a).slice(0,2);
             const DES={exit:k=>`oversteer on the exit of ${turnN(k)}`,push:k=>`understeer through ${turnN(k)}`,entry:k=>`the rear loose into ${turnN(k)}`,twitch:k=>`a twitch through ${turnN(k)}`},
