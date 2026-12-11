@@ -4592,6 +4592,12 @@ function obRadioPlace(el){const O=$('#onboard').getBoundingClientRect(),tw=$('#t
 // who the radio is with: the driver's three-letter code and surname (the car you follow in the race, or your own in qualifying)
 // switching cars: the radio box empties at once, and nothing queued for the last car is played to the new one
 function radCut(){const el=$('#obradio');if(el)el.hidden=true;ob.rad=null}
+// the drivers a call names (surnames), and the call without a name the engineer has only just said: once they've told you
+// 'Norris ahead, out lap, 4 seconds', the next call about the same car is '3 seconds, on the left', not 'Norris, 3 seconds...' again
+function radNames(t){const o=[];for(const tm of TEAMS)for(const d of tm.d){const n=d[0].split(' ').pop();if(new RegExp('\\b'+n+'\\b').test(t)&&!o.includes(n))o.push(n)}return o}
+function radDrop(t,n){const u=t.replace(new RegExp('^(Traffic\\. )?'+n+', '),'').replace('Gap to '+n+' ','Gap ').replace('. '+n+', ',', ').replace('Blue flags for '+n+', ','Blue flags, ')
+    .replace(new RegExp('^'+n+' ahead is '),'They\'re ').replace(new RegExp('^'+n+' ahead, '),'Ahead, ').replace(new RegExp('^'+n+' behind, '),'Behind you, ');
+  return u.charAt(0).toUpperCase()+u.slice(1)}
 function radDrv(){if(ob.mode==='race'){const c=st.race&&st.race.res&&st.race.res.cars[ob.follow];if(c)return{code:c.code,name:c.name.split(' ').pop()}}
   const d=ob.gTeam!=null?drvOf(ob.gTeam,Math.max(0,ob.lapBy)):null;return d?{code:d.code,name:d.name.split(' ').pop()}:{code:'---',name:'Driver'}}
 // an engineer's call cut to its bare bones, for a busy-moment summary: 'Hamilton behind, on a flyer, 6s, let them by'
@@ -4615,12 +4621,12 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
   if(!R.until&&R.q.length){const live=m=>m.pri>=3||now-m.t<6000,late=R.q.filter(m=>!live(m)&&!m.who&&now-m.t<15000&&!/^[ck]/.test(m.id));
     R.q=R.q.filter(live);R.q.sort((a,b)=>b.pri-a.pri||a.t-b.t);
     const eng=R.q.filter(m=>!m.who),dc=radDrv(),show=(txt,who,col,ms,more)=>{el.querySelector('.rbody>span').textContent=txt;el.querySelector('.rcode').textContent=dc.code;
-        el.querySelector('small').innerHTML=`<span class="wv"><i></i><i></i><i></i><i></i><i></i></span><b>${esc(who?dc.name:'Engineer')}</b><em>${who?'to pit wall':'to '+esc(dc.name)}${more?` · ${more} more`:''}</em>`;
+        el.querySelector('small').innerHTML=`<span class="wv"><i></i><i></i><i></i><i></i><i></i></span><b>Team radio</b><em>${who?'Driver':'Engineer'}${more?` · ${more} more`:''}</em>`;
         el.style.setProperty('--tc',col||'#e10600');R.shown=now;R.until=now+ms;el.hidden=false;obRadioPlace(el);sndRadio();el.style.animation='none';void el.offsetWidth;el.style.animation=''};
-    if(R.q.length&&(R.q[0].who||eng.length+late.length<2)){const m=R.q.shift();R.cur=m;show(`“${m.txt}”`,m.who,m.col,Math.min(9500,2400+m.txt.length*45))}
+    if(R.q.length&&(R.q[0].who||eng.length+late.length<2)){const m=R.q.shift();R.cur=m;let tx=m.txt;if(!m.who){const ns=radNames(tx);if(ns.length===1&&R.subj===ns[0]&&now-R.subjT<20000)tx=radDrop(tx,ns[0]);if(ns.length)R.subj=ns.length===1?ns[0]:null;R.subjT=now}show(`“${tx}”`,m.who,m.col,Math.min(9500,2400+m.txt.length*45))}
     else if(eng.length+late.length>=2){const take=eng.slice(0,3),rest=late.sort((a,b)=>b.pri-a.pri||a.t-b.t).slice(0,Math.max(0,3-take.length)),all=take.concat(rest);
       R.q=R.q.filter(m=>!take.includes(m));const parts=[];for(const m of all){const b=radBrief(m.txt);if(b&&!parts.includes(b))parts.push(b)}
-      const more=R.q.filter(m=>!m.who).length,pri=Math.max(...all.map(m=>m.pri));R.cur={sum:1,pri};
+      const more=R.q.filter(m=>!m.who).length,pri=Math.max(...all.map(m=>m.pri));R.cur={sum:1,pri};R.subj=null;
       let line=parts.length>2?parts.slice(0,-1).join('; ')+'; and '+parts[parts.length-1]:parts.join('; and ');line=(pri>=3?'Heads up: ':'')+line+'.';
       show(`“${line.charAt(0).toUpperCase()+line.slice(1)}”`,null,all[0].col,Math.min(12000,2600+line.length*48),more)}}
   if(ob.play&&ob.speed<=4&&fi!=null){
@@ -4729,7 +4735,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         if(PLh&&H.ph!=='in'){const tm=timeTo(PLh.i1,myProf);if(tm!=null&&tm<12)for(const e of ob.tf){if(e.st!=='out'||!e.legs)continue;let rem=-e.s;for(let j=e.li;j<e.legs.length;j++)rem+=e.legs[j].len;const tj=rem/20;
           if(tj<tm-2&&tj>0.5)say('x'+e.id+'_'+R.runs,`${nm(e)} leaving the pits, they'll join ahead of you at the exit, ${secs(tm-tj)} in front, on an out lap.`,2)}}}
       return}
-    if(ob.mode!=='hot'){const me=ob.me,res=st.race&&st.race.res;if(!me||!res)return;const col=me.c.col,say=(id,txt,pri)=>add(id,txt,pri,col),L=ob.list||[],c=me.c,lap=clamp(Math.floor(Math.max(me.s.k,0)/res.ncp)+1,1,res.laps);
+    if(ob.mode!=='hot'){const me=ob.me,res=st.race&&st.race.res;if(!me||!res)return;const col=me.c.col,say=(id,txt,pri)=>add(id,txt,pri,col),sn=x=>x.name.split(' ').pop(),L=ob.list||[],c=me.c,lap=clamp(Math.floor(Math.max(me.s.k,0)/res.ncp)+1,1,res.laps);
       // flags
       if(R.flag!==ob.flag){const was=R.flag;R.flag=ob.flag;if(was!==undefined){const n=(R.fn=(R.fn||0)+1);
         say('f'+n,ob.flag==='SC'?'Safety car, safety car. Stay above the delta, no overtaking.':ob.flag==='VSC'?'VSC, VSC. Slow down, keep the delta positive.':was?'Green, green, green. Go.':'',3)}}
@@ -4742,10 +4748,10 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         if(d>300){delete R.said['r'+e.c.id];delete R.said['b'+e.c.id]}if(db>200)delete R.said['d'+e.c.id];if(e.s.state!=='run')continue;if(d>4&&d<g){g=d;T=e}if(db>4&&db<gb){gb=db;B=e}}
       const mv=Math.max(me.s.v||1,1);
       if(T){const cv=(me.s.v||0)-(T.s.v||0),lapped=T.D<me.D-g*0.5,gs=(g/mv).toFixed(1);
-        if(lapped&&g<250&&cv>1)say('b'+T.c.id,`Blue flags for ${T.c.code}, ${secs(g/Math.max(cv,1))}. They have to let you by.`,2);
+        if(lapped&&g<250&&cv>1)say('b'+T.c.id,`Blue flags for ${sn(T.c)}, ${secs(g/Math.max(cv,1))}. They have to let you by.`,2);
         else if(!lapped&&g<120&&cv>0.5&&g/cv<8){let z=-1;for(let k=0;k<N;k++){const j=(Math.floor(me.s.fi)+k)%N,jp=(j+N-1)%N;if(inDRS(r,j)&&!inDRS(r,jp)){z=j;break}}
-          say('r'+T.c.id,me.s.drs?`DRS is open. ${T.c.code}, ${gs}, go for it.`:`Gap to ${T.c.code} ${gs} and closing.${z>=0&&g/mv<1.2?` You'll have DRS ${where(z).replace(/^in |^into /,'out of ')}.`:' Keep pushing.'}`,2)}}
-      if(B&&gb/mv<1.0&&(B.s.v||0)>(me.s.v||0)+0.5){const bs=(gb/mv).toFixed(1);say('d'+B.c.id,`${B.c.code} behind, ${bs}${B.s.drs?', with DRS':''}. Defend ${where(me.s.fi+100/DS).replace(/^on the straight before /,'into ')}.`,2)}
+          say('r'+T.c.id,me.s.drs?`DRS is open. ${sn(T.c)}, ${gs}, go for it.`:`Gap to ${sn(T.c)} ${gs} and closing.${z>=0&&g/mv<1.2?` You'll have DRS ${where(z).replace(/^in |^into /,'out of ')}.`:' Keep pushing.'}`,2)}}
+      if(B&&gb/mv<1.0&&(B.s.v||0)>(me.s.v||0)+0.5){const bs=(gb/mv).toFixed(1);say('d'+B.c.id,`${sn(B.c)} behind, ${bs}${B.s.drs?', with DRS':''}. Defend ${where(me.s.fi+100/DS).replace(/^on the straight before /,'into ')}.`,2)}
       // positions gained or lost
       const pos=L.indexOf(me)+1;if(pos&&R.pos&&pos!==R.pos)say('p'+lap+'_'+pos,pos<R.pos?`P${pos}. Good job, keep it going.`:`P${pos} now. Head down, we go again.`,1);if(pos)R.pos=pos}}
 }
