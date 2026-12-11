@@ -1054,6 +1054,7 @@ function finish(G,r){
   const startW=Math.min(...Wd.slice(N-Math.round(170/DS)),...Wd.slice(0,Math.round(Math.min(run,300)/DS)));
   const Wr=rot(r.W);let minW=99;{let i=0;while(i<N){let j=i;while(j<N&&Wr[j]===Wr[i])j++;if((j-i)*DS>=30&&Wr[i]<minW)minW=Wr[i];i=j}}
   Object.assign(r,{P,E,S,R,C,v,T,rl,Wd,lap,s1,s2,drs,vmax,avg:r.L/lap,run,grid:(s0-a.i0+N)%N<=(a.i1-a.i0+N)%N?0:((s0-a.i1+N)%N)*DS,startW,minW});
+  pitKeepOff(r); // the racing line kept clear of the pit entry and exit
   if(!G.real&&G.E){const wrap=k=>((k%N)+N)%N,L2=[];for(const c of r.C){let b=c.ap,k=0;while(k<200&&r.v[wrap(b-1)]>r.v[wrap(b)]+1e-3){b=wrap(b-1);k++}const dv=(r.v[b]-r.v[c.ap])*3.6;c.esc=null;if(dv>=60)L2.push({c,want:clamp(15+dv*0.3,20,50)})}
     r.ro=runOffCheck(G,r,r.Wd,L2)}
 }
@@ -1279,7 +1280,7 @@ function draw(r){
   r.C.forEach((c,k)=>{const o=outward(r,c,34);L.marker(ll(o),{icon:L.divIcon({className:'tn',html:String(k+1),iconSize:null}),keyboard:false}).bindTooltip(`Turn ${k+1} · ${c.ang>0?'left':'right'} ${Math.abs(Math.round(c.ang))}° · ${kmh(c.va)} km/h`).addTo(trackLayer)});
   map.fitBounds(L.latLngBounds(all),{padding:[30,30]});
 }
-const pitSd=r=>r.pit?(r.pit==='L'?1:-1):signedArea(r.P)>0?1:-1; // pit lane on the left (+1) or right of the start straight
+const pitSd=r=>r.pit?(r.pit==='L'?1:-1):r.pitM||!r.v?signedArea(r.P)>0?1:-1:pitGeo(r).sd; // pit lane on the left (+1) or right of the start straight (a generated lane: whichever side pitGeo found best)
 function signedArea(P){let a=0;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]}return a/2}
 function outward(r,c,d){const i=c.ap,a=r.S[(i-2+r.N)%r.N],b=r.S[(i+2)%r.N],tl=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/tl,ny=(b[0]-a[0])/tl,s=c.ang>0?-1:1;return[r.P[i][0]+nx*d*s,r.P[i][1]+ny*d*s]}
 
@@ -1900,14 +1901,76 @@ function ptAt(r,fi){const i=Math.floor(fi)%r.N,j=(i+1)%r.N,f=fi-Math.floor(fi);r
 const PRE=-6,T0=0.75; // replay starts 6 s before the race clock; the lights go out at -T0
 function pitGeo(r){ // a real circuit's lane runs where it really does (entry and exit as surveyed); elsewhere along the start straight
   if(r.pitM){const m=Math.floor(r.N*0.2);return{i0:-clamp(Math.round(r.pitM[0]/DS),12,m),i1:clamp(Math.round(r.pitM[1]/DS),12,m),sd:pitSd(r)}}
-  // a generated lane: the entry road leaves the track at least 180 m after the last corner (r.grid: from its exit to the line), and the exit road
-  // rejoins at least 180 m before the braking point for Turn 1: room for a car to cross between the racing line and the pit side on the straight,
-  // so that nobody dives for the pits in a corner or merges into a braking zone
-  // When Turn 1 comes too soon for that (under 150 m of straight, or too little to get back up to speed), the exit road runs on past it, round the outside, and rejoins 30 m after its exit,
-  // as at Monaco or Baku: round its outside, or its inside when the corner is open enough for the lane to follow it; otherwise the lane stays short of it
-  const N=r.N,sd=pitSd(r);let kb=0;while(kb<N/2&&r.v[(kb+1)%N]>=r.v[kb%N]-1e-3)kb++;
-  let i1=Math.max(12,kb-36);const vM=r.v[i1%N],PV=80/3.6;if(kb*DS<150||(vM*vM-PV*PV)/22>i1*DS*0.6){const t1=r.C.find(c=>c.i0>=0&&c.i0<N/2);if(t1&&t1.i1-t1.i0<40&&t1.i1+6<=100&&((t1.ang>0?-1:1)===sd||t1.rmin>r.Wd[t1.ap]/2+14))i1=t1.i1+6}
-  return{i0:-clamp(Math.round((r.grid-180)/DS),24,100),i1:Math.min(i1,100),sd}}
+  if(r._pg)return r._pg;const g=pitSearch(r,r.pit?(r.pit==='L'?1:-1):0);Object.defineProperty(r,'_pg',{value:g,configurable:true});return g}
+// A generated lane, placed as a circuit designer would (FIA Appendix O and the Sporting Regulations, B1.7):
+// - the entry road leaves on a straight, well clear of the last corner and of any braking zone, at a point where the racing line is over on the far
+//   side of the track, so a car slowing for the pits is off the line rather than braking in front of the cars behind; the exit road rejoins the
+//   same way, on a straight where the line is on the far side, short of the braking point for Turn 1 (or, when Turn 1 comes too soon, on the
+//   straight after it, round its outside as at Monaco or Baku), so a car leaving the pits merges off the line and never into a braking zone
+// - no corner anywhere along the pit lane or its roads (bar Turn 1 itself in that run-past case, which the exit road rounds on its outside),
+//   and the lane, its roads and the garages behind it clear of every other part of the lap
+// - on whichever side of the straight does all that best: the inside of the lap by preference, where the infield has the room
+// Every place along the straight is scored on all of that, and the best entry and exit taken.
+function pitSearch(r,only,soft){const D0=soft?60:100,RM=soft?1:4,RL=soft?0.5:3; /* soft: a second, looser look, where nothing passed the first */
+  const N=r.N,w=i=>((i%N)+N)%N,W=r.Wd,S=r.S,V=r.v,PV=80/3.6,GL=Math.ceil(TEAMS.length*GARW/DS)+8,M=150;
+  // corners (a little either side) and braking zones (wherever the lap's speed is falling)
+  const bad=new Uint8Array(N);r.C.forEach(c=>{for(let i=c.i0-3;i<=c.i1+3;i++)bad[w(i)]=1});
+  for(let i=0;i<N;i++)if(V[w(i+1)]<V[i]-0.02)bad[i]=1;
+  const badIn=(a,b)=>{for(let k=a;k<=b;k++)if(bad[w(k)])return true;return false};
+  // the room beside the track: how far (m) each point's side stays clear of other parts of the lap, out to the lane (o=14.5 m) and the garages (o=30 m)
+  const cell=new Map();S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=cell.get(k);if(!a)cell.set(k,a=[]);a.push(i)});
+  const room=(i,s,o)=>{const a=S[w(i-1)],b=S[w(i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,lat=s*(W[i]/2+o),x=S[i][0]-(b[1]-a[1])/l*lat,y=S[i][1]+(b[0]-a[0])/l*lat;let m=99;
+    const cx=Math.floor(x/30),cy=Math.floor(y/30),R=Math.ceil(40/30);for(let dx=-R;dx<=R;dx++)for(let dy=-R;dy<=R;dy++)for(const j of cell.get((cx+dx)*100003+cy+dy)||[]){const di=Math.abs(j-i);if(Math.min(di,N-di)*DS<o*2+40)continue;m=Math.min(m,Math.hypot(S[j][0]-x,S[j][1]-y)-W[j]/2)}return m};
+  const gap=(a,b,s)=>{let m=99;for(let k=a;k<=b;k++){const i=w(k);m=Math.min(m,W[i]/2-r.rl.off[i]*s-1-2.4)}return m}; // the room (m) between a car on the racing line and one keeping to the pit side's edge
+  const bend=v=>Math.ceil(1.67*v/DS);
+  let kb=0;while(kb<N/2&&V[w(kb+1)]>=V[w(kb)]-0.02)kb++; // the braking point for Turn 1
+  const t1=r.C.find(c=>c.i0>=0&&c.i0<N/2),lastX=N-Math.round(r.grid/DS); // Turn 1; the last corner's exit
+  const inside=only||(signedArea(r.P)>0?1:-1);let best=null;
+  for(const sd of only?[only]:[inside,-inside]){
+    const rm=new Map(),rmAt=(k,o)=>{const key=k*64+o;if(!rm.has(key))rm.set(key,room(w(k),sd,o));return rm.get(key)};
+    // entries: from 100 m after the last corner to 120 m before the line
+    const ent=[];for(let i0=-M;i0<=(soft?-12:-24);i0++){const d=(N+i0-lastX)*DS;if(d<D0)continue;const Re=bend(V[w(i0)]);if(badIn(i0-4,i0+Re))continue;
+      const e=gap(i0-12,i0+Re,sd);let lane=false;for(let k=i0;k<=i0+Re;k+=2)if(rmAt(k,6)<RM){lane=true;break}if(lane)continue;
+      ent.push({i0,Re,cost:Math.max(0,2.5-e)+(d<180?(180-d)/300:0)+(-i0)*DS/4000})}
+    // exits: on the straight before Turn 1's braking (at least 100 m short of it), or past Turn 1 on the straight beyond it
+    const ex=[];for(let i1=12;i1<=M;i1++){const Rx=bend(V[w(i1)]);if(badIn(i1-Rx,i1+6))continue;let pastT1=t1&&i1-Rx>t1.i1;
+      let c0=0.25;if(!pastT1){const d=(kb-i1)*DS;if(d<D0)continue;c0=d<180?(180-d)/300:0}
+      else{if(t1.i1-t1.i0>=40||!((t1.ang>0?-1:1)===sd||t1.rmin>W[t1.ap]/2+14))continue; /* round Turn 1's outside (or an open inside) only when there is no room before it */
+        let ok=true;for(let k=t1.i0-4;k<=t1.i1+4;k+=2)if(rmAt(k,6)<RM){ok=false;break}if(!ok)continue}
+      const e=gap(i1-Rx,i1+12,sd);let lane=false;for(let k=i1-Rx;k<=i1;k+=2)if(rmAt(k,6)<RM){lane=true;break}if(lane)continue;
+      ex.push({i1,Rx,pastT1,cost:Math.max(0,2.5-e)+c0+i1*DS/4000})}
+    for(const a of ent)for(const b of ex){const L=b.i1-a.i0;if(L<a.Re+b.Rx+GL||b.pastT1&&t1.i0-4-a.i0<a.Re+GL+4)continue;
+      let c=a.cost+b.cost+(sd===inside?0:0.3);if(best&&c>=best.cost)continue;
+      // the lane itself (and the building behind it): no corner along it, clear of the rest of the lap
+      const g0=a.i0+a.Re,g1=b.pastT1?t1.i0-4:b.i1-b.Rx;if(badIn(g0,g1)&&!b.pastT1)continue;
+      let ok=true,deep=0;for(let k=g0;k<=g1;k+=2){if(rmAt(k,15)<RL){ok=false;break}if(rmAt(k,32)<2)deep++}if(!ok)continue;
+      c+=deep*0.02;if(!best||c<best.cost)best={i0:a.i0,i1:b.i1,sd,cost:c,bmax:b.pastT1?t1.i0-4:b.i1, /* the 80 km/h lane ends short of Turn 1 when the exit road rounds it */gapE:gap(a.i0-12,a.i0+a.Re,sd),gapX:gap(b.i1-b.Rx,b.i1+12,sd)}}}
+  if(best)return best;if(!soft)return pitSearch(r,only,1);
+  // nowhere that clears everything: the old placement, on the inside, along the whole straight
+  let i1=Math.max(12,kb-36);return{i0:-clamp(Math.round((r.grid-180)/DS),24,100),i1:Math.min(i1,100),sd:inside,cost:1e9}}
+// Where the pit road leaves and rejoins the track, the racing line keeps at least 1.5 m clear of a car that keeps to the pit side's edge
+// (as circuits are drawn, the entry and exit sit where the line is away from the pit wall). pitSearch chooses such places where it can; where the
+// straight leaves the line on the pit side anyway, the line, which on a straight could run anywhere for no time at all, eases across before the
+// entry and after the exit, within its own straight, never tighter than a 1 km bend (under 1 g at 350 km/h)
+function pitKeepOff(r){const rl=r.rl,N=r.N,W=r.Wd,w=i=>((i%N)+N)%N;let g;try{g=pitGeo(r)}catch(e){return}
+  const sd=g.sd,bend=v=>Math.ceil(1.67*v/DS),Re=bend(r.v[w(g.i0)]),Rx=bend(r.v[w(g.i1)]),RAMP=36;
+  const need=new Float64Array(N);let any=false;
+  for(const[a,b]of[[g.i0-12,g.i0+Re],[g.i1-Rx,g.i1+12]])for(let k=a;k<=b;k++){const i=w(k),gp=W[i]/2-rl.off[i]*sd-1-2.4,lim=rl.off[i]*sd+W[i]/2-1.1; /* how far the line can move away, staying 1.1 m inside the far edge */
+    if(gp<1.5){need[i]=Math.max(need[i],Math.min(1.5-gp,lim));any=true}}
+  if(!any)return;
+  // a straight is where the line hardly turns: each shift eases in and out within its own straight, no faster than an extra bend of
+  // radius 1 km (a ramp of length l carries a shift of at most l^2/6000 m)
+  const str=i=>Math.abs(rl.kr[w(i)])<1/400,sh=new Float64Array(N);
+  for(let i=0;i<N;i++){if(!need[i]||!str(i))continue;let a=0,b=0;while(a<RAMP&&str(i-a-1))a++;while(b<RAMP&&str(i+b+1))b++;
+    const A=Math.min(need[i],(Math.min(a,b)*DS)**2/6000);if(A<0.05)continue;
+    for(let d=-a;d<=b;d++){const L=d<0?a:b,u=L?1-Math.abs(d)/L:1,f=u*u*(3-2*u),j=w(i+d);if(A*f>sh[j])sh[j]=A*f}}
+  let lo=-1,hi=-1;for(let i=0;i<N;i++)if(sh[i]>0){rl.off[i]-=sd*sh[i];rl.X[i]-=rl.nx[i]*sd*sh[i];rl.Y[i]-=rl.ny[i]*sd*sh[i];if(lo<0)lo=i;hi=i}
+  if(lo<0)return;
+  // the line's own lengths, headings and curvature again, where it moved
+  const H=new Float64Array(N);for(let i=0;i<N;i++){const j=(i+1)%N;H[i]=Math.atan2(rl.Y[j]-rl.Y[i],rl.X[j]-rl.X[i]);rl.ds[i]=Math.hypot(rl.X[j]-rl.X[i],rl.Y[j]-rl.Y[i])||0.01}
+  const K=new Float64Array(N);for(let i=0;i<N;i++){const h=(i-1+N)%N;let d=H[i]-H[h];while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;K[i]=d/((rl.ds[i]+rl.ds[h])/2)}
+  for(let i=0;i<N;i++){if(!sh[i]&&!sh[w(i-3)]&&!sh[w(i+3)])continue;
+    const a=w(i-2),b=w(i+2),dx=rl.X[b]-rl.X[a],dy=rl.Y[b]-rl.Y[a],l=Math.hypot(dx,dy)||1;rl.tx[i]=dx/l;rl.ty[i]=dy/l;let s=0;for(let q=-2;q<=2;q++)s+=K[w(i+q)];rl.kr[i]=s/5}}
 // the pit lane along the start straight, from i0 (before the line) to i1 (after it): an entry road that branches off the track edge
 // over the first R points, the fast lane past the garages between b0 and b1, and an exit road that merges back over the last R points
 // As the FIA defines them (F1 Sporting Regulations B1.7 and definitions): the pit entry road runs from the track to the start of the pit lane, the pit lane
@@ -1957,7 +2020,8 @@ function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,N=r.N,w=i=>((i%N)+N)%N,PV=80/3
   const Re=clamp(Math.ceil(1.67*vE/DS),3,Math.max(3,Math.floor(L/4))),Rx=clamp(Math.ceil(1.67*vX/DS),3,Math.max(3,Math.floor(L/4))),R=Math.max(Re,Rx);
   let E=Math.max(Re,Math.ceil(((vE*vE-PV*PV)/(2*20)+25)/DS)),X=Math.max(Rx,Math.ceil(((vX*vX-PV*PV)/(2*11)+25)/DS));
   if(E+X>L-GL){const f=Math.max(0,L-GL)/(E+X);E=Math.max(Re,Math.floor(E*f));X=Math.max(Rx,Math.floor(X*f))}
-  const lane=Math.max(Math.min(GL,L-Re-Rx),Math.min(76,L-E-X)),b0=Math.round(clamp(-lane/2,g.i0+E,g.i1-X-lane)),b1=b0+lane,g0=b0+4,g1=b1-4;
+  const top=Math.min(g.i1-X,g.bmax??g.i1),lane=Math.min(Math.max(Math.min(GL,L-Re-Rx),Math.min(76,L-E-X)),Math.max(top-g.i0-E,Math.min(GL,(g.bmax??g.i1)-g.i0-Re))), // (never past where the lane must end)
+    b0=Math.max(g.i0+Re,Math.round(Math.min(Math.max(-lane/2,g.i0+E),top-lane))),b1=b0+lane,g0=b0+4,g1=b1-4;
   // each team's garage and box: GARW wide (a whole number of track points, so a garage's open door lines up with it), in team order along the lane
   // (reversed on a left-hand pit lane, as the boxes' and headers' textures run), centred along the garages; slot(t) is the middle of team t's
   const SP=GARW/DS,nT=TEAMS.length,gS=g0+Math.max(0,Math.floor((g1-g0-nT*SP)/2)),slot=t=>gS+((g.sd>0?t:nT-1-t)+0.5)*SP;
