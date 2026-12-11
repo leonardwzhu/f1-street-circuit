@@ -557,7 +557,7 @@ function tempRoads(V,E,lots){
       let r0=-1;for(let sd=0;sd<=e.len;sd+=4){const q=at(e,sd).p,near=dB(P,q[0],q[1])<=18&&!ok(q[0],q[1]);if(near&&r0<0)r0=sd;if((!near||sd+4>e.len)&&r0>=0){const r1=near?sd:sd-4;if(r1-r0>=44)runs.push({ei,r0,r1});r0=-1}}}
     let sites=0;const usedE=new Set();
     for(const R of runs.sort((a,b)=>(b.r1-b.r0)-(a.r1-a.r0))){if(sites>=2||usedE.has(R.ei))continue;const e=E[R.ei],len=R.r1-R.r0;
-      for(const wd of[60,44]){if(len<wd)continue;const s1=R.r0+(len-wd)/2,s2=s1+wd,A=at(e,s1).p,B=at(e,s2).p,ux=(B[0]-A[0])/wd,uy=(B[1]-A[1])/wd;
+      for(const wd of[240,180,120,60,44]){if(len<wd)continue;const s1=R.r0+(len-wd)/2,s2=s1+wd,A=at(e,s1).p,B=at(e,s2).p,ux=(B[0]-A[0])/wd,uy=(B[1]-A[1])/wd;
         let nx=-uy,ny=ux;const mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2;if(!inPoly(P,mx+nx*25,my+ny*25)){nx=-nx;ny=-ny;if(!inPoly(P,mx+nx*25,my+ny*25))continue}
         const pt=(Q,t)=>[Q[0]+nx*t,Q[1]+ny*t];let tE=-1;for(let t=0;t<=30;t++){const a=pt(A,t),b=pt(B,t);if(ok(a[0],a[1])&&ok(b[0],b[1])){tE=t;break}}if(tE<0)continue;
         let D=-1;for(let d=tE+30;d<=220;d+=5){let good=true;for(let t=Math.max(tE,d-5);t<=d&&good;t+=2.5){const a=pt(A,t),b=pt(B,t);good=ok(a[0],a[1])&&ok(b[0],b[1])}
@@ -565,6 +565,12 @@ function tempRoads(V,E,lots){
         if(D<0)continue;D=Math.min(D,180);
         const shapes=[[A,pt(A,D),pt(B,D),B]];
         if(D-tE>=70){const dm=(D+tE)/2,k1=pt([B[0]-ux*9,B[1]-uy*9],dm+9),k2=pt(B,dm-9);if(ok(k1[0],k1[1])&&ok(k2[0],k2[1]))shapes.push([A,pt(A,D),pt(B,D),pt(B,dm+27),k1,k2,B])}
+        /* a big lot holds a whole infield, as at Miami or Las Vegas: in, a hairpin, back towards the street, another hairpin, out again (an S of three legs),
+           or two of them side by side */
+        const M=f=>[A[0]+ux*wd*f,A[1]+uy*wd*f],q=tE+14;
+        if(wd>=120&&D-q>=50)shapes.push([A,pt(A,D),pt(M(1/3),D),pt(M(1/3),q),pt(M(2/3),q),pt(M(2/3),D),pt(B,D),B]);
+        if(wd>=180&&D-q>=50)shapes.push([A,pt(A,D),pt(M(0.2),D),pt(M(0.2),q),pt(M(0.4),q),pt(M(0.4),D),pt(M(0.6),D),pt(M(0.6),q),pt(M(0.8),q),pt(M(0.8),D),pt(B,D),B]);
+        if(wd>=120&&D-tE>=90){const dm=(D+tE)/2;shapes.push([A,pt(A,dm),pt(M(0.5),dm),pt(M(0.5),D),pt(B,D),B])}
         const vb=split(R.ei,s2),va=split(R.ei,s1);usedE.add(R.ei);
         for(const pts of shapes){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
           E.push({a:va,b:vb,pts,len:l,cls:'temp',w:12,name:L.name||(L.sq?'The square':'The car park'),way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:1});made++}
@@ -602,7 +608,7 @@ function buildGraph(data,b){
         if(len>0.5)E.push({a:vert(seg[0]),b:vert(seg[seg.length-1]),pts,len,cls:t.highway,w:wayWidth(t),name:t.name||t.ref||'',way:w.id,ln:parseInt(t.lanes)||0,ow:t.oneway==='yes'||t.oneway==='1'||t.oneway==='-1'||t.junction==='roundabout',br:!!t.bridge&&t.bridge!=='no',tu:(!!t.tunnel&&t.tunnel!=='no')||t.covered==='yes',ly:parseInt(t.layer)||0})}
       seg=[ids[i]]}}
   }
-  {const lots=[];for(const el of data.elements){if(el.type!=='way'||!el.geometry||isRoad(el.tags))continue;const t=el.tags||{};if(!(t.amenity==='parking'||t.highway==='pedestrian'))continue;
+  const lots=[];{for(const el of data.elements){if(el.type!=='way'||!el.geometry||isRoad(el.tags))continue;const t=el.tags||{};if(!(t.amenity==='parking'||t.highway==='pedestrian'))continue;
       const P=el.geometry.filter(q=>q&&q.lat!=null).map(q=>[(q.lon-lon0)*kx,(q.lat-lat0)*ky]);if(P.length>=4)lots.push({P,name:t.name||'',sq:t.highway==='pedestrian'})}
     tempRoads(V,E,lots);medianTurns(V,E)}
   const adj=V.map(()=>[]);E.forEach((e,i)=>{adj[e.a].push(i);adj[e.b].push(i)});
@@ -614,7 +620,7 @@ function buildGraph(data,b){
   const ce=new Int32Array(cs[nV]),ct=new Int32Array(cs[nV]),fill=cs.slice(0,nV);
   E.forEach((e,i)=>{if(!alive[i])return;ce[fill[e.a]]=i;ct[fill[e.a]++]=e.b;ce[fill[e.b]]=i;ct[fill[e.b]++]=e.a});
   const vx=Float64Array.from(V,p=>p[0]),vy=Float64Array.from(V,p=>p[1]),elen=Float64Array.from(E,e=>e.len);
-  return {V,E,adj,alive,cs,ce,ct,vx,vy,elen,lat0,lon0,kx,ky,toLL:p=>[p[1]/ky+lat0,p[0]/kx+lon0]};
+  return {V,E,adj,alive,cs,ce,ct,vx,vy,elen,lat0,lon0,kx,ky,lots:lots.filter(L=>!L.sq),toLL:p=>[p[1]/ky+lat0,p[0]/kx+lon0]};
 }
 
 /* ---------- routing ---------- */
@@ -889,6 +895,8 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
     if(!G.bend){G.bend=new Float64Array(nE);G.E.forEach((e,i)=>{const q=e.pts;let tb=0;for(let k=1;k<q.length-1;k++){const a=Math.atan2(q[k][1]-q[k-1][1],q[k][0]-q[k-1][0]),b=Math.atan2(q[k+1][1]-q[k][1],q[k+1][0]-q[k][0]);let d=Math.abs(b-a);if(d>Math.PI)d=2*Math.PI-d;tb+=d}
       G.bend[i]=e.len>=30?Math.min(tb/1.2,1):0})}
     const bend=G.bend;if(G.nTmp==null)G.nTmp=G.E.filter(e=>e.tmp).length;
+    if(!G.lotE){G.lotE=[];G.E.forEach((e,i)=>{if(e.tmp===1&&G.alive[i])G.lotE.push(i)})}
+    const lotC=[]; /* laps planned around a car-park section, kept apart so the street laps can't crowd them out */
     const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
@@ -901,24 +909,33 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
       if(rand()<twisty){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
         for(let i=0;i<nE;i++)if(side[i]&&fac[i]<Infinity&&Math.hypot(mx[i]-zx,my[i]-zy)<zr)cost[i]=G.elen[i]*fmin*(0.55+rand())}
       const hf=fmin*0.55*0.7;
-      const A=hubs[Math.floor(rand()*hubs.length)],way=[A];
+      /* one try in three, where the area has a car park big enough: the lap is planned around one, which goes in first and the streets close the loop */
+      const foc=G.lotE.length&&tries%3===0?G.lotE[Math.floor(rand()*G.lotE.length)]:-1,fe=foc>=0?G.E[foc]:null,fban=[];
+      const A=fe?fe.b:hubs[Math.floor(rand()*hubs.length)],way=[A],Z=fe?fe.a:A;
       if(rand()<0.5){const B=pick(A,target/3.8,target/2.5);if(B<0)continue;way.push(B)}
       else{const B=pick(A,target/4,target/3);if(B<0)continue;const Cc=pick(B,target/4,target/3);if(Cc<0||Math.hypot(G.vx[Cc]-G.vx[A],G.vy[Cc]-G.vy[A])<target/5)continue;way.push(B,Cc)}
-      way.push(A);
-      const edges=[],touchedN=[A];let ok=true,len=0;banN[A]=1;
+      way.push(Z);
+      if(fe){for(let q=G.cs[A];q<G.cs[A+1];q++)if(G.ct[q]===Z){banE[G.ce[q]]=1;fban.push(G.ce[q])}banN[Z]=1} /* (not back along the street it left, nor through another shape of the same section) */
+      const edges=[],touchedN=[A,Z];let ok=true,len=fe?G.elen[foc]:0;banN[A]=1;
       for(let k=0;k<way.length-1&&ok;k++){const p=dijkstra(G,cost,way[k],way[k+1],banN,banE,hf);if(!p||!p.length){ok=false;break}
         let u=way[k];for(const ei of p){banE[ei]=1;len+=G.elen[ei];const e=G.E[ei];u=e.a===u?e.b:e.a;banN[u]=1;touchedN.push(u)}edges.push(...p);if(len>target*1.45)ok=false}
-      for(const v of touchedN)banN[v]=0;for(const ei of edges)banE[ei]=0;
+      for(const v of touchedN)banN[v]=0;for(const ei of edges)banE[ei]=0;for(const ei of fban)banE[ei]=0;
+      if(fe&&ok)edges.push(foc);
       if(!ok||len<target*0.65)continue;
       const{pts,eid}=loopPoints(G,edges,A);const r=analyze(G,pts,eid,false);if(!r)continue;
       const set=new Set(edges);r.raw=pts;r.eid=eid;r.set=set;r.len=len;
-      let dup=-1;for(let k=0;k<cands.length;k++){let sh=0;for(const ei of set)if(cands[k].set.has(ei))sh+=G.elen[ei];if(sh>0.7*Math.min(len,cands[k].len)){dup=k;break}}
-      if(dup>=0){if(r.score>cands[dup].score)cands[dup]=r}else cands.push(r);
-      cands.sort((x,y)=>y.score-x.score);if(cands.length>12)cands.length=12;
+      const into=fe?lotC:cands;
+      let dup=-1;for(let k=0;k<into.length;k++){let sh=0;for(const ei of set)if(into[k].set.has(ei))sh+=G.elen[ei];if(sh>0.7*Math.min(len,into[k].len)){dup=k;break}}
+      if(dup>=0){if(r.score>into[dup].score)into[dup]=r}else into.push(r);
+      into.sort((x,y)=>y.score-x.score);if(into.length>(fe?4:12))into.length=fe?4:12;if(fe)continue;
       const top=cands.slice(0,5),avg=top.reduce((s,c)=>s+c.score,0)/5;if(avg>bestAvg+0.3){bestAvg=avg;lastImp=performance.now()}
       if(performance.now()-last>50){onProg(tries,cands.length);await tick();last=performance.now()}
     }
-    res(cands);
+    /* up to 4 of the 12 places go to laps through a car park, if any were found */
+    const keep=cands.slice(0,12-lotC.length),sh=(a,b)=>{let s2=0;for(const ei of a.set)if(b.set.has(ei))s2+=G.elen[ei];return s2>0.7*Math.min(a.len,b.len)};
+    for(const c of lotC)if(!keep.some(k=>sh(c,k)))keep.push(c);
+    for(const c of cands)if(keep.length<12&&!keep.includes(c))keep.push(c);
+    res(keep.sort((x,y)=>y.score-x.score));
   });
 }
 
@@ -949,7 +966,7 @@ function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0
 // the layouts for this area, put in order: the most rules met first, then the nearest to meeting the rest, then the generator's own preference
 async function rankCands(){const cur=st.cands[st.idx];busy('Checking each layout against the FIA rules…');
   for(const c of st.cands){await new Promise(z=>setTimeout(z,0));const r=analyze(st.G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[]}
-  const rk=c=>c.fia.score+clamp(c.ot,0,80)/50;
+  const rk=c=>c.fia.score+clamp(c.ot,0,80)/50+((c.tmp||[]).includes(1)?0.15:0); /* (a car-park section counts as much as about 7 passes a race: it's the kind of place a street race is remembered for) */
   await raceOTs(st.cands,(d,n)=>busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of st.cands)c.r=null;
   st.cands.sort((a,b)=>(b.fia.pass-a.fia.pass)||(rk(b)-rk(a))||(b.score-a.score)); /* among layouts meeting as many rules: the nearest to meeting the rest, and the one that races best (50 passes a race count as much as a whole rule) */busy(false);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow){
@@ -3193,6 +3210,20 @@ function drawStreets(r){ // the real side streets from the street download: asph
   // the pavement corners at each junction, with their kerbs
   for(const[K,A,Ko,Bc]of corners){if(out(K[0],K[1])<1.5)continue;qd('pave',P(...K,PV),P(...A,PV),P(...Bc,PV),P(...Ko,PV),[[0,0],[0.8,0],[0,0.8],[0.8,0.8]]);
     qd('kerb',P(...A,PV),P(...A,-0.4),P(...Ko,PV),P(...Ko,-0.4));qd('kerb',P(...Ko,PV),P(...Ko,-0.4),P(...Bc,PV),P(...Bc,-0.4))}
+  /* surface car parks near the track: tarmac, not grass, laid in 4 m squares along the lot's longest side, with rows of white parking bays
+     (two rows of 5 m bays back to back, then a 6 m aisle), all kept clear of the track behind its barriers */
+  {const inP=(Pl,x,y)=>{let c=false;for(let i=0,j=Pl.length-1;i<Pl.length;j=i++){const a=Pl[i],b=Pl[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+    let cells=0;
+    for(const Lt of G.lots||[]){const Pl=Lt.P;if(!Pl.some(ok))continue;let lb=0,ang=0;for(let i=0;i<Pl.length-1;i++){const l=Math.hypot(Pl[i+1][0]-Pl[i][0],Pl[i+1][1]-Pl[i][1]);if(l>lb){lb=l;ang=Math.atan2(Pl[i+1][1]-Pl[i][1],Pl[i+1][0]-Pl[i][0])}}
+      const ca=Math.cos(ang),sa=Math.sin(ang),o=Pl[0],W2=(u,v)=>[o[0]+u*ca-v*sa,o[1]+u*sa+v*ca];let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
+      for(const q of Pl){const u=(q[0]-o[0])*ca+(q[1]-o[1])*sa,v=-(q[0]-o[0])*sa+(q[1]-o[1])*ca;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v)}
+      if((u1-u0)*(v1-v0)>400000)continue;
+      const good=(x,y)=>inP(Pl,x,y)&&ok([x,y])&&out(x,y)>0.6&&!(ob.inPit&&ob.inPit(x,y));
+      for(let u=u0;u<u1;u+=4)for(let v=v0;v<v1;v+=4){const c=W2(u+2,v+2);if(!good(c[0],c[1]))continue;cells++;
+        const a=W2(u,v),b=W2(u+4,v),cq=W2(u,v+4),d=W2(u+4,v+4);qd('road',P(...a,RD-0.008),P(...b,RD-0.008),P(...cq,RD-0.008),P(...d,RD-0.008),[[a[0]/16,a[1]/16],[b[0]/16,b[1]/16],[cq[0]/16,cq[1]/16],[d[0]/16,d[1]/16]])}
+      for(let v=v0+6;v+10<v1;v+=16)for(const vv of[v,v+5])for(let u=u0+3;u<u1-3;u+=2.6){const a=W2(u,vv),b=W2(u,vv+5);if(!good(a[0],a[1])||!good(b[0],b[1]))continue;
+        qd('paint',P(...W2(u-0.06,vv),RD+0.004),P(...W2(u+0.06,vv),RD+0.004),P(...W2(u-0.06,vv+5),RD+0.004),P(...W2(u+0.06,vv+5),RD+0.004))}
+      if(cells>60000)break}}
   const mk=(b,mat)=>{if(!b[0].length)return null;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(b[0],3));if(b[1]&&b[1].length)g.setAttribute('uv',new T.Float32BufferAttribute(b[1],2));g.computeVertexNormals();const m=new T.Mesh(g,mat);ob.scene.add(m);return m};
   const po=o=>({polygonOffset:true,polygonOffsetFactor:o,polygonOffsetUnits:o});
   ob.flat=[mk(B.road,cutMat(new T.MeshLambertMaterial({map:ob.tRoad,side:T.DoubleSide,...po(1)}))),mk(B.pave,cutMat(new T.MeshLambertMaterial({map:tPave,side:T.DoubleSide}))),mk(B.kerb,cutMat(new T.MeshLambertMaterial({color:night?0x5d5c58:0xa9a59c,side:T.DoubleSide}))),
