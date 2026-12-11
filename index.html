@@ -610,14 +610,48 @@ function tempRoads(V,E,lots){
           ['Las Vegas Turn 1 complex',120,90,[[0,0],[0,1],[0.3,1],[0.45,0.7],[0.75,0.6],[1,0.3],[1,0]]],
           /* Valencia's harbour or Baku's castle: a section that kinks in towards the middle and back */
           ['harbour kink',90,70,[[0,0],[0,0.55],[0.3,1],[0.7,1],[1,0.55],[1,0]]]];
-        const shapes=[];
-        for(const[nm,w0,dv,uv]of TPL){if(wd<w0||D-tE<dv)continue;const pts=uv.map(UV);if(fits(pts))shapes.push([pts,nm])}
-        if(D-tE>=70){const dm=(D+tE)/2,k1=pt([B[0]-ux*9,B[1]-uy*9],dm+9),k2=pt(B,dm-9);if(ok(k1[0],k1[1])&&ok(k2[0],k2[1]))shapes.push([[A,pt(A,D),pt(B,D),pt(B,dm+27),k1,k2,B],'loop with a chicane'])}
+        /* and it turns off the street at 45 degrees and back on the same way where the street runs on long enough, so the lap flows in and out of it
+           rather than stopping for a right angle at each end */
+        const Lx=Math.min(35,(len-wd)/2),A2=[A[0]-ux*Lx,A[1]-uy*Lx],B2=[B[0]+ux*Lx,B[1]+uy*Lx];
+        const angled=uv=>{const n=uv.length,h0=Math.min(0.3,uv[1][1]*0.5),h1=Math.min(0.3,uv[n-2][1]*0.5);return[A2,UV([0,h0]),...uv.slice(1,n-1).map(UV),UV([1,h1]),B2]};
+        let shapes=[],ang=false;
+        if(Lx>=20){for(const[nm,w0,dv,uv]of TPL){if(wd<w0||D-tE<dv)continue;const pts=angled(uv);if(fits(pts))shapes.push([pts,nm])}ang=shapes.length>0}
+        if(!ang)for(const[nm,w0,dv,uv]of TPL){if(wd<w0||D-tE<dv)continue;const pts=uv.map(UV);if(fits(pts))shapes.push([pts,nm])}
+        if(!ang&&D-tE>=70){const dm=(D+tE)/2,k1=pt([B[0]-ux*9,B[1]-uy*9],dm+9),k2=pt(B,dm-9);if(ok(k1[0],k1[1])&&ok(k2[0],k2[1]))shapes.push([[A,pt(A,D),pt(B,D),pt(B,dm+27),k1,k2,B],'loop with a chicane'])}
         if(!shapes.length)continue;
-        const vb=split(R.ei,s2),va=split(R.ei,s1);usedE.add(R.ei);
+        const vb=split(R.ei,ang?s2+Lx:s2),va=split(R.ei,ang?s1-Lx:s1);usedE.add(R.ei);
         for(const[pts,sty]of shapes){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
           E.push({a:va,b:vb,pts,len:l,cls:'temp',w:12,name:L.name||(L.sq?'The square':'The car park'),sty,way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:1});made++}
-        sites++;break}}}
+        sites++;break}}
+    /* a cut-through: in off one street and out onto another, across the lot, as Miami and Las Vegas carry the lap from road to road through their car
+       parks. It leaves each street at 45 degrees, towards the other, and sweeps between them, some with a chicane in the middle */
+    const tanAt=(e,sd)=>{const a=at(e,Math.max(0,sd-3)).p,b=at(e,Math.min(e.len,sd+3)).p,l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[(b[0]-a[0])/l,(b[1]-a[1])/l]};
+    const inward=(q,t)=>{const n=[-t[1],t[0]];for(let d=10;d<=40;d+=5){if(inPoly(P,q[0]+n[0]*d,q[1]+n[1]*d))return n;if(inPoly(P,q[0]-n[0]*d,q[1]-n[1]*d))return[-n[0],-n[1]]}return null};
+    const legIn=(q,dv)=>{for(let k=6;k<=70;k+=2){const x=q[0]+dv[0]*k,y=q[1]+dv[1]*k;if(ok(x,y))return[x+dv[0]*8,y+dv[1]*8]}return null};
+    const nrm=v=>{const l=Math.hypot(v[0],v[1])||1;return[v[0]/l,v[1]/l]};
+    const sweep=(p0,d0,p1,d1,n=18)=>{const c=Math.hypot(p1[0]-p0[0],p1[1]-p0[1])*0.42,C0=[p0[0]+d0[0]*c,p0[1]+d0[1]*c],C1=[p1[0]-d1[0]*c,p1[1]-d1[1]*c],o=[];
+      for(let k=0;k<=n;k++){const t=k/n,a=(1-t)**3,b=3*(1-t)**2*t,cc=3*(1-t)*t*t,d=t**3;o.push([a*p0[0]+b*C0[0]+cc*C1[0]+d*p1[0],a*p0[1]+b*C0[1]+cc*C1[1]+d*p1[1]])}return o};
+    const okAll=(pts,skip0,skip1)=>{const S=[],sd=[];let acc=0;for(let k=1;k<pts.length;k++){const a=pts[k-1],c=pts[k],l=Math.hypot(c[0]-a[0],c[1]-a[1]),m=Math.max(1,Math.ceil(l/4));
+        for(let j=k===1?0:1;j<=m;j++){S.push([a[0]+(c[0]-a[0])*j/m,a[1]+(c[1]-a[1])*j/m]);sd.push(acc+l*j/m)}acc+=l}
+      for(let i=0;i<S.length;i++)if(sd[i]>skip0&&acc-sd[i]>skip1&&!ok(S[i][0],S[i][1]))return 0;
+      for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++)if(sd[j]-sd[i]>75&&Math.hypot(S[i][0]-S[j][0],S[i][1]-S[j][1])<28)return 0;return acc};
+    let cuts=0;const free=runs.filter(R=>!usedE.has(R.ei));
+    for(let i=0;i<free.length&&cuts<2;i++)for(let j=0;j<free.length&&cuts<2;j++){const R1=free[i],R2=free[j];if(R1.ei===R2.ei||usedE.has(R1.ei)||usedE.has(R2.ei))continue;
+      const e1=E[R1.ei],e2=E[R2.ei];let best=null;
+      for(const f1 of[0.2,0.5,0.8])for(const f2 of[0.2,0.5,0.8]){const s1=R1.r0+(R1.r1-R1.r0)*f1,s2=R2.r0+(R2.r1-R2.r0)*f2,P1=at(e1,s1).p,P2=at(e2,s2).p,gap=Math.hypot(P2[0]-P1[0],P2[1]-P1[1]);if(gap<110||gap>520)continue;
+        const t1=tanAt(e1,s1),t2=tanAt(e2,s2),n1=inward(P1,t1),n2=inward(P2,t2);if(!n1||!n2)continue;
+        const g1=Math.sign((P2[0]-P1[0])*t1[0]+(P2[1]-P1[1])*t1[1])||1,g2=Math.sign((P2[0]-P1[0])*t2[0]+(P2[1]-P1[1])*t2[1])||1;
+        const d1=nrm([n1[0]+t1[0]*g1,n1[1]+t1[1]*g1]),d2=nrm([-n2[0]+t2[0]*g2,-n2[1]+t2[1]*g2]),q1=legIn(P1,d1),q2=legIn(P2,[-d2[0],-d2[1]]);if(!q1||!q2)continue;
+        const sk1=Math.hypot(q1[0]-P1[0],q1[1]-P1[1])-6,sk2=Math.hypot(q2[0]-P2[0],q2[1]-P2[1])-6,mid=sweep(q1,d1,q2,d2);
+        const plain=[P1,...mid,P2],l=okAll(plain,sk1,sk2);if(!l||(best&&best.l>=l))continue;
+        const sh=[[plain,'sweeping cut-through']];
+        {const m=mid.length>>1,M=mid[m],T=nrm([mid[m+1][0]-mid[m-1][0],mid[m+1][1]-mid[m-1][1]]),N=[-T[1],T[0]],o=(a,b)=>[M[0]+T[0]*a+N[0]*b,M[1]+T[1]*a+N[1]*b];
+          const ch=[P1,...mid.filter((q,k)=>(q[0]-M[0])*T[0]+(q[1]-M[1])*T[1]<-20),o(-14,0),o(-5,8),o(5,-8),o(14,0),...mid.filter((q,k)=>(q[0]-M[0])*T[0]+(q[1]-M[1])*T[1]>20),P2];if(okAll(ch,sk1,sk2))sh.push([ch,'cut-through with a chicane'])}
+        best={l,s1,s2,sh}}
+      if(!best)continue;const va=split(R1.ei,best.s1),vb=split(R2.ei,best.s2);usedE.add(R1.ei);usedE.add(R2.ei);
+      for(const[pts,sty]of best.sh){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
+        E.push({a:va,b:vb,pts,len:l,cls:'temp',w:12,name:L.name||(L.sq?'The square':'The car park'),sty,way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:1});made++}
+      cuts++}}
 }
 /* a hairpin across the middle of a divided boulevard, as at Valencia or on the Las Vegas Strip: down one carriageway, round, and back up the other.
    Laid between two points facing each other across the median (18-45 m apart, so the hairpin is 9 m or more in radius) where no street crosses */
