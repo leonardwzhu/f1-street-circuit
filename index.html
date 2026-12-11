@@ -417,8 +417,8 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
 const $=s=>document.querySelector(s);
 const g=9.81, DS=5, RC=170;
 const ENDPOINTS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
-const CLASSF={temp:0.9,motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7};
-const CLASSW={temp:12,motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6};
+const CLASSF={temp:0.9,motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7,service:1.6};
+const CLASSW={temp:12,motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6,service:5};
 const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,turns:0,fia:false,track:null,city:'',rect:null};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtKm=m=>(m/1000).toFixed(2)+' km';
@@ -491,10 +491,30 @@ const cache=new Map();
 const idb=(()=>{let dbp=null;const open=()=>dbp||(dbp=new Promise((res,rej)=>{try{const q=indexedDB.open('street-circuit-builder',1);q.onupgradeneeded=()=>q.result.createObjectStore('streets');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}catch(e){rej(e)}}));
   const req=(mode,fn)=>open().then(db=>new Promise(r=>{try{const q=fn(db.transaction('streets',mode).objectStore('streets'));q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}})).catch(()=>null);
   return{get:k=>req('readonly',o=>o.get(k)),set:(k,v)=>req('readwrite',o=>o.put({v,t:Date.now()},k)).then(()=>req('readonly',o=>o.getAllKeys())).then(keys=>{if(keys&&keys.length>20)req('readwrite',o=>o.delete(keys[0]))})}})();
+/* a car park mapped as a multipolygon (the Kia Forum's, many stadiums'): its outer ways joined end to end into rings, each kept as a plain outline */
+function lotRings(rel){const segs=(rel.members||[]).filter(m=>m.type==='way'&&m.role!=='inner'&&m.geometry&&m.geometry.length>1).map(m=>m.geometry.filter(Boolean).map(g=>({lat:g.lat,lon:g.lon})));
+  const same=(a,b)=>Math.abs(a.lat-b.lat)<1e-7&&Math.abs(a.lon-b.lon)<1e-7,rings=[];
+  while(segs.length){let r=segs.shift();for(let k=0;k<200&&!same(r[0],r[r.length-1]);k++){const i=segs.findIndex(sg=>same(sg[0],r[r.length-1])||same(sg[sg.length-1],r[r.length-1]));if(i<0)break;let sg=segs.splice(i,1)[0];if(!same(sg[0],r[r.length-1]))sg=sg.slice().reverse();r=r.concat(sg.slice(1))}
+    if(r.length>=4&&same(r[0],r[r.length-1]))rings.push(r)}
+  return rings}
 function slim(data){ // keep only what the app uses: smaller to store, faster to parse
-  return{elements:(data.elements||[]).filter(e=>e.type==='node'||(e.type==='way'&&e.nodes)).map(e=>{if(e.type==='node')return{type:'node',id:e.id,lat:e.lat,lon:e.lon};
+  const rel=[];for(const e of data.elements||[])if(e.type==='relation'&&e.tags&&e.tags.amenity==='parking')lotRings(e).forEach((g,k)=>rel.push({type:'way',id:'r'+e.id+'_'+k,nodes:[],tags:{amenity:'parking',parking:e.tags.parking,name:e.tags.name},geometry:g}));
+  return{elements:(data.elements||[]).filter(e=>e.type==='node'||(e.type==='way'&&e.nodes)).concat(rel).map(e=>{if(e.type==='node')return{type:'node',id:e.id,lat:e.lat,lon:e.lon};
     const t=e.tags||{},o={};for(const k of['highway','name','ref','lanes','width','oneway','junction','bridge','tunnel','covered','layer','amenity','parking','area'])if(t[k]!=null)o[k]=t[k];
     const w={type:'way',id:e.id,nodes:e.nodes,tags:o};if(e.geometry)w.geometry=e.geometry.map(g=>g?{lat:g.lat,lon:g.lon}:null);return w})};
+}
+/* in a big box only the main roads come down (and service roads never), but a stadium's or a mall's car park is usually ringed by its own minor and service roads (SoFi's Stadium,
+   Touchdown and District Drives): those are fetched too, around the biggest car parks, so the lap can turn off into them */
+async function lotRoads(data,fails){
+  const lots=[];for(const e of data.elements){if(e.type!=='way'||!e.geometry||!e.tags||e.tags.amenity!=='parking')continue;const g=e.geometry.filter(Boolean);if(g.length<4)continue;
+    const la=g[0].lat,kx=111320*Math.cos(la*Math.PI/180);let a=0,s=90,w=180,n=-90,ea=-180;
+    for(let i=0;i<g.length-1;i++){a+=(g[i].lon*kx)*(g[i+1].lat*110540)-(g[i+1].lon*kx)*(g[i].lat*110540);s=Math.min(s,g[i].lat);n=Math.max(n,g[i].lat);w=Math.min(w,g[i].lon);ea=Math.max(ea,g[i].lon)}
+    if(Math.abs(a/2)>=15000)lots.push({A:Math.abs(a/2),bb:[s-0.0006,w-0.0007,n+0.0006,ea+0.0007]})}
+  if(!lots.length)return data;
+  const bbs=lots.sort((x,y)=>y.A-x.A).slice(0,40).map(L=>L.bb.map(x=>x.toFixed(4)).join(','));
+  const q=`[out:json][timeout:40];(${bbs.map(bb=>`way["highway"~"^(unclassified|residential|service)$"]["area"!="yes"]["access"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through|alley|emergency_access)$"](${bb});`).join('')});out geom qt;`;
+  try{busy('Asking for the roads round the car parks…');const extra=slim(await hedged(q,fails)),have=new Set(data.elements.map(e=>e.type+e.id));
+    return{elements:data.elements.concat(extra.elements.filter(e=>!have.has(e.type+e.id)))}}catch(e){return data}
 }
 let netSay=t=>busy(t);
 async function fetchOne(url,q,signal,onHeaders){
@@ -519,16 +539,16 @@ function hedged(q,fails){ // ask one server; if it hasn't answered in 6 s, ask t
     next()});
 }
 async function fetchStreets(b){
-  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v5:'+(big?'main:':'all:')+bb;
+  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v6:'+(big?'main:':'all:')+bb;
   if(cache.has(key))return cache.get(key);
   const saved=await idb.get(key);if(saved&&saved.v){cache.set(key,saved.v);busy('Using streets saved from an earlier visit…');return saved.v}
   const cls=big?'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link':'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential';
   /* and the open spaces a temporary circuit can be laid through: surface car parks and pedestrian squares */
-  const q=`[out:json][timeout:40];(way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});way["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"](${bb});way["highway"="pedestrian"]["area"="yes"](${bb}););out geom qt;`;
+  const q=`[out:json][timeout:40];(way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});way["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"](${bb});relation["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"](${bb});way["highway"="pedestrian"]["area"="yes"](${bb}););out geom qt;`;
   const fails=[];
   for(let round=0;round<3;round++){
     if(round){for(let w=round*5;w>0;w--){busy(`Street servers are busy. Retrying in ${w} s…`);await new Promise(r=>setTimeout(r,1000))}}
-    try{const data=slim(await hedged(q,fails));cache.set(key,data);idb.set(key,data);return data}catch(e){}
+    try{let data=slim(await hedged(q,fails));data=await lotRoads(data,fails);cache.set(key,data);idb.set(key,data);return data}catch(e){}
   }
   throw new Error('The free OpenStreetMap street servers are all busy right now ('+fails.slice(-ENDPOINTS.length).join('; ')+'). Wait a minute and try again, or draw a smaller box.');
 }
