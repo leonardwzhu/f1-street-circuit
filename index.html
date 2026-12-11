@@ -4590,6 +4590,8 @@ function obRadioPlace(el){const O=$('#onboard').getBoundingClientRect(),tw=$('#t
 // the race engineer on the radio: traffic ahead (who, what they're doing, how many seconds until you reach them and where), a countdown as you close in,
 // lap times against the session, the call to box, the limiter, flags, DRS, and cars closing from behind in the race. Messages queue by priority, one at a time
 // who the radio is with: the driver's three-letter code and surname (the car you follow in the race, or your own in qualifying)
+// switching cars: the radio box empties at once, and nothing queued for the last car is played to the new one
+function radCut(){const el=$('#obradio');if(el)el.hidden=true;ob.rad=null}
 function radDrv(){if(ob.mode==='race'){const c=st.race&&st.race.res&&st.race.res.cars[ob.follow];if(c)return{code:c.code,name:c.name.split(' ').pop()}}
   const d=ob.gTeam!=null?drvOf(ob.gTeam,Math.max(0,ob.lapBy)):null;return d?{code:d.code,name:d.name.split(' ').pop()}:{code:'---',name:'Driver'}}
 // an engineer's call cut to its bare bones, for a busy-moment summary: 'Hamilton behind, on a flyer, 6s, let them by'
@@ -4603,7 +4605,7 @@ function radBrief(t){t=t.replace(/^Traffic[.:]\s*/,'').replace(/on a flying lap/
   if(x=t.match(/^(\S+), ([^,]+), (\d+s)\. You'll catch them ([^.]+)/))return`${x[1]} ahead, ${x[2]}, ${x[3]}, ${x[4]}`;
   const p=t.split(/(?<=[.!?])\s+/);let o=p[0];if(o.length<20&&p[1])o+=' '+p[1];o=o.replace(/[.!]+$/,'').replace(/[.!]\s+(\w)/g,(_,c)=>', '+c.toLowerCase());const w0=o.split(/[\s,]/)[0];return TEAMS.some(tm=>tm.d.some(d=>d[0].split(' ').pop()===w0))||/^(VSC|DRS|P\d)/.test(o)?o:o.charAt(0).toLowerCase()+o.slice(1)}
 function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||performance.now(),N=r.N,H=ob.hs;
-  let R=ob.rad;const key=ob.mode==='hot'?H:'race'+ob.follow;if(!R||R.key!==key)R=ob.rad={key,q:[],until:0,said:{},cur:null};
+  let R=ob.rad;const key=ob.mode==='hot'?H:'race'+ob.follow;if(!R||R.key!==key){R=ob.rad={key,q:[],until:0,said:{},cur:null};el.hidden=true} /* a new car (or run): the last car's radio goes, mid-message or queued */
   if(R.until&&now>R.until){el.hidden=true;R.until=0;R.cur=null}
   const add=(id,txt,pri=1,col)=>{if(R.said[id])return;R.said[id]=1;R.q.push({txt,pri,col,t:now,id});
     if(R.cur&&pri>=3&&R.cur.pri<3){if(!R.cur.sum&&now<R.shown+(R.until-R.shown)*0.6){R.cur.t=now;R.q.push(R.cur)}R.until=now}}; // urgent calls cut in (what they cut off goes back in the queue, for the summary)
@@ -4943,7 +4945,7 @@ $('#obdrv').onchange=e=>{ob.lapBy=+e.target.value;localStorage.setItem('oblap',o
 {const t=localStorage.getItem('obteam'),a=localStorage.getItem('obstart');if(t!=null&&TEAMS[+t])ob.myTeam=+t;if(/^(garage|out|fly)$/.test(a||''))ob.startAs=a}
 $('#obcar').onchange=e=>{ob.myTeam=+e.target.value;localStorage.setItem('obteam',ob.myTeam);if(ob.open&&st.track){buildScene(st.track);hotInit();hotBtn()}drvOpts()};
 $('#obstart').onchange=e=>{ob.startAs=e.target.value;localStorage.setItem('obstart',ob.startAs);if(ob.mode==='hot'){hotInit();ob.rad=null}};
-$('#obwho').onchange=e=>{endReel(false);showCap(null);ob.follow=+e.target.value;ob.mode=ob.follow>=0?'race':'hot';if(ob.mode==='hot')hotInit();hotBtn();if(ob.mode==='race'){pause();$('#tower').hidden=false;if(ob.raceFor!==st.race)buildScene(st.track)}else if(tab!=='race')$('#tower').hidden=true};
+$('#obwho').onchange=e=>{endReel(false);showCap(null);if(+e.target.value!==ob.follow)radCut();ob.follow=+e.target.value;ob.mode=ob.follow>=0?'race':'hot';if(ob.mode==='hot')hotInit();hotBtn();if(ob.mode==='race'){pause();$('#tower').hidden=false;if(ob.raceFor!==st.race)buildScene(st.track)}else if(tab!=='race')$('#tower').hidden=true};
 $('#onboardBtn').onclick=()=>openOnboard(-1);
 $('#rob').onclick=()=>{if(st.race){const lead=st.race.res.order[0];openOnboard(lead.id)}};
 document.addEventListener('keydown',e=>{if(!ob.open||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.id!=='obt')return;if(e.key==='Escape')closeOnboard();
@@ -5025,7 +5027,7 @@ function sbMoment(d){const M=(ob.sb||{}).M||[];let m=null;if(d>0)m=M.find(x=>x.t
   tl.addEventListener('pointerleave',()=>{if(!down)tip.hidden=true});
   $('#obplap').onclick=()=>sbLapJump(-1);$('#obnlap').onclick=()=>sbLapJump(1);$('#obb10').onclick=()=>obSeek(rp.t-10);$('#obf10').onclick=()=>obSeek(rp.t+10);
   $('#obpev').onclick=()=>sbMoment(-1);$('#obnev').onclick=()=>sbMoment(1)}
-function startClip(c){rp.t=c.t0;ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c)}
+function startClip(c){rp.t=c.t0;if(c.follow!==ob.follow)radCut();ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c)}
 function tvView(){if(!ob.viewSaved)ob.viewSaved=ob.view;ob.view='tv';$('#obcam').value='tv';$('#obtv').hidden=false;ob.tv=null}
 async function watchMoment(e){const c=clipFor(e);if(!c)return;ob.reel=null;$('#obskip').hidden=true;rp.t=c.t0;tvView();await openOnboard(c.follow);startClip(c);ob.play=true;$('#obplay').textContent='Pause'}
 async function watchReel(){if(!st.race)return;const list=reelList();if(!list.length)return;tvView();ob.reel={list,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';rp.t=list[0].t0;await openOnboard(list[0].follow);if(!ob.reel)return;startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause';$('#obskip').hidden=false}
