@@ -585,6 +585,7 @@ function isRoad(t){t=t||{};return!!t.highway&&t.area!=='yes'&&t.amenity!=='parki
    could use (Miami, Las Vegas, Madrid), a section in the shape of a U: off the street, down one side, a hairpin across the far end 40-60 m wide and
    back out, some with a chicane on the way back. Laid only where all of it, 12 m wide, stays 9 m inside the open space. The street is split where
    the section leaves and rejoins it, so the generator can choose it or not */
+const LOTFLOW=new Set(['Miami esses','Miami triple apex','Madring Monumental','Miami lot straight','Motodrom sweep','sweeping cut-through','straight across the lot','esses across the lot']); // car-park sections that flow rather than stop
 function tempRoads(V,E,lots){
   const inPoly=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
   const dSeg=(x,y,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1,t=clamp(((x-a[0])*dx+(y-a[1])*dy)/l,0,1);return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)};
@@ -616,6 +617,9 @@ function tempRoads(V,E,lots){
            leaves the street (0) to where it rejoins (1); v in, from the street (0) to the far side of the open space (1). A shape is kept only if all of it
            stays 9 m inside the lot, its legs stay 28 m apart (two 12 m roads and their walls), and it keeps clear of the street it left */
         const dep=v=>v<=0?0:tE+v*(D-tE),UV=([u,v])=>{const d=dep(v);return[A[0]+ux*wd*u+nx*d,A[1]+uy*wd*u+ny*d]};
+        /* a smooth curve through the given points (Catmull-Rom), 6 points between each pair */
+        const crs=c=>{const o=[c[0]];for(let k=0;k<c.length-1;k++){const p0=c[Math.max(0,k-1)],p1=c[k],p2=c[k+1],p3=c[Math.min(c.length-1,k+2)];
+          for(let j=1;j<=6;j++){const t=j/6,t2=t*t,t3=t2*t,f=(a,b,cc,d)=>0.5*(2*b+(-a+cc)*t+(2*a-5*b+4*cc-d)*t2+(-a+3*b-3*cc+d)*t3);o.push([f(p0[0],p1[0],p2[0],p3[0]),f(p0[1],p1[1],p2[1],p3[1])])}}return o};
         const arc=(cu,cv,ru,rv,a0,a1,n=10)=>{const o=[];for(let k=0;k<=n;k++){const a=a0+(a1-a0)*k/n;o.push([cu+ru*Math.cos(a),cv+rv*Math.sin(a)])}return o};
         const fits=pts=>{const S=[],sd=[];let acc=0;for(let k=1;k<pts.length;k++){const a=pts[k-1],c=pts[k],l=Math.hypot(c[0]-a[0],c[1]-a[1]),m=Math.max(1,Math.ceil(l/4));
             for(let j=k===1?0:1;j<=m;j++){S.push([a[0]+(c[0]-a[0])*j/m,a[1]+(c[1]-a[1])*j/m]);sd.push(acc+l*j/m)}acc+=l}
@@ -638,15 +642,25 @@ function tempRoads(V,E,lots){
           /* Las Vegas Turns 1-3: a tight left after the straight, then a sweep right and left */
           ['Las Vegas Turn 1 complex',120,90,[[0,0],[0,1],[0.3,1],[0.45,0.7],[0.75,0.6],[1,0.3],[1,0]]],
           /* Valencia's harbour or Baku's castle: a section that kinks in towards the middle and back */
-          ['harbour kink',90,70,[[0,0],[0,0.55],[0.3,1],[0.7,1],[1,0.55],[1,0]]]];
+          ['harbour kink',90,70,[[0,0],[0,0.55],[0.3,1],[0.7,1],[1,0.55],[1,0]]],
+          /* not every car-park section is a set of slow turns. Miami lays its fastest corners in the Hard Rock Stadium's lots: the flat-out esses of Turns 4-5,
+             then the triple-apex left of 6-8 that keeps tightening; Madrid's Madring runs round IFEMA's grounds on wide access roads and through La Monumental,
+             one long banked sweep. These are drawn as smooth curves through their points */
+          ['Miami esses',150,100,crs([[0,0],[0,0.3],[0.03,0.62],[0.17,0.88],[0.36,0.93],[0.53,0.76],[0.7,0.79],[0.87,0.95],[0.99,0.72],[1,0.35],[1,0]])],
+          ['Miami triple apex',110,85,crs([[0,0],[0,0.45],[0.07,0.8],[0.28,0.99],[0.58,1],[0.83,0.93],[0.96,0.76],[1,0.55],[1,0.25],[1,0]])],
+          ['Madring Monumental',160,100,[[0,0],[0,0.35],...arc(0.5,0.35,0.5,0.65,Math.PI,0,20).slice(1),[1,0]]],
+          /* Miami's Turns 16-17: a long straight through the lot, a fast kink part way, into a hard stop at the far end */
+          ['Miami lot straight',100,130,crs([[0,0],[0,0.25],[0.04,0.6],[0.08,0.97],[0.2,1],[0.55,0.9],[0.9,0.82],[1,0.6],[1,0.3],[1,0]])]];
         /* and it turns off the street at 45 degrees and back on the same way where the street runs on long enough, so the lap flows in and out of it
            rather than stopping for a right angle at each end */
         const Lx=Math.min(35,(len-wd)/2),A2=[A[0]-ux*Lx,A[1]-uy*Lx],B2=[B[0]+ux*Lx,B[1]+uy*Lx];
-        const angled=uv=>{const n=uv.length,h0=Math.min(0.3,uv[1][1]*0.5),h1=Math.min(0.3,uv[n-2][1]*0.5);return[A2,UV([0,h0]),...uv.slice(1,n-1).map(UV),UV([1,h1]),B2]};
+        const angled=uv=>{const n=uv.length;let i0=1,i1=n-2;while(i0<n-2&&uv[i0+1][0]===uv[0][0])i0++;while(i1>1&&uv[i1-1][0]===uv[n-1][0])i1--; /* (to the top of each straight leg) */
+          const h0=Math.min(0.3,uv[i0][1]*0.5),h1=Math.min(0.3,uv[i1][1]*0.5);return[A2,UV([0,h0]),...uv.slice(i0,i1+1).map(UV),UV([1,h1]),B2]};
         let shapes=[],ang=false;
         if(Lx>=20){for(const[nm,w0,dv,uv]of TPL){if(wd<w0||D-tE<dv)continue;const pts=angled(uv);if(fits(pts))shapes.push([pts,nm])}ang=shapes.length>0}
         if(!ang)for(const[nm,w0,dv,uv]of TPL){if(wd<w0||D-tE<dv)continue;const pts=uv.map(UV);if(fits(pts))shapes.push([pts,nm])}
         if(!ang&&D-tE>=70){const dm=(D+tE)/2,k1=pt([B[0]-ux*9,B[1]-uy*9],dm+9),k2=pt(B,dm-9);if(ok(k1[0],k1[1])&&ok(k2[0],k2[1]))shapes.push([[A,pt(A,D),pt(B,D),pt(B,dm+27),k1,k2,B],'loop with a chicane'])}
+        if(shapes.length>1)shapes=shapes.filter(x=>x[1]!=='hairpin loop'); /* (the plain loop only where nothing better fits) */
         if(!shapes.length)continue;
         const vb=split(R.ei,ang?s2+Lx:s2),va=split(R.ei,ang?s1-Lx:s1);usedE.add(R.ei);
         for(const[pts,sty]of shapes){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
@@ -675,6 +689,12 @@ function tempRoads(V,E,lots){
         const sk1=Math.hypot(q1[0]-P1[0],q1[1]-P1[1])-6,sk2=Math.hypot(q2[0]-P2[0],q2[1]-P2[1])-6,mid=sweep(q1,d1,q2,d2);
         const plain=[P1,...mid,P2],l=okAll(plain,sk1,sk2);if(!l||(best&&best.l>=l))continue;
         const sh=[[plain,'sweeping cut-through']];
+        /* Miami's Turns 10-11: a straight across the lot from one road to the other, a corner at each end */
+        {const st=[P1,q1,q2,P2];if(okAll(st,sk1,sk2))sh.push([st,'straight across the lot'])}
+        /* Madrid's grounds: an S through the lot, a fast left and right on the way across */
+        {const L0=Math.hypot(q2[0]-q1[0],q2[1]-q1[1]);if(L0>=160){const T=nrm([q2[0]-q1[0],q2[1]-q1[1]]),N=[-T[1],T[0]],w=Math.min(30,L0*0.12),
+          a=[q1[0]+T[0]*L0*0.3+N[0]*w,q1[1]+T[1]*L0*0.3+N[1]*w],b=[q1[0]+T[0]*L0*0.7-N[0]*w,q1[1]+T[1]*L0*0.7-N[1]*w],dm=nrm([b[0]-a[0],b[1]-a[1]]);
+          const es=[P1,...sweep(q1,d1,a,dm,8),...sweep(a,dm,b,dm,8).slice(1),...sweep(b,dm,q2,d2,8).slice(1),P2];if(okAll(es,sk1,sk2))sh.push([es,'esses across the lot'])}}
         {const m=mid.length>>1,M=mid[m],T=nrm([mid[m+1][0]-mid[m-1][0],mid[m+1][1]-mid[m-1][1]]),N=[-T[1],T[0]],o=(a,b)=>[M[0]+T[0]*a+N[0]*b,M[1]+T[1]*a+N[1]*b];
           const ch=[P1,...mid.filter((q,k)=>(q[0]-M[0])*T[0]+(q[1]-M[1])*T[1]<-20),o(-14,0),o(-5,8),o(5,-8),o(14,0),...mid.filter((q,k)=>(q[0]-M[0])*T[0]+(q[1]-M[1])*T[1]>20),P2];if(okAll(ch,sk1,sk2))sh.push([ch,'cut-through with a chicane'])}
         best={l,s1,s2,sh}}
@@ -1095,7 +1115,7 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
     if(!G.bend){G.bend=new Float64Array(nE);G.E.forEach((e,i)=>{const q=e.pts;let tb=0;for(let k=1;k<q.length-1;k++){const a=Math.atan2(q[k][1]-q[k-1][1],q[k][0]-q[k-1][0]),b=Math.atan2(q[k+1][1]-q[k][1],q[k+1][0]-q[k][0]);let d=Math.abs(b-a);if(d>Math.PI)d=2*Math.PI-d;tb+=d}
       G.bend[i]=e.len>=30?Math.min(tb/1.2,1):0})}
     const bend=G.bend;if(G.nTmp==null)G.nTmp=G.E.filter(e=>e.tmp).length;
-    if(!G.lotE){G.lotE=[];G.E.forEach((e,i)=>{if(e.tmp===1&&G.alive[i])G.lotE.push(i)});G.lotX=G.lotE.filter(i=>G.E[i].sty!=='hairpin loop')}
+    if(!G.lotE){G.lotE=[];G.E.forEach((e,i)=>{if(e.tmp===1&&G.alive[i])G.lotE.push(i)});G.lotX=G.lotE.filter(i=>G.E[i].sty!=='hairpin loop');G.lotF=G.lotE.filter(i=>LOTFLOW.has(G.E[i].sty))}
     /* a place the lap must pass: one of the junctions nearest it (within 120 m of the nearest, so the layouts still differ), taken as the start of each
        try, or as the first stop after a car-park section */
     let MV=null;if(st.must&&!G.real){const x=(st.must.lon-G.lon0)*G.kx,y=(st.must.lat-G.lat0)*G.ky,deg=v=>G.cs[v+1]-G.cs[v];let dm=1e9;
@@ -1109,14 +1129,14 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
       if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
       tries++;const target=3700+rand()*3100,twisty=st.turns?clamp(0.4+(st.turns-target/300)*0.06,0.05,0.8):0.4; /* (the streets are measured along the middle of the road; the lap comes out a little different) */
       for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(1-0.3*bend[i])*(0.55+rand());
-      if(G.nTmp&&rand()<0.55){const pk=0.3+rand()*0.5;for(let i=0;i<nE;i++)if(G.E[i].tmp&&rand()<pk)cost[i]=G.elen[i]*0.04} /* now and then, a car-park section or a hairpin across a boulevard on the way: the lap is pulled through it */
+      if(G.nTmp&&rand()<0.55){const pk=0.3+rand()*0.5;for(let i=0;i<nE;i++)if(G.E[i].tmp&&rand()<(LOTFLOW.has(G.E[i].sty)?pk+0.25:pk*0.7))cost[i]=G.elen[i]*0.04} /* now and then, a car-park section or a hairpin across a boulevard on the way: the lap is pulled through it */
       // now and then, a district where the side streets are as cheap as main roads, so the lap dives in for a few technical corners
       if(rand()<twisty){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
         for(let i=0;i<nE;i++)if(side[i]&&fac[i]<Infinity&&Math.hypot(mx[i]-zx,my[i]-zy)<zr)cost[i]=G.elen[i]*fmin*(0.55+rand())}
       const hf=fmin*0.55*0.7;
       /* one try in three, where the area has a car park big enough: the lap is planned around one, which goes in first and the streets close the loop
-         (three times in four one of the shapes taken from a real circuit, not the plain hairpin loop) */
-      const LP=G.lotX.length&&rand()<0.75?G.lotX:G.lotE,foc=G.lotE.length&&tries%3===0?LP[Math.floor(rand()*LP.length)]:-1,fe=foc>=0?G.E[foc]:null,fban=[];
+         (half the time a fast one, as Miami and Madrid use their lots: esses, sweeps and straights; most of the rest another shape taken from a real circuit) */
+      const u0=rand(),LP=G.lotF.length&&u0<0.5?G.lotF:G.lotX.length&&u0<0.85?G.lotX:G.lotE,foc=G.lotE.length&&tries%3===0?LP[Math.floor(rand()*LP.length)]:-1,fe=foc>=0?G.E[foc]:null,fban=[];
       const mv=MV?MV[Math.floor(rand()*MV.length)]:-1,A=fe?fe.b:mv>=0?mv:hubs[Math.floor(rand()*hubs.length)],way=[A],Z=fe?fe.a:A;
       if(rand()<0.5){const B=pick(A,target/3.8,target/2.5);if(B<0)continue;way.push(B)}
       else{const B=pick(A,target/4,target/3);if(B<0)continue;const Cc=pick(B,target/4,target/3);if(Cc<0||Math.hypot(G.vx[Cc]-G.vx[A],G.vy[Cc]-G.vy[A])<target/5)continue;way.push(B,Cc)}
