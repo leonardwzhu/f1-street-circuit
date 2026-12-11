@@ -49,7 +49,7 @@ button,select,input{font:inherit;color:inherit}
 .main{display:grid;grid-template-columns:minmax(0,1fr) 410px;min-height:0}
 .mapwrap{position:relative;min-height:0}
 #map{position:absolute;inset:0;background:var(--panel)}
-#map.drawing{cursor:crosshair}
+#map.drawing,#map.pinning{cursor:crosshair}
 .tabs{display:flex;border-bottom:2px solid var(--line)}
 .tabs button{flex:1;min-height:44px;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;font-weight:700;font-size:16px;cursor:pointer;color:var(--mut)}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--red)}
@@ -367,6 +367,7 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
       <div class="lens">
         <label class="len" for="nturn" title="How many corners the generator aims for. Any lets the streets decide."><span>Turns</span><input type="range" id="nturn" min="7" max="24" step="1" value="7"><output id="nval">Any</output></label>
         <label class="len" for="fiaw" title="As mapped: each street as wide as it really is. Race-legal: widened to the FIA minimum of 12 m (15 m on the grid), taking in parking lanes and pavements."><span>Road width</span><select id="fiaw"><option value="0">As mapped</option><option value="1">Race-legal, 12 m+</option></select><output></output></label>
+        <label class="len" for="must" title="Make every layout pass a place: the one you searched for, or a pin you drop on the map."><span>Must pass</span><select id="must"><option value="">Anywhere</option><option value="place" hidden>The place searched</option><option value="pin">A pin on the map…</option></select><output id="mustD"></output></label>
       </div>
       <div class="stats" id="stats"></div>
       <section><h2>FIA checks</h2><ul class="checks" id="checks"><li class="empty">Build a circuit to run the checks.</li></ul></section>
@@ -419,7 +420,7 @@ const g=9.81, DS=5, RC=170;
 const ENDPOINTS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 const CLASSF={temp:0.9,motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7,service:1.6};
 const CLASSW={temp:12,motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6,service:5};
-const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,turns:0,fia:false,track:null,city:'',rect:null};
+const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,turns:0,fia:false,track:null,city:'',rect:null,place:null,must:null};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtKm=m=>(m/1000).toFixed(2)+' km';
 const fmtLap=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(3)};
@@ -469,7 +470,20 @@ const sr={list:[],sel:-1,busy:0};
 const sOpen=on=>{$('#sres').hidden=!on;$('#q').setAttribute('aria-expanded',String(on))};
 function sNote(t){$('#sres').innerHTML=`<li class="note" role="option" aria-disabled="true">${esc(t)}</li>`;sr.list=[];sr.sel=-1;sOpen(true)}
 function sRender(){$('#sres').innerHTML=sr.list.map((x,k)=>`<li role="option" id="sr${k}" aria-selected="${k===sr.sel}" data-k="${k}"><b>${esc(x.name)}</b><small>${esc(x.rest)}</small></li>`).join('');$('#q').setAttribute('aria-activedescendant',sr.sel>=0?'sr'+sr.sel:'');sOpen(true)}
-function sGo(x){sOpen(false);$('#q').value=x.name;$('#q').blur();start(boxAt(x.lat,x.lon))}
+function sGo(x){sOpen(false);$('#q').value=x.name;$('#q').blur();
+  st.place={lat:x.lat,lon:x.lon,name:String(x.name).split(',')[0].trim()};const o=$('#must').querySelector('option[value="place"]');o.hidden=false;o.textContent=st.place.name;
+  if($('#must').value==='place'){st.must={...st.place};mustMark()}start(boxAt(x.lat,x.lon))}
+/* a place every layout must pass: the place searched for, or a pin dropped on the map. The box round a place already holds every lap that could pass it
+   (3.5 km each way), so the layouts are made again in the same box; a pin outside the box moves the box to it */
+let pinning=false,mustM=null;
+function mustMark(){if(mustM){map.removeLayer(mustM);mustM=null}if(st.must)mustM=L.circleMarker([st.must.lat,st.must.lon],{radius:8,color:'#fff',weight:3,fillColor:'#e10600',fillOpacity:1}).bindTooltip('Must pass: '+st.must.name).addTo(map)}
+function setMust(m){st.must=m;mustMark();$('#must').value=!m?'':(st.place&&m.lat===st.place.lat&&m.lon===st.place.lon?'place':'pin');$('#mustD').textContent='';
+  if(!st.bbox||st.G&&st.G.real)return;
+  if(m&&!(m.lat>st.bbox.s&&m.lat<st.bbox.n&&m.lon>st.bbox.w&&m.lon<st.bbox.e)){start(boxAt(m.lat,m.lon));return}
+  if(st.G){st.idx=0;st.rev=false;build()}}
+$('#must').onchange=e=>{const v=e.target.value;pinning=false;mapEl.classList.remove('pinning');
+  if(v==='place'&&st.place)setMust({...st.place});else if(v==='pin'){pinning=true;mapEl.classList.add('pinning');status('Click the map where the lap must pass.')}else setMust(null)};
+map.on('click',e=>{if(!pinning)return;pinning=false;mapEl.classList.remove('pinning');setMust({lat:e.latlng.lat,lon:e.latlng.lng,name:'the pin'})});
 $('#search').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q)return;
   if(sr.sel>=0&&sr.list[sr.sel])return sGo(sr.list[sr.sel]);
   const ll=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/);if(ll&&Math.abs(+ll[1])<=90&&Math.abs(+ll[2])<=180)return sGo({name:q,lat:+ll[1],lon:+ll[2]});
@@ -1007,6 +1021,11 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
       G.bend[i]=e.len>=30?Math.min(tb/1.2,1):0})}
     const bend=G.bend;if(G.nTmp==null)G.nTmp=G.E.filter(e=>e.tmp).length;
     if(!G.lotE){G.lotE=[];G.E.forEach((e,i)=>{if(e.tmp===1&&G.alive[i])G.lotE.push(i)});G.lotX=G.lotE.filter(i=>G.E[i].sty!=='hairpin loop')}
+    /* a place the lap must pass: one of the junctions nearest it (within 120 m of the nearest, so the layouts still differ), taken as the start of each
+       try, or as the first stop after a car-park section */
+    let MV=null;if(st.must&&!G.real){const x=(st.must.lon-G.lon0)*G.kx,y=(st.must.lat-G.lat0)*G.ky,deg=v=>G.cs[v+1]-G.cs[v];let dm=1e9;
+      for(let v=0;v<nV;v++)if(deg(v)>=2)dm=Math.min(dm,Math.hypot(G.vx[v]-x,G.vy[v]-y));G.mustD=dm;
+      if(dm<=600){MV=[];for(let v=0;v<nV;v++)if(deg(v)>=2&&Math.hypot(G.vx[v]-x,G.vy[v]-y)<=dm+120)MV.push(v)}}
     const lotC=[]; /* laps planned around a car-park section, kept apart so the street laps can't crowd them out */
     const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
@@ -1023,10 +1042,10 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
       /* one try in three, where the area has a car park big enough: the lap is planned around one, which goes in first and the streets close the loop
          (three times in four one of the shapes taken from a real circuit, not the plain hairpin loop) */
       const LP=G.lotX.length&&rand()<0.75?G.lotX:G.lotE,foc=G.lotE.length&&tries%3===0?LP[Math.floor(rand()*LP.length)]:-1,fe=foc>=0?G.E[foc]:null,fban=[];
-      const A=fe?fe.b:hubs[Math.floor(rand()*hubs.length)],way=[A],Z=fe?fe.a:A;
+      const mv=MV?MV[Math.floor(rand()*MV.length)]:-1,A=fe?fe.b:mv>=0?mv:hubs[Math.floor(rand()*hubs.length)],way=[A],Z=fe?fe.a:A;
       if(rand()<0.5){const B=pick(A,target/3.8,target/2.5);if(B<0)continue;way.push(B)}
       else{const B=pick(A,target/4,target/3);if(B<0)continue;const Cc=pick(B,target/4,target/3);if(Cc<0||Math.hypot(G.vx[Cc]-G.vx[A],G.vy[Cc]-G.vy[A])<target/5)continue;way.push(B,Cc)}
-      way.push(Z);
+      way.push(Z);if(fe&&mv>=0&&mv!==A&&mv!==Z)way.splice(1,0,mv);
       if(fe){for(let q=G.cs[A];q<G.cs[A+1];q++)if(G.ct[q]===Z){banE[G.ce[q]]=1;fban.push(G.ce[q])}banN[Z]=1} /* (not back along the street it left, nor through another shape of the same section) */
       const edges=[],touchedN=[A,Z];let ok=true,len=fe?G.elen[foc]:0;banN[A]=1;
       for(let k=0;k<way.length-1&&ok;k++){const p=dijkstra(G,cost,way[k],way[k+1],banN,banE,hf);if(!p||!p.length){ok=false;break}
@@ -1085,7 +1104,7 @@ async function build(noShow){
   busy('Testing layouts…');
   const cands=await generate(st.G,st.seed,{},(n,c)=>busy(`Testing layouts… ${n} tried, ${c} good`));
   busy(false);st.cands=cands;
-  if(!cands.length){if(!noShow)status('No loop of 3.5–7 km fits these streets. Draw a bigger box, or try a denser part of town.',true);return}
+  if(!cands.length){if(!noShow)status(st.must?(st.G.mustD>600?`No street within 600 m of ${st.must.name}: set Must pass to Anywhere, or drop the pin nearer a road.`:`No loop of 3.5–7 km that passes ${st.must.name} fits these streets. Try a pin on a bigger road, or set Must pass to Anywhere.`):'No loop of 3.5–7 km fits these streets. Draw a bigger box, or try a denser part of town.',true);return}
   await rankCands();if(noShow)return;
   if(st.idx>=cands.length)st.idx=0;
   show();
@@ -1098,7 +1117,7 @@ function show(){
   const fz=c.fia;status(`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from most to least FIA-compliant; press New layout for the next.':''}`);
   ['regen','prev','rev','copy','geojson','gpx','onboardBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
-  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':''))}catch(e){}
+  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':'')+(st.must?'&m='+st.must.lat.toFixed(5)+','+st.must.lon.toFixed(5)+','+encodeURIComponent(st.must.name):''))}catch(e){}
 }
 /* Real circuit outlines: github.com/bacinger/f1-circuits, MIT licence, Copyright (c) 2019-2025 Tomislav Bacinger.
    Coordinates in 1e-5 degrees, each point stored as the change from the one before. */
@@ -1198,7 +1217,9 @@ function panel(r){
   const stats=[[fmtKm(r.L),'Lap length'],[r.C.length,'Turns'],[fmtKm(Math.max(...r.C.map(c=>c.after))),'Longest straight'],[fmtLap(r.lap),'Est. pole lap'],[kmh(r.vmax)+' km/h','Top speed'],[kmh(r.avg)+' km/h','Average speed']];
   $('#stats').innerHTML=stats.map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   const longest=Math.max(...r.C.map(c=>c.after));
-  const chk=[
+  const mustRow=(()=>{if(!st.must||RL)return null;const G=st.G,x=(st.must.lon-G.lon0)*G.kx,y=(st.must.lat-G.lat0)*G.ky;let d=1e9;for(const q of r.S)d=Math.min(d,Math.hypot(q[0]-x,q[1]-y));d=Math.max(0,d-r.Wd[0]/2);
+    $('#mustD').textContent=d<1?'on it':Math.round(d)+' m';return[d<=(G.mustD||0)+150?'ok':'bad','Passes '+st.must.name,d<1?'the lap runs right over it':`the lap passes ${Math.round(d)} m from it`]})();
+  const chk=[...(mustRow?[mustRow]:[]),
     [r.L>=3500&&r.L<=7000?'ok':'bad','Lap length 3.5–7 km',`${fmtKm(r.L)} · FIA Grade 1 limit`],
     [longest<=2000?'ok':'bad','Longest straight ≤ 2 km',`${fmtKm(longest)} · FIA Grade 1 limit`],
     RL?[r.minW>=12?'ok':'warn','Track width ≥ 12 m',`about ${Math.round(r.minW)} m in the model · new circuits need 12 m (Monaco and older street tracks are grandfathered)`]
@@ -4952,7 +4973,7 @@ $('#lapchart').addEventListener('click',e=>{const d=e.target.closest('circle[dat
 /* ---------- boot ---------- */
 const h=new URLSearchParams(location.hash.slice(1));
 if(h.get('c')&&F1C.some(c=>c[0]===h.get('c')))loadCircuit(h.get('c'));
-else if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';st.fia=h.get('f')==='1';$('#fiaw').value=st.fia?'1':'0';st.turns=clamp(+h.get('t')||0,0,24);if(st.turns&&st.turns<8)st.turns=0;$('#nturn').value=st.turns||7;$('#nval').textContent=st.turns?st.turns+' turns':'Any';start({s,w,n,e},true)}
+else if(h.get('b')){const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';st.fia=h.get('f')==='1';$('#fiaw').value=st.fia?'1':'0';if(h.get('m')){const[a,o,...nm]=h.get('m').split(',');st.must={lat:+a,lon:+o,name:decodeURIComponent(nm.join(','))||'the pin'};st.place={...st.must};const op=$('#must').querySelector('option[value="place"]');op.hidden=false;op.textContent=st.must.name;$('#must').value='place';mustMark()}st.turns=clamp(+h.get('t')||0,0,24);if(st.turns&&st.turns<8)st.turns=0;$('#nturn').value=st.turns||7;$('#nval').textContent=st.turns?st.turns+' turns':'Any';start({s,w,n,e},true)}
 else start(boxAt(48.868,2.3085));
 }
 </script>
