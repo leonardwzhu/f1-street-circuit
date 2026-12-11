@@ -370,7 +370,7 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
       </div>
       <div class="stats" id="stats"></div>
       <section><h2>FIA checks</h2><ul class="checks" id="checks"><li class="empty">Build a circuit to run the checks.</li></ul></section>
-      <section id="layssec" hidden><h2>Layouts here, most FIA-compliant first</h2><ol class="lays" id="lays"></ol></section>
+      <section id="layssec" hidden><h2>Layouts here, most FIA-compliant first, then the best racing</h2><ol class="lays" id="lays"></ol></section>
       <section><h2>Speed trace</h2><div class="fig" id="trace" role="img" aria-label="Speed along the lap"></div></section>
       <section><h2>Corners</h2><div class="scroll"><table><thead><tr><th>Turn</th><th>Dir</th><th class="n">Angle</th><th class="n">Apex</th><th>Street</th></tr></thead><tbody id="turns"><tr><td colspan="5" class="empty">No circuit yet.</td></tr></tbody></table></div></section>
       <section><h2>Streets closed for race weekend</h2><ol class="streets" id="streets"><li class="empty">None yet.</li></ol></section>
@@ -417,8 +417,8 @@ th{text-transform:uppercase;font-size:12px;letter-spacing:.06em;background:var(-
 const $=s=>document.querySelector(s);
 const g=9.81, DS=5, RC=170;
 const ENDPOINTS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
-const CLASSF={motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7};
-const CLASSW={motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6};
+const CLASSF={temp:0.9,motorway_link:1.3,trunk:0.8,trunk_link:1.2,primary:0.85,primary_link:1.15,secondary:0.95,secondary_link:1.2,tertiary:1.1,tertiary_link:1.3,unclassified:1.45,residential:1.7};
+const CLASSW={temp:12,motorway_link:7,trunk:14,trunk_link:7,primary:12,primary_link:7,secondary:10,secondary_link:7,tertiary:8,tertiary_link:7,unclassified:6,residential:6};
 const st={bbox:null,G:null,cands:[],idx:0,rev:false,seed:1,turns:0,fia:false,track:null,city:'',rect:null};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtKm=m=>(m/1000).toFixed(2)+' km';
@@ -493,7 +493,7 @@ const idb=(()=>{let dbp=null;const open=()=>dbp||(dbp=new Promise((res,rej)=>{tr
   return{get:k=>req('readonly',o=>o.get(k)),set:(k,v)=>req('readwrite',o=>o.put({v,t:Date.now()},k)).then(()=>req('readonly',o=>o.getAllKeys())).then(keys=>{if(keys&&keys.length>20)req('readwrite',o=>o.delete(keys[0]))})}})();
 function slim(data){ // keep only what the app uses: smaller to store, faster to parse
   return{elements:(data.elements||[]).filter(e=>e.type==='node'||(e.type==='way'&&e.nodes)).map(e=>{if(e.type==='node')return{type:'node',id:e.id,lat:e.lat,lon:e.lon};
-    const t=e.tags||{},o={};for(const k of['highway','name','ref','lanes','width','oneway','junction','bridge','tunnel','covered','layer'])if(t[k]!=null)o[k]=t[k];
+    const t=e.tags||{},o={};for(const k of['highway','name','ref','lanes','width','oneway','junction','bridge','tunnel','covered','layer','amenity','parking','area'])if(t[k]!=null)o[k]=t[k];
     const w={type:'way',id:e.id,nodes:e.nodes,tags:o};if(e.geometry)w.geometry=e.geometry.map(g=>g?{lat:g.lat,lon:g.lon}:null);return w})};
 }
 let netSay=t=>busy(t);
@@ -519,11 +519,12 @@ function hedged(q,fails){ // ask one server; if it hasn't answered in 6 s, ask t
     next()});
 }
 async function fetchStreets(b){
-  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v4:'+(big?'main:':'all:')+bb;
+  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v5:'+(big?'main:':'all:')+bb;
   if(cache.has(key))return cache.get(key);
   const saved=await idb.get(key);if(saved&&saved.v){cache.set(key,saved.v);busy('Using streets saved from an earlier visit…');return saved.v}
   const cls=big?'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link':'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential';
-  const q=`[out:json][timeout:40];way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});out geom qt;`;
+  /* and the open spaces a temporary circuit can be laid through: surface car parks and pedestrian squares */
+  const q=`[out:json][timeout:40];(way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});way["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"](${bb});way["highway"="pedestrian"]["area"="yes"](${bb}););out geom qt;`;
   const fails=[];
   for(let round=0;round<3;round++){
     if(round){for(let w=round*5;w>0;w--){busy(`Street servers are busy. Retrying in ${w} s…`);await new Promise(r=>setTimeout(r,1000))}}
@@ -536,11 +537,60 @@ function wayWidth(t){
   const l=parseInt(t.lanes);if(l>0)return Math.max(l*3.4,t.oneway==='yes'?l*3.4:6);
   return CLASSW[t.highway]||6;
 }
+function isRoad(t){t=t||{};return!!t.highway&&t.area!=='yes'&&t.amenity!=='parking'}
+/* temporary track where the streets alone are dull, as real street circuits lay it: through a big surface car park or square beside a street the lap
+   could use (Miami, Las Vegas, Madrid), a section in the shape of a U: off the street, down one side, a hairpin across the far end 40-60 m wide and
+   back out, some with a chicane on the way back. Laid only where all of it, 12 m wide, stays 9 m inside the open space. The street is split where
+   the section leaves and rejoins it, so the generator can choose it or not */
+function tempRoads(V,E,lots){
+  const inPoly=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+  const dSeg=(x,y,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1,t=clamp(((x-a[0])*dx+(y-a[1])*dy)/l,0,1);return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)};
+  const dB=(P,x,y)=>{let m=1e9;for(let i=0;i<P.length-1;i++)m=Math.min(m,dSeg(x,y,P[i],P[i+1]));return m};
+  const areaOf=P=>{let a=0;for(let i=0;i<P.length-1;i++)a+=P[i][0]*P[i+1][1]-P[i+1][0]*P[i][1];return Math.abs(a/2)};
+  const at=(e,s)=>{let c=0;for(let k=1;k<e.pts.length;k++){const a=e.pts[k-1],b=e.pts[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(c+l>=s||k===e.pts.length-1){const t=l?clamp((s-c)/l,0,1):0;return{p:[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],k,t}}c+=l}return{p:e.pts[e.pts.length-1],k:e.pts.length-1,t:1}};
+  const split=(ei,s)=>{const e=E[ei],q=at(e,s),v=V.length;V.push(q.p);const p1=e.pts.slice(0,q.k).concat([q.p]),p2=[q.p].concat(e.pts.slice(q.k));
+    E[ei]={...e,b:v,pts:p1,len:s};E.push({...e,a:v,pts:p2,len:Math.max(0.5,e.len-s)});return v};
+  const lotsB=lots.map(L=>({...L,A:areaOf(L.P)})).filter(L=>L.A>=3500).sort((a,b)=>b.A-a.A).slice(0,60);let made=0;
+  for(const L of lotsB){if(made>=120)break;const P=L.P,ok=(x,y)=>inPoly(P,x,y)&&dB(P,x,y)>=9;let bx0=1e9,bx1=-1e9,by0=1e9,by1=-1e9;for(const q of P){bx0=Math.min(bx0,q[0]);bx1=Math.max(bx1,q[0]);by0=Math.min(by0,q[1]);by1=Math.max(by1,q[1])}
+    const runs=[];const nE=E.length;
+    for(let ei=0;ei<nE;ei++){const e=E[ei];if(e.tmp||e.tu||e.ly<0||e.br||e.len<50)continue;if(!e.pts.some(q=>q[0]>bx0-25&&q[0]<bx1+25&&q[1]>by0-25&&q[1]<by1+25))continue;
+      let r0=-1;for(let sd=0;sd<=e.len;sd+=4){const q=at(e,sd).p,near=dB(P,q[0],q[1])<=18&&!ok(q[0],q[1]);if(near&&r0<0)r0=sd;if((!near||sd+4>e.len)&&r0>=0){const r1=near?sd:sd-4;if(r1-r0>=44)runs.push({ei,r0,r1});r0=-1}}}
+    let sites=0;const usedE=new Set();
+    for(const R of runs.sort((a,b)=>(b.r1-b.r0)-(a.r1-a.r0))){if(sites>=2||usedE.has(R.ei))continue;const e=E[R.ei],len=R.r1-R.r0;
+      for(const wd of[60,44]){if(len<wd)continue;const s1=R.r0+(len-wd)/2,s2=s1+wd,A=at(e,s1).p,B=at(e,s2).p,ux=(B[0]-A[0])/wd,uy=(B[1]-A[1])/wd;
+        let nx=-uy,ny=ux;const mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2;if(!inPoly(P,mx+nx*25,my+ny*25)){nx=-nx;ny=-ny;if(!inPoly(P,mx+nx*25,my+ny*25))continue}
+        const pt=(Q,t)=>[Q[0]+nx*t,Q[1]+ny*t];let tE=-1;for(let t=0;t<=30;t++){const a=pt(A,t),b=pt(B,t);if(ok(a[0],a[1])&&ok(b[0],b[1])){tE=t;break}}if(tE<0)continue;
+        let D=-1;for(let d=tE+30;d<=220;d+=5){let good=true;for(let t=Math.max(tE,d-5);t<=d&&good;t+=2.5){const a=pt(A,t),b=pt(B,t);good=ok(a[0],a[1])&&ok(b[0],b[1])}
+          for(let k=0;k<=wd&&good;k+=4){const c=pt([A[0]+ux*k,A[1]+uy*k],d);good=ok(c[0],c[1])}if(!good)break;D=d}
+        if(D<0)continue;D=Math.min(D,180);
+        const shapes=[[A,pt(A,D),pt(B,D),B]];
+        if(D-tE>=70){const dm=(D+tE)/2,k1=pt([B[0]-ux*9,B[1]-uy*9],dm+9),k2=pt(B,dm-9);if(ok(k1[0],k1[1])&&ok(k2[0],k2[1]))shapes.push([A,pt(A,D),pt(B,D),pt(B,dm+27),k1,k2,B])}
+        const vb=split(R.ei,s2),va=split(R.ei,s1);usedE.add(R.ei);
+        for(const pts of shapes){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
+          E.push({a:va,b:vb,pts,len:l,cls:'temp',w:12,name:L.name||(L.sq?'The square':'The car park'),way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:1});made++}
+        sites++;break}}}
+}
+/* a hairpin across the middle of a divided boulevard, as at Valencia or on the Las Vegas Strip: down one carriageway, round, and back up the other.
+   Laid between two points facing each other across the median (18-45 m apart, so the hairpin is 9 m or more in radius) where no street crosses */
+function medianTurns(V,E){
+  const vE=V.map(()=>[]);E.forEach((e,i)=>{if(!e.tmp){vE[e.a].push(i);vE[e.b].push(i)}});
+  const tan=(e,atA)=>{const P=e.pts,n=P.length;let a=atA?P[0]:P[n-1],b=a;for(let k=1;k<n;k++){const q=atA?P[k]:P[n-1-k];b=q;if(Math.hypot(q[0]-a[0],q[1]-a[1])>10)break}
+    const dx=atA?b[0]-a[0]:a[0]-b[0],dy=atA?b[1]-a[1]:a[1]-b[1],l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]}; /* the way the carriageway runs there */
+  const grid=new Map(),gk=(x,y)=>Math.floor(x/50)*100003+Math.floor(y/50);V.forEach((p,i)=>{if(!vE[i]||!vE[i].length)return;const k=gk(p[0],p[1]);let c=grid.get(k);if(!c)grid.set(k,c=[]);c.push(i)});
+  const done=[];let n=0;
+  for(let u=0;u<V.length&&n<60;u++){const eu=vE[u].map(i=>E[i]).find(e=>e.ow&&e.name);if(!eu)continue;const tu=tan(eu,eu.a===u),pu=V[u];
+    if(done.some(q=>Math.hypot(q[0]-pu[0],q[1]-pu[1])<150))continue;
+    const cx=Math.floor(pu[0]/50),cy=Math.floor(pu[1]/50);let best=-1,bd=1e9;
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const v of grid.get((cx+dx)*100003+cy+dy)||[]){if(v===u)continue;const pv=V[v],d=Math.hypot(pv[0]-pu[0],pv[1]-pu[1]);if(d<18||d>45||d>=bd)continue;
+      const ev=vE[v].map(i=>E[i]).find(e=>e.ow&&e.name===eu.name);if(!ev)continue;const tv=tan(ev,ev.a===v);if(tu[0]*tv[0]+tu[1]*tv[1]>-0.85)continue;
+      if(Math.abs(((pv[0]-pu[0])*tu[0]+(pv[1]-pu[1])*tu[1])/d)>0.3)continue;if(vE[u].some(i=>E[i].a===v||E[i].b===v))continue;best=v;bd=d}
+    if(best<0)continue;done.push(pu);E.push({a:u,b:best,pts:[pu,V[best]],len:bd,cls:'temp',w:12,name:eu.name,way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:2});n++}
+}
 function buildGraph(data,b){
   const lat0=(b.s+b.n)/2,lon0=(b.w+b.e)/2,kx=111320*Math.cos(lat0*Math.PI/180),ky=110540;
   const nodes=new Map(),ways=[],use=new Map();
   for(const el of data.elements){if(el.type==='way'&&el.geometry&&el.nodes)el.nodes.forEach((id,i)=>{const q=el.geometry[i];if(q&&q.lat!=null)nodes.set(id,[(q.lon-lon0)*kx,(q.lat-lat0)*ky])});
-    if(el.type==='node')nodes.set(el.id,[(el.lon-lon0)*kx,(el.lat-lat0)*ky]);else if(el.type==='way'&&el.nodes&&el.nodes.length>1)ways.push(el)}
+    if(el.type==='node')nodes.set(el.id,[(el.lon-lon0)*kx,(el.lat-lat0)*ky]);else if(el.type==='way'&&el.nodes&&el.nodes.length>1&&isRoad(el.tags))ways.push(el)}
   for(const w of ways){w.nodes.forEach((id,i)=>use.set(id,(use.get(id)||0)+(i===0||i===w.nodes.length-1?2:1)))}
   const vid=new Map(),V=[],E=[];
   const vert=id=>{let v=vid.get(id);if(v===undefined){v=V.length;vid.set(id,v);V.push(nodes.get(id))}return v};
@@ -552,6 +602,9 @@ function buildGraph(data,b){
         if(len>0.5)E.push({a:vert(seg[0]),b:vert(seg[seg.length-1]),pts,len,cls:t.highway,w:wayWidth(t),name:t.name||t.ref||'',way:w.id,ln:parseInt(t.lanes)||0,ow:t.oneway==='yes'||t.oneway==='1'||t.oneway==='-1'||t.junction==='roundabout',br:!!t.bridge&&t.bridge!=='no',tu:(!!t.tunnel&&t.tunnel!=='no')||t.covered==='yes',ly:parseInt(t.layer)||0})}
       seg=[ids[i]]}}
   }
+  {const lots=[];for(const el of data.elements){if(el.type!=='way'||!el.geometry||isRoad(el.tags))continue;const t=el.tags||{};if(!(t.amenity==='parking'||t.highway==='pedestrian'))continue;
+      const P=el.geometry.filter(q=>q&&q.lat!=null).map(q=>[(q.lon-lon0)*kx,(q.lat-lat0)*ky]);if(P.length>=4)lots.push({P,name:t.name||'',sq:t.highway==='pedestrian'})}
+    tempRoads(V,E,lots);medianTurns(V,E)}
   const adj=V.map(()=>[]);E.forEach((e,i)=>{adj[e.a].push(i);adj[e.b].push(i)});
   // keep the largest connected component
   const comp=new Int32Array(V.length).fill(-1);let best=-1,bestN=0,c=0;
@@ -671,8 +724,9 @@ function analyze(G,raw,eid,full){
     for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){const k=x*100003+y;let c=sg.get(k);if(!c)sg.set(k,c=[]);c.push(i)}}
    const seen=new Set();for(const c of sg.values())for(let p=0;p<c.length;p++)for(let q=p+1;q<c.length;q++){const i=Math.min(c[p],c[q]),j=Math.max(c[p],c[q]);if(j-i<2||(i===0&&j===M-1))continue;const key=i*M+j;if(seen.has(key))continue;seen.add(key);if(segX(D[i],D[(i+1)%M],D[j],D[(j+1)%M]))cross++}}
   const cell=new Map(),key=(cx,cy)=>cx*100003+cy;D.forEach((p,i)=>{const k=key(Math.floor(p[0]/25),Math.floor(p[1]/25));let c=cell.get(k);if(!c)cell.set(k,c=[]);c.push(i)});
+  const dual=(i,j)=>{const a=G.E[E[i%N]],b=G.E[E[j%N]];return a&&b&&a.ow&&b.ow&&a.name&&a.name===b.name&&a!==b}; /* (down one side of a divided boulevard and back up the other, as at Baku: they have a barrier between them) */
   let near=0;D.forEach((p,i)=>{const cx=Math.floor(p[0]/25),cy=Math.floor(p[1]/25);let hit=false;
-    for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++)for(const j of cell.get(key(cx+dx,cy+dy))||[]){const di=Math.min(Math.abs(i-j),M-Math.abs(i-j));if(di>12&&Math.hypot(p[0]-D[j][0],p[1]-D[j][1])<22){hit=true;break}}if(hit)near++});
+    for(let dx=-1;dx<=1&&!hit;dx++)for(let dy=-1;dy<=1&&!hit;dy++)for(const j of cell.get(key(cx+dx,cy+dy))||[]){const di=Math.min(Math.abs(i-j),M-Math.abs(i-j));if(di>12&&Math.hypot(p[0]-D[j][0],p[1]-D[j][1])<22&&!dual(i*4,j*4)){hit=true;break}}if(hit)near++});
   const W=E.map(e=>G.E[e].w);let wsum=0;W.forEach(w=>wsum+=w);const wavg=wsum/N;
   const wide=W.filter(w=>w>=12).length/N;
   const slow=C.filter(c=>c.v<120/3.6).length,med=C.filter(c=>c.v>=120/3.6&&c.v<200/3.6).length,fast=C.filter(c=>c.v>=200/3.6).length;
@@ -715,7 +769,10 @@ function analyze(G,raw,eid,full){
     fl.tech=best;fl.narrow=nar/N;sc+=best?4+Math.min(best-3,3):0;sc-=dead*8+Math.max(0,nar/N-0.25)*150+alley/N*600}
   // a near-reversal in a few metres (a fork in the streets, a U-turn round a traffic island) is no corner an F1 car can take
   {let rev=0,last=-99;for(let i=0;i<N;i++){const a=S[(i-4+N)%N],b=S[(i-3+N)%N],c=S[(i+3)%N],d=S[(i+4)%N],h1=Math.atan2(b[1]-a[1],b[0]-a[0]),h2=Math.atan2(d[1]-c[1],d[0]-c[0]);let dh=Math.abs(h2-h1);if(dh>Math.PI)dh=2*Math.PI-dh;
-    if(dh>125*Math.PI/180){if(i-last>8)rev++;last=i}}sc-=rev*45}
+    if(dh>125*Math.PI/180&&![-4,0,4].some(d=>{const e=G.E[E[(i+d+N)%N]];return e&&e.tmp})){if(i-last>8)rev++;last=i}}sc-=rev*45} /* (except a hairpin laid on purpose, 9 m or more in radius) */
+  // a link across a boulevard's median is for turning round: used to jink from one carriageway to the other and carry on, it is a harsh S-bend
+  {for(let i=0;i<N;i++){const e=G.E[E[i]];if(!e||e.tmp!==2||G.E[E[(i-1+N)%N]]===e)continue;let j=i;while(G.E[E[(j+1)%N]]===e&&j-i<N)j++;
+     const a=S[(i-8+N)%N],b=S[(i-3+N)%N],c=S[(j+3)%N],d=S[(j+8)%N];let dh=Math.abs(Math.atan2(d[1]-c[1],d[0]-c[0])-Math.atan2(b[1]-a[1],b[0]-a[0]));if(dh>Math.PI)dh=2*Math.PI-dh;if(dh<Math.PI/2)sc-=40}}
   const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc};
   if(full)finish(G,r);
   return r;
@@ -831,7 +888,7 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
     // a curving road makes medium and fast corners where a grid of junctions makes only slow ones: bends are cheaper to route along
     if(!G.bend){G.bend=new Float64Array(nE);G.E.forEach((e,i)=>{const q=e.pts;let tb=0;for(let k=1;k<q.length-1;k++){const a=Math.atan2(q[k][1]-q[k-1][1],q[k][0]-q[k-1][0]),b=Math.atan2(q[k+1][1]-q[k][1],q[k+1][0]-q[k][0]);let d=Math.abs(b-a);if(d>Math.PI)d=2*Math.PI-d;tb+=d}
       G.bend[i]=e.len>=30?Math.min(tb/1.2,1):0})}
-    const bend=G.bend;
+    const bend=G.bend;if(G.nTmp==null)G.nTmp=G.E.filter(e=>e.tmp).length;
     const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
@@ -839,6 +896,7 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
       if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
       tries++;const target=3700+rand()*3100,twisty=st.turns?clamp(0.4+(st.turns-target/300)*0.06,0.05,0.8):0.4; /* (the streets are measured along the middle of the road; the lap comes out a little different) */
       for(let i=0;i<nE;i++)cost[i]=G.elen[i]*fac[i]*(1-0.3*bend[i])*(0.55+rand());
+      if(G.nTmp&&rand()<0.55){const pk=0.3+rand()*0.5;for(let i=0;i<nE;i++)if(G.E[i].tmp&&rand()<pk)cost[i]=G.elen[i]*0.04} /* now and then, a car-park section or a hairpin across a boulevard on the way: the lap is pulled through it */
       // now and then, a district where the side streets are as cheap as main roads, so the lap dives in for a few technical corners
       if(rand()<twisty){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
         for(let i=0;i<nE;i++)if(side[i]&&fac[i]<Infinity&&Math.hypot(mx[i]-zx,my[i]-zy)<zr)cost[i]=G.elen[i]*fmin*(0.55+rand())}
@@ -890,8 +948,10 @@ function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0
   const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
 // the layouts for this area, put in order: the most rules met first, then the nearest to meeting the rest, then the generator's own preference
 async function rankCands(){const cur=st.cands[st.idx];busy('Checking each layout against the FIA rules…');
-  for(const c of st.cands){await new Promise(z=>setTimeout(z,0));const r=analyze(st.G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0}
-  st.cands.sort((a,b)=>(b.fia.pass-a.fia.pass)||(b.fia.score-a.fia.score)||(b.score-a.score));busy(false);return cur?st.cands.indexOf(cur):-1}
+  for(const c of st.cands){await new Promise(z=>setTimeout(z,0));const r=analyze(st.G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[]}
+  const rk=c=>c.fia.score+clamp(c.ot,0,80)/50;
+  await raceOTs(st.cands,(d,n)=>busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of st.cands)c.r=null;
+  st.cands.sort((a,b)=>(b.fia.pass-a.fia.pass)||(rk(b)-rk(a))||(b.score-a.score)); /* among layouts meeting as many rules: the nearest to meeting the rest, and the one that races best (50 passes a race count as much as a whole rule) */busy(false);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow){
   busy('Testing layouts…');
   const cands=await generate(st.G,st.seed,{},(n,c)=>busy(`Testing layouts… ${n} tried, ${c} good`));
@@ -1024,7 +1084,7 @@ function panel(r){
     ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow: try a bigger box':'')]]:[])
   ];
   {const sec=$('#layssec');sec.hidden=!!RL||!st.cands.length||!st.cands[0].fia;if(!sec.hidden)$('#lays').innerHTML=st.cands.map((c,k)=>{const f=c.fia,cl=f.pass===f.total?'ok':f.pass>=f.total-1?'warn':'bad';
-    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
+    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns${c.ot>=0?` · about ${Math.round(c.ot)} passes a race`:''}${(c.tmp||[]).includes(1)?' · car-park section':''}${(c.tmp||[]).includes(2)?' · hairpin across a boulevard':''}<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
   $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
   $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.real?'':st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
   if(RL){$('#streets').innerHTML=`<li class="empty">${RL.street?'A street circuit':'A permanent circuit'}: the real ${esc(RL.name)} outline (from bacinger/f1-circuits, MIT), ${Math.round(RL.w)} m wide in the model.</li>`;drawOutline();drawTrace();return}
@@ -1143,13 +1203,25 @@ function matchTrack(r){
 }
 
 /* ---------- race model ---------- */
+// each corner's chance of a pass, as the race decides it: the straight before it, the speed lost braking into it, the road's width, and DRS
+function passQ(r){const n=r.C.length,N=r.N;return r.C.map((c,k)=>{const pv=r.C[(k-1+n)%n];let ve=0;for(let i=pv.i1;i!==c.i0;i=(i+1)%N)ve=Math.max(ve,r.v[i]);
+    const dv=Math.max(0,ve-c.va),w=Math.min(st.G.E[r.E[c.i0]].w,st.G.E[r.E[c.ap]].w);
+    const fs=clamp((pv.after-100)/900,0,1),fb=clamp(dv/(160/3.6),0,1),fw=clamp((w-4)/10,.2,1.1);
+    return{q:(0.02+0.45*fs*fb+0.12*fb)*fw,drs:r.drs.some(([a,b])=>(c.i0-b+N)%N<60),fw,Ls:pv.after,dv,w,fast:c.va>150/3.6}})}
+/* how well each layout races: two quick races on each (the same simulation as the Race tab, on background threads), counting the passes after the
+   first lap. No formula for it held up against the races themselves: passing comes from how the cars close up as much as from the corners */
+async function raceOTs(cands,onProg){let done=0;const jobs=[];
+  for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch());c.otN=[];for(const sd of[st.seed*31+1,st.seed*31+2])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
+  const total=jobs.length;if(!total)return;
+  try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4);
+    await Promise.all(Array.from({length:nw},()=>new Promise(res=>{const w=new Worker(url);let job=null;const next=()=>{job=jobs.shift();if(!job){w.terminate();res();return}w.postMessage(job.m)};
+      w.onmessage=e=>{const x=e.data&&e.data[0];if(x&&x.ot)job.c.otN.push(x.ot.filter(o=>o[2]>1).length);onProg&&onProg(++done,total);next()};w.onerror=er=>{er.preventDefault&&er.preventDefault();onProg&&onProg(++done,total);next()};next()})));
+    URL.revokeObjectURL(url)}catch(e){}
+  for(const c of cands)if(c.otN){c.ot=c.otN.length?c.otN.reduce((a,b)=>a+b,0)/c.otN.length:-1;c.otK=st.fia;c.otN=null}} /* (kept until the road width changes) */
 function raceSetup(r){
   const n=r.C.length,N=r.N,cp=r.C.map(c=>c.i0).concat([N]),rl=r.rl,ds=rl.ds;
   const base=cp.map((i,j)=>r.T[i]-(j?r.T[cp[j-1]]:0));
-  const Q=r.C.map((c,k)=>{const pv=r.C[(k-1+n)%n];let ve=0;for(let i=pv.i1;i!==c.i0;i=(i+1)%N)ve=Math.max(ve,r.v[i]);
-    const dv=Math.max(0,ve-c.va),w=Math.min(st.G.E[r.E[c.i0]].w,st.G.E[r.E[c.ap]].w);
-    const fs=clamp((pv.after-100)/900,0,1),fb=clamp(dv/(160/3.6),0,1),fw=clamp((w-4)/10,.2,1.1);
-    return{q:(0.02+0.45*fs*fb+0.12*fb)*fw,drs:r.drs.some(([a,b])=>(c.i0-b+N)%N<60),fw,Ls:pv.after,dv,w,fast:c.va>150/3.6}});
+  const Q=passQ(r);
   const pitLen=Math.min(r.grid,400)+Math.min(r.run,300)+150;
   // distance along the racing line, and the speed profile a car drives in the race: with and without DRS open
   const cum=new Float64Array(N+1);for(let i=0;i<N;i++)cum[i+1]=cum[i]+ds[i];
@@ -2619,7 +2691,7 @@ function buildScene(r){
   // the junctions: side streets meeting the track, where the pavement opens up and zebra crossings are painted
   const G=st.G,inTr=new Set(r.E),jc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/25)*100003+Math.floor(q[1]/25);let a=jc.get(k);if(!a)jc.set(k,a=[]);a.push(i)});
   const mouth=new Uint8Array(N),junc=[];
-  G.E.forEach((e,k)=>{if(inTr.has(k)||e.len<8)return;for(const end of[0,1]){const pts=end?e.pts.slice().reverse():e.pts,a=pts[0];let bi=-1,bd=1e9;const cx=Math.floor(a[0]/25),cy=Math.floor(a[1]/25);
+  G.E.forEach((e,k)=>{if(inTr.has(k)||e.len<8||e.tmp)return;for(const end of[0,1]){const pts=end?e.pts.slice().reverse():e.pts,a=pts[0];let bi=-1,bd=1e9;const cx=Math.floor(a[0]/25),cy=Math.floor(a[1]/25);
       for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of jc.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-a[0],r.S[i][1]-a[1]);if(d<bd){bd=d;bi=i}}
       if(bi<0||bd>W[bi]/2+5)continue;let b=pts[pts.length-1];for(let q=1;q<pts.length;q++)if(Math.hypot(pts[q][0]-a[0],pts[q][1]-a[1])>10){b=pts[q];break}
       const j=(bi+1)%N,tx=r.S[j][0]-r.S[bi][0],ty=r.S[j][1]-r.S[bi][1],ux=b[0]-a[0],uy=b[1]-a[1],side=tx*uy-ty*ux>0?1:-1,hw=clamp(e.w,5,24)/2;
@@ -2646,12 +2718,12 @@ function buildScene(r){
       for(let n=0;n<N;n++){const i=wrap(s0+n),k=r.E[i];if(runs.length&&runs[runs.length-1].k===k)runs[runs.length-1].i1=i;else runs.push({k,i0:i,i1:i})}
       const dirOf=(P,fromEnd)=>{let a=fromEnd?P[P.length-1]:P[0],b=a;const n=P.length;for(let q=1;q<n;q++){const c=fromEnd?P[n-1-q]:P[q];b=c;if(Math.hypot(c[0]-a[0],c[1]-a[1])>10)break}
         const dx=fromEnd?a[0]-b[0]:b[0]-a[0],dy=fromEnd?a[1]-b[1]:b[1]-a[1],l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]};
-      const chains=[];for(const R of runs){const e=G.E[R.k];if(!e||!e.pts||e.pts.length<2)continue;let P=e.pts;const A=S[R.i0];
+      const chains=[];for(const R of runs){const e=G.E[R.k];if(!e||!e.pts||e.pts.length<2||e.tmp){chains.push({P:[],i0:R.i0});continue}let P=e.pts;const A=S[R.i0];
         if(Math.hypot(P[P.length-1][0]-A[0],P[P.length-1][1]-A[1])<Math.hypot(P[0][0]-A[0],P[0][1]-A[1]))P=P.slice().reverse();
-        const C=chains[chains.length-1];if(C){const q=C.P[C.P.length-1],d0=dirOf(C.P,true),d1=dirOf(P,false);
+        const C=chains[chains.length-1];if(C&&C.P.length){const q=C.P[C.P.length-1],d0=dirOf(C.P,true),d1=dirOf(P,false);
           if(Math.hypot(P[0][0]-q[0],P[0][1]-q[1])<4&&d0[0]*d1[0]+d0[1]*d1[1]>0.94){C.P=C.P.concat(P.slice(1));continue}}
         chains.push({P,i0:R.i0})}
-      for(const C of chains){const P=C.P,X=[],Y=[];let need=1;X.push(P[0][0]);Y.push(P[0][1]); /* (a point every metre along it) */
+      for(const C of chains){const P=C.P,X=[],Y=[];if(P.length<2)continue;let need=1;X.push(P[0][0]);Y.push(P[0][1]); /* (a point every metre along it) */
         for(let q=1;q<P.length;q++){const ax=P[q-1][0],ay=P[q-1][1],sl=Math.hypot(P[q][0]-ax,P[q][1]-ay);if(sl<1e-6)continue;let t=need;while(t<=sl){X.push(ax+(P[q][0]-ax)*t/sl);Y.push(ay+(P[q][1]-ay)*t/sl);t+=1}need=t-sl}
         const M=X.length;if(M<30)continue;let gi=C.i0;const I=new Int32Array(M),D=new Float32Array(M);
         for(let m=0;m<M;m++){let bi=gi,bd=1e9;for(let d=-12;d<=40;d++){const i=wrap(gi+d),dd=Math.hypot(S[i][0]-X[m],S[i][1]-Y[m]);if(dd<bd){bd=dd;bi=i}}gi=bi;I[m]=bi;
@@ -3028,7 +3100,7 @@ function streetSigns(r,inTrack){ // a name plate on a post at every junction wit
   r.S.forEach((q,i)=>{const k=Math.floor(q[0]/25)*100003+Math.floor(q[1]/25);let a=cell.get(k);if(!a)cell.set(k,a=[]);a.push(i)});
   const nearest=(x,y)=>{let bd=1e9,bi=-1;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of cell.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y);if(d<bd){bd=d;bi=i}}return[bi,bd]};
   const list=[],seen=[],own=new Set(r.E.map(x=>G.E[x].name));
-  G.E.forEach((e,k)=>{if(inTrack.has(k)||!e.name||e.len<15||own.has(e.name))return;
+  G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tmp||!e.name||e.len<15||own.has(e.name))return;
     for(const end of[0,1]){const pts=end?e.pts.slice().reverse():e.pts,a=pts[0];const[i,d]=nearest(a[0],a[1]);if(i<0||d>W[i]/2+4)continue;
       let b=pts[pts.length-1];for(let q=1;q<pts.length;q++)if(Math.hypot(pts[q][0]-a[0],pts[q][1]-a[1])>12){b=pts[q];break}
       const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,ux=dx/l,uy=dy/l,j=(i+1)%N,tx=r.S[j][0]-r.S[i][0],ty=r.S[j][1]-r.S[i][1],side=tx*uy-ty*ux>0?1:-1;
@@ -3077,7 +3149,7 @@ function drawStreets(r){ // the real side streets from the street download: asph
   const used=[],inc=new Map(),onTrack=new Set();r.E.forEach(k=>{const e=G.E[k];if(e){onTrack.add(e.a);onTrack.add(e.b)}});
   const dens=e=>{const pts=[e.pts[0]];for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/8));for(let q=1;q<=n;q++)pts.push([a[0]+(b[0]-a[0])*q/n,a[1]+(b[1]-a[1])*q/n])}return pts};
   const PW=w=>w>=6?3.5:2.6,HW=e=>clamp(e.w,5,30)/2;
-  G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!e.pts.some(ok)||e.pts.length<2)return;used.push(k);
+  G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tmp||e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!e.pts.some(ok)||e.pts.length<2)return;used.push(k);
     for(const end of['a','b']){const v=e[end],P0=end==='a'?e.pts:e.pts.slice().reverse();let q=P0[P0.length-1];for(const p of P0)if(Math.hypot(p[0]-P0[0][0],p[1]-P0[0][1])>4){q=p;break}
       const dx=q[0]-P0[0][0],dy=q[1]-P0[0][1],l=Math.hypot(dx,dy)||1;let L=inc.get(v);if(!L)inc.set(v,L=[]);L.push({k,end,d:[dx/l,dy/l],w:HW(e),pw:PW(HW(e)),ang:Math.atan2(dy,dx)})}});
   const trim=new Map(),corners=[],key=(k,end,sd)=>k+end+sd; // trim: how far from the junction a pavement side starts
@@ -3395,7 +3467,7 @@ function streetFurniture(r,furn,clear){ // place each light and sign at the kerb
   const T=THREE,G=st.G,N=r.N,W=r.Wd,inTrack=new Set(r.E),left=driveLeft(),toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky];
   const tc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/25)*100003+Math.floor(q[1]/25);let a=tc.get(k);if(!a)tc.set(k,a=[]);a.push(i)});
   const nearT=(x,y)=>{let bd=1e9,bi=-1;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of tc.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y);if(d<bd){bd=d;bi=i}}return[bi,bd]};
-  const sc=new Map();G.E.forEach((e,k)=>{if(inTrack.has(k))return;for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],key=Math.floor((a[0]+b[0])/80)*100003+Math.floor((a[1]+b[1])/80);let l=sc.get(key);if(!l)sc.set(key,l=[]);l.push([e,a,b])}});
+  const sc=new Map();G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tmp)return;for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],key=Math.floor((a[0]+b[0])/80)*100003+Math.floor((a[1]+b[1])/80);let l=sc.get(key);if(!l)sc.set(key,l=[]);l.push([e,a,b])}});
   const nearS=(x,y)=>{let best=null,bd=16;const cx=Math.floor(x/40),cy=Math.floor(y/40);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const[e,a,b]of sc.get((cx+dx)*100003+cy+dy)||[]){
     const vx=b[0]-a[0],vy=b[1]-a[1],L=Math.hypot(vx,vy)||1,ux=vx/L,uy=vy/L,t=clamp((x-a[0])*ux+(y-a[1])*uy,0,L),px=a[0]+ux*t,py=a[1]+uy*t,d=Math.hypot(x-px,y-py);if(d<bd){bd=d;best={e,px,py,ux,uy,lat:(x-px)*-uy+(y-py)*ux}}}return best};
   const items=[],seen=[];
