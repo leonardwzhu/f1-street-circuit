@@ -1915,8 +1915,9 @@ function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
     if(V.id!==id){V.id=id;V.d=d}const vr=clamp((d-V.d)/dt,-120,120);V.d=d;const dop=clamp(343/(343+vr),0.7,1.45);V.dop+=(dop-V.dop)*0.25;
     const pan=clamp((dx*e[0]+dy*e[1]+dz*e[2])/Math.max(d,3),-0.9,0.9);return{g:Math.min(1,7/Math.max(d,7))**1.1,pan,lpf:clamp(19000/(1+d/35),900,18000),dop:V.dop}};
   const inside=!sp||sp.inside;let gMe=1;
-  if(inside)sndDrive(S,S.me,t,rpm,thr,v,on?0.75:0,0,18000,1,true);
-  else{const q=place(S.me,sp.me,'me');gMe=q.g;sndDrive(S,S.me,t,rpm*1,thr,v,on?0.85*q.g:0,q.pan,q.lpf,q.dop,false)}
+  const eng=on&&!(sp&&sp.eng===false); /* (the engine can be off while the rest plays on: a car being pushed back into its garage) */
+  if(inside)sndDrive(S,S.me,t,rpm,thr,v,eng?0.75:0,0,18000,1,true);
+  else{const q=place(S.me,sp.me,'me');gMe=q.g;sndDrive(S,S.me,t,rpm*1,thr,v,eng?0.85*q.g:0,q.pan,q.lpf,q.dop,false)}
   S.meG=gMe;u(S.me.e1.gain,inside?7:4,0.2);u(S.me.send.gain,inside?0.04:0.22,0.2);
   // the three nearest other cars
   const near=(sp&&sp.others||[]).map(o=>({o,d:sp.cam?Math.hypot(o.p.x-sp.cam.position.x,o.p.z-sp.cam.position.z):1e9})).filter(x=>x.d<220).sort((a,b)=>a.d-b.d).slice(0,3);
@@ -1925,7 +1926,7 @@ function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
     if(k<0||!on){u(V.vg.gain,0,0.08);return}const o=near[k].o,q=place(V,o.p,o.id),kv=o.v*3.6,r2=sndGear(V,kv),th=o.a>1?1:o.a>-4?0.45:0;
     sndDrive(S,V,t,r2,th,o.v,0.8*q.g,q.pan,q.lpf,q.dop,false)});
   // lifting off at high revs: unburnt fuel popping in the exhaust
-  if(on&&S.thr0>=0.45&&thr===0&&rpm>7500&&Math.random()<0.8)for(let j=0,n=3+Math.floor(Math.random()*5);j<n;j++)sndBurst(S,t+0.04+Math.random()*0.7,0.035+Math.random()*0.03,400+Math.random()*1300,1.3,(0.6+Math.random()*1.1)*gMe);
+  if(eng&&S.thr0>=0.45&&thr===0&&rpm>7500&&Math.random()<0.8)for(let j=0,n=3+Math.floor(Math.random()*5);j<n;j++)sndBurst(S,t+0.04+Math.random()*0.7,0.035+Math.random()*0.03,400+Math.random()*1300,1.3,(0.6+Math.random()*1.1)*gMe);
   S.thr0=thr;
   const ins=inside?1:sp&&sp.chase?0.35:0;
   u(S.kg.gain,kerb?1.5*Math.max(ins,gMe*0.6):0,0.02);u(S.ko.frequency,clamp(v/1.1,6,85),0.05);u(S.rg.gain,0.35*ins*Math.min(1,v/40),0.1);u(S.wg.gain,0.5*ins*(v/VMAX)**2,0.1);
@@ -3618,7 +3619,7 @@ function obFrame(ts){
     {const sdt=ob.play?dt*ob.speed:0,key=(ob.hs.e?'e':'l')+H.mode,P=ob.hP;if(P&&sdt>0&&key!==ob.hKey){const ox=P.x+P.vx*sdt-H.p.x,oz=P.z+P.vz*sdt-H.p.z;if(Math.hypot(ox,oz)<4)ob.hOff={x:ox,z:oz,t:0}}ob.hKey=key;
       if(ob.hOff){const O=ob.hOff,u=(O.t+=sdt)/0.2,k=(1+u)*Math.exp(-u);if(u>8)ob.hOff=null;else H.p={...H.p,x:H.p.x+O.x*k,z:H.p.z+O.z*k}} // eased out from the old path's own heading: no sideways kick to start it
       if(sdt>0)ob.hP={x:H.p.x,z:H.p.z,vx:P?(H.p.x-P.x)/sdt:0,vz:P?(H.p.z-P.z)/sdt:0}}
-    if(ob.garAtt)ob.garAtt.visible=/garage|parked/.test(ob.hs.ph);const vPrev=ob.hv??H.v;ob.hv=H.v;fi=H.fi;v=Number.isFinite(H.v)?H.v:0;lapT=H.lapT;myP={...H.p,pit:H.mode==='pit'?1:0,off:ob.hs.ph!=='fly'};
+    if(ob.garAtt)ob.garAtt.visible=/garage|parked/.test(ob.hs.ph);idle=ob.hs.ph!=='push'; /* sitting in neutral, the engine idles: in the garage, in the box. Only pushed back by the crew is it switched off */const vPrev=ob.hv??H.v;ob.hv=H.v;fi=H.fi;v=Number.isFinite(H.v)?H.v:0;lapT=H.lapT;myP={...H.p,pit:H.mode==='pit'?1:0,off:ob.hs.ph!=='fly'};
     const i=Math.floor(fi)%N;car.visible=true;car.userData.ax=H.mode==='pit'||!H.fx||ob.hs.ph==='fly'?null:(H.v-vPrev)/Math.max(dt*ob.speed,1e-3);
     ob.hmode=H.mode;{const u=car.userData,k=1-Math.exp(-Math.max(dt*ob.speed,0)/0.15);u.lvS=H.lv!=null?(u.lvS||0)+(H.lv-(u.lvS||0))*k:0;u.yaw=ob.hs.e?tfYaw(r,u,ob.hs.e.fi,ob.hs.e.lat,ob.hs.e.lv,ob.hs.e.v,dt*ob.speed):Math.atan2(u.lvS,Math.max(v,3))} // (on its own out and in laps, as the other cars)
     scrUpdate(car,performance.now());car.userData.noWall=ob.hs.ph==='esc'||ob.hs.ph!=='fly'&&!ob.hs.e; /* (on a pit road it is beyond the track's wall) */if(!ob.hs.e)car.userData.yaw=H.yaw||0; /* (on its own out and in laps the heading set above is where it really goes) */car.userData.slide=H.slide||0;carPose(car,H.p,H.fi,v,H.drs,dt*Math.max(ob.speed,1),H.mode);car.userData.halo.visible=car.userData.helmet.visible=ob.view!=='cockpit';
@@ -3736,7 +3737,7 @@ function obFrame(ts){
         const on=(performance.now()/260|0)%2;ob.sc.userData.la.material.color.setHex(on?0xff9a00:0x553000);ob.sc.userData.lb.material.color.setHex(on?0x553000:0xff9a00)}else ob.sc.visible=false}
     if(!me)return;car=ob.cars[me.c.id];fi=me.s.fi;const mine=list.find(e=>e.c===me.c);ob.me=mine||null;myP=mine?mine.p:null;
     if(fi==null){fi=0;v=0}else if(me.s.state==='pit')v=me.s.pv;else if(me.s.launch)v=me.s.lv;else v=me.s.v||0;
-    idle=me.s.state==='grid';if(idle)v=0;
+    idle=me.s.state==='grid'||me.s.state==='pit'||me.s.launch;if(me.s.state==='grid')v=0; /* (stopped in the box for tyres, or on the line: the engine still running) */
     const ncp=res.ncp,k=Math.max(me.s.k,0),lapStart=me.c.X[Math.floor(k/ncp)*ncp];lapT=Math.max(0,rp.t-(isNaN(lapStart)?0:lapStart));
   }
   // vehicle dynamics for the camera, smoothed in simulated time
@@ -3792,7 +3793,7 @@ function obFrame(ts){
   let crowd=0;for(const [a,b] of ob.stands||[]){const d=Math.min(...[a,b].map(x=>Math.abs((((x-i)%N)+N+N/2)%N-N/2)));const inside=(((i-a)%N)+N)%N<=(((b-a)%N)+N)%N;crowd=Math.max(crowd,inside?1:clamp(1-d*DS/90,0,1))}
   if(ob.view==='tv')crowd=Math.max(crowd,0.35);
   ob.cam.updateMatrixWorld();const inC=cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear';
-  sndSet(!ob.mute&&ob.play&&(v>0.5||idle),rpm,thr,kerb,v,squeal,crowd,{inside:inC,chase:cam==='chase',cam:ob.cam,me:car&&car.visible?car.position:{x:p.x,y:p.y,z:p.z},
+  sndSet(!ob.mute&&ob.play,rpm,thr,kerb,v,squeal,crowd,{eng:v>0.5||idle,inside:inC,chase:cam==='chase',cam:ob.cam,me:car&&car.visible?car.position:{x:p.x,y:p.y,z:p.z},
     others:(ob.list||[]).filter(e=>e!==ob.me&&e.m.visible&&e.s.state!=='out'&&e.s.state!=='grid').map(e=>({id:e.c.id,p:e.m.position,v:e.s.state==='pit'?e.s.pv||0:e.s.launch?e.s.lv||0:e.s.v||0,a:e.s.a||0}))});
   // HUD
   const now=performance.now();if(now-ob.ui<70)return;ob.ui=now;
