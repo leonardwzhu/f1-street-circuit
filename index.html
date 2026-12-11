@@ -793,6 +793,30 @@ function keyholes(P,E){const N=P.length,w=k=>((k%N)+N)%N,RK=13;if(N<60)return nu
   if(!rep.size)return null;
   for(let i=0;i<N;i++){const r0=rep.get(i);if(r0){for(const q of r0.pts){out.push(q);oe.push(r0.e)}continue}if(skip[i])continue;out.push(P[i]);oe.push(E[i])}
   return{raw:out,eid:oe,at:[...rep.values()].map(q=>q.C)}}
+// the turning radius of a centreline at point i, through the points 10 m either side
+function radAt(S,i){const n=S.length,a=S[(i-2+n)%n],b=S[i],c=S[(i+2)%n],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]),cr=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]));return cr>1e-9?ab*bc*ca/(2*cr):1e9}
+/* Where a bend is tighter than half the road is wide, the inside edge (and its kerb and wall) would fold back over itself. The centreline there is
+   eased round (each point drawn towards its neighbours, a little at a time, only around the bend) until it turns on at least half the width plus
+   3.5 m, the way a real street corner's kerb is rounded, and never moved more than the road's width (on the inside of a sharp corner the street's own corner is further off than that). False if a
+   bend can't be eased that far (a U-turn between two streets too close together: no room for a road to turn there) */
+function unfold(S,wt){const n=S.length,O=S.map(p=>p.slice()),need=i=>wt[i]/2+3.5,must=i=>Math.min(wt[i],st.fia?12:7)/2+1.5;let moved=false;
+  for(let pass=0;pass<28;pass++){const bad=[];let hard=0;for(let i=0;i<n;i++){const q=radAt(S,i);if(q<need(i)){bad.push(i);if(q<must(i))hard++}}if(!bad.length||pass>=8&&!hard)break; /* (the full radius where it can be had; past 8 passes, only what's needed) */
+    // a weighted average over a window that widens pass by pass (a wide one rounds a sharp corner into an arc, not a point), fading out either side
+    const w=1+Math.floor(pass/4),mk=new Float64Array(n);for(const i of bad)for(let d=-2*w-2;d<=2*w+2;d++){const q=(i+d+n)%n;mk[q]=Math.max(mk[q],1-Math.abs(d)/(2*w+3))}
+    const T=S.map(p=>p.slice());let any=false;
+    for(let i=0;i<n;i++)if(mk[i]>0){let sx=0,sy=0,sw=0;for(let d=-w;d<=w;d++){const q=S[(i+d+n)%n],g=w+1-Math.abs(d);sx+=q[0]*g;sy+=q[1]*g;sw+=g}
+      const u=mk[i],x=S[i][0]+(sx/sw-S[i][0])*u,y=S[i][1]+(sy/sw-S[i][1])*u;if(Math.hypot(x-O[i][0],y-O[i][1])<=wt[i]){T[i]=[x,y];any=true}}
+    for(let i=0;i<n;i++)S[i]=T[i];if(!any)break;moved=true}
+  for(let i=0;i<n;i++)if(radAt(S,i)<must(i))return 0;return moved?2:1}
+/* Two separate parts of the lap (far apart along it, close on the ground, and not crossing on a flyover) side by side: the roads are narrowed
+   there to fit (finish), but never below 7 m (12 m when race-legal; or as mapped, if narrower), with a 2.6 m barrier line between. Closer than that, the lap can't be built */
+function selfHit(S,wt){const mw=st.fia?12:7,n=S.length,cs=30,gr=new Map();S.forEach((p,i)=>{const k=Math.floor(p[0]/cs)*100003+Math.floor(p[1]/cs);if(!gr.has(k))gr.set(k,[]);gr.get(k).push(i)});
+  const tan=i=>{const a=S[(i+n-1)%n],b=S[(i+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[(b[0]-a[0])/l,(b[1]-a[1])/l]};
+  for(let i=0;i<n;i++){const cx=Math.floor(S[i][0]/cs),cy=Math.floor(S[i][1]/cs);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of gr.get((cx+dx)*100003+cy+dy)||[]){
+    const di=Math.abs(j-i),dd=Math.min(di,n-di)*DS,D=Math.hypot(S[j][0]-S[i][0],S[j][1]-S[i][1]);if(dd<2*D+12)continue;
+    const ti=tan(i),tj=tan(j);if(Math.abs(ti[0]*tj[0]+ti[1]*tj[1])<0.5&&D<12)continue; /* a crossing: the flyover takes it */
+    if(D<(Math.min(wt[i],mw)+Math.min(wt[j],mw))/2+2.6)return true}}
+  return false}
 function resample(raw,eid){
   const P=[],E=[];let carry=0;const n=raw.length;
   for(let i=0;i<n;i++){const a=raw[i],b=raw[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=carry;
@@ -855,9 +879,15 @@ function filletStreets(raw,eid,wOf){
   return{raw:out,eid:oe}}
 function analyze(G,raw,eid,full){
   if(!G.real)({raw,eid}=filletStreets(raw,eid,e=>streetWidth(G.E[e].w)));
-  let{P,E}=resample(raw,eid),KH=[];if(!G.real){const k=keyholes(P,E);if(k){({P,E}=resample(k.raw,k.eid));KH=k.at}}const N=P.length;if(N<200)return null;
+  let{P,E}=resample(raw,eid),KH=[];if(!G.real){const k=keyholes(P,E);if(k){({P,E}=resample(k.raw,k.eid));KH=k.at}}
   // a surveyed real circuit is lightly smoothed; a lap of streets is already rounded at its corners above (only the 5 m steps are eased)
-  const S=smooth(P,G.real?2:1,G.real?2:1),K=curvature(S),R=Array.from(K,k=>1/Math.max(Math.abs(k),1e-6));
+  let S=smooth(P,G.real?2:1,G.real?2:1);
+  // the road must never run into itself: on a bend its inside edge keeps a radius of its own (the centreline turns on at least half the road's
+  // width, plus room for the widening hairpins get), and two separate parts of the lap side by side need room for both roads and a barrier between.
+  // Where a bend was eased, the lap is laid out again in even 5 m steps
+  if(!G.real){const u=unfold(S,E.map(e=>streetWidth(G.E[e].w)));if(!u)return null;if(u===2){({P,E}=resample(S,E));S=P.map(p=>p.slice())}if(selfHit(S,E.map(e=>streetWidth(G.E[e].w))))return null}
+  const N=P.length;if(N<200)return null;
+  const K=curvature(S),R=Array.from(K,k=>1/Math.max(Math.abs(k),1e-6));
   const C=findCorners(K,R);if(C.length<4)return null;
   const L=N*DS;
   C.forEach((c,k)=>{const nx=C[(k+1)%C.length];c.after=((nx.i0-c.i1+N)%N)*DS});
@@ -998,8 +1028,9 @@ function finish(G,r){
   // half the gap less a shared barrier line, so the walls of one never stand on the other
   const cap=new Float64Array(N).fill(40);{const cs=30,gr=new Map();S.forEach((p,i)=>{const k=Math.floor(p[0]/cs)*100003+Math.floor(p[1]/cs);if(!gr.has(k))gr.set(k,[]);gr.get(k).push(i)});
     for(let i=0;i<N;i++){const cx=Math.floor(S[i][0]/cs),cy=Math.floor(S[i][1]/cs);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of gr.get((cx+dx)*100003+cy+dy)||[]){
-      const di=Math.abs(j-i),dd=Math.min(di,N-di);if(dd<30)continue;const D=Math.hypot(S[j][0]-S[i][0],S[j][1]-S[i][1]);if(D<9)continue; // closer than that is a crossing: the flyover deals with it
-      cap[i]=Math.min(cap[i],Math.max(7,D-2.6))}}
+      const di=Math.abs(j-i),dd=Math.min(di,N-di),D=Math.hypot(S[j][0]-S[i][0],S[j][1]-S[i][1]);if(dd*DS<2*D+12||D<9)continue; /* (the same part of the lap round a bend; closer than 9 m is a crossing: the flyover deals with it) */
+      cap[i]=Math.min(cap[i],Math.max(Math.min(fia?12:7,Wd[i]),D-2.6))}}
+    for(let i=0;i<N;i++){let rc=1e9;for(let d=-2;d<=2;d++)rc=Math.min(rc,radAt(S,(i+d+N)%N));cap[i]=Math.min(cap[i],Math.max(fia?12:7,2*(rc-1.5)))} /* and round a bend, the inside edge keeps 1.5 m of radius */
     const m=Float64Array.from(cap);for(let i=0;i<N;i++)for(let d=-5;d<=5;d++)m[i]=Math.min(m[i],cap[(i+d+N)%N]+Math.abs(d)*0.4);for(let i=0;i<N;i++){cap[i]=m[i];Wd[i]=Math.min(Wd[i],cap[i])}}
   // an F1 car can't turn tighter than about 9 m: where the street would make it, widen the road there, as organisers do at hairpins
   let rl;for(let pass=0;pass<5;pass++){rl=racingLine(S,Wd);const add=new Float64Array(N);let any=false;
