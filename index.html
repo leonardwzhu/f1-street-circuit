@@ -583,17 +583,40 @@ function tempRoads(V,E,lots){
         let D=-1;for(let d=tE+30;d<=220;d+=5){let good=true;for(let t=Math.max(tE,d-5);t<=d&&good;t+=2.5){const a=pt(A,t),b=pt(B,t);good=ok(a[0],a[1])&&ok(b[0],b[1])}
           for(let k=0;k<=wd&&good;k+=4){const c=pt([A[0]+ux*k,A[1]+uy*k],d);good=ok(c[0],c[1])}if(!good)break;D=d}
         if(D<0)continue;D=Math.min(D,180);
-        const shapes=[[A,pt(A,D),pt(B,D),B]];
-        if(D-tE>=70){const dm=(D+tE)/2,k1=pt([B[0]-ux*9,B[1]-uy*9],dm+9),k2=pt(B,dm-9);if(ok(k1[0],k1[1])&&ok(k2[0],k2[1]))shapes.push([A,pt(A,D),pt(B,D),pt(B,dm+27),k1,k2,B])}
-        /* a big lot holds a whole infield, as at Miami or Las Vegas: in, a hairpin, back towards the street, another hairpin, out again (an S of three legs),
-           or two of them side by side */
-        const M=f=>[A[0]+ux*wd*f,A[1]+uy*wd*f],q=tE+14;
-        if(wd>=120&&D-q>=50)shapes.push([A,pt(A,D),pt(M(1/3),D),pt(M(1/3),q),pt(M(2/3),q),pt(M(2/3),D),pt(B,D),B]);
-        if(wd>=180&&D-q>=50)shapes.push([A,pt(A,D),pt(M(0.2),D),pt(M(0.2),q),pt(M(0.4),q),pt(M(0.4),D),pt(M(0.6),D),pt(M(0.6),q),pt(M(0.8),q),pt(M(0.8),D),pt(B,D),B]);
-        if(wd>=120&&D-tE>=90){const dm=(D+tE)/2;shapes.push([A,pt(A,dm),pt(M(0.5),dm),pt(M(0.5),D),pt(B,D),B])}
+        /* the section's shape, from sections real circuits have laid in car parks and stadium grounds. Each is drawn in (u, v): u across, from where it
+           leaves the street (0) to where it rejoins (1); v in, from the street (0) to the far side of the open space (1). A shape is kept only if all of it
+           stays 9 m inside the lot, its legs stay 28 m apart (two 12 m roads and their walls), and it keeps clear of the street it left */
+        const dep=v=>v<=0?0:tE+v*(D-tE),UV=([u,v])=>{const d=dep(v);return[A[0]+ux*wd*u+nx*d,A[1]+uy*wd*u+ny*d]};
+        const arc=(cu,cv,ru,rv,a0,a1,n=10)=>{const o=[];for(let k=0;k<=n;k++){const a=a0+(a1-a0)*k/n;o.push([cu+ru*Math.cos(a),cv+rv*Math.sin(a)])}return o};
+        const fits=pts=>{const S=[],sd=[];let acc=0;for(let k=1;k<pts.length;k++){const a=pts[k-1],c=pts[k],l=Math.hypot(c[0]-a[0],c[1]-a[1]),m=Math.max(1,Math.ceil(l/4));
+            for(let j=k===1?0:1;j<=m;j++){S.push([a[0]+(c[0]-a[0])*j/m,a[1]+(c[1]-a[1])*j/m]);sd.push(acc+l*j/m)}acc+=l}
+          const dp=q=>(q[0]-A[0])*nx+(q[1]-A[1])*ny;
+          for(let i=0;i<S.length;i++){const q=S[i],d=dp(q);if(d>=tE&&!ok(q[0],q[1]))return 0;if(sd[i]>34&&acc-sd[i]>34&&d<18)return 0}
+          for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++)if(sd[j]-sd[i]>75&&Math.hypot(S[i][0]-S[j][0],S[i][1]-S[j][1])<28)return 0;return acc};
+        const TPL=[
+          ['hairpin loop',44,30,[[0,0],[0,1],[1,1],[1,0]]],
+          /* Caesars Palace, 1981-82: a car park laid with hairpin after hairpin */
+          ['Caesars Palace hairpins',120,50,[[0,0],[0,1],[1/3,1],[1/3,0.12],[2/3,0.12],[2/3,1],[1,1],[1,0]]],
+          ['Caesars Palace hairpins',180,50,[[0,0],[0,1],[0.2,1],[0.2,0.12],[0.4,0.12],[0.4,1],[0.6,1],[0.6,0.12],[0.8,0.12],[0.8,1],[1,1],[1,0]]],
+          /* a spiral into the middle of the lot and back out under itself, as Caesars Palace wound round its car park */
+          ['Caesars Palace spiral',150,110,[[0,0],[0,1],[0.78,1],[0.78,0.5],[0.32,0.5],[0.32,0.15],[1,0.15],[1,0]]],
+          /* Miami's tight left-right at the stadium, on the far side of the loop */
+          ['Miami stadium chicane',100,90,[[0,0],[0,1],[0.36,1],[0.44,0.8],[0.56,0.8],[0.64,1],[1,1],[1,0]]],
+          /* Hockenheim's Motodrom: one long sweeping curve round the stands */
+          ['Motodrom sweep',60,60,[[0,0],[0,0.4],...arc(0.5,0.4,0.5,0.6,Math.PI,0,12).slice(1),[1,0]]],
+          /* Las Vegas: a hairpin at the end of a straight, then a long diagonal back towards the street */
+          ['Las Vegas hairpin and diagonal',120,90,[[0,0],[0,1],[0.22,1],[1,0.3],[1,0]]],
+          /* Las Vegas Turns 1-3: a tight left after the straight, then a sweep right and left */
+          ['Las Vegas Turn 1 complex',120,90,[[0,0],[0,1],[0.3,1],[0.45,0.7],[0.75,0.6],[1,0.3],[1,0]]],
+          /* Valencia's harbour or Baku's castle: a section that kinks in towards the middle and back */
+          ['harbour kink',90,70,[[0,0],[0,0.55],[0.3,1],[0.7,1],[1,0.55],[1,0]]]];
+        const shapes=[];
+        for(const[nm,w0,dv,uv]of TPL){if(wd<w0||D-tE<dv)continue;const pts=uv.map(UV);if(fits(pts))shapes.push([pts,nm])}
+        if(D-tE>=70){const dm=(D+tE)/2,k1=pt([B[0]-ux*9,B[1]-uy*9],dm+9),k2=pt(B,dm-9);if(ok(k1[0],k1[1])&&ok(k2[0],k2[1]))shapes.push([[A,pt(A,D),pt(B,D),pt(B,dm+27),k1,k2,B],'loop with a chicane'])}
+        if(!shapes.length)continue;
         const vb=split(R.ei,s2),va=split(R.ei,s1);usedE.add(R.ei);
-        for(const pts of shapes){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
-          E.push({a:va,b:vb,pts,len:l,cls:'temp',w:12,name:L.name||(L.sq?'The square':'The car park'),way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:1});made++}
+        for(const[pts,sty]of shapes){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
+          E.push({a:va,b:vb,pts,len:l,cls:'temp',w:12,name:L.name||(L.sq?'The square':'The car park'),sty,way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:1});made++}
         sites++;break}}}
 }
 /* a hairpin across the middle of a divided boulevard, as at Valencia or on the Las Vegas Strip: down one carriageway, round, and back up the other.
@@ -915,7 +938,7 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
     if(!G.bend){G.bend=new Float64Array(nE);G.E.forEach((e,i)=>{const q=e.pts;let tb=0;for(let k=1;k<q.length-1;k++){const a=Math.atan2(q[k][1]-q[k-1][1],q[k][0]-q[k-1][0]),b=Math.atan2(q[k+1][1]-q[k][1],q[k+1][0]-q[k][0]);let d=Math.abs(b-a);if(d>Math.PI)d=2*Math.PI-d;tb+=d}
       G.bend[i]=e.len>=30?Math.min(tb/1.2,1):0})}
     const bend=G.bend;if(G.nTmp==null)G.nTmp=G.E.filter(e=>e.tmp).length;
-    if(!G.lotE){G.lotE=[];G.E.forEach((e,i)=>{if(e.tmp===1&&G.alive[i])G.lotE.push(i)})}
+    if(!G.lotE){G.lotE=[];G.E.forEach((e,i)=>{if(e.tmp===1&&G.alive[i])G.lotE.push(i)});G.lotX=G.lotE.filter(i=>G.E[i].sty!=='hairpin loop')}
     const lotC=[]; /* laps planned around a car-park section, kept apart so the street laps can't crowd them out */
     const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
@@ -929,8 +952,9 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
       if(rand()<twisty){const z=hubs[Math.floor(rand()*hubs.length)],zx=G.vx[z],zy=G.vy[z],zr=120+rand()*160;
         for(let i=0;i<nE;i++)if(side[i]&&fac[i]<Infinity&&Math.hypot(mx[i]-zx,my[i]-zy)<zr)cost[i]=G.elen[i]*fmin*(0.55+rand())}
       const hf=fmin*0.55*0.7;
-      /* one try in three, where the area has a car park big enough: the lap is planned around one, which goes in first and the streets close the loop */
-      const foc=G.lotE.length&&tries%3===0?G.lotE[Math.floor(rand()*G.lotE.length)]:-1,fe=foc>=0?G.E[foc]:null,fban=[];
+      /* one try in three, where the area has a car park big enough: the lap is planned around one, which goes in first and the streets close the loop
+         (three times in four one of the shapes taken from a real circuit, not the plain hairpin loop) */
+      const LP=G.lotX.length&&rand()<0.75?G.lotX:G.lotE,foc=G.lotE.length&&tries%3===0?LP[Math.floor(rand()*LP.length)]:-1,fe=foc>=0?G.E[foc]:null,fban=[];
       const A=fe?fe.b:hubs[Math.floor(rand()*hubs.length)],way=[A],Z=fe?fe.a:A;
       if(rand()<0.5){const B=pick(A,target/3.8,target/2.5);if(B<0)continue;way.push(B)}
       else{const B=pick(A,target/4,target/3);if(B<0)continue;const Cc=pick(B,target/4,target/3);if(Cc<0||Math.hypot(G.vx[Cc]-G.vx[A],G.vy[Cc]-G.vy[A])<target/5)continue;way.push(B,Cc)}
@@ -985,7 +1009,7 @@ function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0
   const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
 // the layouts for this area, put in order: the most rules met first, then the nearest to meeting the rest, then the generator's own preference
 async function rankCands(){const cur=st.cands[st.idx];busy('Checking each layout against the FIA rules…');
-  for(const c of st.cands){await new Promise(z=>setTimeout(z,0));const r=analyze(st.G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[]}
+  for(const c of st.cands){await new Promise(z=>setTimeout(z,0));const r=analyze(st.G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[]}
   const rk=c=>c.fia.score+clamp(c.ot,0,80)/50+((c.tmp||[]).includes(1)?0.15:0); /* (a car-park section counts as much as about 7 passes a race: it's the kind of place a street race is remembered for) */
   await raceOTs(st.cands,(d,n)=>busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of st.cands)c.r=null;
   st.cands.sort((a,b)=>(b.fia.pass-a.fia.pass)||(rk(b)-rk(a))||(b.score-a.score)); /* among layouts meeting as many rules: the nearest to meeting the rest, and the one that races best (50 passes a race count as much as a whole rule) */busy(false);return cur?st.cands.indexOf(cur):-1}
@@ -1121,7 +1145,7 @@ function panel(r){
     ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow: try a bigger box':'')]]:[])
   ];
   {const sec=$('#layssec');sec.hidden=!!RL||!st.cands.length||!st.cands[0].fia;if(!sec.hidden)$('#lays').innerHTML=st.cands.map((c,k)=>{const f=c.fia,cl=f.pass===f.total?'ok':f.pass>=f.total-1?'warn':'bad';
-    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns${c.ot>=0?` · about ${Math.round(c.ot)} passes a race`:''}${(c.tmp||[]).includes(1)?' · car-park section':''}${(c.tmp||[]).includes(2)?' · hairpin across a boulevard':''}<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
+    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns${c.ot>=0?` · about ${Math.round(c.ot)} passes a race`:''}${c.sty&&c.sty.length?' · car park: '+esc(c.sty.join(', ')):''}${(c.tmp||[]).includes(2)?' · hairpin across a boulevard':''}<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
   $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
   $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.real?'':st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
   if(RL){$('#streets').innerHTML=`<li class="empty">${RL.street?'A street circuit':'A permanent circuit'}: the real ${esc(RL.name)} outline (from bacinger/f1-circuits, MIT), ${Math.round(RL.w)} m wide in the model.</li>`;drawOutline();drawTrace();return}
