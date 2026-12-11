@@ -4430,7 +4430,7 @@ function grainStep(car,lat,v,dt,sl,ts){const U=car.userData;if(!U.spin||U.spin.l
     const m=Math.max(G[0],G[1]);if(m>0.4&&!U.grSaid&&ob.rad&&H&&H.ph==='fly'){U.grSaid=1;const sd=G[0]>G[1]?'left':'right';
       obSay(`Front-${sd}'s starting to grain. I've got a bit of understeer.`,'gr'+(H.run||1)+sd,ts,myDrvName(),2);obSay(`Copy, we can see the front-${sd}. Keep pushing, it should clean up.`,'grr'+(H.run||1)+sd,ts,null,2)}}
   const b=clamp((v-2)/6,0,1);U.tg.forEach((t,k)=>{const a=clamp((G[k]-0.06)*1.5,0,0.95);t.mS.opacity=a*(1-b);t.mB.opacity=a*b*0.9})}
-function gestSet(m,ty,delay=0){const u=m&&m.userData;if(!u||u.gest)return false;u.gest={ty,t:-delay,dur:ty==='shake'?1.3:ty==='fist'?1.7:1.5,e:0};return true}
+function gestSet(m,ty,delay=0){if(ob.sim)return false;const u=m&&m.userData;if(!u||u.gest)return false;u.gest={ty,t:-delay,dur:ty==='shake'?1.3:ty==='fist'?1.7:1.5,e:0};return true}
 function gestDraw(m,dt,ok){const u=m.userData,G=u.gest,hm=u.helmet;const off=()=>{if(u.arm)u.arm.visible=false;if(hm)hm.rotation.y=0};
   if(!G){off();return}if(!(dt>0)){return}
   if(G.t<0){G.t+=dt;off();return}
@@ -4481,10 +4481,28 @@ function tfPit(r,e,q,TR,me){ // a car off the track: in its garage, on a pit-lan
     if(e.li>=e.legs.length){
       if(e.st==='out'){const f=PL.i1;Object.assign(e,{st:'run',fi:wr(f+over/DS),lat:L.exitLat(f),lv:0,ph:'cool',n:0,inLap:false,cs:Math.sign(L.exitLat(f))||1,side:0,park:false,hold:0,legs:null,capF:null})}
       else if(e.st==='in'){e.st='box';e.w=0;e.v=0;e.boxLeg=e.legs[e.legs.length-1]}}}}
-function tfStep(r,h,me){ // me: the onboard car where it is on the track ({fi, lat off the racing line, v}), or null
+/* What the engineer can see coming: the session run forward on a copy, for up to hor seconds, with the same traffic rules the cars really follow
+   (who pulls over and where, who gives up waiting and drives on, who goes into the pits) and your car as it will be driven (on a flying lap, the lap
+   itself; on a slow lap, the same rules as the others). For each car you meet: when (the first moment you're within 12 m of it, or past it) and
+   where, which way round (ahead or behind), or that it turns into the pit lane first. A guess from speeds alone misses all of that */
+function tfFuture(r,H,hor,want){if(!ob.tf)return{done:true,out:{},run:()=>true};const N=r.N,
+    cl=o=>{const c={...o};for(const k in c){const v=c[k];if(Array.isArray(v))c[k]=v.slice();else if(v&&typeof v==='object'&&!v.isObject3D&&!ArrayBuffer.isView(v))c[k]={...v}}return c};
+  const cars=ob.tf.map(cl),act=H.e?cl(H.e):null,D0=H.D||r,lap=D0.lap||1,ot=ob.t,out={},last={},J={done:false,out};let t=0,clk=ob.tfClk;
+  const myAt=()=>{if(act)return{fi:act.fi,lat:act.lat,v:act.v,act};const Q=idxAtS(D0,((ot+t)%lap+lap)%lap);return{fi:Q.fi,lat:flyLat(H,Q.fi),v:Q.v,act:null}};
+  // run for at most ms milliseconds, then hand back (it carries on next time): the forecast is spread over frames, so the picture never stalls
+  J.run=ms=>{if(J.done)return true;const save=ob.tf,sclk=ob.tfClk,t0=performance.now();ob.tf=cars;ob.tfClk=clk;ob.sim=1;
+    try{const dt=0.1;while(t<hor&&!(want&&want.every(id=>out[id]))&&performance.now()-t0<ms){const me=myAt();tfStep(r,dt,me,0.1);t+=dt;const m2=myAt();
+        for(const e of cars){if(out[e.id]||want&&!want.includes(e.id))continue;const on=!e.st||e.st==='run';let g=((e.fi-m2.fi)%N+N)%N;if(g>N/2)g-=N;const gm=g*DS,L=last[e.id];
+          if(!on){if(L&&L.on&&L.g>0)out[e.id]={t,pit:true};last[e.id]={on,g:gm};continue}
+          if(L&&L.on&&(Math.abs(gm)<12||Math.sign(gm)!==Math.sign(L.g)&&Math.abs(gm)<200))out[e.id]={t,f:e.fi,ahead:L.g>0};
+          last[e.id]={on,g:gm}}}}
+    finally{clk=ob.tfClk;ob.tf=save;ob.tfClk=sclk;ob.sim=0}
+    if(t>=hor||want&&want.every(id=>out[id]))J.done=true;return J.done};
+  return J}
+function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes bigger ones); me: the onboard car where it is on the track ({fi, lat off the racing line, v}), or null
   if(!ob.tf)tfInit(r);const T=ob.tf,N=r.N,L=rlRoom(r),RL=r.rl,vAt=f=>{const i=Math.floor(f)%N;return r.v[i]+(r.v[(i+1)%N]-r.v[i])*(f-Math.floor(f))},gapOf=(a,b)=>((b-a)%N+N)%N*DS;
   const room=f=>{const i=Math.floor(f)%N;let lo=-1e9,hi=1e9;for(let k=0;k<=3;k++){const m=(i+k)%N;lo=Math.max(lo,L.rmL[m]);hi=Math.min(hi,L.rmR[m])}return[lo,hi]};
-  while(h>1e-6){const q=Math.min(h,0.05);h-=q;ob.tfClk=(ob.tfClk||0)+q;
+  while(h>1e-6){const q=Math.min(h,qm);h-=q;ob.tfClk=(ob.tfClk||0)+q;
     const TR=T.filter(e=>!e.st||e.st==='run');for(const e of T)if(e.st&&e.st!=='run')tfPit(r,e,q,TR,me); // (a car joining the track this step moves on it from the next)
     const all=TR.map(e=>({fi:e.fi,lat:e.lat,v:e.v,e}));if(me)all.push({fi:me.fi,lat:me.lat,v:me.v,e:me.act||null});
     for(const e of me&&me.act?[...TR,me.act]:TR){const i=Math.floor(e.fi)%N,vl=vAt(e.fi),[lo,hi]=room(e.fi);
@@ -4729,9 +4747,15 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         else if(passedMe)say('pm'+e.id+'_'+e.best.toFixed(3),`${nm(e)} goes ahead of you, P${posOf(e.best)} with a ${fmtLap(e.best)}. You're ${standing(myBest)}.`,1)}
       R.leadId=myBest!=null&&(!lead||myBest<lead.best)?'me':lead&&lead.id;
       // traffic ahead: who, what they're doing, when you'll be on them and where; then a countdown. A car pitting before you reach it is no traffic
+      if(R.fut){let b=6;for(const k in R.fut){const x=R.fut[k];if(x.j&&!x.j.done&&b>0){const t0=performance.now();x.j.run(b);b-=performance.now()-t0}}} // the forecasts under way, a few ms a frame
       if(onTrack&&now-(R.tt||0)>200){R.tt=now;for(const e of tfOn()){const d=gapTo(e.fi);if(d>1200){delete R.said['t'+e.id];delete R.said['c'+e.id];delete R.said['p'+e.id]}}
+        // the forecast, run again every second while there's a car to talk about (what's said comes from it; a car it doesn't have you meeting isn't called)
+        const fut=id=>{const C=R.fut||(R.fut={}),x=C[id]||(C[id]={});
+          if(x.j&&x.j.done&&!x.got){x.v=x.j.out[id]||null;x.vat=x.at;x.got=1}
+          if(!x.j||x.got&&now-x.at>1000){x.j=tfFuture(r,H,14,[id]);x.at=now;x.got=0}
+          return x.v?{...x.v,t:x.v.t-(now-x.vat)/1000}:null}; /* (until the first forecast is in, nothing is said) */
         const T=ahead(700);
-        if(T&&H.ph!=='in'){const c=meet(fi,myProf,T.fi,profOf(T),T.inLap?T.capF:null,T),who=nm(T),cool=H.e&&H.e.ph==='cool';
+        if(T&&H.ph!=='in'){const c0=meet(fi,myProf,T.fi,profOf(T),T.inLap?T.capF:null,T),near=c0&&c0.t<=16||gapTo(T.fi)<250,cx=near?fut(T.id):null,c=cx&&(cx.pit||cx.ahead)?cx:null,who=nm(T),cool=H.e&&H.e.ph==='cool';
           if(c&&c.pit){if(c.t<=12&&!cool)say('p'+T.id,`${who} ahead is on an in lap, pitting. They'll be off the track before you get there.`,1)}
           else if(c&&c.t<=12&&c.t>=2.5){
             if(T.ph==='push')say('t'+T.id,`${who} ahead, ${what(T)}. You're quicker, ${secs(c.t)} to them, ${where(c.f)}.`+(cool?' Back off, don\'t get in their way.':' Pass where you can, don\'t lose your lap.'),2);
@@ -4740,7 +4764,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
           else if(c&&!c.pit&&c.t<2.5&&R.said['t'+T.id]&&!cool){say('c'+T.id,`${who}, ${secs(c.t)}, `+(Math.abs(T.lat)>1?`on the ${side(T.lat)}.`:'on the racing line.'),3)}}
         // on a slow lap: a car on a flying lap coming up behind
         if(H.e&&H.e.ph==='cool'){let B=null,gb=1e9;for(const e of tfOn()){const d=wr(fi-e.fi)*DS;if(d>1200)delete R.said['k'+e.id];if(e.ph!=='push')continue;if(d>5&&d<gb){gb=d;B=e}}
-          if(B){const c=meet(B.fi,profOf(B),fi,myProf,null);if(c&&!c.pit&&c.t<=10&&c.t>=2)say('k'+B.id,`${nm(B)} behind, ${what(B)}, ${secs(c.t)}. `+(H.e.park?'Pull over, let them by.':H.e.side?`Move over to the ${side(H.e.side)}, let them by.`:'Stay off the line, let them by.'),3)}}
+          if(B&&!R.said['k'+B.id]){const c0=meet(B.fi,profOf(B),fi,myProf,null),c=c0&&c0.t<=16||gb<250?fut(B.id):null;if(c&&!c.pit&&c.ahead===false&&c.t<=10&&c.t>=2)say('k'+B.id,`${nm(B)} behind, ${what(B)}, ${secs(c.t)}. `+(H.e.park?'Pull over, let them by.':H.e.side?`Move over to the ${side(H.e.side)}, let them by.`:'Stay off the line, let them by.'),3)}}
         // a car leaving the pits ahead of you: it waits for you at the exit if you're close, so only when it'll be out first
         if(PLh&&H.ph!=='in'){const tm=timeTo(PLh.i1,myProf);if(tm!=null&&tm<12)for(const e of ob.tf){if(e.st!=='out'||!e.legs)continue;let rem=-e.s;for(let j=e.li;j<e.legs.length;j++)rem+=e.legs[j].len;const tj=rem/20;
           if(tj<tm-2&&tj>0.5)say('x'+e.id+'_'+R.runs,`${nm(e)} leaving the pits, they'll join ahead of you at the exit, ${secs(tm-tj)} in front, on an out lap.`,2)}}}
