@@ -4670,8 +4670,8 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
       if(e.capF!=null){const d=((e.capF-e.fi)%N+N)%N*DS;if(d<800)vt=Math.min(vt,Math.sqrt(e.capV*e.capV+2*5*Math.max(0,d-2)))}
       // caught from behind by something faster. It works out where the faster car will reach it. If one side of the road has room for it to go by
       // all the way to there, it moves over to that side and carries on. If not (a corner or a narrow street comes first), it pulls over where it is,
-      // before the corner, and parks there (down to walking pace) until the faster car has gone by. Where there's no room even here it carries on as
-      // it was, and the faster car behind lifts and waits for it
+      // before the corner, and parks there (down to walking pace) until the faster car has gone by. Where there's no room even here it speeds up to
+      // racing speed towards the next place with room, and the faster car behind lifts and waits for it if it still catches it
       let P=null;for(const o of all){if(o.e===e||o.e&&o.e.ph!=='push')continue;const g=gapOf(o.fi,e.fi),cv=o.v-e.v;if(g>0.5&&g<500&&(cv>1.5&&g/cv<15||g<80&&cv>-3)&&(!P||g<P.g))P={...o,g}} // only a car on a flying lap is let by: one closing, or right behind it even at the same speed
       if(P){const span=n=>{let rl=1e9,rr=1e9;for(let k=0;k<=n;k++){const m=(i+k)%N;rl=Math.min(rl,-L.rmL[m]);rr=Math.min(rr,L.rmR[m])}return{R:rr-P.lat>=2.7,L:P.lat+rl>=2.7,rl,rr}},
           tc=P.g/Math.max(P.v-e.v,0.5),far=span(Math.ceil(Math.min(600,e.v*tc+40)/DS)),here=span(Math.min(70,Math.ceil((e.v*e.v/12+30)/DS))); // room all the way to where it can stop
@@ -4692,7 +4692,10 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
         if(e.park){let k=0;for(;k<40;k++){const m=(i+k)%N;if((e.side>0?L.rmR[m]:-L.rmL[m])-clamp(P.lat,-1,1)*e.side<2.4)break} // pulled over and stopped while there's still room beside it
           const clr=(e.lat-P.lat)*e.side,over=clr>=2.9||Math.abs(edge(e.side)-e.lat)<0.7,dv=e.v*Math.max(0,2.9-clr)/Math.max(0.5,Math.min(2.4,0.3+0.04*e.v)); // (clear of its line; metres it covers getting there)
           if(k<1||!over&&k*DS<dv+10){e.park=false;e.side=0;e.noPark=3}else if(over)vt=Math.min(vt,Math.sqrt(2*10*Math.max(0,(k-2)*DS)),9)} // over first, then slow, stopping short of where the room runs out; if the room runs out before it can get over, it drives on (never stopped on the line)
-        /* with nowhere to go it just carries on at its own pace, on its own line: it doesn't speed up for the car behind, which has to slow for it, as in a real session */
+        /* with nowhere to go yet, it does what a driver does with a flying car in the mirrors: gets back up to racing speed, as fast as its own car goes
+           there (never matched to the car behind, never jumped up the road), and pulls over at the first place with room. If the faster car still
+           catches it, that car has to lift and wait behind it, as in a real session */
+        if(!e.side)vt=Math.max(vt,vl);
         else if(cool&&!e.park&&(tc<6||P.g<80)&&Math.abs(e.lat-P.lat)>=2.4&&(e.side>0?far.R:far.L))vt=Math.min(vt,vl*0.6)} // over, with room all the way, it lifts, and the flying car is by sooner
       if(e.noPark>0)e.noPark-=q;if(!P)e.ref=null;if(P)e.hold=2.5;else if(e.side&&(e.hold=(e.hold||0)-q)<=0){e.side=0;e.park=false} // back onto the line a couple of seconds after it has gone by
       // a car that isn't on a flying lap keeps off the racing line: it holds one side of the road, close to the edge, through the corners as well as
