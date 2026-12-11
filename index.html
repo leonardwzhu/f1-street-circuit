@@ -570,6 +570,12 @@ function tempRoads(V,E,lots){
   const at=(e,s)=>{let c=0;for(let k=1;k<e.pts.length;k++){const a=e.pts[k-1],b=e.pts[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(c+l>=s||k===e.pts.length-1){const t=l?clamp((s-c)/l,0,1):0;return{p:[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],k,t}}c+=l}return{p:e.pts[e.pts.length-1],k:e.pts.length-1,t:1}};
   const split=(ei,s)=>{const e=E[ei],q=at(e,s),v=V.length;V.push(q.p);const p1=e.pts.slice(0,q.k).concat([q.p]),p2=[q.p].concat(e.pts.slice(q.k));
     E[ei]={...e,b:v,pts:p1,len:s};E.push({...e,a:v,pts:p2,len:Math.max(0.5,e.len-s)});return v};
+  /* FIA: where the lap passes another of its own roads, the two can't both keep their 12 m (15 m on the grid) unless their middles are 17.6 m apart.
+     So a section stays 18 m from every street the lap could use (service roads through the lot are closed and taken over), except where it joins one */
+  const sg=new Map(),sk=(x,y)=>Math.floor(x/20)*100003+Math.floor(y/20);
+  for(const e of E){if(e.tmp||e.cls==='service'||e.tu)continue;for(let k=1;k<e.pts.length;k++){const a=e.pts[k-1],b=e.pts[k],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/5));
+      for(let j=0;j<=n;j++){const x=a[0]+(b[0]-a[0])*j/n,y=a[1]+(b[1]-a[1])*j/n,c=sk(x,y);let l=sg.get(c);if(!l)sg.set(c,l=[]);l.push(x,y)}}}
+  const clear=(x,y)=>{const cx=Math.floor(x/20),cy=Math.floor(y/20);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const l=sg.get((cx+dx)*100003+cy+dy);if(l)for(let k=0;k<l.length;k+=2)if(Math.hypot(l[k]-x,l[k+1]-y)<18)return false}return true};
   const lotsB=lots.map(L=>({...L,A:areaOf(L.P)})).filter(L=>L.A>=3500).sort((a,b)=>b.A-a.A).slice(0,60);let made=0;
   for(const L of lotsB){if(made>=120)break;const P=L.P,ok=(x,y)=>inPoly(P,x,y)&&dB(P,x,y)>=9;let bx0=1e9,bx1=-1e9,by0=1e9,by1=-1e9;for(const q of P){bx0=Math.min(bx0,q[0]);bx1=Math.max(bx1,q[0]);by0=Math.min(by0,q[1]);by1=Math.max(by1,q[1])}
     const runs=[];const nE=E.length;
@@ -591,7 +597,7 @@ function tempRoads(V,E,lots){
         const fits=pts=>{const S=[],sd=[];let acc=0;for(let k=1;k<pts.length;k++){const a=pts[k-1],c=pts[k],l=Math.hypot(c[0]-a[0],c[1]-a[1]),m=Math.max(1,Math.ceil(l/4));
             for(let j=k===1?0:1;j<=m;j++){S.push([a[0]+(c[0]-a[0])*j/m,a[1]+(c[1]-a[1])*j/m]);sd.push(acc+l*j/m)}acc+=l}
           const dp=q=>(q[0]-A[0])*nx+(q[1]-A[1])*ny;
-          for(let i=0;i<S.length;i++){const q=S[i],d=dp(q);if(d>=tE&&!ok(q[0],q[1]))return 0;if(sd[i]>34&&acc-sd[i]>34&&d<18)return 0}
+          for(let i=0;i<S.length;i++){const q=S[i],d=dp(q);if(d>=tE&&!ok(q[0],q[1]))return 0;if(sd[i]>34&&acc-sd[i]>34&&(d<18||!clear(q[0],q[1])))return 0}
           for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++)if(sd[j]-sd[i]>75&&Math.hypot(S[i][0]-S[j][0],S[i][1]-S[j][1])<28)return 0;return acc};
         const TPL=[
           ['hairpin loop',44,30,[[0,0],[0,1],[1,1],[1,0]]],
@@ -634,6 +640,7 @@ function tempRoads(V,E,lots){
     const okAll=(pts,skip0,skip1)=>{const S=[],sd=[];let acc=0;for(let k=1;k<pts.length;k++){const a=pts[k-1],c=pts[k],l=Math.hypot(c[0]-a[0],c[1]-a[1]),m=Math.max(1,Math.ceil(l/4));
         for(let j=k===1?0:1;j<=m;j++){S.push([a[0]+(c[0]-a[0])*j/m,a[1]+(c[1]-a[1])*j/m]);sd.push(acc+l*j/m)}acc+=l}
       for(let i=0;i<S.length;i++)if(sd[i]>skip0&&acc-sd[i]>skip1&&!ok(S[i][0],S[i][1]))return 0;
+      for(let i=0;i<S.length;i++)if(sd[i]>Math.max(skip0,34)&&acc-sd[i]>Math.max(skip1,34)&&!clear(S[i][0],S[i][1]))return 0;
       for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++)if(sd[j]-sd[i]>75&&Math.hypot(S[i][0]-S[j][0],S[i][1]-S[j][1])<28)return 0;return acc};
     let cuts=0;const free=runs.filter(R=>!usedE.has(R.ei));
     for(let i=0;i<free.length&&cuts<2;i++)for(let j=0;j<free.length&&cuts<2;j++){const R1=free[i],R2=free[j];if(R1.ei===R2.ei||usedE.has(R1.ei)||usedE.has(R2.ei))continue;
