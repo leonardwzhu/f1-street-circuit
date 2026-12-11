@@ -588,7 +588,7 @@ function tempRoads(V,E,lots){
         const pt=(Q,t)=>[Q[0]+nx*t,Q[1]+ny*t];let tE=-1;for(let t=0;t<=30;t++){const a=pt(A,t),b=pt(B,t);if(ok(a[0],a[1])&&ok(b[0],b[1])){tE=t;break}}if(tE<0)continue;
         let D=-1;for(let d=tE+30;d<=220;d+=5){let good=true;for(let t=Math.max(tE,d-5);t<=d&&good;t+=2.5){const a=pt(A,t),b=pt(B,t);good=ok(a[0],a[1])&&ok(b[0],b[1])}
           for(let k=0;k<=wd&&good;k+=4){const c=pt([A[0]+ux*k,A[1]+uy*k],d);good=ok(c[0],c[1])}if(!good)break;D=d}
-        if(D<0)continue;D=Math.min(D,180);
+        if(D<0)continue;const Dm=D;D=Math.min(D,180);if(Dm-30>=tE+60)D=Math.min(D,Dm-30); /* (where the lot is deep enough, 30 m of it is left beyond the far end: run-off for the hairpins there) */
         /* the section's shape, from sections real circuits have laid in car parks and stadium grounds. Each is drawn in (u, v): u across, from where it
            leaves the street (0) to where it rejoins (1); v in, from the street (0) to the far side of the open space (1). A shape is kept only if all of it
            stays 9 m inside the lot, its legs stay 28 m apart (two 12 m roads and their walls), and it keeps clear of the street it left */
@@ -864,6 +864,9 @@ function analyze(G,raw,eid,full){
   {for(let i=0;i<N;i++){const e=G.E[E[i]];if(!e||e.tmp!==2||G.E[E[(i-1+N)%N]]===e)continue;let j=i;while(G.E[E[(j+1)%N]]===e&&j-i<N)j++;
      const a=S[(i-8+N)%N],b=S[(i-3+N)%N],c=S[(j+3)%N],d=S[(j+8)%N];let dh=Math.abs(Math.atan2(d[1]-c[1],d[0]-c[0])-Math.atan2(b[1]-a[1],b[0]-a[0]));if(dh>Math.PI)dh=2*Math.PI-dh;if(dh<Math.PI/2)sc-=40}}
   const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc};
+  /* FIA safety, roughly, before the lap is driven: a slow corner after 150 m or more of straight is a hard stop, and needs its run straight on */
+  if(!G.real&&G.E){const L2=[];C.forEach((c,k)=>{const pv=C[(k-1+C.length)%C.length];if(c.v<190/3.6&&pv.after>=150)L2.push({c,want:clamp(15+(Math.min(330,c.v*3.6+pv.after*0.35)-c.v*3.6)*0.3,20,50)})});
+    const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;C.forEach(c=>c.esc=null)}
   if(full)finish(G,r);
   return r;
 }
@@ -963,7 +966,31 @@ function finish(G,r){
   const startW=Math.min(...Wd.slice(N-Math.round(170/DS)),...Wd.slice(0,Math.round(Math.min(run,300)/DS)));
   const Wr=rot(r.W);let minW=99;{let i=0;while(i<N){let j=i;while(j<N&&Wr[j]===Wr[i])j++;if((j-i)*DS>=30&&Wr[i]<minW)minW=Wr[i];i=j}}
   Object.assign(r,{P,E,S,R,C,v,T,rl,Wd,lap,s1,s2,drs,vmax,avg:r.L/lap,run,grid:(s0-a.i0+N)%N<=(a.i1-a.i0+N)%N?0:((s0-a.i1+N)%N)*DS,startW,minW});
+  if(!G.real&&G.E){const wrap=k=>((k%N)+N)%N,L2=[];for(const c of r.C){let b=c.ap,k=0;while(k<200&&r.v[wrap(b-1)]>r.v[wrap(b)]+1e-3){b=wrap(b-1);k++}const dv=(r.v[b]-r.v[c.ap])*3.6;c.esc=null;if(dv>=60)L2.push({c,want:clamp(15+dv*0.3,20,50)})}
+    r.ro=runOffCheck(G,r,r.Wd,L2)}
 }
+/* FIA: a car that misses its braking point must have somewhere to go. At each corner where the speed drops by 60 km/h or more, there has to be a clear
+   run straight on from the turn-in, as long as the speed asks for (20-50 m, as at Baku's Turn 1, Singapore or Monaco's Ste Devote): down a side street
+   that carries straight on (closed for the race, with an impact barrier at its end), or out across an open car park. The run may bend up to 20 degrees
+   off the approach, and must not reach another part of the lap. Each corner keeps the run it found, for the 3D escape road */
+function runOffCheck(G,r,Wd,list){const N=r.N,S=r.S,wrap=k=>((k%N)+N)%N,onLap=new Set(r.E);
+  if(!G.escG){const g=new Map();G.E.forEach((e,k)=>{if(e.tmp||e.tu||e.br||!e.pts)return;const hw=Math.max(3,Math.min(e.w,20)/2);for(let q=1;q<e.pts.length;q++){const a=e.pts[q-1],b=e.pts[q],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));
+      for(let j=0;j<=n;j++){const x=a[0]+(b[0]-a[0])*j/n,y=a[1]+(b[1]-a[1])*j/n,c=Math.floor(x/20)*100003+Math.floor(y/20);let l=g.get(c);if(!l)g.set(c,l=[]);l.push(x,y,hw,k)}}});
+    G.escG=g;G.lotB=(G.lots||[]).map(L=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of L.P){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}return{P:L.P,x0,y0,x1,y1}})}
+  const inP=(Pl,x,y)=>{let c=false;for(let i=0,j=Pl.length-1;i<Pl.length;j=i++){const a=Pl[i],b=Pl[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+  const lapG=new Map();S.forEach((q,i)=>{const c=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let l=lapG.get(c);if(!l)lapG.set(c,l=[]);l.push(i)});
+  const open=(x,y,from)=>{const cx=Math.floor(x/20),cy=Math.floor(y/20);
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of lapG.get((cx+dx)*100003+cy+dy)||[]){const d=Math.abs(j-from),dd=Math.min(d,N-d);if(dd<12)continue;if(Math.hypot(S[j][0]-x,S[j][1]-y)<Wd[j]/2+4)return 0}
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const l=G.escG.get((cx+dx)*100003+cy+dy);if(l)for(let k=0;k<l.length;k+=4)if(!onLap.has(l[k+3])&&Math.hypot(l[k]-x,l[k+1]-y)<l[k+2])return 1}
+    for(const L of G.lotB)if(x>L.x0&&x<L.x1&&y>L.y0&&y<L.y1&&inP(L.P,x,y))return 2;return 0};
+  let n=0,bad=0;const miss=[];
+  for(const{c,want}of list){n++;const i0=wrap(c.i0),a=S[wrap(i0-4)],q=S[i0],tl=Math.hypot(q[0]-a[0],q[1]-a[1])||1,tx=(q[0]-a[0])/tl,ty=(q[1]-a[1])/tl,so=c.ang>0?-1:1;
+    let found=null;
+    for(const st0 of[0,-2,-4,1])for(const dg of[0,8,-8,15,-15,20,-20]){if(found)break;const i=wrap(i0+st0),o=S[i],ca=Math.cos(dg*Math.PI/180),sa=Math.sin(dg*Math.PI/180),dx=tx*ca-ty*sa,dy=tx*sa+ty*ca;
+      let good=true,kind=0;for(let d=Wd[i]/2+2;d<=Wd[i]/2+want&&good;d+=4){const t=open(o[0]+dx*d,o[1]+dy*d,i);if(!t)good=false;else kind|=t}
+      if(good)found={x:o[0],y:o[1],dx,dy,want,kind:kind&2?'lot':'street',i}}
+    if(found)c.esc=found;else{bad++;miss.push(c)}}
+  return{n,bad,miss}}
 function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: each try aims at its own, anywhere from 3.5 to 7 km
   if(typeof opt==='number')opt={min:opt,max:opt};
   const MIN=opt.min??400,MAX=opt.max??1300,QUIET=opt.quiet??350;
@@ -1046,7 +1073,7 @@ async function start(b,keep){
 function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0;for(const w of r.Wd)if(w>=11.95)w12++;w12/=N;
   const R=[['Lap length 3.5–7 km',r.L>=3500&&r.L<=7000?1:Math.max(0,1-Math.max(3500-r.L,r.L-7000)/1500)],['Longest straight ≤ 2 km',longest<=2000?1:Math.max(0,1-(longest-2000)/1000)],
     ['Track width ≥ 12 m',w12,`${Math.round(w12*100)}% of the lap`],['Start straight ≥ 15 m wide',Math.min(1,r.startW/15),`${Math.round(r.startW)} m`],
-    ['Grid fits, 250 m+ to Turn 1',Math.min(1,r.grid/160)*Math.min(1,r.run/250)],['No level crossings',r.cross?0:1]];
+    ['Grid fits, 250 m+ to Turn 1',Math.min(1,r.grid/160)*Math.min(1,r.run/250)],['No level crossings',r.cross?0:1],...(r.ro?[['Run-off at hard-braking corners',r.ro.n?1-r.ro.bad/r.ro.n:1,`${r.ro.bad} of ${r.ro.n} without`]]:[])];
   const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
 // the layouts for this area, put in order: the most rules met first, then the nearest to meeting the rest, then the generator's own preference
 async function rankCands(){const cur=st.cands[st.idx];busy('Checking each layout against the FIA rules…');
@@ -1179,6 +1206,7 @@ function panel(r){
       :(()=>{const f=fiaOf(r).w12;return[f>=0.999?'ok':'bad','Track width ≥ 12 m',f>=0.999?'12 m or more all the way round, as mapped':`${Math.round((1-f)*100)}% of the lap is under 12 m as mapped · narrowest ${Math.round(Math.min(...r.Wd))} m · set Road width to Race-legal to widen it`]})(),
     [r.startW>=15?'ok':'warn','Start straight ≥ 15 m wide',`about ${Math.round(r.startW)} m on the grid and run to Turn 1`],
     [r.grid>=160&&r.run>=250?'ok':'warn','Grid fits, 250 m+ to Turn 1',`${Math.round(Math.min(r.grid,9999))} m of grid space, ${Math.round(r.run)} m to the first braking zone · design guideline`],
+    ...(r.ro?[[r.ro.bad?'bad':'ok','Run-off at hard-braking corners',r.ro.bad?`${r.ro.bad} of ${r.ro.n} corners where the speed drops by 60 km/h or more have no clear run straight on (a side street or open car park, 20–50 m by speed) · FIA safety`:`all ${r.ro.n} corners where the speed drops by 60 km/h or more have a side street or open car park straight on for an escape road · FIA safety`]]:[]),
     [r.cross===0?'ok':'warn','No level crossings of the track',r.cross?`${r.cross} crossing point(s): needs a bridge, Suzuka-style`:'the lap never crosses itself'],
     [r.slow&&r.med&&r.fast?'ok':'warn','Mix of slow, medium and fast corners',`${r.slow} slow, ${r.med} medium, ${r.fast} fast · design guideline`],
     ...(r.flow?[[r.flow.linked>=2&&r.flow.stopgo<=2?'ok':'warn','Flow',`${r.flow.linked} linked corner sequences, ${r.flow.sweep} fast sweepers, ${r.flow.brakes} heavy braking zones for overtaking, ${r.flow.stopgo} stop-start city blocks`]]:[]),
@@ -2888,8 +2916,10 @@ function buildScene(r){
         const z=P0[0];let far=P0[P0.length-1];for(const q of P0)if(Math.hypot(q[0]-z[0],q[1]-z[1])>=want){far=q;break}const L=Math.hypot(far[0]-z[0],far[1]-z[1])||1;
         if(P0.some(q=>{const d=Math.hypot(q[0]-z[0],q[1]-z[1]);return d<=want&&Math.abs((q[0]-z[0])*(far[1]-z[1])-(q[1]-z[1])*(far[0]-z[0]))/L>2})||hw>8)J=null}}
       // no side street there (or no street map, as on a surveyed real circuit): a purpose-built escape road straight on from turn-in, where a hard stop follows a long straight
-      if(!J){if(vin-va<90||!REAL)return; // a purpose-built lane only on a surveyed circuit with no street map to follow
-        const i=wrap(c.i0),q=r.S[i];hw=5;jI=wrap(c.i0+1);P0=[[q[0],q[1]],[q[0]+tx/tl*120,q[1]+ty/tl*120]]}
+      if(!J){const E2=c.esc&&c.esc.kind==='lot'?c.esc:null; /* (or out across an open car park, where the FIA run-off check found one) */
+        if(!E2&&(vin-va<90||!REAL))return; // a purpose-built lane only on a surveyed circuit with no street map to follow
+        if(E2){hw=5;jI=wrap(E2.i+1);want=Math.max(want,E2.want);P0=[[E2.x,E2.y],[E2.x+E2.dx*120,E2.y+E2.dy*120]]}
+        else{const i=wrap(c.i0),q=r.S[i];hw=5;jI=wrap(c.i0+1);P0=[[q[0],q[1]],[q[0]+tx/tl*120,q[1]+ty/tl*120]]}}
       // the street's centreline from the junction, every 2 m, as far as the run-off needs (deeper the faster the entry), stopping short of any other part of the lap
       let acc=0,out=false;
       for(let q=0;q<P0.length-1&&acc<want;q++){const A=P0[q],Bq=P0[q+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]);for(let t=0;t<l&&acc<want;t+=2){const x=A[0]+(Bq[0]-A[0])*t/l,y=A[1]+(Bq[1]-A[1])*t/l,dT=nT(x,y);if(dT>hw+4){out=true;acc+=2}else if(out&&dT<hw+6){acc=1e9;break}C2.push([x,y,(Bq[0]-A[0])/l,(Bq[1]-A[1])/l])}}
