@@ -2001,6 +2001,12 @@ function carAt(c,tau){
       const ts=past*DS/Math.max(v,8);if(past<60&&ts<slideLen(1,0.35))o.slide=0.09*slideShape(ts,1,0.35)}}
   o.p=mapPt(r,o.fi,o.cl??0);return o;
 }
+// the running order, as timing has it: more timing points passed first, then who passed the last one sooner (the onboard's car list is in order
+// round the lap, which isn't the race order: a car being lapped sits ahead of the leader on the road). And the interval between two cars:
+// the time between them at the last timing point the one behind went through, or the laps between them
+function raceOrd(L,ncp){const out=e=>e.s.state==='out'||!!(e.c.out&&e.s.k>=e.c.nv-1);
+  return[...L].sort((a,b)=>{const ao=out(a),bo=out(b);if(ao!==bo)return ao?1:-1;return(b.s.k-a.s.k)||(a.c.X[Math.max(a.s.k,0)]-b.c.X[Math.max(b.s.k,0)])||(a.c.grid-b.c.grid)})}
+function raceIvl(A,B,ncp){const k=B.s.k;if(k<0||A.s.k<0)return null;if(A.s.k-k>=ncp)return{laps:Math.floor((A.s.k-k)/ncp)};const ta=A.c.X[k],tb=B.c.X[k];return isNaN(ta)||isNaN(tb)?null:{t:Math.max(0,tb-ta)}}
 function paint(force){
   if(!st.race)return;const res=st.race.res,tau=rp.t,ncp=res.ncp;
   const S=res.cars.map(c=>({c,...carAt(c,tau)}));
@@ -4085,10 +4091,10 @@ function obFrame(ts){
   const drsOn=ob.mode==='race'?!!(me&&me.s.drs):r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1);$('#obdrs').classList.toggle('on',drsOn&&v>40);ob.whI={drs:drsOn&&v>40,pit:!!(me&&me.s.state==='pit'),pos:ob.mode==='hot'?'QUALIFYING':'',lap:ob.mode==='hot'?'POLE':'',ty:ob.mode==='hot'?'S':null,tyc:TY.S.col,box:false};
   let nc=null,nd=1e9;for(let k=0;k<r.C.length;k++){const d=((r.C[k].i0-i+N)%N)*DS;if(d<nd){nd=d;nc=k}}
   $('#obri').hidden=ob.mode==='hot';const pitTxt=me&&me.s.state==='pit'?(me.s.parked?'Pit stop':'Pit lane'):'';$('#obflag').hidden=!ob.flag&&!pitTxt;$('#obflag').classList.toggle('pit',!ob.flag&&!!pitTxt);$('#obflag').textContent=ob.flag?ob.flag==='SC'?'Safety car':'Virtual safety car':pitTxt;
-  if(ob.mode==='hot'){const Hs=ob.hs||{};$('#oblap').textContent=Hs.ph==='fly'&&Hs.n>0?'Lap '+Hs.n+(Hs.D&&Hs.D.code?' · '+Hs.D.code:'')+' · '+fmtLap(lapT||0)+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='out'||Hs.ph==='fly'?'Out lap'+(Hs.ph==='fly'?' · push':''):Hs.ph==='in'?'In lap'+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='esc'?'Escape road · lap aborted':Hs.ph==='box'||Hs.ph==='push'?'In the box':'In the garage'+(Hs.best?' · best '+fmtLap(Hs.best):'')}else{const res=st.race.res,L=ob.list||[],n=ob.me?L.indexOf(ob.me):-1,mk=me.s.k,c=me.c,ncp=res.ncp;
+  if(ob.mode==='hot'){const Hs=ob.hs||{};$('#oblap').textContent=Hs.ph==='fly'&&Hs.n>0?'Lap '+Hs.n+(Hs.D&&Hs.D.code?' · '+Hs.D.code:'')+' · '+fmtLap(lapT||0)+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='out'||Hs.ph==='fly'?'Out lap'+(Hs.ph==='fly'?' · push':''):Hs.ph==='in'?'In lap'+(Hs.best?' · best '+fmtLap(Hs.best):''):Hs.ph==='esc'?'Escape road · lap aborted':Hs.ph==='box'||Hs.ph==='push'?'In the box':'In the garage'+(Hs.best?' · best '+fmtLap(Hs.best):'')}else{const res=st.race.res,L=raceOrd(ob.list||[],res.ncp),n=ob.me?L.indexOf(ob.me):-1,mk=me.s.k,c=me.c,ncp=res.ncp;
     const lap=clamp(Math.floor(Math.max(mk,0)/ncp)+1,1,res.laps),cnt=L.length+res.cars.filter(x=>!L.some(e=>e.c===x)&&!(x.out&&rp.t>=x.out.t)).length;
     $('#oblap').textContent=(n>=0?`P${n+1} · `:'')+`Lap ${lap}/${res.laps} · ${fmtLap(lapT||0)}`;
-    const gapTxt=(A,B)=>{const k=B.s.k;if(k<0)return'–';const d=A.D-B.D;if(d>res.S.Lr)return'+'+Math.floor(d/res.S.Lr)+' L';return(Math.max(0,B.c.X[k]-A.c.X[k])).toFixed(1)};
+    const gapTxt=(A,B)=>{const g=raceIvl(A,B,ncp);return!g?'–':g.laps?'+'+g.laps+' L':g.t.toFixed(1)};
     $('#obga').textContent=n>0?`${L[n-1].c.code} ${gapTxt(L[n-1],L[n])}`:n===0?'Leader':'–';
     $('#obgb').textContent=n>=0&&n<L.length-1?`${L[n+1].c.code} ${gapTxt(L[n],L[n+1])}`:'–';
     const sn=c.stints.find(x=>lap>=x.from&&lap<=x.to)||c.stints[0],age=Math.max(0,lap-sn.from);$('#obty').textContent=sn.c;Object.assign(ob.whI,{pos:n>=0?'P'+(n+1):'',lap:`LAP ${lap}/${res.laps}`,ty:sn.c,tyc:TY[sn.c].col,box:[...c.pw.values()].some(w=>w.tin>rp.t&&w.tin-rp.t<35)});$('#obty').style.setProperty('--tc',TY[sn.c].col);$('#obta').textContent=age?age+(age>1?' laps':' lap'):'New'}if(ob.el){const gr=(hAt(fi+3)-hAt(fi-3))/(6*DS)*100;$('#obel').hidden=false;$('#obel').textContent=`${Math.round(ob.el.base+hAt(fi))} m above sea · ${gr>=0?'+':'−'}${Math.abs(gr).toFixed(1)}%`}else $('#obel').hidden=true;$('#obnext').textContent=nc!=null?`Turn ${nc+1} in ${Math.round(nd)} m`:'';{const sn=ob.sname?ob.sname(i):'';if(sn!==ob.lastSn){ob.lastSn=sn;$('#obst').hidden=!sn;$('#obst').textContent=sn}}
@@ -4648,7 +4654,11 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       const board=()=>lead?` ${nm(lead)} is P1 on a ${fmtLap(lead.best)}.`:' No times on the board yet.';
       // what each car is doing, as its own run has it
       const what=e=>e.inLap?'on an in lap':e.ph==='push'?(e.fp?'on a flying lap':'winding up for a flying lap'):e.n<=0?'on an out lap':'on a cool-down lap';
-      const myProf=H.ph==='fly'?(H.D?i=>H.D.v[i]:i=>r.v[i]):H.e&&H.e.ph==='cool'?i=>ob.tfV[i]:i=>r.v[i],profOf=e=>e.ph==='push'?i=>r.v[i]*e.pace:i=>ob.tfV[i];
+      // how fast a car not pushing will go from here: a car pulled over (or pulling over) to let a flying lap by crawls along at the speed it's doing now,
+      // and stays there till it's passed; any other slow car runs its cool-down pace, scaled to how far off that pace it is right now
+      const slowProf=(e,v)=>{const f0=e?e.fi:fi;if(e&&e.park){const vc=Math.min(v,9);return i=>{const d=wr(i-f0)*DS;return Math.max(1,vc,Math.sqrt(Math.max(0,v*v-2*5*d)))}} /* (braking at about 5 m/s² down to a crawl) */
+        const k=clamp(v/Math.max(1,ob.tfV[wr(Math.floor(f0))]),0.3,2);return i=>ob.tfV[i]*k};
+      const myProf=H.ph==='fly'?(H.D?i=>H.D.v[i]:i=>r.v[i]):H.e&&H.e.ph==='cool'?slowProf(H.e,v):i=>r.v[i],profOf=e=>e.ph==='push'?i=>r.v[i]*e.pace:slowProf(e,e.v);
       // car a chasing car b, each at its own pace: when a gets to b and where, or that b turns off into the pit lane (at stopF) before that
       // (a car on its out lap starts its flying lap from ob.tfPrep, and is driven at that pace from there)
       const meet=(fa,pa,fb,pb,stopF,E)=>{let a=fa,b=fb,t=0;const ds=i=>r.rl.ds[i]||DS,dS=stopF!=null?wr(stopF-fb):1e9,dW=E&&E.ph==='cool'&&!E.inLap&&E.n<=0?wr(ob.tfPrep-fb):1e9;
@@ -4693,11 +4703,11 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       if((H.ph==='fly'||H.ph==='in')&&R.n!==H.n){const prev=R.n;R.n=H.n;
         if(prev!=null&&prev>0&&H.n===prev+1&&H.last){const t=H.last,pb=R.myB,ev=H.lastEv||[],EV={lock:'the lock-up into ',wide:'running wide out of ',snap:'the snap in ',early:'braking early for '};
           const DL=H.lastDel?ev.find(x=>x.ty==='off'):null,ev2=ev.filter(x=>x.ty!=='off');
-          {const pbN=!DL&&(pb==null||t<pb-5e-4),p1=pbN&&posOf(t)===1&&timed.length>=3,x=ev2[0],imp=H.lapImp,MS={lock:k=>`Locked up into ${turnN(k)}, sorry.`,wide:k=>`Ran wide out of ${turnN(k)}. Lost it there.`,snap:k=>`Nearly lost the rear in ${turnN(k)}.`,early:k=>`Braked too early for ${turnN(k)}, too cautious.`};
-            const dm=DL?`Yeah, I know. Too greedy at ${turnN(DL.k)}.`:p1?'Yes! Get in there! That felt good.':pb==null&&pbN?'Okay, that\'s a lap on the board.':pbN?(x?`Better. Still a bit left in ${turnN(x.k)}.`:'That\'s better. Good lap.'):imp?`That lap was ruined in ${imp}.`:x?(MS[x.ty]||(()=>'Lost a bit there.'))(x.k):'Can\'t find any more. The rears are going off.';
+          {const pole=!(H.D&&H.D.code),pbN=!DL&&(pb==null||t<pb-5e-4),p1=pbN&&posOf(t)===1&&timed.length>=3,x=ev2[0],imp=H.lapImp,MS={lock:k=>`Locked up into ${turnN(k)}, sorry.`,wide:k=>`Ran wide out of ${turnN(k)}. Lost it there.`,snap:k=>`Nearly lost the rear in ${turnN(k)}.`,early:k=>`Braked too early for ${turnN(k)}, too cautious.`};
+            const dm=DL?`Yeah, I know. Too greedy at ${turnN(DL.k)}.`:p1?'Yes! Get in there! That felt good.':pb==null&&pbN?'Okay, that\'s a lap on the board.':pbN?(x?`Better. Still a bit left in ${turnN(x.k)}.`:'That\'s better. Good lap.'):imp?`That lap was ruined in ${imp}.`:x?(MS[x.ty]||(()=>'Lost a bit there.'))(x.k):pole&&pb!=null&&Math.abs(t-pb)<5e-4?'Same again. That\'s everything the car has got.':'Can\'t find any more. The rears are going off.';
             obSay(typeof dm==='string'?dm:'Lost a bit there.','dl'+R.runs+'_'+H.n,now,myDrvName(),3);if(p1)gestSet(ob.hot,'fist',1.4);else if(DL||imp||x&&!pbN)gestSet(ob.hot,'shake',0.8);H.lapImp=null}
           let m=DL?`Lap time ${fmtLap(t)}, but it's deleted: track limits at ${turnN(DL.k)}. `:`Lap time ${fmtLap(t)}. `;if(ev2.length)m+=`Lost time with ${listJoin(ev2.map(x=>EV[x.ty]+turnN(x.k)))}. `;
-          {const MO=(H.lastMo||[]).filter(x=>!ev.some(e=>e.k===x.k)),rank={exit:3,push:2,entry:1,twitch:0},top=[...MO].sort((a,b)=>rank[b.ty]-rank[a.ty]||b.a-a.a).slice(0,2);
+          if(H.D&&H.D.code){const MO=(H.lastMo||[]).filter(x=>!ev.some(e=>e.k===x.k)),rank={exit:3,push:2,entry:1,twitch:0},top=[...MO].sort((a,b)=>rank[b.ty]-rank[a.ty]||b.a-a.a).slice(0,2);
             const DES={exit:k=>`oversteer on the exit of ${turnN(k)}`,push:k=>`understeer through ${turnN(k)}`,entry:k=>`the rear loose into ${turnN(k)}`,twitch:k=>`a twitch through ${turnN(k)}`},
               TIP={exit:k=>`Be patient with the throttle out of ${turnN(k)}.`,push:k=>`Slow in, fast out at ${turnN(k)}, don't over-drive the entry.`,entry:k=>`Get the braking done a little earlier for ${turnN(k)}.`,twitch:()=>''};
             if(top.length)m+=`We saw ${listJoin(top.map(x=>DES[x.ty](x.k)))}. ${TIP[top[0].ty](top[0].k)} `.replace(/  $/,' ')}
@@ -4742,18 +4752,28 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       // the stop
       const w=[...c.pw.values()].find(w=>w.tin>rp.t&&w.tin-rp.t<35);if(w&&me.s.state==='run'){const nx=c.stints.find(x=>x.from>lap),tn=nx&&TY[nx.c]?TY[nx.c].name:'';
         say('box'+w.tin.toFixed(0),`Box, box. Box this lap${tn?' for '+tn+'s':''}.`,3)}
-      if(me.s.state!=='run'||me.s.launch)return;
-      // the car ahead on the road: a lapped car, or a fight for position, with DRS where it comes
+      if(me.s.state==='pit')R.pitAt=rp.t;if(me.s.state!=='run'||me.s.launch)return;
+      // the car ahead on the road and the one behind: a lapped car, a car lapping you, or a fight for position. Gaps are the timing's intervals
+      // (at the last timing point), and 'closing' means the interval really is coming down: smaller than it was a few timing points back
+      const ncp=res.ncp,O=raceOrd(L,ncp),iv=(A,Bc)=>{const g=raceIvl(A,Bc,ncp);return g&&g.t!=null?g.t:null},
+        ivAt=(A,Bc,k)=>{const ta=A.c.X[k],tb=Bc.c.X[k];return k<0||isNaN(ta)||isNaN(tb)?null:tb-ta},
+        trend=(A,Bc)=>{const k=Bc.s.k,now=ivAt(A,Bc,k),was=ivAt(A,Bc,k-Math.max(2,Math.round(ncp/3)));return now==null||was==null?0:now-was};
       let T=null,g=1e9,B=null,gb=1e9;for(const e of L){if(e===me||e.s.fi==null)continue;const d=gapTo(e.s.fi),db=((me.s.fi-e.s.fi)%N+N)%N*DS;
-        if(d>300){delete R.said['r'+e.c.id];delete R.said['b'+e.c.id]}if(db>200)delete R.said['d'+e.c.id];if(e.s.state!=='run')continue;if(d>4&&d<g){g=d;T=e}if(db>4&&db<gb){gb=db;B=e}}
-      const mv=Math.max(me.s.v||1,1);
-      if(T){const cv=(me.s.v||0)-(T.s.v||0),lapped=T.D<me.D-g*0.5,gs=(g/mv).toFixed(1);
-        if(lapped&&g<250&&cv>1)say('b'+T.c.id,`Blue flags for ${sn(T.c)}, ${secs(g/Math.max(cv,1))}. They have to let you by.`,2);
-        else if(!lapped&&g<120&&cv>0.5&&g/cv<8){let z=-1;for(let k=0;k<N;k++){const j=(Math.floor(me.s.fi)+k)%N,jp=(j+N-1)%N;if(inDRS(r,j)&&!inDRS(r,jp)){z=j;break}}
-          say('r'+T.c.id,me.s.drs?`DRS is open. ${sn(T.c)}, ${gs}, go for it.`:`Gap to ${sn(T.c)} ${gs} and closing.${z>=0&&g/mv<1.2?` You'll have DRS ${where(z).replace(/^in |^into /,'out of ')}.`:' Keep pushing.'}`,2)}}
-      if(B&&gb/mv<1.0&&(B.s.v||0)>(me.s.v||0)+0.5){const bs=(gb/mv).toFixed(1);say('d'+B.c.id,`${sn(B.c)} behind, ${bs}${B.s.drs?', with DRS':''}. Defend ${where(me.s.fi+100/DS).replace(/^on the straight before /,'into ')}.`,2)}
-      // positions gained or lost
-      const pos=L.indexOf(me)+1;if(pos&&R.pos&&pos!==R.pos)say('p'+lap+'_'+pos,pos<R.pos?`P${pos}. Good job, keep it going.`:`P${pos} now. Head down, we go again.`,1);if(pos)R.pos=pos}}
+        if(d>300){delete R.said['r'+e.c.id];delete R.said['b'+e.c.id]}if(db>250){delete R.said['d'+e.c.id];delete R.said['bl'+e.c.id]}if(e.s.state!=='run')continue;if(d>4&&d<g){g=d;T=e}if(db>4&&db<gb){gb=db;B=e}}
+      const mv=Math.max(me.s.v||1,1),gs=x=>x.toFixed(1);
+      if(T){const cv=(me.s.v||0)-(T.s.v||0),lapped=T.s.k<me.s.k,lapsUs=T.s.k>me.s.k+ncp/2;
+        if(lapped&&g<250&&cv>1)say('b'+T.c.id,`Blue flags for ${sn(T.c)}, they're a lap down. They have to let you by.`,2);
+        else if(!lapped&&!lapsUs){const x=iv(T,me),tr=trend(T,me);
+          if(x!=null&&x<1.6&&tr<-0.1){let z=-1;for(let k=0;k<N;k++){const j=(Math.floor(me.s.fi)+k)%N,jp=(j+N-1)%N;if(inDRS(r,j)&&!inDRS(r,jp)){z=j;break}}
+            say('r'+T.c.id,me.s.drs?`DRS is open. ${sn(T.c)}, ${gs(x)}, go for it.`:`Gap to ${sn(T.c)} ${gs(x)}, closing.${z>=0&&x<1.0?` You'll have DRS ${where(z).replace(/^in |^into /,'out of ')}.`:' Keep pushing.'}`,2)}}}
+      if(B&&B.s.state==='run'){const lapsUs=B.s.k>me.s.k+ncp/2||B.s.k>me.s.k&&gb<200;
+        if(lapsUs){if(gb<150)say('bl'+B.c.id,`Blue flag. ${sn(B.c)} is lapping you, let them through.`,3)}
+        else if(B.s.k<=me.s.k){const x=iv(me,B),tr=trend(me,B);
+          if(x!=null&&x<1.0&&tr<-0.05)say('d'+B.c.id,`${sn(B.c)} behind, ${gs(x)}${B.s.drs?', with DRS':''}. Defend ${where(me.s.fi+100/DS).replace(/^on the straight before /,'into ')}.`,2)}}
+      // positions gained or lost: in the running order, once it has held for a couple of seconds (not a flicker as two cars cross a timing point)
+      const pos=O.indexOf(me)+1;if(pos&&pos!==R.posC){R.posC=pos;R.posT=rp.t}
+      if(pos&&R.pos&&pos===R.posC&&pos!==R.pos&&rp.t-R.posT>2){const why=me.s.state==='pit'||R.pitAt&&rp.t-R.pitAt<25?' after the stop':'';
+        say('p'+lap+'_'+pos,pos<R.pos?`P${pos}${why}. Good job, keep it going.`:`P${pos} now${why}. Head down, we go again.`,1);R.pos=pos}else if(pos&&!R.pos)R.pos=pos}}
 }
 /* ---------- run data: the pit wall's screens, after a run ----------
    The timing board, your laps with their sectors, and the telemetry of any lap against another: speed, throttle and brake
