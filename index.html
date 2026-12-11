@@ -750,6 +750,40 @@ function loopPoints(G,edges,startV){
 }
 
 /* ---------- geometry & physics ---------- */
+/* a U-turn too tight for an F1 car: down one carriageway and back up the other through a gap in the median or a short cross street, the two legs 20 m
+   apart or less (no car turns tighter than about 9 m, so it would all but stop). Organisers pave a keyhole there, as at Loews in Monaco or the turn-round
+   hairpins of temporary tracks: the road swings out a little and round a loop of 13 m radius laid just beyond the end of the U-turn, joining each leg
+   along a tangent. Returns the lap with every such U-turn rebuilt, or null if there is none */
+function keyholes(P,E){const N=P.length,w=k=>((k%N)+N)%N,RK=13;if(N<60)return null;
+  const hd=(i,dir)=>{const a=P[w(i)],b=P[w(i+dir*2)];return Math.atan2((b[1]-a[1])*dir,(b[0]-a[0])*dir)};
+  const fix=[];let last=-1e9;
+  for(let i=0;i<N;i++){if(i-last<20)continue;
+    for(let k=2;k<=8;k++){const a=P[w(i-k)],b=P[w(i+k)];const dh=Math.abs(((hd(i+k,1)-hd(i-k,1))+3*Math.PI)%(2*Math.PI)-Math.PI);
+      if(dh<150*Math.PI/180)continue;const g=Math.hypot(b[0]-a[0],b[1]-a[1]);if(g>=20)break;
+      /* the legs from where the U-turn begins: walk out while they stay straight */
+      let i0=i-k,i1=i+k;for(let s=0;s<6;s++){const h0=hd(i0-1,-1),h1=hd(i0,-1);if(Math.abs(((h1-h0)+3*Math.PI)%(2*Math.PI)-Math.PI)>0.12)break;i0--}
+      for(let s=0;s<6;s++){const h0=hd(i1,1),h1=hd(i1+1,1);if(Math.abs(((h1-h0)+3*Math.PI)%(2*Math.PI)-Math.PI)>0.12)break;i1++}
+      fix.push([i0-3,i1+3,i]);last=i+k+8;break}}
+  if(!fix.length)return null;
+  const out=[],oe=[],skip=new Uint8Array(N),rep=new Map();
+  for(let[i0,i1,ia]of fix){let a=P[w(i0)],b=P[w(i1)];const pa=P[w(i0-2)];
+    let tx=a[0]-pa[0],ty=a[1]-pa[1],tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl; /* (heading in) */
+    const M=[(a[0]+b[0])/2,(a[1]+b[1])/2],tip=P[w(ia)];let far=-1e9;for(let j=i0;j<=i1;j++){const q=P[w(j)];far=Math.max(far,(q[0]-M[0])*tx+(q[1]-M[1])*ty)}
+    const C=[M[0]+tx*(far-RK+3),M[1]+ty*(far-RK+3)],sg=Math.sign(tx*(b[1]-a[1])-ty*(b[0]-a[0]))||1; /* +1: the U-turn goes round to the left */
+    /* each leg joins the loop far enough back for a tangent that doesn't kink */
+    for(let s2=0;s2<16&&Math.hypot(a[0]-C[0],a[1]-C[1])<RK+6;s2++){i0--;a=P[w(i0)]}for(let s2=0;s2<16&&Math.hypot(b[0]-C[0],b[1]-C[1])<RK+6;s2++){i1++;b=P[w(i1)]}
+    if(Math.hypot(a[0]-C[0],a[1]-C[1])<RK+2||Math.hypot(b[0]-C[0],b[1]-C[1])<RK+2||rep.has(w(i0))||skip[w(i0)]||skip[w(i1)])continue;
+    const tang=(p,into)=>{const dx=p[0]-C[0],dy=p[1]-C[1],d=Math.hypot(dx,dy),base=Math.atan2(dy,dx),off=Math.acos(RK/d);let best=null;
+      for(const th of[base+off,base-off]){const T=[C[0]+RK*Math.cos(th),C[1]+RK*Math.sin(th)],v=[-Math.sin(th)*sg,Math.cos(th)*sg],dd=into?(T[0]-p[0])*v[0]+(T[1]-p[1])*v[1]:(p[0]-T[0])*v[0]+(p[1]-T[1])*v[1];if(dd>0)best={T,th}}return best};
+    const ta=tang(a,true),tb=tang(b,false);if(!ta||!tb)continue;
+    let sw=(tb.th-ta.th)*sg;sw=((sw%(2*Math.PI))+2*Math.PI)%(2*Math.PI);if(sw<1.7||sw>5.6)continue; /* (round the loop the way the U-turn goes: more than half a turn where the legs run side by side, less where they splay apart) */
+    const pts=[a];const nA=Math.max(1,Math.ceil(Math.hypot(ta.T[0]-a[0],ta.T[1]-a[1])/3));for(let q=1;q<=nA;q++)pts.push([a[0]+(ta.T[0]-a[0])*q/nA,a[1]+(ta.T[1]-a[1])*q/nA]);
+    const nC=Math.ceil(sw*RK/2.5);for(let q=1;q<nC;q++){const th=ta.th+sg*sw*q/nC;pts.push([C[0]+RK*Math.cos(th),C[1]+RK*Math.sin(th)])}
+    const nB=Math.max(1,Math.ceil(Math.hypot(b[0]-tb.T[0],b[1]-tb.T[1])/3));for(let q=0;q<nB;q++)pts.push([tb.T[0]+(b[0]-tb.T[0])*q/nB,tb.T[1]+(b[1]-tb.T[1])*q/nB]);
+    for(let j=i0;j<i1;j++)skip[w(j)]=1;rep.set(w(i0),{pts,e:E[w(ia)],C})}
+  if(!rep.size)return null;
+  for(let i=0;i<N;i++){const r0=rep.get(i);if(r0){for(const q of r0.pts){out.push(q);oe.push(r0.e)}continue}if(skip[i])continue;out.push(P[i]);oe.push(E[i])}
+  return{raw:out,eid:oe,at:[...rep.values()].map(q=>q.C)}}
 function resample(raw,eid){
   const P=[],E=[];let carry=0;const n=raw.length;
   for(let i=0;i<n;i++){const a=raw[i],b=raw[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=carry;
@@ -812,7 +846,7 @@ function filletStreets(raw,eid,wOf){
   return{raw:out,eid:oe}}
 function analyze(G,raw,eid,full){
   if(!G.real)({raw,eid}=filletStreets(raw,eid,e=>streetWidth(G.E[e].w)));
-  const{P,E}=resample(raw,eid);const N=P.length;if(N<200)return null;
+  let{P,E}=resample(raw,eid),KH=[];if(!G.real){const k=keyholes(P,E);if(k){({P,E}=resample(k.raw,k.eid));KH=k.at}}const N=P.length;if(N<200)return null;
   // a surveyed real circuit is lightly smoothed; a lap of streets is already rounded at its corners above (only the 5 m steps are eased)
   const S=smooth(P,G.real?2:1,G.real?2:1),K=curvature(S),R=Array.from(K,k=>1/Math.max(Math.abs(k),1e-6));
   const C=findCorners(K,R);if(C.length<4)return null;
@@ -877,7 +911,7 @@ function analyze(G,raw,eid,full){
   // a link across a boulevard's median is for turning round: used to jink from one carriageway to the other and carry on, it is a harsh S-bend
   {for(let i=0;i<N;i++){const e=G.E[E[i]];if(!e||e.tmp!==2||G.E[E[(i-1+N)%N]]===e)continue;let j=i;while(G.E[E[(j+1)%N]]===e&&j-i<N)j++;
      const a=S[(i-8+N)%N],b=S[(i-3+N)%N],c=S[(j+3)%N],d=S[(j+8)%N];let dh=Math.abs(Math.atan2(d[1]-c[1],d[0]-c[0])-Math.atan2(b[1]-a[1],b[0]-a[0]));if(dh>Math.PI)dh=2*Math.PI-dh;if(dh<Math.PI/2)sc-=40}}
-  const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc};
+  const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc,kh:KH};
   /* FIA safety, roughly, before the lap is driven: a slow corner after 150 m or more of straight is a hard stop, and needs its run straight on */
   if(!G.real&&G.E){const L2=[];C.forEach((c,k)=>{const pv=C[(k-1+C.length)%C.length];if(c.v<190/3.6&&pv.after>=150)L2.push({c,want:clamp(15+(Math.min(330,c.v*3.6+pv.after*0.35)-c.v*3.6)*0.3,20,50)})});
     const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;C.forEach(c=>c.esc=null)}
