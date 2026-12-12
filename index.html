@@ -93,7 +93,7 @@ td small.up{color:var(--ok)}td small.dn{color:var(--bad)}
 .obflag{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#f5c400;color:#15151e;font-weight:900;letter-spacing:.06em;padding:6px 16px;border-radius:4px;text-transform:uppercase;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 .obflag.pit{background:#fff}
 .obcap{position:absolute;left:50%;bottom:196px;transform:translateX(-50%);max-width:min(560px,calc(100% - 24px));background:rgba(21,21,30,.9);color:#fff;border-left:5px solid #e10600;padding:6px 14px;border-radius:4px;font-weight:700;text-align:left;pointer-events:none}
-.obradio{position:absolute;left:50%;top:58px;transform:translateX(-50%);max-width:min(520px,calc(100% - 24px));display:flex;align-items:stretch;background:linear-gradient(90deg,rgba(12,12,18,.94),rgba(24,24,34,.88));color:#fff;border-radius:2px;overflow:hidden;pointer-events:none;animation:obrIn .25s ease-out;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.obradio{position:absolute;z-index:40;left:50%;top:58px;transform:translateX(-50%);max-width:min(520px,calc(100% - 24px));display:flex;align-items:stretch;background:linear-gradient(90deg,rgba(12,12,18,.94),rgba(24,24,34,.88));color:#fff;border-radius:2px;overflow:hidden;pointer-events:none;animation:obrIn .25s ease-out;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .obradio[hidden]{display:none}
 .obradio .rcode{flex:none;display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:54px;padding:0 8px;background:var(--tc,#e10600);color:#fff;font:900 17px/1 system-ui,sans-serif;letter-spacing:.04em;text-shadow:0 1px 2px rgba(0,0,0,.45)}
 .obradio .rcode::after{content:'';width:22px;height:2px;margin-top:5px;background:rgba(255,255,255,.75)}
@@ -5078,8 +5078,8 @@ function obDots(r){const g=$('#obcars');if(!g)return;const N=r.N,L=(ob.list||[])
     c.setAttribute('cx',(A[0]+(B[0]-A[0])*t).toFixed(1));c.setAttribute('cy',(A[1]+(B[1]-A[1])*t).toFixed(1));c.setAttribute('fill',e.c.col||'#ccc')})}
 // the radio sits in the clear space at the top: between the race's timing tower (when it shows) and the lap and turn chips, or below the chips if that's too narrow
 function obRadioPlace(el){const O=$('#onboard').getBoundingClientRect(),tw=$('#tower'),tp=$('.obtop').getBoundingClientRect();
-  const l=tw&&!tw.hidden&&tw.offsetParent?Math.max(12,tw.getBoundingClientRect().right-O.left+12):12,rt=O.right-tp.left+12,w=O.width-l-rt;
-  Object.assign(el.style,w>=300?{left:l+'px',right:rt+'px',top:'10px',transform:'none',maxWidth:'none',width:'auto'}:{left:l+'px',right:'12px',top:(tp.bottom-O.top+8)+'px',transform:'none',maxWidth:'none',width:'auto'})}
+  const twR=tw&&!tw.hidden?tw.getBoundingClientRect():null,l=twR&&twR.width>0&&twR.height>0&&twR.top<O.top+120?Math.max(12,twR.right-O.left+12):12, /* (the tower is position:fixed, so it has no offsetParent: measured instead) */rt=O.right-tp.left+12,w=O.width-l-rt;
+  Object.assign(el.style,w>=300?{left:l+'px',right:rt+'px',top:'10px',transform:'none',maxWidth:'none',width:'auto'}:{left:'12px',right:'12px',top:(Math.max(tp.bottom,twR&&twR.width>0?twR.bottom:0)-O.top+8)+'px',transform:'none',maxWidth:'none',width:'auto'})} /* (no room beside them: full width, below the tower and the top bar) */
 // the race engineer on the radio: traffic ahead (who, what they're doing, how many seconds until you reach them and where), a countdown as you close in,
 // lap times against the session, the call to box, the limiter, flags, DRS, and cars closing from behind in the race. Messages queue by priority, one at a time
 // who the radio is with: the driver's three-letter code and surname (the car you follow in the race, or your own in qualifying)
@@ -5291,7 +5291,8 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
           if(x!=null&&x<1.0&&tr<-0.05)say('d'+B.c.id,`${sn(B.c)} behind, ${gs(x)}${B.s.drs?', with DRS':''}. ${(w=>rv('def',[`Defend ${w}.`,`Cover the inside ${w}.`,`Watch them ${w}.`]))(where(me.s.fi+100/DS).replace(/^on the straight before /,'into '))}`,2)}}
       const pos=O.indexOf(me)+1,ahd=()=>O.slice(0,pos-1).map(e=>e.c.id);if(pos&&pos!==R.posC){R.posC=pos;R.posT=rp.t}
       // at the line: the start told once it has settled, then every few laps where you are and the gaps around you, and the last lap
-      if(R.lapC==null||lap<R.lapC||lap>R.lapC+1){R.lapC=lap;if(pos){R.pos=pos;R.ahd=ahd()}}
+      if(R.lapC==null||lap<R.lapC||lap>R.lapC+1){R.lapC=lap;if(pos){R.pos=pos;R.ahd=ahd();if(lap>=2&&!R.said.ci){const A=O[pos-2],Bh=O[pos],ga=A&&A.s.state==='run'?iv(A,me):null,gbh=Bh&&Bh.s.state==='run'?iv(me,Bh):null; /* tuning in to a car mid-race: where it is, straight away */
+          say('ci',`Lap ${lap} of ${res.laps}, P${pos}.`+(ga!=null?` ${sn(A.c)} ahead, ${gs(ga)}.`:'')+(gbh!=null?` ${sn(Bh.c)} behind, ${gs(gbh)}.`:''),1)}}}
       else if(lap===R.lapC+1&&pos){R.lapC=lap;const A=O[pos-2],Bh=O[pos],ga=A&&A.s.state==='run'?iv(A,me):null,gbh=Bh&&Bh.s.state==='run'?iv(me,Bh):null,
           gaps=(A?(ga!=null?` ${sn(A.c)} ahead, ${gs(ga)}`:''):'')+(gbh!=null?`${A&&ga!=null?',':''} ${sn(Bh.c)} behind, ${gs(gbh)}.`:A&&ga!=null?'.':'');
         if(lap===2){const gd=c.grid?c.grid-pos:0;say('l1',`End of lap one, P${pos}.`+(c.grid?gd?` Started P${c.grid}, ${Math.abs(gd)} place${Math.abs(gd)===1?'':'s'} ${gd>0?'gained':'lost'}.`:' Held position off the start.':'')+gaps,1)}
