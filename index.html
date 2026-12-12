@@ -3167,6 +3167,20 @@ function buildScene(r){
     x.strokeStyle='rgba(12,12,14,.28)';x.lineCap='round';for(let k=0;k<6;k++){x.lineWidth=R(1,2);x.beginPath();let px=R(0,w),py=R(0,h),a=R(0,6.3);x.moveTo(px,py);for(let q=0;q<10;q++){a+=R(-0.5,0.5);px+=Math.cos(a)*R(8,16);py+=Math.sin(a)*R(8,16);x.lineTo(px,py)}x.stroke()}
     {const cx=R(150,w-150),cy=R(150,h-150),rr=24;x.fillStyle='#2a2826';x.beginPath();x.arc(cx,cy,rr+4,0,7);x.fill();x.fillStyle='#46413c';x.beginPath();x.arc(cx,cy,rr,0,7);x.fill();x.strokeStyle='#2a2826';x.lineWidth=2;for(let q=-rr;q<rr;q+=7){x.beginPath();x.moveTo(cx+q,cy-Math.sqrt(rr*rr-q*q));x.lineTo(cx+q,cy+Math.sqrt(rr*rr-q*q));x.stroke()}}});
   const tRoad=ob.tRoad=cityRoad(night?'#2e2e33':'#45454a'),tRun=asph(night?'#44444a':'#74747a');
+  /* the race surface, as a street circuit is resurfaced for its race and a permanent one kept: fine asphalt, pixel by pixel (1.6 cm a pixel, a tile
+     16 m square): small pale stones in dark binder, a faint mottle where it was rolled, the joints where the paver's lanes met, and in a city the
+     odd sealed crack and the manhole covers that stay in the road */
+  const raceRoad=(base,city)=>rtex(1024,1024,(x,w,h)=>{const c=new T.Color(base),id=x.createImageData(w,h),d=id.data,G=32,mg=new Float32Array(G*G);for(let k=0;k<G*G;k++)mg[k]=Math.random();
+    const mot=(u,v)=>{const X=u*G,Y=v*G,i=Math.floor(X),j=Math.floor(Y),fx=X-i,fy=Y-j,a=mg[(j%G)*G+i%G],b=mg[(j%G)*G+(i+1)%G],e=mg[((j+1)%G)*G+i%G],f=mg[((j+1)%G)*G+(i+1)%G];return(a*(1-fx)+b*fx)*(1-fy)+(e*(1-fx)+f*fx)*fy};
+    for(let y=0;y<h;y++)for(let q=0;q<w;q++){const m=1+0.09*(mot(q/w,y/h)-0.5)+0.05*(mot((q*4%w)/w,(y*4%h)/h)-0.5),r=Math.random();let k=m*255,add=0;
+      if(r<0.035)add=18+Math.random()*34;else if(r<0.2)add=-(6+Math.random()*12);else add=(Math.random()-0.5)*9;const o=(y*w+q)*4;
+      d[o]=Math.max(0,Math.min(255,c.r*k+add));d[o+1]=Math.max(0,Math.min(255,c.g*k+add));d[o+2]=Math.max(0,Math.min(255,c.b*k+add*1.04));d[o+3]=255}
+    x.putImageData(id,0,0);const Rn=(a,b)=>a+Math.random()*(b-a);
+    for(const u of[0.25,0.75]){x.fillStyle='rgba(0,0,0,.07)';x.fillRect(u*w-3,0,6,h);x.fillStyle='rgba(0,0,0,.16)';x.fillRect(u*w,0,1,h)}
+    if(city){x.strokeStyle='rgba(8,8,10,.4)';x.lineCap='round';for(let k=0;k<3;k++){x.lineWidth=Rn(2,4);x.beginPath();let px=Rn(0,w),py=Rn(0,h),a=Rn(0,6.3);x.moveTo(px,py);for(let q=0;q<9;q++){a+=Rn(-0.4,0.4);px+=Math.cos(a)*Rn(10,22);py+=Math.sin(a)*Rn(10,22);x.lineTo(px,py)}x.stroke()}
+      const cx=Rn(150,w-150),cy=Rn(150,h-150),rr=24;x.fillStyle='#2a2826';x.beginPath();x.arc(cx,cy,rr+4,0,7);x.fill();x.fillStyle='#46413c';x.beginPath();x.arc(cx,cy,rr,0,7);x.fill();x.strokeStyle='#2a2826';x.lineWidth=2;
+      for(let q=-rr;q<rr;q+=7){x.beginPath();x.moveTo(cx+q,cy-Math.sqrt(rr*rr-q*q));x.lineTo(cx+q,cy+Math.sqrt(rr*rr-q*q));x.stroke()}}});
+  const tTrack=raceRoad(night?'#323238':PERM?'#4a4a51':'#46464c',!PERM);
   // each surface its own material, as at a real circuit, all at the same scale and in the same light so they read as one place:
   // the racing surface dark, fine and even, with rubber laid down along the lap; run-off paler and coarser, with a strip of green paint
   // along its inner edge; grass mown in stripes that follow the track; the pit lane smooth fresh asphalt a shade lighter than the track,
@@ -3232,10 +3246,14 @@ function buildScene(r){
   // the road itself, and flush asphalt run-off out to the barriers: on a circuit the pavements are behind the walls, not on the track
   // at a night race the floodlights make the circuit far brighter than the streets around it: its own surfaces are lit, the city stays dark
   const fl=(map,c=0xe4ebf5,k=1.3)=>night?{emissive:c,emissiveIntensity:k,emissiveMap:map||null}:{};ob.fl=fl;
-  const raceM=lam({map:PERM?tRace:tRoad,...fl(PERM?tRace:tRoad)});if(WXG.w)raceM.color.setRGB(1-0.42*wk,1-0.4*wk,1-0.36*wk); /* a wet road: darker, a little cold blue from the sky in it */band(edge(1,1.0),edge(-1,1.0),0.03,0.03,raceM,{trk:1,uv:(k,o)=>[o/16,k*DS/16]});
+  const raceM=new T.MeshPhongMaterial({side:T.DoubleSide,map:tTrack,specular:0x1d1d1f,shininess:9,...fl(tTrack)}); /* a faint sheen into the sun, as asphalt has */if(WXG.w)raceM.color.setRGB(1-0.42*wk,1-0.4*wk,1-0.36*wk); /* a wet road: darker, a little cold blue from the sky in it */band(edge(1,1.0),edge(-1,1.0),0.03,0.03,raceM,{trk:1,uv:(k,o)=>[o/16,k*DS/16]});
   // white track-limit lines along the edge of the road
   for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:0xf0f0f0,...fl(null,0xffffff,0.55),...po(-3)}),{trk:1,uv:()=>[0,0]});
-  band(i=>L.off[i]+0.9,i=>L.off[i]-0.9,0.04,0.04,new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.14,depthWrite:false,side:T.DoubleSide,...po(-2)}),{trk:1,uv:()=>[0,0]});
+  /* the rubber laid down along the racing line: two darker lanes where the wheels run, soft at the edges and streaked along their length */
+  {const tRub=rtex(256,512,(x,w,h)=>{const id=x.createImageData(w,h),d=id.data,cs=new Float32Array(w);for(let q=0;q<w;q++)cs[q]=0.75+Math.random()*0.5;
+      for(let y=0;y<h;y++)for(let q=0;q<w;q++){const u=q/w,g=z=>Math.exp(-(((u-z)/0.11)**2)),a=(0.75*(g(0.27)+g(0.73))+0.3*Math.exp(-(((u-0.5)/0.3)**2)))*cs[q]*(0.9+Math.random()*0.2),o=(y*w+q)*4;d[o]=d[o+1]=d[o+2]=8;d[o+3]=Math.min(255,a*62)}
+      x.putImageData(id,0,0)});
+    band(i=>L.off[i]+1.7,i=>L.off[i]-1.7,0.04,0.04,new T.MeshBasicMaterial({map:tRub,transparent:true,depthWrite:false,side:T.DoubleSide,opacity:night?0.8:1,...po(-2)}),{trk:1,uv:(k,o,sd)=>[sd,k*DS/12]})}
   // the street's own markings: centre line, lane lines and zebra crossings (none over the grid)
   if(!REAL){const us=G.lat0>15&&G.lon0<-50&&G.lon0>-170,pos=[],cols=[],wh=[0.88,0.88,0.86],ye=[0.93,0.72,0.12],gridZ=i=>i>N-Math.round(190/DS)||i<Math.round(15/DS);
     const quad=(f0,f1,o0,o1,c,yy=0.045)=>{const A=obPos(r,f0,o0),B=obPos(r,f0,o1),C=obPos(r,f1,o0),D=obPos(r,f1,o1);for(const q of[A,B,C,B,D,C])pos.push(q.x,q.y+yy,q.z);for(let k=0;k<6;k++)cols.push(...c)};
@@ -3268,14 +3286,20 @@ function buildScene(r){
     if(pos.length){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
       const m=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,opacity:0.85,...po(-4)}));m.userData.noCast=1;m.userData.trk=1;sc.add(m)}}
   // kerbs where the racing line uses the edge: raised, 1.25 m red/white blocks
-  const kerbM=night?new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:0xd8d8d8,...po(-4)}):lam({vertexColors:true,...po(-4)});
+  /* the kerb's paint: a red block and a white one (2.5 m a tile, across the kerb from its inner edge), the joints between the blocks, the paint
+     worn through to concrete in places, and black rubber where the cars ride it, heaviest along the inner half */
+  const tKerb=rtex(128,512,(x,w,h)=>{x.fillStyle='#c4201d';x.fillRect(0,0,w,h/2);x.fillStyle='#ecebe6';x.fillRect(0,h/2,w,h/2);
+    for(let k=0;k<2600;k++){const l=Math.random();x.fillStyle=l<0.5?'rgba(0,0,0,.06)':l<0.9?'rgba(255,255,255,.06)':'rgba(130,128,122,.28)';x.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*1.5,1+Math.random()*1.5)}
+    for(let k=0;k<60;k++){const u=Math.random()**1.6,y0=Math.random()*h;x.fillStyle=`rgba(12,12,14,${0.06+Math.random()*0.18})`;x.fillRect(u*w*0.9,y0,3+Math.random()*12,20+Math.random()*90)}
+    x.fillStyle='rgba(20,20,22,.45)';for(const y of[0,h/2])x.fillRect(0,y,w,3);x.fillStyle='rgba(0,0,0,.18)';x.fillRect(w-6,0,6,h)});
+  const kerbM=night?new T.MeshBasicMaterial({map:tKerb,side:T.DoubleSide,color:0xd8d8d8,...po(-4)}):lam({map:tKerb,...po(-4)});
   for(const[s,bit]of[[1,1],[-1,2]]){const pos=[],cols=[],KI=edgeOf(i=>s*(W[i]/2-1.1)),KO=edgeOf(i=>s*(W[i]/2-0.02)),lp=(E,f)=>{const i=Math.floor(f)%N,j=(i+1)%N,t=f-Math.floor(f);return{x:E.X[i]+(E.X[j]-E.X[i])*t,z:E.Z[i]+(E.Z[j]-E.Z[i])*t}};
     for(let i=0;i<N;i++){if(!(L.kb[i]&bit))continue;const st0=!(L.kb[wrap(i-1)]&bit),en=!(L.kb[wrap(i+1)]&bit);
       for(let q=0;q<4;q++){const f0=i+q/4,f1=i+(q+1)/4,h0=(st0&&q===0)?0.04:0.11,h1=(en&&q===3)?0.04:0.11;
         const a=lp(KI,f0),b=lp(KO,f0),c=lp(KI,f1),d=lp(KO,f1);
-        const e0=hAt(f0),e1=hAt(f1);pos.push(a.x,0.045+e0,a.z,b.x,h0+e0,b.z,c.x,0.045+e1,c.z,b.x,h0+e0,b.z,d.x,h1+e1,d.z,c.x,0.045+e1,c.z);
-        const red=(i*4+q)%2===0;for(let k=0;k<6;k++)cols.push(red?0.86:0.96,red?0.06:0.96,red?0.06:0.96)}}
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();const km=new T.Mesh(g,kerbM);km.userData.trk=1;sc.add(km)}
+        const e0=hAt(f0),e1=hAt(f1),v0=f0*DS/2.5,v1=f1*DS/2.5;pos.push(a.x,0.045+e0,a.z,b.x,h0+e0,b.z,c.x,0.045+e1,c.z,b.x,h0+e0,b.z,d.x,h1+e1,d.z,c.x,0.045+e1,c.z);
+        cols.push(0,v0,1,v0,0,v1,1,v0,1,v1,0,v1)}}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(cols,2));g.computeVertexNormals();const km=new T.Mesh(g,kerbM);km.userData.trk=1;sc.add(km)}
   // concrete barriers with advertising, debris fence with posts
   const wallM=[lam({map:tWall,...fl(tWall,0xffffff,0.7)}),lam({map:tWall,...fl(tWall,0xffffff,0.7)})],fenceM=lam({map:tFence,alphaTest:0.35});
   // concrete walls 1 m off the road edge, as on a real street circuit: the car brushes them on the way out of a corner
@@ -3377,10 +3401,20 @@ function buildScene(r){
       band(edge(s,1.0),edge(s,bw(s,-0.02)),0.031,0.031,raceM,{keep:on,uv:(k,o)=>[o/16,k*DS/16]}).name='car-park run-off';
       band(edge(s,bw(s,0.25)),edge(s,bw(s,5)),0.02,0.02,lam({map:ob.tRoad,...fl(ob.tRoad),...po(2)}),{keep:i=>LZ.m[i]&&LZ.m[wrap(i+1)]&&LZ.lim[si][i]>R0[i]+3,uv:(k,o)=>[o/16,k*DS/16]}).name='car park behind the barrier'; // the lot's own tarmac carries on behind the wall
       band(edge(s,1.6),edge(s,i=>Math.max(1.7,Math.min(5.5,R0[i]-0.8))),0.034,0.034,lpM,{keep:i=>on(i)&&LP[si][i]&&LP[si][wrap(i+1)],uv:(k,o)=>[o/6,k*DS/6]}).name='painted run-off'}}
+  const tGrime=rtex(64,256,(x,w,h)=>{const g=x.createLinearGradient(0,0,w,0);g.addColorStop(0,'rgba(20,18,16,0)');g.addColorStop(0.7,'rgba(20,18,16,.22)');g.addColorStop(1,'rgba(14,12,10,.5)');x.fillStyle=g;x.fillRect(0,0,w,h);
+      for(let k=0;k<700;k++){const u=Math.random()**0.5;x.fillStyle=Math.random()<0.7?`rgba(10,10,10,${0.2+Math.random()*0.4})`:`rgba(150,140,120,${0.2+Math.random()*0.3})`;x.fillRect(u*w,Math.random()*h,1+Math.random()*2,1+Math.random()*2)}}),
+    tMark=rtex(512,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.lineCap='round';for(let k=0;k<14;k++){const x0=Math.random()*w,l=30+Math.random()*220,y0=h*(0.45+Math.random()*0.42);x.strokeStyle=`rgba(10,10,12,${0.18+Math.random()*0.4})`;x.lineWidth=2+Math.random()*7;
+      x.beginPath();x.moveTo(x0,y0);x.quadraticCurveTo(x0+l/2,y0-4-Math.random()*8,x0+l,y0+Math.random()*4);x.stroke()}}),
+    grimeM=new T.MeshBasicMaterial({map:tGrime,transparent:true,depthWrite:false,side:T.DoubleSide,...po(-2)}),markM=new T.MeshBasicMaterial({map:tMark,transparent:true,depthWrite:false,side:T.DoubleSide,opacity:night?0.7:1,...po(-3)});
   for(const s of[1,-1]){const si=s>0?0:1,cc=i=>CONC[si][i],ar=i=>!CONC[si][i];
     band(edge(s,bw(s,0)),edge(s,bw(s,0)),-0.3,1.1,wallM[si],{keep:KEEP(si,cc),uv:(k,o,sd)=>[(s>0?1:-1)*k*DS/48,sd]});
     band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-0.3,1.1,wallM[si],{keep:KEEP(si,cc),uv:(k,o,sd)=>[(s>0?-1:1)*k*DS/48,sd]}); // the back, reading the right way from across a hairpin
     band(edge(s,bw(s,0)),edge(s,bw(s,0.25)),1.1,1.1,lam({color:0xb8b8b4,...fl(null,0x8a8a88,1)}),{keep:KEEP(si,cc),uv:()=>[0,0]}).name='wall cap';
+    /* grime along the foot of the wall, where dust, rubber and debris gather; and black tyre marks low on its face out of the corners where the
+       line runs to the wall, as on any street circuit's barriers (out of most such corners, not every one) */
+    band(edge(s,i=>Math.max(0.15,BWs(s)[i]-0.6)),edge(s,bw(s,-0.01)),0.037,0.037,grimeM,{keep:KEEP(si,cc),trk:1,uv:(k,o,sd)=>[sd,k*DS/8]}).name='wall grime';
+    CN.forEach(({c,so},q)=>{if(so!==s||(q*7+3)%10>6)return;const i1=c.i1>=c.ap?c.i1+Math.round(30/DS):c.i1+N+Math.round(30/DS);
+      band(edge(s,bw(s,-0.012)),edge(s,bw(s,-0.012)),0,0.75,markM,{i0:c.ap,i1,keep:i=>KEEP(si,cc)(i)&&BWs(s)[i]<2.5,uv:(k,o,sd)=>[k*DS/12,sd]}).name='tyre marks on the wall'});
     if(PERM)band(edge(s,bw(s,0.1)),edge(s,bw(s,0.1)),0,1.0,lam({map:tArm,alphaTest:0.4,...fl(tArm,0xffffff,0.6)}),{keep:KEEP(si,ar),uv:(k,o,sd)=>[k*DS/4,sd]}).name='armco';
     band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-6,-0.3,lam({color:night?0x4a4945:0x9a968e}),{keep:KEEP(si,EV?i=>!EV[i]:null),uv:()=>[0,0]}); // retaining wall: wherever the land falls away, the road stands on concrete, not on air
     if(EV)band(edge(s,bw(s,0.25)),edge(s,bw(s,0.25)),-1.5,-0.3,lam({color:night?0x55575c:0xa8a7a2}),{keep:KEEP(si,i=>EV[i]),uv:()=>[0,0]}); // on a bridge or flyover: the deck's edge
