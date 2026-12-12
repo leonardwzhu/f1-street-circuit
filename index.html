@@ -407,7 +407,7 @@ body:has(.obopen){overflow:hidden}
       </div>
       <div class="stats" id="stats"></div>
       <section><h2>FIA checks</h2><ul class="checks" id="checks"><li class="empty">Build a circuit to run the checks.</li></ul></section>
-      <section id="layssec" hidden><h2>Layouts here, most FIA-compliant first, then the best racing</h2><ol class="lays" id="lays"></ol></section>
+      <section id="layssec" hidden><h2>Layouts here, best first: the FIA rules met, the lap's character and how it races</h2><ol class="lays" id="lays"></ol></section>
       <section><h2>Speed trace</h2><div class="fig" id="trace" role="img" aria-label="Speed along the lap"></div></section>
       <section><h2>Corners</h2><div class="scroll"><table><thead><tr><th>Turn</th><th>Dir</th><th class="n">Angle</th><th class="n">Apex</th><th>Street</th></tr></thead><tbody id="turns"><tr><td colspan="5" class="empty">No circuit yet.</td></tr></tbody></table></div></section>
       <section><h2>Streets closed for race weekend</h2><ol class="streets" id="streets"><li class="empty">None yet.</li></ol></section>
@@ -1237,13 +1237,18 @@ function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0
   const R=[['Lap length 3.5–7 km',r.L>=3500&&r.L<=7000?1:Math.max(0,1-Math.max(3500-r.L,r.L-7000)/1500)],['Longest straight ≤ 2 km',longest<=2000?1:Math.max(0,1-(longest-2000)/1000)],
     ['Track width ≥ 12 m',w12,`${Math.round(w12*100)}% of the lap`],['Start straight ≥ 15 m wide',Math.min(1,r.startW/15),`${Math.round(r.startW)} m`],
     ['Grid fits, 250 m+ to Turn 1',Math.min(1,r.grid/160)*Math.min(1,r.run/250)],['No level crossings',r.cross?0:1],...(r.ro?[['Run-off at hard-braking corners',r.ro.n?1-r.ro.bad/r.ro.n:1,`${r.ro.bad} of ${r.ro.n} without`]]:[])];
-  const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
-// the layouts for this area, put in order: the most rules met first, then the nearest to meeting the rest, then the generator's own preference
+  const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,core:ok.filter(x=>!/wide/.test(x[0])).length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
+// the layouts for this area, put in order: the FIA rules met, and the lap's character, and how it races
+/* character, 0 (a lap of boulevards round a block) to about 1.15 (a designed circuit): corners as often as a real circuit has them (about 3.5 a km), a good
+   share of the lap spent cornering, medium and fast corners, corners that link into the next, a technical section; a lap that's mostly straights, or
+   a convex loop that never folds back on itself, loses */
+function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=c.nt/c.km;
+  return Math.min(per,4)/4*0.3+Math.min(f.cornerPct||0,25)/25*0.3+Math.min((c.med||0)+(c.fast||0),6)/6*0.25+Math.min(f.linked||0,6)/6*0.2+(f.tech?0.1:0)-Math.max(0,(f.fill||0)-0.6)*0.75-Math.max(0,(f.straightPct||0)-70)/100}
 async function rankCands(tok=st.btok){const cur=st.cands[st.idx],cands=st.cands,G=st.G;busy('Checking each layout against the FIA rules…');
   for(const c of cands){await new Promise(z=>setTimeout(z,0));if(tok!==st.btok)return -1;const r=analyze(G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[]}
-  const rk=c=>c.fia.score+clamp(c.ot,0,80)/50+((c.tmp||[]).includes(1)?0.15:0); /* (a car-park section counts as much as about 7 passes a race: it's the kind of place a street race is remembered for) */
+  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp(c.ot||0,0,80))/12+((c.tmp||[]).includes(1)?0.15:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
   await raceOTs(cands,(d,n)=>tok===st.btok&&busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of cands)c.r=null;if(tok!==st.btok)return -1;
-  cands.sort((a,b)=>(b.fia.pass-a.fia.pass)||(rk(b)-rk(a))||(b.score-a.score)); /* among layouts meeting as many rules: the nearest to meeting the rest, and the one that races best (50 passes a race count as much as a whole rule) */busy(false);return cur?cands.indexOf(cur):-1}
+  cands.sort((a,b)=>(rk(b)-rk(a))||(b.score-a.score)); /* the rules met, then what the lap is like to drive and watch: the width rules count only by how near the lap comes to them (wide roads are the straight ones, and no real street circuit is 12 m wide all round), the others in full. Missing the lap length or crossing itself never pays */busy(false);return cur?cands.indexOf(cur):-1}
 async function build(noShow,tok){if(tok==null)tok=st.btok=(st.btok||0)+1;
   busy('Testing layouts…');
   const cands=await generate(st.G,st.seed,{},(n,c)=>tok===st.btok&&busy(`Testing layouts… ${n} tried, ${c} good`));if(tok!==st.btok)return;
@@ -1258,7 +1263,7 @@ function show(){
   if(st.rev){raw=raw.slice().reverse();const n=eid.length;eid=raw.map((_,i)=>c.eid[(n-2-i+n)%n])}
   $('#real').value='';const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
   st.track=r;draw(r);panel(r);resetRace();
-  const fz=c.fia,mv=st.moved?st.moved+' ':'';st.moved=null;status(mv+`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from most to least FIA-compliant; press New layout for the next.':''}`);
+  const fz=c.fia,mv=st.moved?st.moved+' ':'';st.moved=null;status(mv+`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from best to worst (the FIA rules met, then the character of the lap and how it races); press New layout for the next.':''}`);
   ['regen','prev','rev','copy','geojson','gpx','onboardBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
   try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':'')+(st.must?'&m='+st.must.lat.toFixed(5)+','+st.must.lon.toFixed(5)+','+encodeURIComponent(st.must.name):''))}catch(e){}
@@ -1506,7 +1511,7 @@ function passQ(r){const n=r.C.length,N=r.N;return r.C.map((c,k)=>{const pv=r.C[(
 /* how well each layout races: two quick races on each (the same simulation as the Race tab, on background threads), counting the passes after the
    first lap. No formula for it held up against the races themselves: passing comes from how the cars close up as much as from the corners */
 async function raceOTs(cands,onProg){let done=0;const jobs=[];
-  for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch());c.otN=[];for(const sd of[st.seed*31+1,st.seed*31+2])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
+  for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch()||matchTrack(c.r)); /* (the first time an area is built no layout is shown yet, so there's no field from it: each is matched on its own) */c.otN=[];for(const sd of[st.seed*31+1,st.seed*31+2])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
   const total=jobs.length;if(!total)return;
   try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4);
     await Promise.all(Array.from({length:nw},()=>new Promise(res=>{const w=new Worker(url);let job=null;const next=()=>{job=jobs.shift();if(!job){w.terminate();res();return}w.postMessage(job.m)};
