@@ -2977,7 +2977,7 @@ function buildScene(r){
   const grain=(x,w,h,n,dk,lt,sz)=>{for(let k=0;k<n;k++){const s=sz*(0.6+Math.random());x.fillStyle=Math.random()<0.5?`rgba(0,0,0,${dk})`:`rgba(255,255,255,${lt})`;x.fillRect(Math.random()*w,Math.random()*h,s,s)}};
   const tRace=rtex(512,512,(x,w,h)=>{x.fillStyle=night?'#34343a':'#4c4c53';x.fillRect(0,0,w,h);grain(x,w,h,32000,.3,.08,1.5);
     for(let k=0;k<70;k++){x.fillStyle=`rgba(0,0,0,${0.025+Math.random()*0.05})`;x.fillRect(Math.random()*w,0,2+Math.random()*12,h)}}); // the texture's v runs along the lap
-  const tRunO=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#4a4a4f':'#818186';x.fillRect(0,0,w,h);grain(x,w,h,16000,.28,.16,2.4)});
+  const tRunO=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#3e3e43':'#64656a';x.fillRect(0,0,w,h);grain(x,w,h,12000,.12,.08,1.8)}); // asphalt run-off: a shade lighter than the track, not loose-looking
   const tPaint=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#244a30':'#3f7f50';x.fillRect(0,0,w,h);grain(x,w,h,12000,.22,.1,2)});
   const tGrass=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#22361d':'#4d8538';x.fillRect(0,0,w/2,h);x.fillStyle=night?'#1e3019':'#447a31';x.fillRect(w/2,0,w/2,h);
     for(let k=0;k<9000;k++){x.fillStyle=Math.random()<0.5?'rgba(20,50,10,.3)':'rgba(170,210,110,.18)';x.fillRect(Math.random()*w,Math.random()*h,1,2+Math.random()*3)}});
@@ -3088,13 +3088,13 @@ function buildScene(r){
   const CN=r.C.map(c=>{let b=c.ap,k=0;while(k<200&&r.v[wrap(b-1)]>r.v[wrap(b)]+1e-3){b=wrap(b-1);k++}const vin=r.v[b]*3.6,va=r.v[c.ap]*3.6,D=clamp(4+0.125*vin,12,44);
     return{c,b,so:c.ang>0?-1:1,vin,va,D,a:c.i0-Math.round(10/DS),f:c.i1+Math.round((25+D*1.2)/DS)}});
   // a used track: dark tyre marks along the racing line through each braking zone, and marbles (rubber picked up off the tyres) swept off-line
-  // on the outside of each corner, where nobody drives
+  // on the outside of each corner, where nobody drives: a strip a few metres wide along the edge, not the whole of a wide junction
   {const tSkid=rtex(64,256,(x,w,h)=>{x.clearRect(0,0,w,h);for(const c of[0.15,0.85])for(let k=0;k<7;k++){const cx=c*w+(Math.random()-0.5)*9,a=0.12+Math.random()*0.2;x.fillStyle=`rgba(8,8,10,${a})`;const y0=Math.random()*h;x.fillRect(cx,y0,1+Math.random()*2.5,h*(0.3+Math.random()*0.7))}}),
       tMarb=rtex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);for(let k=0;k<900;k++){x.fillStyle=`rgba(14,14,16,${0.35+Math.random()*0.5})`;const s=1+Math.random()*2.2;x.fillRect(Math.random()*w,Math.random()*h,s,s)}}),
       skM=lam({map:tSkid,transparent:true,depthWrite:false,opacity:night?0.6:0.85,...po(-3)}),mbM=lam({map:tMarb,transparent:true,depthWrite:false,opacity:0.8,...po(-3)}),Lo=r.rl.off;
     for(const{c,b,so,vin,va}of CN){if(vin-va<25)continue;const i1=b<=c.ap?c.ap:c.ap+N;
       band(i=>Lo[wrap(i)]+1.1,i=>Lo[wrap(i)]-1.1,0.041,0.041,skM,{i0:b,i1,trk:1,uv:(k,o,sd)=>[sd,k*DS/24]});
-      const e1=c.i1>=c.i0?c.i1+3:c.i1+N+3;band(i=>Lo[wrap(i)]+so*1.8,i=>so*(W[wrap(i)]/2-1.3),0.041,0.041,mbM,{i0:c.i0,i1:e1,trk:1,keep:i=>so*(W[i]/2-1.3-Lo[i])>2.2,uv:(k,o)=>[o/6,k*DS/6]})}}
+      const e1=c.i1>=c.i0?c.i1+3:c.i1+N+3;band(i=>so*Math.max(so*Lo[wrap(i)]+1.8,W[wrap(i)]/2-4.5),i=>so*(W[wrap(i)]/2-1.3),0.041,0.041,mbM,{i0:c.i0,i1:e1,trk:1,keep:i=>so*(W[i]/2-1.3-Lo[i])>2.2,uv:(k,o)=>[o/6,k*DS/6]})}}
   const LZ=lotZone(r),RO=runOffs(r,PERM,EV,CN,LZ);
   // concrete where the barrier stands close to the road (the pit straight, tight spots); Armco guardrail behind the grass everywhere else
   const CONC=RO.map(o=>Uint8Array.from(o,v=>!PERM||v<3.2?1:0));
@@ -3108,6 +3108,9 @@ function buildScene(r){
   // the ground the pit lane and garages take (circles along it, map coordinates): no escape road may run into it
   const pitArea=(()=>{const P=pitLane(r),o=[];for(let i=P.i0;i<=P.i1;i+=1){const ii=wrap(i),ins=i>=P.b0-2&&i<=P.b1+2,c=P.c(P.k(i)),lat=P.sd*(W[ii]/2+(ins?14:c+1)),q=obPos(r,ii,lat);o.push([q.x,-q.z,ins?17:6])}return o})(),inPit=(x,y,m)=>pitArea.some(z=>Math.hypot(x-z[0],y-z[1])<z[2]+m);
   if(!PERM&&G&&G.E){const nT=(x,y)=>{let m=1e9;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of jc.get((cx+dx)*100003+cy+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2);return m};
+    /* the same, measured from the barrier line (out past any car-park run-off) or, for the surface, from where the road or that run-off ends */
+    const nTo=(x,y,f)=>{let m=1e9;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of jc.get((cx+dx)*100003+cy+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-f(i));return m},
+      roM=i=>Math.max(RO[0][i],RO[1][i]),nTw=(x,y)=>nTo(x,y,roM),nTs=(x,y)=>nTo(x,y,i=>LZ.m[i]?roM(i)-0.3:0);
     const used=new Set(),wM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),cM=lam({color:night?0x6e6d69:0xb8b8b4});
     const strip=(P,y0,y1,mat,L=48)=>{const pos=[],uv=[];let acc=0;for(let k=0;k<P.length-1;k++){const A=P[k],Bq=P[k+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]),u0=acc/L,u1=(acc+l)/L;acc+=l;
         pos.push(A[0],A[2]+y0,-A[1],A[0],A[2]+y1,-A[1],Bq[0],Bq[2]+y0,-Bq[1],A[0],A[2]+y1,-A[1],Bq[0],Bq[2]+y1,-Bq[1],Bq[0],Bq[2]+y0,-Bq[1]);uv.push(u0,0,u0,1,u1,0,u0,1,u1,1,u1,0)}
@@ -3125,17 +3128,24 @@ function buildScene(r){
         if(E2){hw=5;jI=wrap(E2.i+1);want=Math.max(want,E2.want);P0=[[E2.x,E2.y],[E2.x+E2.dx*120,E2.y+E2.dy*120]]}
         else{const i=wrap(c.i0),q=r.S[i];hw=5;jI=wrap(c.i0+1);P0=[[q[0],q[1]],[q[0]+tx/tl*120,q[1]+ty/tl*120]]}}
       // the street's centreline from the junction, every 2 m, as far as the run-off needs (deeper the faster the entry), stopping short of any other part of the lap
-      let acc=0,out=false;
-      for(let q=0;q<P0.length-1&&acc<want;q++){const A=P0[q],Bq=P0[q+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]);for(let t=0;t<l&&acc<want;t+=2){const x=A[0]+(Bq[0]-A[0])*t/l,y=A[1]+(Bq[1]-A[1])*t/l,dT=nT(x,y);if(dT>hw+4){out=true;acc+=2}else if(out&&dT<hw+6){acc=1e9;break}C2.push([x,y,(Bq[0]-A[0])/l,(Bq[1]-A[1])/l])}}
+      // once it has left the road it must only draw away from the lap: turning back towards another part of it (across a hairpin's other leg) rules it out;
+      // and a run across a car park stays inside the car park, never out over the streets beyond
+      let acc=0,out=false,mxT=-1e9,bad=false;const E2=!J&&c.esc&&c.esc.kind==='lot';const pip=(Pl,x,y)=>{let c=false;for(let i=0,j=Pl.length-1;i<Pl.length;j=i++){const a=Pl[i],b=Pl[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c},inLot=(x,y)=>(G.lots||[]).some(L=>pip(L.P,x,y));
+      for(let q=0;q<P0.length-1&&acc<want&&!bad;q++){const A=P0[q],Bq=P0[q+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]);for(let t=0;t<l&&acc<want;t+=2){const x=A[0]+(Bq[0]-A[0])*t/l,y=A[1]+(Bq[1]-A[1])*t/l,dT=nT(x,y);
+        if(mxT>0.5&&dT<mxT-2.5&&dT<hw+3){bad=true;break}if(escZ.some(z=>Math.hypot(z[0]-x,z[1]-y)<z[2]+hw+1)){acc=1e9;break} /* nor into another corner's escape road */mxT=Math.max(mxT,dT);if(E2&&dT>1&&!inLot(x,y))break;
+        if(dT>hw+4){out=true;acc+=2}else if(out&&dT<hw+6){acc=1e9;break}C2.push([x,y,(Bq[0]-A[0])/l,(Bq[1]-A[1])/l])}}
+      if(bad)return;
       while(C2.length&&nT(C2[C2.length-1][0],C2[C2.length-1][1])<hw+6)C2.pop();
+      if(!J&&C2.filter(q=>nT(q[0],q[1])>hw+4).length<5)return;if(E2&&(acc<12||!C2.some(q=>nTw(q[0],q[1])>12)))return; // too short a run to be worth an opening in the wall: the car park's own run-off is the escape
       if(C2.some(q=>inPit(q[0],q[1],hw+1)))return; // it would end in the pit lane
       if(C2.length<8||!out)return;if(J)used.add(J);const si=so>0?0:1;
       // the wall opens wherever the escape road crosses its line
-      for(let i=c.i0-14;i<=c.ap+14;i++){const ii=wrap(i),w0=obPos(r,ii,so*(W[ii]/2+1)),w1=obPos(r,wrap(ii+1),so*(W[wrap(ii+1)]/2+1));for(const[x,y]of C2){const dx=w1.x-w0.x,dy=-w1.z+w0.z,L2=dx*dx+dy*dy||1,t=clamp(((x-w0.x)*dx+(y+w0.z)*dy)/L2,0,1);if(Math.hypot(w0.x+dx*t-x,-w0.z+dy*t-y)<hw-0.3){GAP[si][ii]=1;break}}}
+      for(let i=c.i0-14;i<=c.ap+14;i++){const ii=wrap(i),w0=obPos(r,ii,so*(W[ii]/2+RO[si][ii])),w1=obPos(r,wrap(ii+1),so*(W[wrap(ii+1)]/2+RO[si][wrap(ii+1)]));for(const[x,y]of C2){const dx=w1.x-w0.x,dy=-w1.z+w0.z,L2=dx*dx+dy*dy||1,t=clamp(((x-w0.x)*dx+(y+w0.z)*dy)/L2,0,1);if(Math.hypot(w0.x+dx*t-x,-w0.z+dy*t-y)<hw-0.3){GAP[si][ii]=1;break}}}
       const h0=hAt(jI),g0=tH(C2[0][0],C2[0][1]),hy=(x,y)=>h0+tH(x,y)-g0;
-      for(const sd of[1,-1]){const P=[];for(const[x,y,ux,uy]of C2){const px=x-uy*sd*hw,py=y+ux*sd*hw;if(P.length||nT(px,py)>0.9)P.push([px,py,hy(px,py)])}
+      for(const sd of[1,-1]){const P=[];for(const[x,y,ux,uy]of C2){const px=x-uy*sd*hw,py=y+ux*sd*hw;if(P.length||nTw(px,py)>-0.1)P.push([px,py,hy(px,py)])}
         if(P.length>1){strip(P,-0.3,1.1,wM);strip(P,1.1,3.4,fenceM,3)}}
-      if(!J){const pos=[],uv=[];for(let k=0;k<C2.length-1;k++){const[x0,y0,ux,uy]=C2[k],[x1,y1]=C2[k+1],L=[x0-uy*hw,y0+ux*hw],Rr=[x0+uy*hw,y0-ux*hw],L1=[x1-uy*hw,y1+ux*hw],R1=[x1+uy*hw,y1-ux*hw],v=[L,Rr,L1,Rr,R1,L1];
+      if(!J){const pos=[],uv=[];let ks=0;const offS=k=>{const[x,y,ux,uy]=C2[k];return Math.min(nTs(x-uy*hw,y+ux*hw),nTs(x+uy*hw,y-ux*hw),nTs(x,y)+1)};while(ks<C2.length-2&&offS(ks)<-1)ks++; /* laid from where the road (or its car-park run-off) ends, never over the track */
+          for(let k=ks;k<C2.length-1;k++){const[x0,y0,ux,uy]=C2[k],[x1,y1]=C2[k+1],L=[x0-uy*hw,y0+ux*hw],Rr=[x0+uy*hw,y0-ux*hw],L1=[x1-uy*hw,y1+ux*hw],R1=[x1+uy*hw,y1-ux*hw],v=[L,Rr,L1,Rr,R1,L1];
           for(const q of v){pos.push(q[0],hy(q[0],q[1])+0.028,-q[1]);uv.push(q[0]/16,q[1]/16)}}
         const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();const m=new T.Mesh(g,lam({map:tRoad,...fl(tRoad)}));m.userData.noCast=1;m.name='escape road';sc.add(m)}
       const[ex,ey,ux,uy]=C2[C2.length-1],eh=hy(ex,ey),yaw=Math.atan2(ux,-uy);
@@ -3159,7 +3169,9 @@ function buildScene(r){
       band(edge(s,1.0),edge(s,i=>Math.max(1.0,Math.min(2.8,R0[i]-0.3))),0.034,0.034,raceM,{uv:(k,o)=>[o/16,k*DS/16]}); // the same asphalt as the track, beyond the white line
       const pE=i=>Math.min(4.3,R0[i]-0.6),rk=i=>ST[i]===1&&ST[wrap(i+1)]===1;band(edge(s,2.8),edge(s,pE),0.034,0.034,pM,{keep:rk,uv:(k,o)=>[o/8,k*DS/8]});
       band(edge(s,pE),edge(s,bw(s,-0.1)),0.034,0.034,rM,{keep:rk,uv:(k,o)=>[o/12,k*DS/12]});
-      band(edge(s,2.8),edge(s,bw(s,-1.4)),0.034,0.034,grM,{keep:i=>ST[i]===2&&ST[wrap(i+1)]===2,uv:(k,o)=>[o/6,k*DS/6]})}}
+      const GE=new Float32Array(N).fill(9);for(let i=0;i<N;i++)if(ST[i]===2){for(let d=1;d<5;d++)if(ST[wrap(i-d)]!==2||ST[wrap(i+d)]!==2){GE[i]=d-1;break}}
+      // a gravel trap starts and ends on a slant, out from the grass by the track, not as a square block
+      band(edge(s,i=>GE[i]>=4?2.8:Math.max(2.8,R0[i]-1.4-(R0[i]-4.2)*GE[i]/4)),edge(s,bw(s,-1.4)),0.034,0.034,grM,{keep:i=>ST[i]===2&&ST[wrap(i+1)]===2,uv:(k,o)=>[o/6,k*DS/6]})}}
   // a car park the race runs through: asphalt from the edge back to the barriers, and on the outside of each corner the run-off painted in red and
   // yellow stripes, as at Madrid
   if(!PERM&&LZ.any){const tLot=rtex(256,256,(x,w,h)=>{for(let k=0;k<8;k++){x.fillStyle=k%2?(night?'#6b5a1c':'#e0b52a'):(night?'#5a1c1c':'#c8322c');x.fillRect(0,k*h/8,w,h/8)}grain(x,w,h,9000,.2,.1,2)}),lpM=lam({map:tLot,...fl(tLot),...po(-1)});
@@ -3353,11 +3365,11 @@ function buildScene(r){
   const straightish=(i0,i1)=>{for(let i=i0;i<=i1;i++)if(r.R[wrap(i)]<45)return false;return true};
   stand(-Math.min(30,Math.round(r.run/DS)),Math.min(24,Math.round(r.grid/DS)),-sd);
   let ns=0;r.C.map(c=>c).sort((x,y)=>r.v[x.ap]-r.v[y.ap]).forEach(c=>{if(ns>=2)return;for(let sh=0;sh<=12;sh+=3){const i0=c.i1+sh,i1=i0+14;if(straightish(i0,i1)&&stand(i0,i1,c.ang>0?-1:1)){ns++;break}}});
-  // the pavement, behind the walls: paving slabs out to a kerb, on concrete where the land falls away; not across side streets, the pit lane or the stands
+  // the pavement, behind the walls: paving slabs out to a kerb, on concrete where the land falls away; not across side streets, escape roads, the pit lane or the stands
   {const tPave=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#55534f':'#b4b0a8';x.fillRect(0,0,w,h);for(let k=0;k<4000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.08)':'rgba(255,255,255,.1)';x.fillRect(Math.random()*w,Math.random()*h,2,2)}
       x.strokeStyle='rgba(60,58,54,.35)';x.lineWidth=2;for(let q=0;q<=4;q++){x.beginPath();x.moveTo(q*w/4,0);x.lineTo(q*w/4,h);x.stroke();x.beginPath();x.moveTo(0,q*h/4);x.lineTo(w,q*h/4);x.stroke()}}),
     pM=lam({map:tPave}),kM=lam({color:night?0x5d5c58:0xb3b0a8}),PO=3.8,
-    block=s2=>{const b=new Uint8Array(N);const mark=(i0,i1)=>{for(let i=i0-1;i<=i1+1;i++)b[wrap(i)]=1};if(s2===sd&&ob.pitOn)mark(pi0,pi1);ob.stands.forEach(([i0,i1,ss])=>{if(ss===s2)mark(i0,i1)});for(let i=0;i<N;i++)if(mouth[i]&(s2>0?1:2))b[i]=1;return b};
+    block=s2=>{const b=new Uint8Array(N);const mark=(i0,i1)=>{for(let i=i0-1;i<=i1+1;i++)b[wrap(i)]=1};if(s2===sd&&ob.pitOn)mark(pi0,pi1);ob.stands.forEach(([i0,i1,ss])=>{if(ss===s2)mark(i0,i1)});for(let i=0;i<N;i++)if(mouth[i]&(s2>0?1:2)||GAP[s2>0?0:1][i])b[i]=1;return b}; /* nor across the mouth of an escape road */
     if(!PERM)for(const s of[1,-1]){const b=block(s),far=i=>{const q=obPos(r,i,s*(W[i]/2+PO));return clearOf(q.x,-q.z,i)},keep=i=>!b[i]&&!b[wrap(i+1)]&&!LZ.m[i]&&!LZ.m[wrap(i+1)]&&far(i)&&far(wrap(i+1)); /* (no city pavement in a car park the race runs through) */
       band(edge(s,BW+0.25),edge(s,PO),0.14,0.14,pM,{keep,uv:(k,o)=>[o/4,k*DS/4]});
       band(edge(s,PO),edge(s,PO),-6,0.14,kM,{keep,uv:()=>[0,0]})}}
@@ -3552,7 +3564,7 @@ function drawStreets(r){ // the real side streets from the street download: asph
         const a=W2(u,v),b=W2(u+4,v),cq=W2(u,v+4),d=W2(u+4,v+4);qd('road',P(...a,RD-0.008),P(...b,RD-0.008),P(...cq,RD-0.008),P(...d,RD-0.008),[[a[0]/16,a[1]/16],[b[0]/16,b[1]/16],[cq[0]/16,cq[1]/16],[d[0]/16,d[1]/16]])}
       /* a lot the race runs through is closed for the weekend: no parked cars or bay lines, and its open ground, back from the barriers, taken by the
          hospitality village and fan zone, rows of white marquees, as Miami fills its infield lots and Madrid the inside of La Monumental */
-      if(race){for(let v=v0+14;v+14<v1;v+=30)for(let u=u0+14;u+20<u1;u+=34){const c=W2(u+10,v+7),cs=[W2(u,v),W2(u+20,v),W2(u,v+14),W2(u+20,v+14)];if(!cs.every(q=>good(q[0],q[1])&&out(q[0],q[1])>7))continue;tents.push([c[0],c[1],ang])}continue}
+      if(race){for(let v=v0+14;v+14<v1;v+=30)for(let u=u0+14;u+20<u1;u+=34){const c=W2(u+10,v+7),cs=[W2(u,v),W2(u+20,v),W2(u,v+14),W2(u+20,v+14)];if(!cs.every(q=>good(q[0],q[1])&&out(q[0],q[1])>7)||(ob.esc||[]).some(z=>Math.hypot(z[0]-c[0],z[1]-c[1])<z[2]+13))continue;tents.push([c[0],c[1],ang])}continue}
       for(let v=v0+6;v+10<v1;v+=16)for(const vv of[v,v+5])for(let u=u0+3;u<u1-3;u+=2.6){const a=W2(u,vv),b=W2(u,vv+5);if(!good(a[0],a[1])||!good(b[0],b[1]))continue;
         qd('paint',P(...W2(u-0.06,vv),RD+0.004),P(...W2(u+0.06,vv),RD+0.004),P(...W2(u-0.06,vv+5),RD+0.004),P(...W2(u+0.06,vv+5),RD+0.004))}
       if(cells>60000)break}
