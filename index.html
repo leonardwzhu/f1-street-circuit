@@ -4564,7 +4564,10 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   if(H.start&&H.start!=='garage'){const m=H.start;H.start=null;H.run=1;if(m==='out'){H.ph='out';H.n=0;drive(PL.i1,L.cAt(PL.i1),L.exitLat(PL.i1),'cool')}else{H.ph='fly';H.e=null;H.legs=null;H.n=1;H.hv=null;H.lost=0;ob.t=flyNew(r,H,0,0,null)}hotBtn()}else H.start=null;
   let left=h;
   while(left>1e-6){const q=Math.min(left,0.05);left-=q;
-    if(H.ph==='garage'||H.ph==='parked'){if(H.go||H.ph==='garage'&&(H.w+=q)>3){H.go=false;H.run=(H.run||0)+1;H.runMo=[];H.ph='out';H.e=null;H.legs=L.out;H.li=0;H.s=0;H.v=0;H.n=0;H.auto=false;hotBtn()}continue}
+    if(H.ph==='garage'||H.ph==='parked'){if(H.go||H.ph==='garage'&&(H.w+=q)>3){
+        /* the release light: the crew hold the car while one is coming down to the pit exit (half a minute at most) */
+        if(ob.tf&&!exitClear(r,L,tfOn())&&(H.hw=(H.hw||0)+q)<30){if(!H.holding){H.holding=true;H.relN=(H.relN||0)+1}continue}
+        if(H.holding){H.holding=false;H.relGo=H.relN}H.hw=0;H.ot=0;H.go=false;H.run=(H.run||0)+1;H.runMo=[];H.ph='out';H.e=null;H.legs=L.out;H.li=0;H.s=0;H.v=0;H.n=0;H.auto=false;hotBtn()}continue}
     if(H.ph==='box'){if((H.w+=q)>2.2){H.ph='push';H.legs=[L.push];H.li=0;H.s=0;H.v=0;hotBtn()}continue}
     if(H.e){const e=H.e,prev=H.ef;H.ef=e.fi;H.v=e.v;
       // heading in: it slows in time for the approach to the pit entry, as fast as that bend and the lane line ahead allow
@@ -4601,14 +4604,15 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
       continue}
     // on a path: driven as the lap is, accelerating inside the grip that cornering leaves and braking in time for every bend, the lane limit and the box
     // (pulling out of the garage and the crew's push back in go at their own gentle pace)
-    const leg=H.legs[H.li];if(leg.a==null){if(!leg.pv)legProf(r,H.legs,H.ph==='in'?0:L.cAt(PL.i1));const[vl,k]=legAt(leg,H.s);H.v=Math.max(0,Math.min(Math.max(vl,H.v-dec(H.v,H.v*H.v*k)*q),H.v+acc(H.v,H.v*H.v*k)*q))} // coming in a little hot: it brakes down to the profile, never drops to it in a frame
+    const leg=H.legs[H.li],v0=H.v;if(leg.a==null){if(!leg.pv)legProf(r,H.legs,H.ph==='in'?0:L.cAt(PL.i1));const[vl,k]=legAt(leg,H.s);H.v=Math.max(0,Math.min(Math.max(vl,H.v-dec(H.v,H.v*H.v*k)*q),H.v+acc(H.v,H.v*H.v*k)*q))} // coming in a little hot: it brakes down to the profile, never drops to it in a frame
     else H.v=Math.max(0,Math.min(leg.vmax(H.s),H.v+leg.a*q));if((H.ph==='out'||H.ph==='in')&&!H.e)H.v=pitCap(r,H,leg,H.s,H.v,H.ph==='out'&&H.li===0);
-    if(H.ph==='out'&&H.li===H.legs.length-1&&ob.tf){const fx=PL.i1,gapB=f=>((fx-f)%N+N)%N*DS; /* at the end of the exit road it gives way, as the others do, to a car coming past */
-      if(ob.tf.some(o=>(!o.st||o.st==='run')&&(g=>g<90||g>N*DS-12)(gapB(o.fi)))){const d=leg.len-H.s;H.v=Math.min(H.v,Math.sqrt(2*4*Math.max(0,d-4)))}}
+    if(H.ph==='out')H.ot=(H.ot||0)+q;
+    if(H.ph==='out'&&H.li===H.legs.length-1&&ob.tf){ /* at the end of the exit road, as the others do: its side of the blend line, easing off for a car coming past, never stopping */
+      H.v=mergeV(r,PL,leg.len-H.s,H.v,tfOn(),v0,q)}
     H.s+=H.v*q;
     if(H.s>=leg.len-0.03||H.v<0.02&&leg.vmax(H.s)<0.05&&H.s>leg.len-0.6){const over=Math.max(0,H.s-leg.len);H.li++;H.s=over;
       if(H.li>=H.legs.length){H.s=0;
-        if(H.ph==='out'){const f=PL.i1;drive(f+over/DS,H.v,L.exitLat(f),'cool')} // off the exit road: the out lap, on the pit side to begin with
+        if(H.ph==='out'){const f=PL.i1;if(H.ot)outTime(L,H.ot);drive(f+over/DS,H.v,L.exitLat(f),'cool')} // off the exit road: the out lap, on the pit side to begin with
         else if(H.ph==='in'){H.ph='box';H.w=0;H.v=0;H.box=false}
         else if(H.ph==='push'){H.ph='parked';H.v=0;hotBtn()}
         hotBtn()}}}
@@ -4734,24 +4738,40 @@ function reactStep(r,me,dt,ts){if(!ob.tf||!(dt>0))return;const N=r.N,TL=N*DS,X=o
     else{F.e.imp=true;if(Math.random()<0.75)gestSet(F.m,'wave',0.3)}
     if(S.me&&!(ts-(X.ls||-1e9)<90000)){X.ls=ts;obSay(`Sorry, didn't see ${nm(F.m)} coming.`,'sor'+F.id+'_'+ts,ts,myDrvName(),2);obSay(`${nm(F.m)} was on a flying lap. Keep an eye on the mirrors.`,'sorr'+F.id+'_'+ts,ts,null,2)}
     else if(Math.random()<0.5)gestSet(S.m,'sorry',0.8)}}}
+/* the release light in the garage: green only when no car on the track will be coming past the pit exit as this one gets there (from 4 s before a
+   car passes the exit to 1.5 s after). Where each car will be is taken from the lap's own speeds at the pace it's running now; how long the pit lane
+   takes, from the last car out of this garage (a first guess from its length until then). So a car never has to stop at the end of the exit road */
+function exitClear(r,L,cars){const N=r.N,LT=r.T[N],fx=L.PL.i1,tA=L.outT||L.out.reduce((a,g)=>a+g.len,0)/15+2,
+    Tf=f=>{f=((f%N)+N)%N;const i=Math.floor(f);return r.T[i]+(r.T[Math.min(i+1,N)]-r.T[i])*(f-i)};
+  for(const c of cars){const p=clamp(c.v/Math.max(1,r.v[Math.floor(c.fi)%N]),0.45,1.05);let tc=((Tf(fx)-Tf(c.fi))%LT+LT)%LT/p;
+    for(let k=0;k<2;k++,tc+=LT/p)if(tA>tc-4&&tA<tc+1.5)return false}
+  return true}
+/* timing the merge at the end of the exit road: a car on the track that would reach the exit within 0.8 s of this one (alongside it there) goes
+   first, and this one lifts just enough (gently) to slot in behind it, its side of the blend line, never below 60 km/h */
+function mergeV(r,PL,d,v,cars,v0,q){const N=r.N,fx=PL.i1,tm=Math.max(0,d)/Math.max(v,5);let lim=v;
+  for(const o of cars){let g=((fx-o.fi)%N+N)%N*DS;if(g>N*DS-12)g-=N*DS;if(g>150)continue;const to=g/Math.max(o.v,1);if(to<tm-0.8||to>tm+0.8)continue;lim=Math.min(lim,d/(Math.max(0,to)+0.8))}
+  return Math.min(v,Math.max(16.7,lim,v0-8*q))} /* (lifting and braking gently, never more than 0.8 g) */
+const outTime=(L,t)=>{L.outT=L.outT?L.outT*0.6+t*0.4:t}; /* (learnt from each car that leaves) */
 function tfPit(r,e,q,TR,me){ // a car off the track: in its garage, on a pit-lane path, or stopped in its box
   const N=r.N,L=tfLegsFor(r,e),PL=L.PL,wr=f=>((f%N)+N)%N;
   if(e.st==='gar'){if((e.w-=q)<=0){ /* its team-mate shares the garage and the box: it waits until that car is out of the pit lane and not on its way in */
       const ti=e.m.userData.ti,mate=ob.tf.find(o=>o!==e&&o.m.userData.ti===ti);if(mate&&(mate.st&&mate.st!=='gar'&&mate.st!=='run'||mate.inLap)){e.w=1;return}
-      e.st='out';e.legs=L.out;e.li=0;e.s=0;e.v=0}return} // (from where it was parked in the garage)
+      /* and the release light: held while a car is coming (never for more than half a minute) */
+      if(!exitClear(r,L,me?[...TR,me]:TR)&&(e.hw=(e.hw||0)+0.5)<30){e.w=0.5;return}
+      e.hw=0;e.st='out';e.legs=L.out;e.li=0;e.s=0;e.v=0;e.ot=0}return} // (from where it was parked in the garage)
   if(e.st==='box'){if((e.w+=q)>2.6){e.st='push';e.legs=[L.push];e.li=0;e.s=0;e.v=0}return}
-  const leg=e.legs[e.li];
+  const leg=e.legs[e.li],v0=e.v;
   if(leg.a==null){if(!leg.pv)legProf(r,e.legs,e.st==='in'?0:L.cAt(PL.i1));const[vl,k]=legAt(leg,e.s);e.v=Math.max(0,Math.min(Math.max(vl,e.v-dec(e.v,e.v*e.v*k)*q),e.v+acc(e.v,e.v*e.v*k)*q))}
   else e.v=Math.max(0,Math.min(leg.vmax(e.s),e.v+leg.a*q));
-  // at the end of the exit road it gives way: with a car coming past (within 90 m behind the exit, or alongside it) it waits for the gap
-  if(e.st==='out'&&e.li===e.legs.length-1){const fx=PL.i1,gapB=f=>((fx-f)%N+N)%N*DS,cars=TR.map(o=>o.fi);if(me)cars.push(me.fi);
-    if(cars.some(f=>{const g=gapB(f);return g<90||g>N*DS-12})){const d=leg.len-e.s;e.v=Math.min(e.v,Math.sqrt(2*4*Math.max(0,d-4)))}}
+  /* at the end of the exit road, a car coming past anyway (the release light timed it, but not to the metre): it stays its side of the blend line
+     and eases off to let it by, never stopping */
+  if(e.st==='out'){e.ot=(e.ot||0)+q;if(e.li===e.legs.length-1)e.v=mergeV(r,PL,leg.len-e.s,e.v,me?[...TR,me]:TR,v0,q)}
   if(e.st==='in'||e.st==='out')e.v=pitCap(r,e,leg,e.s,e.v,e.st==='out'&&e.li===0);
   e.s+=e.v*q;e.a=0;
   if(e.st==='push'&&e.s>leg.len-0.05){e.st='gar';e.w=120+Math.random()*180;e.v=0;return} // back in its bay
   if(e.s>=leg.len-0.03||e.v<0.02&&leg.vmax(e.s)<0.05&&e.s>leg.len-0.6){const over=Math.max(0,e.s-leg.len);e.li++;e.s=over;
     if(e.li>=e.legs.length){
-      if(e.st==='out'){const f=PL.i1;Object.assign(e,{st:'run',fi:wr(f+over/DS),lat:L.exitLat(f),lv:0,ph:'cool',n:0,inLap:false,cs:Math.sign(L.exitLat(f))||1,side:0,park:false,hold:0,legs:null,capF:null})}
+      if(e.st==='out'){const f=PL.i1;outTime(L,e.ot||0);Object.assign(e,{st:'run',fi:wr(f+over/DS),lat:L.exitLat(f),lv:0,ph:'cool',n:0,inLap:false,cs:Math.sign(L.exitLat(f))||1,side:0,park:false,hold:0,legs:null,capF:null})}
       else if(e.st==='in'){e.st='box';e.w=0;e.v=0;e.boxLeg=e.legs[e.legs.length-1]}}}}
 /* What the engineer can see coming: the session run forward on a copy, for up to hor seconds, with the same traffic rules the cars really follow
    (who pulls over and where, who gives up waiting and drives on, who goes into the pits) and your car as it will be driven (on a flying lap, the lap
@@ -4968,9 +4988,11 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         const c=meet(fi,myProf,T.fi,profOf(T),T.inLap?T.capF:null,T);
         return`Traffic: ${nm(T)}, ${what(T)}, ${where(T.fi)}.`+(c&&c.pit?' They\'re pitting, they\'ll be off the track before you get there.':'')};
       if(!R.ab){R.ab={};for(const e of timed)R.ab[e.id]=e.best}
+      if(H.holding&&R.relH!==H.relN){R.relH=H.relN;say('rh'+H.relN,'Hold, hold. Car coming down to the pit exit.',3)} // the release light on red
       // the run's milestones
       if(R.ph!==H.ph){const was=R.ph;R.ph=H.ph;const onT=tfOn().length,inP=ob.tf.filter(e=>e.st&&e.st!=='run'&&e.st!=='gar').length,cars=`${onT} car${onT===1?'':'s'} on track${inP?`, ${inP} in the pit lane`:''}.`;
         if(H.ph==='garage'&&was==null)say('gar',`Car's ready when you are. ${cars}${board()}`,1);
+        if(H.ph==='out'&&H.relGo&&R.relG!==H.relGo){R.relG=H.relGo;say('rg'+H.relGo,'Clear. Go, go, go.',3)}
         if(H.ph==='esc'){obSay(`Sorry, locked the fronts into ${turnN(H.escK)}. I'm in the escape road.`,'desc'+R.runs+'_'+H.n,now,myDrvName(),3);gestSet(ob.hot,'shake',0.6)}
         if(H.ph==='esc')say('esc'+R.runs+'_'+H.n,`Escape road, ${turnN(H.escK)}. Lap's gone. Stop there, we'll tell you when it's clear to reverse out.`,3);
         if(H.ph==='out'&&was==='esc'){R.pushSaid=0;R.sx=[];const T=ahead(r.L*0.3);say('rejoin'+R.runs+'_'+H.n,`You're back on. Careful, flat spots on the fronts. Cool-down lap, then we go again, push from the last corner. ${T?`${nm(T)} up ahead, ${what(T)}.`:''}`,2)}
