@@ -4960,7 +4960,7 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
     for(const e of me&&me.act?[...TR,me.act]:TR){const i=Math.floor(e.fi)%N,vl=vAt(e.fi),[lo,hi]=room(e.fi);
       const CV=ob.tfV,vc=CV[i]+(CV[(i+1)%N]-CV[i])*(e.fi-Math.floor(e.fi));let vt=e.ph==='push'?vl*e.pace:vc;
       const edge=sd=>sd>0?Math.max(hi*0.95,hi-0.1):Math.min(lo*0.95,lo+0.1); // as far over as it goes, giving way
-      if(e.capF!=null){const d=((e.capF-e.fi)%N+N)%N*DS;if(d<800)vt=Math.min(vt,Math.sqrt(e.capV*e.capV+2*5*Math.max(0,d-2)))}
+      let vcp=1e9;if(e.capF!=null){const d=((e.capF-e.fi)%N+N)%N*DS;if(d<800)vt=Math.min(vt,vcp=Math.sqrt(e.capV*e.capV+2*5*Math.max(0,d-2)))}
       // caught from behind by something faster. It works out where the faster car will reach it. If one side of the road has room for it to go by
       // all the way to there, it moves over to that side and carries on. If not (a corner or a narrow street comes first), it pulls over where it is,
       // before the corner, and parks there (down to walking pace) until the faster car has gone by. Where there's no room even here it speeds up to
@@ -4971,10 +4971,10 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
         const cool=e.ph==='cool'; // a car on a flying lap moves over where it can, but never parks
         if(e.side&&!e.park&&!(e.side>0?far.R:far.L)&&P.g>25){if(cool&&(e.side>0?here.R:here.L)){e.park=true;e.pt=0;e.pg=null}else e.side=0}
         // the side it's on already, if that has room all the way, or room to stop in; the other side only if it can get across well before the faster car arrives
-        if(!e.side&&P.g>12){const cur=Math.abs(e.lat-P.lat)>0.6?Math.sign(e.lat-P.lat):e.cs||0,ok=(A,x)=>x>0?A.R:A.L,farX=P.g>Math.max(40,P.v*1.5)||Math.abs(e.lat-P.lat)<1.2,canX=x=>farX&&Math.abs(edge(x)-e.lat)/Math.min(2.4,0.3+0.04*e.v)<0.5*tc, /* (never across the road just in front of it) */np=!cool||e.noPark>0&&Math.abs(e.lat-P.lat)>=1.2; /* (sitting on the line, it may pull over again at once) */
-          let sd=0,pk=false;if(cur&&ok(far,cur))sd=cur;else if(cur&&!np&&ok(here,cur)){sd=cur;pk=true}
+        if(!e.side){const cur=Math.abs(e.lat-P.lat)>0.6?Math.sign(e.lat-P.lat):e.cs||0,ok=(A,x)=>x>0?A.R:A.L,farX=P.g>12&&(P.g>Math.max(40,P.v*1.5)||Math.abs(e.lat-P.lat)<1.2), /* (right behind it, only over to the side it's already on: never across its nose, and never braking in front of it) */canX=x=>farX&&Math.abs(edge(x)-e.lat)/Math.min(2.4,0.3+0.04*e.v)<0.5*tc, /* (never across the road just in front of it) */np=!cool||e.noPark>0&&Math.abs(e.lat-P.lat)>=1.2; /* (sitting on the line, it may pull over again at once) */
+          let sd=0,pk=false;if(cur&&ok(far,cur))sd=cur;else if(cur&&!np&&P.g>12&&ok(here,cur)){sd=cur;pk=true}
           else{const o=cur?[-cur]:far.rr>=far.rl?[1,-1]:[-1,1];for(const x of o)if(ok(far,x)&&canX(x)){sd=x;break}
-            if(!sd&&!np)for(const x of o)if(ok(here,x)&&canX(x)){sd=x;pk=true;break}}
+            if(!sd&&!np&&P.g>12)for(const x of o)if(ok(here,x)&&canX(x)){sd=x;pk=true;break}}
           e.side=sd;e.park=pk;if(pk){e.pt=0;e.pg=null}if(sd)e.ref=null;
           /* no room here or all the way: it picks the first place ahead, within 300 m, with room beside the faster car's line, and goes to pull over
              there (as at Monaco, where a car on a slow lap waits for a gap in the barriers to tuck into). Until then it carries on as it was */
@@ -4988,6 +4988,7 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
         /* with nowhere to go yet, it keeps to the edge at its own pace and pulls over at the first place with room. It doesn't race off up the road
            in front of the faster car, looking towed along by it: if that car still catches it, it has to lift and wait behind, and that's the
            impeding the drivers complain of (and report). A car on a flying lap of its own just keeps its pace */
+        else if(cool&&!e.side&&P.g<120)vt=Math.max(vt,Math.min(vl*0.93,vcp)); /* with nowhere to pull over before it, it gets a move on to where it can, as the drivers do, rather than hold the flying car up through it */
         else if(cool&&!e.park&&(tc<6||P.g<80)&&Math.abs(e.lat-P.lat)>=2.4&&(e.side>0?far.R:far.L))vt=Math.min(vt,vl*0.6)} // over, with room all the way, it lifts, and the flying car is by sooner
       if(e.noPark>0)e.noPark-=q;if(!P)e.ref=null;if(P)e.hold=2.5;else if(e.side&&(e.hold=(e.hold||0)-q)<=0){e.side=0;e.park=false} // back onto the line a couple of seconds after it has gone by
       // a car that isn't on a flying lap keeps off the racing line, on the slow lap's own line (tfCoolLine): no weaving from side to side
@@ -4999,9 +5000,10 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
       if(e.ph==='cool'&&!e.me&&Math.abs(want)>0.5){for(let k=0;k<7;k++){const m=(i+k)%N,kr=RL.kr[m],ke=kr/Math.max(0.3,1-kr*want);
         if(Math.abs(ke)>Math.abs(kr)+1e-4){const vc2=r.v[m]*Math.sqrt(0.8*Math.abs(kr)/Math.abs(ke));vt=Math.min(vt,Math.sqrt(vc2*vc2+2*0.5*dec(vc2)*Math.max(0,k*DS-3)))}}}
       // catching the car ahead: alongside if there's room, otherwise sit behind it (a car parked to let it by is passed: it is off the line by as much as the cars ever are side by side)
-      let best=null,bg=1e9;for(const o of all){if(o.e===e)continue;const g=gapOf(e.fi,o.fi);if(g>0.5&&g<200&&g<bg){bg=g;best=o}}
-      if(best&&Math.abs(best.lat-e.lat)<(best.e&&best.e.park?2.5:2.6)&&e.v>best.v-0.5){const sdp=best.lat>(lo+hi)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,lo,hi);
-        if(Math.abs(tgt-best.lat)>=2.6&&e.v>best.v+2&&bg<60)want=tgt;else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
+      let best=null,bg=1e9,psg=false;for(const o of all){if(o.e===e)continue;const g=gapOf(e.fi,o.fi);if(g>0.5&&g<200&&g<bg){bg=g;best=o}}
+      if(best&&Math.abs(best.lat-e.lat)<(best.e&&best.e.park?2.5:2.6)&&e.v>best.v-0.5){const yl=e.ph==='push'&&best.e&&best.e.ph&&best.e.ph!=='push', /* (a car on a flying lap going by one that isn't: round the side it has left, and it doesn't wait to be quicker than it is now, only to want to be) */
+          sdp=yl&&best.e.side?-best.e.side:yl?(hi-best.lat>=best.lat-lo?1:-1):best.lat>(lo+hi)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,lo,hi);
+        if(Math.abs(tgt-best.lat)>=(yl?2.35:2.6)&&(yl?Math.max(e.v,vt)>best.v+2&&bg<90:e.v>best.v+2&&bg<60)){want=tgt;psg=yl}else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
       // speed: up inside the grip that cornering leaves, down as hard as the brakes allow
       const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]/Math.max(0.3,1-RL.kr[i]*e.lat)),fl=e.ph==='push'; // (its own arc's load, off the line too) a car not on a flying lap pulls at 70% and lifts or brakes at 60%, harder only to stop where it pulls over
       let dr=fl?dec(v0,ay):e.park?Math.min(dec(v0,ay),7):dec(v0,ay)*(P?0.6:0.5); /* (pulling over to stop: a firm stop, not an emergency one) */
@@ -5010,7 +5012,7 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
       if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*(fl?1:0.7)*q);else e.v=Math.max(vt,v0-dr*q);e.v=Math.min(e.v,Math.max(vl,v0-dec(v0,ay)*q));
       e.a=(e.v-v0)/q;
       // steering across, as in the race: a couple of metres a second at most
-      {const[l2,h2]=room(e.fi,Math.max(3,Math.ceil(e.v*1.5/DS)));want=clamp(want,Math.min(l2,0),Math.max(h2,0))} /* (where the road narrows ahead, in good time: a second and a half's look) */
+      {const[l2,h2]=room(e.fi,Math.max(3,Math.ceil(e.v*(psg?0.6:1.5)/DS)));want=clamp(want,Math.min(l2,0),Math.max(h2,0))} /* (where the road narrows ahead, in good time: a second and a half's look) */
       want=clamp(want,lo,hi);const vmax=Math.min(2.4,0.3+0.04*e.v,0.3*e.v),ac=clamp(9*(want-e.lat)-6*e.lv,-4.5,4.5);e.lv=clamp(e.lv+ac*q,-vmax,vmax);{const[bl,bh]=rlBounds(r,e.fi),nl=e.lat+e.lv*q,cl=clamp(nl,bl-0.3,bh+0.3);if(cl!==nl){e.lat+=clamp(cl-e.lat,-4*q,4*q);e.lv=0}else e.lat=nl} /* (outside it, as just off the pit exit, eased back in rather than snapped) */ // held inside the road's room as rlPos smooths it, not stepped at each 5 m point
       
       const f0=e.fi;e.fi=(e.fi+e.v*q/(RL.ds[i]||DS))%N;
