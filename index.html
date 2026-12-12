@@ -1166,8 +1166,8 @@ function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: ea
 }
 
 /* ---------- flow ---------- */
-async function start(b,keep){
-  const a=areaKm2(b);
+async function start(b,keep,hop=0){
+  const a=areaKm2(b);if(!hop){st.moved=null;st.tried=[]}
   if(a>BOXA*1.01){status(`That box is ${a.toFixed(0)} km². A circuit (at most 7 km a lap) can't reach further than 3.5 km either way, so keep it within ${BOXA} km² (${2*BOXR} × ${2*BOXR} km).`,true);return}
   if(a<0.8){status(`That box is ${a.toFixed(1)} km². A 3.5 km lap needs at least about 1 km².`,true);return}
   if(!keep){st.seed=Math.floor(Math.random()*1e6);st.idx=0;st.rev=false}
@@ -1178,10 +1178,32 @@ async function start(b,keep){
   try{
     const data=await fetchStreets(b);busy('Building the street network…');await tick();
     st.G=buildGraph(data,b);
-    if(st.G.ce.length<80)throw new Error('Not enough connected streets in that box. Try a denser part of town.');
-    await build();
+    const few=st.G.ce.length<80;
+    if(!few){await build();if(st.cands.length||st.must)return}
+    /* nothing to race on here (open country, water, a park, too few streets for a loop): move the box to the nearest place with streets and build there */
+    const why=few?'No streets to race on in that box':'No loop of 3.5–7 km fits the streets in that box',c0=[(b.s+b.n)/2,(b.w+b.e)/2];st.tried.push(c0);
+    const nb=hop<3?(status(why+'. Looking round it for streets…'),busy('Looking for streets nearby…'),await nearStreets(b,st.tried)):null;busy(false);
+    if(!nb){status(few?'Not enough connected streets in that box, or anywhere near it. Try a denser part of town.':'No loop of 3.5–7 km fits these streets, or the streets near them. Draw a bigger box, or try a denser part of town.',true);return}
+    const c1=[(nb.s+nb.n)/2,(nb.w+nb.e)/2],dN=(c1[0]-c0[0])*110.54,dE=(c1[1]-c0[1])*111.32*Math.cos(c0[0]*Math.PI/180),
+      dir=['north','north-east','east','south-east','south','south-west','west','north-west'][Math.round(((Math.atan2(dE,dN)*180/Math.PI+360)%360)/45)%8];
+    st.moved=`${why}, so it moved ${Math.hypot(dN,dE).toFixed(1)} km ${dir} to the nearest streets.`;
+    return start(nb,keep,hop+1);
   }catch(err){busy(false);status(err.message,true)}
 }
+/* where the streets are round a box: every street's middle point in the area three boxes across (five if that finds too few), counted in each
+   box-sized patch on a quarter-box grid; of the patches with plenty of streets (at least 150, and three quarters as many as the best), the nearest.
+   Patches already tried, and the box itself, are skipped */
+async function nearStreets(b,tried){
+  const dy=b.n-b.s,dx=b.e-b.w,cy=(b.s+b.n)/2,cx=(b.w+b.e)/2;
+  for(const R of [1,2]){
+    const bb=[cy-dy*(R+.5),cx-dx*(R+.5),cy+dy*(R+.5),cx+dx*(R+.5)].map(x=>x.toFixed(4)).join(',');
+    const q=`[out:json][timeout:40];way["highway"~"^(trunk|primary|secondary|tertiary|unclassified|residential)$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});out center qt 40000;`;
+    let d;try{d=await hedged(q,[])}catch(e){return null}
+    const P=(d.elements||[]).filter(e=>e.center).map(e=>[e.center.lat,e.center.lon]),cnt=(y,x)=>{let n=0;for(const p of P)if(Math.abs(p[0]-y)<dy/2&&Math.abs(p[1]-x)<dx/2)n++;return n};
+    const C=[];for(let i=-4*R;i<=4*R;i++)for(let j=-4*R;j<=4*R;j++){const y=cy+i*dy/4,x=cx+j*dx/4;if(tried.some(t=>Math.abs(t[0]-y)<dy*.3&&Math.abs(t[1]-x)<dx*.3))continue;C.push({y,x,n:cnt(y,x),d:Math.hypot(i,j)})}
+    const best=Math.max(0,...C.map(c=>c.n));if(best<Math.max(150,2*cnt(cy,cx)))continue;
+    const c=C.filter(c=>c.n>=best*.75).sort((p,q2)=>p.d-q2.d)[0];return{s:c.y-dy/2,n:c.y+dy/2,w:c.x-dx/2,e:c.x+dx/2}}
+  return null}
 /* How a lap measures up to the FIA's own rules (Appendix O and the Sporting Regulations), not the design guidelines: each rule graded from 0
    (nowhere near) to 1 (met), so two laps that miss the same rule are still told apart by how far off they are */
 function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0;for(const w of r.Wd)if(w>=11.95)w12++;w12/=N;
@@ -1209,7 +1231,7 @@ function show(){
   if(st.rev){raw=raw.slice().reverse();const n=eid.length;eid=raw.map((_,i)=>c.eid[(n-2-i+n)%n])}
   $('#real').value='';const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
   st.track=r;draw(r);panel(r);resetRace();
-  const fz=c.fia;status(`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from most to least FIA-compliant; press New layout for the next.':''}`);
+  const fz=c.fia,mv=st.moved?st.moved+' ':'';st.moved=null;status(mv+`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from most to least FIA-compliant; press New layout for the next.':''}`);
   ['regen','prev','rev','copy','geojson','gpx','onboardBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
   try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':'')+(st.must?'&m='+st.must.lat.toFixed(5)+','+st.must.lon.toFixed(5)+','+encodeURIComponent(st.must.name):''))}catch(e){}
