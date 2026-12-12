@@ -4387,7 +4387,7 @@ function obFrame(ts){
         const gap=aAhead?g:-g,u=rr.m.userData;u.back=Math.min(80,(u.back||0)+Math.max(0,len-gap)*DS/(rr===A?oa:ob2).mpf)}
       if(reset)MO.clear()}
     list.forEach(e=>{const u=e.m.userData,s=e.s,fi=s.state==='run'&&u.back?((s.fi-u.back/DS)%N+N)%N:s.fi;
-      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...pitPose(r,s,e.m.userData.pOff||0),k:0,o:s.lat,pit:1}:s.xo?rlOff(r,fi,u.lat,Math.sign(s.xo),Math.abs(s.xo)):rlPos(r,fi,u.lat);e.p=p;e.m.visible=true;u.noWall=s.cl!=null;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||0;u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0;
+      const p=s.cl!=null?{...obPos(r,s.fi,s.cl),k:0,o:s.cl}:s.state==='pit'?{...pitPose(r,s,e.m.userData.pOff||0),k:0,o:s.lat,pit:1}:s.xo?rlOff(r,fi,u.lat,Math.sign(s.xo),Math.abs(s.xo)):rlPos(r,fi,u.lat);e.p=p;e.m.visible=true;u.noWall=s.cl!=null;u.yaw=s.yaw||0;u.ax=s.launch||s.state!=='run'?null:s.a;u.slide=s.slide||(s.state==='run'&&!s.launch&&s.cl==null&&!ob.flag?raceMo(r,e.c,s,fi):0);u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));if(s.cl==null&&s.state==='run'&&!s.launch)u.yaw+=tfYaw(r,u,fi,u.lat||0,u.lv||0,Math.max(s.v||0,0.01),ds2);else{u.yawT=null;u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0} /* (the heading the car's own path gives it, turning no quicker than it can at that speed, as in qualifying) */
       const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);
       carPose(e.m,p,fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:Math.max(s.v,0.01),s.state==='run'&&!s.launch&&!!s.drs,dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
     ob.list=list;
@@ -4447,6 +4447,8 @@ function obFrame(ts){
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   obQual(ts);
   if(ob.mode==='hot'&&car&&car===ob.hot)grainStep(car,F.lat,v,ob.play?dt*ob.speed:0,ob.hsl||0,ts);
+  else if(ob.mode==='race'&&me&&car&&car===ob.cars[ob.follow]&&car.visible){const res=st.race.res,lap=Math.floor(Math.max(me.s.k,0)/res.ncp)+1,si=Math.max(0,me.c.stints.findIndex(x=>lap>=x.from&&lap<=x.to)),sn=me.c.stints[si];
+    grainStep(car,F.lat,me.s.state==='run'?v:0,ob.play?dt*ob.speed:0,car.userData.slide||0,ts,{key:me.c.id+':'+si,age:Math.max(0,lap-sn.from),t:rp.t})} /* the race car's own tyres: each set fitted at the stop fresh off the blankets, warming, scrubbing and graining as in qualifying */
   {const I=ob.whI||{};wheelUpdate(car,cam==='cockpit'&&car&&car.visible,dts,{rpm:F.rpm,gear:F.gear>0&&v*3.6>=3?F.gear:0,kv:v*3.6,acc,thr:F.thr||0,v,drs:!!I.drs,pit:!!I.pit,box:!!I.box,flag:ob.flag,posTxt:I.pos,lapTxt:I.lap,timeTxt:fmtLap(lapT||0),timeLbl:ob.mode==='hot'?(ob.hs&&ob.hs.ph==='fly'?'LAP '+ob.hs.n:ob.hs&&ob.hs.ph==='out'?'OUT LAP':'GARAGE'):'LAP TIME',tyre:I.ty,tyreCol:I.tyc})}
   {const c=ob.ren.domElement,w=c.clientWidth,h=c.clientHeight;if(w&&h&&(Math.abs(ob.cam.aspect-w/h)>1e-3||c.width!==Math.floor(w*ob.ren.getPixelRatio())||c.height!==Math.floor(h*ob.ren.getPixelRatio())))obSize()}
   // in and around the garage the outside cameras stand in the pit lane, looking in at the car
@@ -4840,15 +4842,16 @@ function tyreDetail(car){const T=THREE,U=car.userData;U.tg=[];const G=grainTex()
     const mS=new T.MeshLambertMaterial({map:G.sharp,transparent:true,opacity:0,depthWrite:false}),mB=new T.MeshLambertMaterial({map:G.blur,transparent:true,opacity:0,depthWrite:false});
     const gs=new T.Mesh(Lg.g,mS);gs.renderOrder=2;sp.add(gs);const gb=new T.Mesh(Lg.g,mB);gb.scale.copy(sp.scale);gb.position.copy(sp.position);sp.parent.add(gb);[base,gs,gb].forEach(m=>m.userData.noShadow=0);
     U.tg.push({bm,mS,mB,mC})}U.tgTy=null}
-function grainStep(car,lat,v,dt,sl,ts){const U=car.userData;if(!U.spin||U.spin.length<2)return;if(!U.tg)tyreDetail(car);
+function grainStep(car,lat,v,dt,sl,ts,RS){const U=car.userData;if(!U.spin||U.spin.length<2)return;if(!U.tg)tyreDetail(car);
   if(U.tgTy!==U.tyre){U.tgTy=U.tyre;const col='#'+(U.band?U.band.color.getHexString():'d22');for(const t of U.tg){t.bm.map=tyreTex(col);t.bm.needsUpdate=true}}
   /* each front tyre's tread: its surface temperature (C), how scrubbed it is (0 a new set, slick and shiny, to 1) and how grained (0 to 1).
      A new set comes off the blankets at about 75 C. Cornering load heats the surface, and sliding (understeer) heats it fast; the air cools it,
      more the faster the car goes, so it cools down the straights and on a gentle lap. Graining is what a tread does when it slides while its
      surface is still below its working window (about 90 to 110 C): the rubber tears instead of gripping. Once the surface is up to temperature
      the grains are worn away and the tyre cleans up. Scrubbing comes with the first kilometres of load. Each run starts on a new set. */
-  const G=U.gr||(U.gr=[0,0]),Tt=U.tT||(U.tT=[75,75]),Sc=U.tS||(U.tS=[0,0]),H=ob.hs;
+  const G=U.gr||(U.gr=[0,0]),Tt=U.tT||(U.tT=[75,75]),Sc=U.tS||(U.tS=[0,0]),H=RS?null:ob.hs;
   if(H&&(H.ph==='garage'||H.ph==='parked')){G[0]=G[1]=0;Sc[0]=Sc[1]=0;Tt[0]=Tt[1]=75;U.grSaid=0}
+  if(RS){const jump=U.grT==null||RS.t<U.grT||RS.t-U.grT>2;U.grT=RS.t;if(U.grK!==RS.key||jump){U.grK=RS.key;const a=RS.age;Tt[0]=Tt[1]=a>=1?96:75;Sc[0]=Sc[1]=clamp(a*0.45,0,1);G[0]=G[1]=0}} /* (in a race: a new set at each stop; jumping about the replay, the set as it would be that many laps in) */
   else if(dt>0&&v>3){const base=(Math.min(Math.abs(lat),5)/4.5)**2,us=Math.max(0,-sl)*25;
     for(let k=0;k<2;k++){const ld=1+0.6*clamp((k?lat:-lat)/4,-1,1), /* (k 0 is the front left: a left-hander loads the right one) */
         heat=(3.2*Math.min(Math.abs(lat),5)*ld+60*us)*(v/50),cool=(Tt[k]-32)*(0.012+0.0011*v);
@@ -5048,6 +5051,12 @@ function blendPose(u,key,p,dt){ // carried across the gap where a car changes fr
   if(dt>0)u.bP={x:p.x,z:p.z,vx:P?(p.x-P.x)/dt:0,vz:P?(p.z-P.z)/dt:0};return p}
 // which way the car points: along where it really goes over the next and last couple of metres (the line, its move across the road, and the road's
 // edge where that holds it), so the nose, the front wheels and the steering wheel all follow the path it drives. Eased over a twentieth of a second
+/* a race car's moments on the limit, as in qualifying: on each lap its own (the same lap every time it's replayed), more of them for a driver further
+   down the order and on older tyres. None behind the safety car */
+function raceMo(r,c,s,fi){const res=st.race&&st.race.res;if(!res)return 0;const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,K=c.id+':'+lap,C=ob.raceMo||(ob.raceMo={r,m:new Map()});if(C.r!==r){C.r=r;C.m=new Map()}
+  if(!C.m.has(K)){if(C.m.size>200)C.m.clear();const M=getMatch(),so=M&&[...M.drivers].sort((a,b)=>a.off-b.off),k=so?so.findIndex(d=>d.code===c.code):-1,q=k>=0?k/Math.max(1,so.length-1):0.5,
+      sn=c.stints.find(x=>lap>=x.from&&lap<=x.to)||c.stints[0],age=Math.max(0,lap-sn.from);C.m.set(K,limitMoments(r,clamp(q*0.8+age/40,0,1),rng(c.id*1009+lap*7919+(st.raceSeed||1)),false).sl)}
+  return lapAt(C.m.get(K),fi)}
 function tfYaw(r,u,fi,lat,lv,v,dt){const N=r.N,i=((Math.floor(fi)%N)+N)%N,ds=(r.rl.ds[i]||DS)*0.5,ta=ds/Math.max(v,4),pa=rlPos(r,fi-0.5,lat-lv*ta),pb=rlPos(r,fi+0.5,lat+lv*ta),p=rlPos(r,fi,lat);
   const y=wrapPi(Math.atan2(-(pb.x-pa.x),-(pb.z-pa.z))-Math.atan2(-p.dx,-p.dz)),y0=u.yawT;u.yawT=y0==null||!(dt>0)||dt>0.3?y:y0+clamp(wrapPi(y-y0)*(1-Math.exp(-dt/0.05)),-Math.min(0.3+v/6,1+50/Math.max(v,1))*dt,Math.min(0.3+v/6,1+50/Math.max(v,1))*dt);return u.yawT} /* (no quicker than a car at that speed can turn: a stopped car doesn't swivel) */
 function tfDraw(r,dt){if(!ob.tf)return;const N=r.N,O0=e=>e.off.C.out;ob.list=[];
