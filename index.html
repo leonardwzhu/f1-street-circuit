@@ -4767,9 +4767,16 @@ function tfCoolLine(r){const L=rlRoom(r);if(L.cl)return L.cl;const N=r.N,W=Math.
   return L.cl=c}
 function tfInit(r){const me=ob.gTeam!=null?drvOf(ob.gTeam,Math.max(0,ob.lapBy??0)):null,L=(ob.tfM||[]).filter(m=>{const u=m.userData;if(u.ti!==ob.gTeam)return true;if(me&&u.code===me.code){m.visible=false;return false}u.bay=1;u.mate=true;return true}); /* the onboard car's team-mate, parked in the other half of its garage */const N=r.N,rnd=rng(N*31+7),lc=r.C.length?r.C[r.C.length-1]:null;ob.tfV=tfCool(r);
   ob.tfPrep=lc&&lc.i1>N/2?lc.i1:Math.round(N*0.9);
-  ob.tf=L.map((m,k)=>{const push=rnd()<0.3,fi=(N*(k+0.5)/L.length+rnd()*N/(3*L.length))%N,pace=(()=>{const x=rnd(),M=getMatch(),so=M&&[...M.drivers].sort((a,b)=>a.off-b.off),d=so&&so.find(y=>y.code===m.userData.code);return d?1/(1+0.0015+d.off-so[0].off+x*0.003):1-0.004-x*0.008})(),v=push?r.v[Math.floor(fi)]*pace:ob.tfV[Math.floor(fi)];
-    // about half start in their garages, going out one after another over the first few minutes (a team never sends both its cars at once)
-    const gar=!push&&rnd()<0.7;return{m,id:100+k,fi,v,a:0,ph:push?'push':'cool',fp:push,n:1,pace,lat:0,lv:0,side:0,st:gar?'gar':'run',w:gar?4+rnd()*200:0}})}
+  /* you join a session already under way, ten to twenty minutes in: each car somewhere in its own run, as a real session spreads them (in the garage,
+     on an out lap, on a flying lap, on its way in), so the field never starts its flying laps together; and most of them already have a time on the board */
+  const R=Math.random,lapT=r.T[N],busy=new Set(),tAtF=f=>{const i=Math.floor(f);return r.T[i]+(r.T[i+1]-r.T[i])*(f-i)};ob.tfClk=0;
+  ob.tf=L.map((m,k)=>{const fi=(N*(k+0.5)/L.length+rnd()*N/(3*L.length))%N,pace=(()=>{const x=rnd(),M=getMatch(),so=M&&[...M.drivers].sort((a,b)=>a.off-b.off),d=so&&so.find(y=>y.code===m.userData.code);return d?1/(1+0.0015+d.off-so[0].off+x*0.003):1-0.004-x*0.008})();
+    const ti=m.userData.ti,x=R();let ph=x<0.45?'gar':x<0.6?'out':x<0.8?'push':'in';
+    if(ph!=='gar'&&ph!=='push'&&busy.has(ti))ph='gar'; /* (never both of a team's cars on an out lap or in lap: they share the box) */if(ph==='out'||ph==='in')busy.add(ti);
+    const push=ph==='push',e={m,id:100+k,fi,v:push?r.v[Math.floor(fi)]*pace:ob.tfV[Math.floor(fi)],a:0,ph:push?'push':'cool',fp:push,n:push?1+Math.floor(R()*3):ph==='out'?(R()<0.5?0:1):1,pace,lat:0,lv:0,side:0,st:ph==='gar'?'gar':'run',w:ph==='gar'?3+R()*280:0};
+    if(push)e.tl=-tAtF(fi)/pace; /* (the flying lap it's on started at the line, that long ago: it counts) */if(ph==='in')e.inLap=true;
+    if(R()<(ph==='out'?0.6:0.8)){e.best=lapT/pace*(1.0012+R()*0.004+(R()<0.15?R()*0.01:0));e.last=e.best*(1+R()*0.006)} /* a time from an earlier run */
+    return e})}
 // a qualifying run, as each team runs it: out of its garage and down the pit lane, an out lap, two or three flying laps, a cool-down lap, in at the
 // pit entry, into its box and pushed back into the garage, and out again a while later. The pit-lane paths are the onboard car's, for its own garage
 const tfOn=()=>(ob.tf||[]).filter(e=>!e.st||e.st==='run');
