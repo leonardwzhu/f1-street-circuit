@@ -3477,6 +3477,17 @@ function buildScene(r){
          hospitality building, two or three floors of glass under a fascia in team colours with the team's name, a raised terrace along its front
          with glass railings under an awning, and planters. A fence hung with dark fabric closes it off at the back */
       const PD=free(g0,g1,sd,DB+1,DB+40)?40:free(g0,g1,sd,DB+1,DB+19)?19:0;
+      /* the ground under the whole pit complex (lane, building, paddock) made level with the pit lane, as it is built on a levelled platform: the hillside
+         beyond is cut back, so it never comes up through the garage floor, its walls or the paddock. Flat to a terrain cell (20 m) past the back,
+         then easing back to the natural ground over another 30 m, never raised there (so it can't come up around another road) */
+      {const e=ob.el,ext=DB+PD;if(e){const nx=e.nx,ny=e.ny,Hg=e.Hg,bw=new Float32Array(nx*ny),bh=new Float32Array(nx*ny),bd=new Float32Array(nx*ny).fill(1e9); /* (each point of the ground takes the height of the nearest bit of the pit straight, which can slope) */
+        for(let k=g0-10;k<=g1+10;k++){const i=wrap(k),al=k<g0-4?(g0-4-k)*DS:k>g1+4?(k-g1-4)*DS:0;
+          for(let x=0;x<=ext+50;x+=3){const q=obPos(r,i,sd*(W[i]/2+x)),y0=obPos(r,i,0).y,d=Math.hypot(Math.max(0,x-ext-20),al),w=d<=0?1:Math.max(0,1-d/30);if(w<=0)continue;
+            const fi=Math.round((q.x-e.x0)/e.step),fj=Math.round((-q.z-e.y0)/e.step);
+            for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=fi+di,jj=fj+dj;if(ii<0||jj<0||ii>=nx||jj>=ny)continue;const v=jj*nx+ii;
+              const dd=Math.hypot(e.x0+ii*e.step-q.x,e.y0+jj*e.step+q.z);if(dd>e.step*0.75||dd>=bd[v])continue;bd[v]=dd;bw[v]=w;bh[v]=y0-0.1}}}
+        let ch=false;for(let v=0;v<nx*ny;v++){if(!bw[v])continue;const t=Hg[v]*(1-bw[v])+bh[v]*bw[v],n=bw[v]>=1?t:Math.min(Hg[v],t);if(Math.abs(n-Hg[v])>0.01){Hg[v]=n;ch=true}}
+        if(ch&&ob.terr){const pa=ob.terr.geometry.attributes.position;for(let v=0;v<nx*ny;v++)pa.setY(v,Hg[v]-0.25);pa.needsUpdate=true;ob.terr.geometry.computeVertexNormals()}}}
       if(PD){claim(g0,g1,sd,DB,DB+PD);
         const tPave=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#6c6d70':'#b9bab7';x.fillRect(0,0,w,h);grain(x,w,h,9000,.07,.06,1.6);x.fillStyle='rgba(0,0,0,.18)';x.fillRect(0,0,w,2);x.fillRect(0,0,2,h)}); /* (concrete slabs, 4 m, with their joints) */
         band(edge(sd,DB),edge(sd,DB+PD),0.03,0.03,lam({map:tPave}),{i0:g0,i1:g1,uv:(k,o)=>[o/4,k*DS/4]});
