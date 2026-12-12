@@ -4145,34 +4145,49 @@ function driveLeft(){const G=st.G,la=G.lat0,lo=G.lon0,in_=(a,b,c,d)=>la>a&&la<b&
   return in_(49.8,61,-11,1.8)||in_(24,46,122,146)||in_(-44,-10,112,154)||in_(-48,-34,166,179)||in_(6,36,68,90)||in_(-1.5,7.5,99,120)||in_(22.1,22.6,113.8,114.5)||in_(-35,-22,16,33)||in_(5.5,20.5,97.3,105.7)}
 function cityPalette(){ // facade colours that fit the region, for buildings the map gives no colour
   const G=st.G,la=G.lat0,lo=G.lon0,in_=(a,b,c,d)=>la>a&&la<b&&lo>c&&lo<d;
-  if(in_(15,72,-170,-50))return{roof:0x7d828a,c:[0x9b5442,0x8a4a3a,0xb06a52,0x7d5a48,0xd9cfb9,0xc9c3b4,0xb9bab6,0xe6e0d2,0xa8957c]};
-  if(in_(49.8,61,-11,1.8))return{roof:0x5d636c,c:[0xa45a45,0x8e4e3c,0xb7826a,0x9a5f48,0xf0ece2,0xe8e2d4,0xd7c29a,0xc9b48c]};
-  if(in_(42,51.2,-5,8.3))return{roof:0x7c8794,c:[0xe6dcc5,0xddd0b4,0xe9e1cf,0xd8c8a8,0xcfc6b8,0xe2d6bd,0xd4c3a0]};
-  if(in_(35,46,-10,20)||in_(35,42,20,30))return{roof:0xa65a3c,c:[0xd9a75e,0xc77a56,0xe6cf8f,0xe0a487,0xebdcbc,0xd6b07a,0xc99a6e,0xf0e4cc]};
-  if(in_(46,60,5.8,30))return{roof:0x6e5a50,c:[0xe8dcc0,0xd9c7a1,0xc9b8a4,0xcfccc5,0xe9d9a0,0xb9a08c,0xdccfb8,0xc3cbc4]};
-  if(lo>95)return{roof:0x6d7279,c:[0xd8d3c8,0xbfbab0,0xe6e3dc,0x9ea3a8,0xa08a74,0xcfd3d6,0xb3aea4]};
-  return{roof:0x7d828a,c:[0xe3d7bf,0xd2b48c,0xc98d6c,0xe6dcc8,0xb9b5ad,0xd9c79e,0xa9b8c4]}}
+  if(in_(15,72,-170,-50))return{mod:0.35,roof:0x7d828a,c:[0x9b5442,0x8a4a3a,0xb06a52,0x7d5a48,0xd9cfb9,0xc9c3b4,0xb9bab6,0xe6e0d2,0xa8957c]};
+  if(in_(49.8,61,-11,1.8))return{mod:0.15,roof:0x5d636c,c:[0xa45a45,0x8e4e3c,0xb7826a,0x9a5f48,0xf0ece2,0xe8e2d4,0xd7c29a,0xc9b48c]};
+  if(in_(42,51.2,-5,8.3))return{fr:1,mod:0.08,roof:0x7c8794,c:[0xe6dcc5,0xddd0b4,0xe9e1cf,0xd8c8a8,0xcfc6b8,0xe2d6bd,0xd4c3a0]};
+  if(in_(35,46,-10,20)||in_(35,42,20,30))return{mod:0.12,roof:0xa65a3c,c:[0xd9a75e,0xc77a56,0xe6cf8f,0xe0a487,0xebdcbc,0xd6b07a,0xc99a6e,0xf0e4cc]};
+  if(in_(46,60,5.8,30))return{mod:0.15,roof:0x6e5a50,c:[0xe8dcc0,0xd9c7a1,0xc9b8a4,0xcfccc5,0xe9d9a0,0xb9a08c,0xdccfb8,0xc3cbc4]};
+  if(lo>95)return{mod:0.55,roof:0x6d7279,c:[0xd8d3c8,0xbfbab0,0xe6e3dc,0x9ea3a8,0xa08a74,0xcfd3d6,0xb3aea4]};
+  return{mod:0.35,roof:0x7d828a,c:[0xe3d7bf,0xd2b48c,0xc98d6c,0xe6dcc8,0xb9b5ad,0xd9c79e,0xa9b8c4]}}
 function facade(c,b,h,mc,pal){ // the mapped colour or material if there is one, else a regional colour; towers in glass and concrete
   if(okCol(b.c)){c.set(b.c);return}if(mc){c.set(mc);return}
   const k=((b.id*2654435761)>>>0)%997;if(h>45){c.set([0x8ea6bd,0x9fb0bf,0xb8bcc0,0x6f8396,0xc5c8c6][k%5]);return}c.set(pal.c[k%pal.c.length])}
 const winCache={};
-function winTex(night){ // a clean grid of windows, 4 bays by 4 floors per tile; at night some are lit
+/* the facades, in three styles, each with its lit windows for the night:
+   classic: punched windows in stone surrounds with sills, a mullion and a transom, French railings, and a continuous wrought-iron balcony on the
+            second and fifth floors (a Paris block's, and many European streets'); 4 bays by 8 floors a tile
+   modern:  offices and shops: a band of glass along every floor between plain spandrels, mullions every bay; 4 by 4
+   glass:   towers: a curtain wall, each panel reflecting the sky a little differently, aluminium mullions and floor lines; 4 by 4 */
+function winTex(night){
   if(winCache[night])return winCache[night];
-  const mk=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t},lit=[];
-  for(let i=0;i<16;i++)lit.push(Math.random()<0.38);
-  const win=(x,lt,mask)=>{for(let i=0;i<16;i++){const cx=(i%4)*128,cy=Math.floor(i/4)*128;
-    if(mask){x.fillStyle=lt[i]?['#ffd58a','#ffe7b8','#f6c27a'][i%3]:'#000';x.fillRect(cx+38,cy+22,52,74);continue}
-    x.fillStyle='rgba(0,0,0,.16)';x.fillRect(cx+34,cy+96,60,6);
-    const g=x.createLinearGradient(0,cy+22,0,cy+96);g.addColorStop(0,'#7f93a6');g.addColorStop(1,'#3e4c5c');x.fillStyle=g;x.fillRect(cx+38,cy+22,52,74);
-    x.fillStyle='rgba(255,255,255,.85)';x.fillRect(cx+62,cy+22,4,74);x.fillRect(cx+38,cy+50,52,3);
-    if(i%5===2){x.fillStyle='#d9d2c4';x.fillRect(cx+38,cy+22,52,30)}}};
-  const day=mk(512,512,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);win(x,lit,false)}),litT=mk(512,512,(x,w,h)=>{x.fillStyle='#000';x.fillRect(0,0,w,h);win(x,lit,true)});
-  day.repeat.set(0.25,0.25);litT.repeat.set(0.25,0.25);
+  const mk=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t},R=n=>{const a=[];for(let i=0;i<n;i++)a.push(Math.random());return a},LC=['#ffd58a','#ffe7b8','#f6c27a','#fff1d0'];
+  const cl=R(32),classic=(x,mask)=>{for(let r=0;r<8;r++)for(let i=0;i<4;i++){const cx=i*128,top=(7-r)*128,k=r*4+i;
+      if(mask){x.fillStyle=cl[k]<0.36?LC[k%4]:'#000';x.fillRect(cx+40,top+20,48,84);continue}
+      x.fillStyle='rgba(255,255,255,.32)';x.fillRect(cx+33,top+13,62,98);x.fillStyle='rgba(0,0,0,.10)';x.fillRect(cx+33,top+111,62,3); /* the stone surround and its shadow */
+      const g=x.createLinearGradient(0,top+20,0,top+104);g.addColorStop(0,'#8597a8');g.addColorStop(1,'#39475a');x.fillStyle=g;x.fillRect(cx+40,top+20,48,84);
+      if(cl[k]>0.8){x.fillStyle='rgba(235,228,214,.9)';x.fillRect(cx+40,top+20,48,26+cl[k]*20)} /* a drawn curtain */
+      x.fillStyle='rgba(255,255,255,.85)';x.fillRect(cx+62,top+20,4,84);x.fillRect(cx+40,top+44,48,3);
+      x.fillStyle='rgba(255,255,255,.55)';x.fillRect(cx+34,top+104,60,4);x.fillStyle='rgba(0,0,0,.2)';x.fillRect(cx+34,top+108,60,3);
+      if(r===1||r===4){if(i===0){x.fillStyle='rgba(0,0,0,.28)';x.fillRect(0,top+108,512,7);x.fillStyle='#24262a';x.fillRect(0,top+82,512,3);for(let q=2;q<512;q+=7)x.fillRect(q,top+82,2,26)}}
+      else{x.fillStyle='#2a2c30';x.fillRect(cx+40,top+86,48,2);for(let q=cx+41;q<cx+88;q+=6)x.fillRect(q,top+86,2,18)}}},
+    md=R(16),modern=(x,mask)=>{for(let r=0;r<4;r++){const top=(3-r)*128;
+      if(mask){for(let i=0;i<4;i++){x.fillStyle=md[r*4+i]<0.3?['#c9cfb8','#d8d2b0','#b9c3c9'][i%3]:'#000';x.fillRect(i*128,top+36,128,78)}continue}
+      const g=x.createLinearGradient(0,top+36,0,top+114);g.addColorStop(0,'#9fb1c1');g.addColorStop(1,'#4b5d70');x.fillStyle=g;x.fillRect(0,top+36,512,78);
+      x.fillStyle='rgba(255,255,255,.18)';for(let i=0;i<4;i++)if(md[r*4+i]>0.5)x.fillRect(i*128+8,top+40,50,70);
+      x.fillStyle='#d6d9dc';for(let q=0;q<512;q+=64)x.fillRect(q,top+36,4,78);x.fillStyle='rgba(0,0,0,.14)';x.fillRect(0,top+114,512,4)}},
+    gp=R(16),glass=(x,mask)=>{for(let r=0;r<4;r++)for(let i=0;i<4;i++){const cx=i*128,top=(3-r)*128,k=r*4+i;
+      if(mask){x.fillStyle=gp[k]<0.25?(k%2?'#c4ccc0':'#d4cdb0'):'#000';x.fillRect(cx,top,128,128);continue}
+      const g=x.createLinearGradient(cx,top,cx+40,top+128),t=gp[k];g.addColorStop(0,t>0.5?'#d3e0ea':'#b5c7d6');g.addColorStop(1,t>0.7?'#56697d':'#6c8197');x.fillStyle=g;x.fillRect(cx,top,128,128);
+      x.fillStyle='rgba(30,40,52,.55)';x.fillRect(cx,top+112,128,16);x.fillStyle='#cfd5db';x.fillRect(cx,top,128,3);x.fillRect(cx,top,3,128);x.fillRect(cx+64,top,2,112)}};
+  const pair=(w,h,f,rx,ry)=>{const day=mk(w,h,(x,W,H)=>{x.fillStyle='#fff';x.fillRect(0,0,W,H);f(x,false)}),lit=mk(w,h,(x,W,H)=>{x.fillStyle='#000';x.fillRect(0,0,W,H);f(x,true)});day.repeat.set(rx,ry);lit.repeat.set(rx,ry);return{day,lit}};
   const shopD=(x,w,h,mask)=>{x.fillStyle=mask?'#000':'#fff';x.fillRect(0,0,w,h);if(mask){x.fillStyle='#ffdca0';x.fillRect(10,30,108,90);return}
     x.fillStyle='#2c2f36';x.fillRect(6,18,116,6);const g=x.createLinearGradient(0,30,0,120);g.addColorStop(0,'#6f8396');g.addColorStop(1,'#2d3846');x.fillStyle=g;x.fillRect(10,30,108,90);
     x.fillStyle='rgba(255,255,255,.8)';x.fillRect(62,30,4,90)};
-  const shop=mk(128,128,(x,w,h)=>shopD(x,w,h,false)),shopLit=mk(128,128,(x,w,h)=>shopD(x,w,h,true));
-  return winCache[night]={day,lit:litT,shop,shopLit}}
+  const shop=mk(128,128,(x,w,h)=>shopD(x,w,h,false)),shopLit=mk(128,128,(x,w,h)=>shopD(x,w,h,true)),C=pair(512,1024,classic,0.25,0.125);
+  return winCache[night]={day:C.day,lit:C.lit,classic:C,modern:pair(512,512,modern,0.25,0.25),glass:pair(512,512,glass,0.25,0.25),shop,shopLit}}
 function furnEls(raw){ // traffic lights and the road signs we can draw, from a node download
   const out=[];for(const e of raw.elements||[]){if(e.type!=='node')continue;const t=e.tags||{},ts=String(t.traffic_sign||''),p=[+e.lat.toFixed(6),+e.lon.toFixed(6)];
     if(t.highway==='traffic_signals'||t.crossing==='traffic_signals'){out.push({k:'sig',p});continue}
@@ -4269,7 +4284,23 @@ async function loadBuildings(r){
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
-  const pal=cityPalette(),wpos=[],wuv=[],wcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
+  const pal=cityPalette(),wpos=[],wuv=[],wcol=[],WS={classic:[wpos,wuv,wcol],modern:[[],[],[]],glass:[[],[],[]]},dpos=[],dcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
+  /* the details (cornices, parapets, mansards, dormers, chimneys, rooftop plant), flat-shaded and unlined */
+  const NF=night?0.5:1,nightW=new T.Color(),zinc=new T.Color(),zinc2=new T.Color(),dorm=new T.Color(),chim=new T.Color(),coping=new T.Color(),house2=new T.Color(),
+    metal=new T.Color(0x9aa1a8).multiplyScalar(NF),plant=new T.Color(0xa3a8ad).multiplyScalar(NF),glassD=new T.Color(0x2e3743).multiplyScalar(NF);
+  const quadD=(p0,p1,p2,p3,k)=>{dpos.push(...p0,...p1,...p2,...p0,...p2,...p3);for(let i=0;i<6;i++)dcol.push(k.r,k.g,k.b)},triD=(p0,p1,p2,k)=>{dpos.push(...p0,...p1,...p2);for(let i=0;i<3;i++)dcol.push(k.r,k.g,k.b)};
+  /* the footprint (counter-clockwise) moved out by d metres, or in for d < 0, the corners mitred (and the mitre held to 3 d); null if moving in
+     turns an edge round or leaves too little */
+  const offP=(V,d,A0)=>{const n=V.length,N=[];for(let i=0;i<n;i++){const p=V[i],q=V[(i+1)%n],l=p.distanceTo(q);N.push(l>1e-6?[(q.y-p.y)/l,-(q.x-p.x)/l]:null)}
+    for(let i=0;i<n;i++)if(!N[i])N[i]=N[(i+n-1)%n]||[0,0];const O=[];
+    for(let i=0;i<n;i++){const a=N[(i+n-1)%n],b=N[i],k=d/Math.max(0.2,1+a[0]*b[0]+a[1]*b[1]);O.push(new T.Vector2(V[i].x+(a[0]+b[0])*k,V[i].y+(a[1]+b[1])*k))}
+    if(d<0){let A=0;for(let i=0;i<n;i++){const p=O[i],q=O[(i+1)%n],P=V[i],Q=V[(i+1)%n];A+=p.x*q.y-q.x*p.y;if((q.x-p.x)*(Q.x-P.x)+(q.y-p.y)*(Q.y-P.y)<0)return null}if(A/2<0.3*A0)return null}return O};
+  /* a ring between two outlines from y0 to y1: its outer face, inner face, top and underside as asked */
+  const band=(O,I,y0,y1,k,top,outer,inner,bottom)=>{const n=O.length;for(let i=0;i<n;i++){const o0=O[i],o1=O[(i+1)%n],i0=I[i],i1=I[(i+1)%n];
+    if(outer)quadD([o0.x,y0,-o0.y],[o1.x,y0,-o1.y],[o1.x,y1,-o1.y],[o0.x,y1,-o0.y],k);if(inner)quadD([i1.x,y0,-i1.y],[i0.x,y0,-i0.y],[i0.x,y1,-i0.y],[i1.x,y1,-i1.y],k);
+    if(top)quadD([o0.x,y1,-o0.y],[o1.x,y1,-o1.y],[i1.x,y1,-i1.y],[i0.x,y1,-i0.y],k);if(bottom)quadD([i0.x,y0,-i0.y],[i1.x,y0,-i1.y],[o1.x,y0,-o1.y],[o0.x,y0,-o0.y],k)}};
+  const boxD=(x,y,ux,uy,a,w,y0,y1,k)=>{const C=[[a,w],[-a,w],[-a,-w],[a,-w]].map(([s,t])=>new T.Vector2(x+ux*s-uy*t,y+uy*s+ux*t));band(C,C,y0,y1,k,0,1,0,0);
+    quadD([C[0].x,y1,-C[0].y],[C[1].x,y1,-C[1].y],[C[2].x,y1,-C[2].y],[C[3].x,y1,-C[3].y],k)};
   const inP=(V,x,y)=>{let k=false;for(let i=0,j=V.length-1;i<V.length;j=i++)if(((V[i].y>y)!==(V[j].y>y))&&(x<(V[j].x-V[i].x)*(y-V[i].y)/(V[j].y-V[i].y)+V[i].x))k=!k;return k};
   const parts=[];for(const e of data.elements){if(e.k!=='part')continue;const P=poly(e.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v))v.reverse();let cx=0,cy=0;v.forEach(q=>{cx+=q.x;cy+=q.y});parts.push({e,v,cx:cx/v.length,cy:cy/v.length})}
   const plainT=b=>!!b.hi||/^(church|cathedral|chapel|mosque|temple|synagogue|shrine|triumphal_arch|monument|tower|castle|palace|bell_tower|ruins)$/.test(b.bt||'');
@@ -4301,12 +4332,48 @@ async function loadBuildings(r){
       for(let i=0;i<v2.length;i+=st){const p=v2[i];prism([new T.Vector2(p.x-0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y+0.15),new T.Vector2(p.x-0.15,p.y+0.15)],[[0,1,2],[0,2,3]],gb-0.5,y1-0.45,c,wpos,wuv,wcol,true,false,b.id)}
       bl.push({id:b.id,v2,gb,h:hh});n++;continue}
     if(plainT(b)){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});n++;continue}
-    for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+h,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
-    roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});
-    const g0=h>7?4.2:0,vo=((b.id>>>3)%4);let u=(b.id%7);
+    /* its style: glass towers; offices, shops, sheds and concrete in ribbon windows (and some of the rest, more in American and Asian cities than
+       European ones); everything else the classic punched windows. Houses keep their gabled roofs; the rest get a cornice, a parapet and plant */
+    const hr=((b.id*2654435761)>>>0)/4294967296,house=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|garage|garages|shed|hut)$/.test(b.bt||''),
+      modBT=/^(office|commercial|retail|industrial|warehouse|supermarket|civic|government|hospital|school|university|college|train_station|transportation|parking|hotel|public|sports_centre|stadium)$/.test(b.bt||''),
+      sty=b.m==='glass'||(h>45&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
+    if(sty==='glass'&&!okCol(b.c))c.lerp(nightW.setScalar(night?0.5:1),0.55);
+    let A2=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length];A2+=p.x*q.y-q.x*p.y}A2=Math.abs(A2)/2;
+    /* a Paris roof: in France a block of 4 to 9 floors with no mapped roof gets the zinc mansard, its dormers and chimney stacks */
+    const mans=pal.fr&&!b.rs&&sty==='classic'&&!house&&h>=12&&h<=36&&A2>120?offP(v2,-1.3,A2):null,Hw=mans&&parseFloat(b.h)>2&&h-3.2>=10?h-3.2:h,top=mans?Hw+3.2:Hw;
+    if(mans){const z=zinc.copy(rc).multiplyScalar(0.92+hr*0.16);for(let k=0;k<v2.length;k++){const a=v2[k],bb=v2[(k+1)%v2.length],a1=mans[k],b1=mans[(k+1)%v2.length];
+        quadD([a.x,gb+Hw,-a.y],[bb.x,gb+Hw,-bb.y],[b1.x,gb+top,-b1.y],[a1.x,gb+top,-a1.y],z)}
+      for(const t of ts){const[p0,p1,p2]=t.map(q=>[mans[q].x,gb+top,-mans[q].y]);triD(p0,p1,p2,zinc2.copy(z).multiplyScalar(1.06))}}
+    else for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+Hw,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
+    const nx0=extra.length;if(!mans)roofOf(b,v2,gb+Hw,Hw,rc,extra);const pitched=extra.length>nx0;
+    if(b.n)marks.push({n:b.n,v2,top:gb+top});bl.push({id:b.id,v2,gb,h:top});
+    const g0=h>7?4.2:0,vo=sty==='classic'?(h<10?2:0):((b.id>>>3)%4);let u=sty==='classic'?0:(b.id%7);const[WP,WU,WC]=WS[sty],ao=y=>0.8+0.2*Math.min(1,Math.max(0,y-gb)/10);
     for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.97+((i*7+b.id)%3)*0.015;
-      const wall=(arr,uv,col,ya,yb,va,vb)=>{arr.push(a.x,ya,-a.y,bb.x,ya,-bb.y,bb.x,yb,-bb.y,a.x,ya,-a.y,bb.x,yb,-bb.y,a.x,yb,-a.y);uv.push(u,va,u1,va,u1,vb,u,va,u1,vb,u,vb);for(let k=0;k<6;k++)col.push(c.r*sh,c.g*sh,c.b*sh)};
-      wall(wpos,wuv,wcol,g0?gb+g0:gb-1.5,gb+h,vo+(g0?0:-0.45),vo+(h-g0+(g0?0:1.5))/3.3-(g0?0:0.45));if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}u=u1}
+      const wall=(arr,uv,col,ya,yb,va,vb)=>{arr.push(a.x,ya,-a.y,bb.x,ya,-bb.y,bb.x,yb,-bb.y,a.x,ya,-a.y,bb.x,yb,-bb.y,a.x,yb,-a.y);uv.push(u,va,u1,va,u1,vb,u,va,u1,vb,u,vb);const fa=sh*ao(ya),fb=sh*ao(yb);
+        for(const f of[fa,fa,fb,fa,fb,fb])col.push(c.r*f,c.g*f,c.b*f)};
+      wall(WP,WU,WC,g0?gb+g0:gb-1.5,gb+Hw,vo+(g0?0:-0.45),vo+(Hw-g0+(g0?0:1.5))/3.3-(g0?0:0.45));if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}
+      /* the dormers, one over each bay of windows, clear of the corners */
+      if(mans&&l>=4){const ex=(bb.x-a.x)/l,ey=(bb.y-a.y)/l,nx=-ey,ny=ex,P=(w,s,y)=>[a.x+ex*w+nx*s,gb+Hw+y,-(a.y+ey*w+ny*s)],fc=dorm.copy(c).multiplyScalar(1.08),zc=zinc2.copy(rc).multiplyScalar(0.85);
+        for(let k=Math.ceil(u-0.5);k+0.5<u1;k++){const w=(k+0.5-u)*3.4;if(w<1.4||w>l-1.4)continue;
+          quadD(P(w-0.6,0.35,0.3),P(w+0.6,0.35,0.3),P(w+0.6,0.35,2),P(w-0.6,0.35,2),fc);quadD(P(w-0.38,0.33,0.5),P(w+0.38,0.33,0.5),P(w+0.38,0.33,1.75),P(w-0.38,0.33,1.75),glassD);
+          for(const sd of[-0.6,0.6])quadD(P(w+sd,0.35,0.3),P(w+sd,1.3,0.3),P(w+sd,1.3,2),P(w+sd,0.35,2),fc);triD(P(w-0.7,0.3,2),P(w+0.7,0.3,2),P(w,0.3,2.5),fc);
+          for(const sd of[-0.7,0.7])quadD(P(w+sd,0.28,2),P(w,0.28,2.5),P(w,1.4,2.5),P(w+sd,1.4,2),zc)}}
+      u=u1}
+    if(mans){/* chimney stacks on the party walls: at every other corner of the roof's top, up to three */
+      const cc=chim.set(hr<0.5?0xd9c9ae:0xa8644a).multiplyScalar(night?0.5:1);let m=0;for(let k=0;k<mans.length&&m<3;k+=2){const p=mans[k],q=mans[(k+1)%mans.length],l=p.distanceTo(q);if(l<3)continue;
+        const ux=(q.x-p.x)/l,uy=(q.y-p.y)/l;boxD(p.x+ux*1.4-uy*0.5,p.y+uy*1.4+ux*0.5,ux,uy,1.1,0.35,gb+Hw+2,gb+top+1.3,cc);m++}}
+    else if(!pitched&&h>=4){const cr=sty==='glass'?metal:coping.copy(c).multiplyScalar(sty==='classic'?1.07:0.97),pin=offP(v2,-0.3,A2);
+      /* the classic cornice under the roofline, and the ledge over the shops */
+      if(sty==='classic'&&!house&&h>=9){const po=offP(v2,0.35,A2);if(po){band(po,v2,gb+Hw-0.55,gb+Hw,cr,1,1,0,1);if(g0){const ps=offP(v2,0.15,A2);if(ps)band(ps,v2,gb+g0-0.05,gb+g0+0.3,cr,1,1,0,1)}}}
+      /* a parapet round the flat roof, and on it the stair and lift housing and the air-conditioning plant */
+      if(pin){const ph=sty==='glass'?1.2:house?0.4:0.9;band(v2,pin,gb+Hw,gb+Hw+ph,cr,1,1,1,0);
+        if(A2>150&&!house){let cx=0,cy=0;for(const v of v2){cx+=v.x;cy+=v.y}cx/=v2.length;cy/=v2.length;let L=0,ux=1,uy=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length],l=p.distanceTo(q);if(l>L){L=l;ux=(q.x-p.x)/l;uy=(q.y-p.y)/l}}
+          const fits=(x,y,a,w)=>[[a,w],[-a,w],[-a,-w],[a,-w]].every(([s,t])=>inP(pin,x+ux*s-uy*t,y+uy*s+ux*t)),bx=(f,a,w,hh,col)=>{for(let k=0;k<6;k++){const v=v2[(k*3+(b.id>>>2))%v2.length],x=cx+(v.x-cx)*f*(1-k*0.08),y=cy+(v.y-cy)*f*(1-k*0.08);
+            if(fits(x,y,a,w)){boxD(x,y,ux,uy,a,w,gb+Hw,gb+Hw+hh,col);return 1}}return 0};
+          if(sty==='glass'&&h>45){const core=v2.map(v=>new T.Vector2(cx+(v.x-cx)*0.55,cy+(v.y-cy)*0.55));if(core.every(v=>inP(pin,v.x,v.y))){band(core,core,gb+Hw,gb+Hw+5,metal,0,1,0,0);
+            let ct=[];try{ct=T.ShapeUtils.triangulateShape(core,[])}catch(er){}for(const t of ct)triD(...t.map(q=>[core[q].x,gb+Hw+5,-core[q].y]),metal)}}
+          else bx(0.3,2,1.5,2.8,house2.copy(c).multiplyScalar(0.9));
+          const na=1+(b.id%3);for(let k=0;k<na;k++)bx(0.45+k*0.12,0.8,0.5,1.1,plant)}}}
     n++}
   // thin dark outlines on every building edge, so each block reads clearly
   const lineM=new T.LineBasicMaterial({color:night?0x0c0d10:0x3a3d44,transparent:true,opacity:night?0.6:0.55}),outline=m=>{if(!m)return;const ln=new T.LineSegments(new T.EdgesGeometry(m.geometry,30),lineM);ln.userData.noCast=1;ln.userData.noShadow=1;ob.scene.add(ln);ob.city.push(ln)};
@@ -4314,7 +4381,8 @@ async function loadBuildings(r){
   if(extra.length){const m=new T.Mesh(mergeCol(extra),new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));ob.scene.add(m);ob.city.push(m);outline(m)}
   try{landmarkLabels(marks)}catch(e){console.warn(e)}try{shopSigns(r,data,bl,toXY)}catch(e){console.warn(e)}
   const wt=winTex(night),wallMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.lit:null}),shopMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.shop,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.shopLit:null});
-  outline(mesh(wpos,wallMat,wuv,wcol));outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
+  outline(mesh(wpos,wallMat,wuv,wcol));for(const k of['modern','glass']){const[P,U,C]=WS[k];outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt[k].day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt[k].lit:null}),U,C))}
+  mesh(dpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,dcol);outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
   // trees: mapped street trees, tree rows and planted parks
   for(const e of data.elements){if(e.k==='tree'){const q=toXY(e.p);trees.push([q[0],q[1],(q[0]*131+q[1]*71)|0])}else if(e.k==='trow'){const P=e.g.map(toXY);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<l;d+=8)trees.push([a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l,(d*97+i*13)|0])}}}
   // round a permanent circuit, stands of trees and hedgerows in the open ground, as the land round most tracks is: clear of the track and its run-off
