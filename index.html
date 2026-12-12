@@ -4704,7 +4704,7 @@ function grainStep(car,lat,v,dt,sl,ts){const U=car.userData;if(!U.spin||U.spin.l
     for(let k=0;k<2;k++){const ld=1+0.6*clamp((k?lat:-lat)/4,-1,1); /* (k 0 is the front left: a left-hander loads the right one) */
       G[k]+=dt*(v/70)*(0.011*base+0.14*us)*ld*cold*(1-0.6*G[k]);if(H&&H.ph==='fly')G[k]-=dt*0.0025*G[k];G[k]=clamp(G[k],0,1)}
     const m=Math.max(G[0],G[1]);if(m>0.4&&!U.grSaid&&ob.rad&&H&&H.ph==='fly'){U.grSaid=1;const sd=G[0]>G[1]?'left':'right';
-      obSay(`Front-${sd}'s starting to grain. I've got a bit of understeer.`,'gr'+(H.run||1)+sd,ts,myDrvName(),2);obSay(`Copy, we can see the front-${sd}. Keep pushing, it should clean up.`,'grr'+(H.run||1)+sd,ts,null,2)}}
+      obSay(`Front-${sd}'s starting to grain. I've got a bit of understeer.`,'gr'+(H.run||1)+sd,ts,myDrvName(),2);obSay(`Copy, we can see the front-${sd}. Keep pushing, it should clean up.`,'grr'+(H.run||1)+sd,ts,null,2,'gr'+(H.run||1)+sd)}}
   const b=clamp((v-2)/6,0,1);U.tg.forEach((t,k)=>{const a=clamp((G[k]-0.06)*1.5,0,0.95);t.mS.opacity=a*(1-b);t.mB.opacity=a*b*0.9})}
 function gestSet(m,ty,delay=0){if(ob.sim)return false;const u=m&&m.userData;if(!u||u.gest)return false;u.gest={ty,t:-delay,dur:ty==='shake'?1.3:ty==='fist'?1.7:1.5,e:0};return true}
 function gestDraw(m,dt,ok){const u=m.userData,G=u.gest,hm=u.helmet;const off=()=>{if(u.arm)u.arm.visible=false;if(hm)hm.rotation.y=0};
@@ -4720,7 +4720,7 @@ function gestDraw(m,dt,ok){const u=m.userData,G=u.gest,hm=u.helmet;const off=()=
   const sw=G.ty==='wave'?0.16*Math.sin(G.t*9):0,pump=G.ty==='fist'?0.82+0.18*Math.sin(G.t*13):1;
   u.arm.rotation.set(0,0,(G.ty==='fist'?0.22:0.35)+sw);u.arm.scale.set(1,Math.max(0.02,e*pump),1)}
 // a line said on the team radio, by the driver (who) or the engineer, into the queue the radio box shows
-function obSay(txt,id,ts,who,pri=2){const R=ob.rad;if(!R||R.said[id])return;R.said[id]=1;R.q.push({txt,pri,col:ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].col:'#e10600',t:ts,id,who})}
+function obSay(txt,id,ts,who,pri=2,after=null){const R=ob.rad;if(!R||R.said[id])return;R.said[id]=1;R.q.push({txt,pri,col:ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].col:'#e10600',t:ts,id,who,after})}
 function myDrvName(){const d=ob.gTeam!=null?drvOf(ob.gTeam,Math.max(0,ob.lapBy)):null;return d?d.name.split(' ').pop():'Driver'}
 function turnAt(r,f){const N=r.N;f=((f%N)+N)%N;let nx=0,nd=1e9;for(let k=0;k<r.C.length;k++){const C=r.C[k];if(f>=C.i0-4&&f<=C.i1)return k;const d=((C.i0-f)%N+N)%N;if(d<nd){nd=d;nx=k}}return nx}
 // who came up on whom: a car on a flying lap closing on a slower one. Once it is past, was it held up? (the slow car within a metre of the racing
@@ -4734,9 +4734,9 @@ function reactStep(r,me,dt,ts){if(!ob.tf||!(dt>0))return;const N=r.N,TL=N*DS,X=o
     if(!((P.line||P.ml<2.25)&&P.cv>10))continue;const k=turnAt(r,P.f),T='Turn '+(k+1);
     if(F.me&&H.lapImp)gestSet(ob.hot,'wave',0.3);
     else if(F.me){const wh=myDrvName();obSay(P.line?`${nm(S.m)} was sitting on the racing line in ${T}!`:`${nm(S.m)} didn't move, ${T}. That's cost me.`,'imp'+S.id+'_'+H.n,ts,wh,3);
-      obSay(`Copy. We'll report it to race control. Keep pushing.`,'impr'+S.id+'_'+H.n,ts,null,3);gestSet(ob.hot,'wave',0.3);H.lapImp=T}
+      obSay(`Copy. We'll report it to race control. Keep pushing.`,'impr'+S.id+'_'+H.n,ts,null,3,'imp'+S.id+'_'+H.n);gestSet(ob.hot,'wave',0.3);H.lapImp=T;H.lapImpBy=nm(S.m)}
     else{F.e.imp=true;if(Math.random()<0.75)gestSet(F.m,'wave',0.3)}
-    if(S.me&&!(ts-(X.ls||-1e9)<90000)){X.ls=ts;obSay(`Sorry, didn't see ${nm(F.m)} coming.`,'sor'+F.id+'_'+ts,ts,myDrvName(),2);obSay(`${nm(F.m)} was on a flying lap. Keep an eye on the mirrors.`,'sorr'+F.id+'_'+ts,ts,null,2)}
+    if(S.me&&!(ts-(X.ls||-1e9)<90000)){X.ls=ts;obSay(`Sorry, didn't see ${nm(F.m)} coming.`,'sor'+F.id+'_'+ts,ts,myDrvName(),2);obSay(ob.rad&&ob.rad.said['k'+F.id]?`${nm(F.m)} was on a flying lap. Keep an eye on the mirrors.`:`That one's on us, we didn't call ${nm(F.m)} in time. Sorry.`,'sorr'+F.id+'_'+ts,ts,null,2,'sor'+F.id+'_'+ts)}
     else if(Math.random()<0.5)gestSet(S.m,'sorry',0.8)}}}
 /* the release light in the garage: green only when no car on the track will be coming past the pit exit as this one gets there (from 4 s before a
    car passes the exit to 1.5 s after). Where each car will be is taken from the lap's own speeds at the pace it's running now; how long the pit lane
@@ -4934,23 +4934,33 @@ function radBrief(t){t=t.replace(/^Traffic[.:]\s*/,'').replace(/on a flying lap/
   if(x=t.match(/^(\S+) behind, ([^,]+), (\d+s)/))return`${x[1]} behind, ${x[2]}, ${x[3]}, let them by`;
   if(x=t.match(/^(\S+) ahead, ([^,.]+)[.,] (?:You're quicker, )?(\d+s)(?: to them, ([^.]+))?/))return`${x[1]} ahead, ${x[2]}, ${x[3]}`+(x[4]?` ${x[4]}`:'');
   if(x=t.match(/^(\S+), ([^,]+), (\d+s)\. You'll catch them ([^.]+)/))return`${x[1]} ahead, ${x[2]}, ${x[3]}, ${x[4]}`;
-  const p=t.split(/(?<=[.!?])\s+/);let o=p[0];if(o.length<20&&p[1])o+=' '+p[1];o=o.replace(/[.!]+$/,'').replace(/[.!]\s+(\w)/g,(_,c)=>', '+c.toLowerCase());const w0=o.split(/[\s,]/)[0];return TEAMS.some(tm=>tm.d.some(d=>d[0].split(' ').pop()===w0))||/^(VSC|DRS|P\d)/.test(o)?o:o.charAt(0).toLowerCase()+o.slice(1)}
+  const p=t.split(/(?<=[.!?])\s+/);let o=p[0];if(o.length<20&&p[1])o+=' '+p[1];const isN=w=>TEAMS.some(tm=>tm.d.some(d=>d[0].split(' ').pop()===w));o=o.replace(/[.!]+$/,'').replace(/[.!]\s+(\S+)/g,(_,w)=>', '+(isN(w.replace(/,$/,''))?w:w.charAt(0).toLowerCase()+w.slice(1)));const w0=o.split(/[\s,]/)[0];return isN(w0)||/^(VSC|DRS|P\d)/.test(o)?o:o.charAt(0).toLowerCase()+o.slice(1)}
 function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||performance.now(),N=r.N,H=ob.hs;
   let R=ob.rad;const key=ob.mode==='hot'?H:'race'+ob.follow;if(!R||R.key!==key){R=ob.rad={key,q:[],until:0,said:{},cur:null};el.hidden=true} /* a new car (or run): the last car's radio goes, mid-message or queued */
+  /* a message waiting: the one on screen gives way once it has been up long enough to read, so the next isn't stale by the time it shows */
+  if(R.until&&R.q.length&&now>(R.minT||0)&&R.until>now+500)R.until=now+500;
   if(R.until&&now>R.until){el.hidden=true;R.until=0;R.cur=null}
   const add=(id,txt,pri=1,col)=>{if(R.said[id])return;R.said[id]=1;R.q.push({txt,pri,col,t:now,id});
-    if(R.cur&&pri>=3&&R.cur.pri<3){if(!R.cur.sum&&now<R.shown+(R.until-R.shown)*0.6){R.cur.t=now;R.q.push(R.cur)}R.until=now}}; // urgent calls cut in (what they cut off goes back in the queue, for the summary)
+    if(R.cur&&pri>=3&&R.cur.pri<3){if(!R.cur.sum&&now<R.shown+(R.until-R.shown)*0.6){R.cur.t=now;R.q.push(R.cur)}R.until=now}
+    if(id[0]==='c')R.q=R.q.filter(m=>m.id!=='t'+id.slice(1))}; /* (the countdown replaces a warning about the same car, waiting or cut off) */ // urgent calls cut in (what they cut off goes back in the queue, for the summary)
   // show the next message: the most urgent first. When several of the engineer's calls are waiting at once (a busy moment: traffic, times on the
   // board, cars closing, a flag), they come as one summary, each call cut to its gist, rather than one after another with the rest going stale.
   // A call that went stale waiting (older than 6 s) still makes the summary, up to 15 s, unless it was a countdown that's now past
-  if(!R.until&&R.q.length){const live=m=>m.pri>=3||now-m.t<6000,late=R.q.filter(m=>!live(m)&&!m.who&&now-m.t<15000&&!/^[ck]/.test(m.id));
-    R.q=R.q.filter(live);R.q.sort((a,b)=>b.pri-a.pri||a.t-b.t);
-    const eng=R.q.filter(m=>!m.who),dc=radDrv(),show=(txt,who,col,ms,more)=>{el.querySelector('.rbody>span').textContent=txt;el.querySelector('.rcode').textContent=dc.code;
+  // a reply (the driver's answer to a lap time, the engineer's to the driver) comes straight after what it answers, and never in a summary; if what it
+  // answers was dropped, so is the reply
+  if(!R.until&&R.q.length){R.done=R.done||{};const live=m=>m.after?(R.done[m.after]?now-R.done[m.after]<15000:R.q.some(p=>p.id===m.after)):m.pri>=3||now-m.t<6000,late=R.q.filter(m=>!live(m)&&!m.who&&!m.after&&now-m.t<15000&&!/^[ck]/.test(m.id));
+    R.q=R.q.filter(live);R.q=R.q.filter(m=>!m.after||R.done[m.after]||R.q.some(p=>p.id===m.after));R.q.sort((a,b)=>b.pri-a.pri||a.t-b.t);
+    {const j=R.q.findIndex(m=>m.after&&R.done[m.after]);if(j>0)R.q.unshift(R.q.splice(j,1)[0])}
+    const wait=m=>m.after&&!R.done[m.after],eng=R.q.filter(m=>!m.who&&!m.after);{const j=R.q.findIndex(m=>!wait(m));if(j>0)R.q.unshift(R.q.splice(j,1)[0])}dc=radDrv(),show=(txt,who,col,ms,more)=>{el.querySelector('.rbody>span').textContent=txt;el.querySelector('.rcode').textContent=dc.code;
         el.querySelector('small').innerHTML=`<span class="wv"><i></i><i></i><i></i><i></i><i></i></span><b>Team radio</b><em>${who?'Driver':'Engineer'}${more?` · ${more} more`:''}</em>`;
-        el.style.setProperty('--tc',col||'#e10600');R.shown=now;R.until=now+ms;el.hidden=false;obRadioPlace(el);sndRadio();el.style.animation='none';void el.offsetWidth;el.style.animation=''};
-    if(R.q.length&&(R.q[0].who||eng.length+late.length<2)){const m=R.q.shift();R.cur=m;let tx=m.txt;if(!m.who){const ns=radNames(tx);if(ns.length===1&&R.subj===ns[0]&&now-R.subjT<20000)tx=radDrop(tx,ns[0]);if(ns.length)R.subj=ns.length===1?ns[0]:null;R.subjT=now}show(`“${tx}”`,m.who,m.col,Math.min(9500,2400+m.txt.length*45))}
+        el.style.setProperty('--tc',col||'#e10600');R.shown=now;R.until=now+ms;R.minT=now+Math.min(ms,Math.max(2600,txt.length*34));el.hidden=false;obRadioPlace(el);sndRadio();el.style.animation='none';void el.offsetWidth;el.style.animation=''};
+    if(R.q.length&&!wait(R.q[0])&&(R.q[0].who||R.q[0].after||R.q[0].pri>=3&&/^[ck]\d/.test(R.q[0].id)||eng.length+late.length<2)){ /* (a countdown goes out on its own, now) */const m=R.q.shift();R.cur=m;R.done[m.id]=now;let tx=m.txt;
+      /* a name said in the call just before needn't be said again ("They're on an out lap"); any other call in between and it is */
+      if(!m.who){const ns=radNames(tx);if(ns.length===1&&R.subj===ns[0]&&now-R.subjT<20000&&m.id[0]!=='c')tx=radDrop(tx,ns[0]);R.subj=ns.length===1?ns[0]:null;R.subjT=now}else R.subj=null;
+      show(`“${tx}”`,m.who,m.col,Math.min(9000,2200+m.txt.length*42))}
     else if(eng.length+late.length>=2){const take=eng.slice(0,3),rest=late.sort((a,b)=>b.pri-a.pri||a.t-b.t).slice(0,Math.max(0,3-take.length)),all=take.concat(rest);
-      R.q=R.q.filter(m=>!take.includes(m));const parts=[];for(const m of all){const b=radBrief(m.txt);if(b&&!parts.includes(b))parts.push(b)}
+      R.q=R.q.filter(m=>!take.includes(m));const parts=[],used=new Set();for(const m of all){R.done[m.id]=now;const ns=ob.mode==='hot'&&/^[tckpx]\d/.test(m.id)?radNames(m.txt):[];if(ns.some(n=>used.has(n)))continue; /* (one traffic call per car: the most urgent, newest) */
+        ns.forEach(n=>used.add(n));const b=radBrief(m.txt);if(b&&!parts.includes(b))parts.push(b)}
       const more=R.q.filter(m=>!m.who).length,pri=Math.max(...all.map(m=>m.pri));R.cur={sum:1,pri};R.subj=null;
       let line=parts.length>2?parts.slice(0,-1).join('; ')+'; and '+parts[parts.length-1]:parts.join('; and ');line=(pri>=3?'Heads up: ':'')+line+'.';
       show(`“${line.charAt(0).toUpperCase()+line.slice(1)}”`,null,all[0].col,Math.min(12000,2600+line.length*48),more)}}
@@ -4992,11 +5002,11 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       // the run's milestones
       if(R.ph!==H.ph){const was=R.ph;R.ph=H.ph;const onT=tfOn().length,inP=ob.tf.filter(e=>e.st&&e.st!=='run'&&e.st!=='gar').length,cars=`${onT} car${onT===1?'':'s'} on track${inP?`, ${inP} in the pit lane`:''}.`;
         if(H.ph==='garage'&&was==null)say('gar',`Car's ready when you are. ${cars}${board()}`,1);
-        if(H.ph==='out'&&H.relGo&&R.relG!==H.relGo){R.relG=H.relGo;say('rg'+H.relGo,'Clear. Go, go, go.',3)}
+        let go=false;if(H.ph==='out'&&H.relGo&&R.relG!==H.relGo){R.relG=H.relGo;go=true;R.q=R.q.filter(m=>!/^rh/.test(m.id))}
         if(H.ph==='esc'){obSay(`Sorry, locked the fronts into ${turnN(H.escK)}. I'm in the escape road.`,'desc'+R.runs+'_'+H.n,now,myDrvName(),3);gestSet(ob.hot,'shake',0.6)}
         if(H.ph==='esc')say('esc'+R.runs+'_'+H.n,`Escape road, ${turnN(H.escK)}. Lap's gone. Stop there, we'll tell you when it's clear to reverse out.`,3);
         if(H.ph==='out'&&was==='esc'){R.pushSaid=0;R.sx=[];const T=ahead(r.L*0.3);say('rejoin'+R.runs+'_'+H.n,`You're back on. Careful, flat spots on the fronts. Cool-down lap, then we go again, push from the last corner. ${T?`${nm(T)} up ahead, ${what(T)}.`:''}`,2)}
-        if(H.ph==='out'&&was!=='esc'){R.runs=(R.runs||0)+1;R.pushSaid=0;R.sx=[];say('out'+R.runs,`Radio check. Out lap: bring the tyres and brakes in, push from the last corner. ${cars}${board()}`,2)}
+        if(H.ph==='out'&&was!=='esc'){R.runs=(R.runs||0)+1;R.pushSaid=0;R.sx=[];say('out'+R.runs,`${go?'Clear, go, go, go.':'Radio check.'} Out lap: bring the tyres and brakes in, push from the last corner. ${cars}${board()}`,go?3:2)}
         if(H.ph==='fly'&&was==null){R.runs=(R.runs||0)+1;R.pushSaid=1;R.sx=[];say('fly'+R.runs,`Flying lap, timed from the line. Push, push. ${trafficNote(ahead(r.L*0.5))}`,3)}
         if(H.ph==='fly'&&was==='out'&&!R.pushSaid){R.pushSaid=1;say('push'+R.runs,`Push now, push now. ${trafficNote(ahead(r.L*0.5))}`,3)}
         if(H.ph==='in')R.lim=0;
@@ -5016,7 +5026,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
       // splits on a timed lap: each sector against your best one, and the running gap to your best lap
       if(H.ph==='fly'&&H.n>0&&R.pf!=null){R.sx=R.sx||[];for(let k=0;k<2;k++){const sF=k?r.s2:r.s1;if(R.pf<sF&&fi>=sF&&fi-R.pf<N/2&&R.sx[k]==null&&(k===0||R.sx[0]!=null)){
         const tS=R.sx[k]=lapAt((H.D||r).T,sF),sT=tS-(k?R.sx[0]:0),bs=(R.bs=R.bs||[])[k];let m=`Sector ${k+1}: `; // timed at the line itself, from the lap's own clock
-        m+=bs==null?`${sT.toFixed(3)}.`:Math.abs(sT-bs)<5e-4?'same as your best.':sT<bs?`personal best, up ${g3(bs-sT)}.`:`${g3(sT-bs)} down on your best.`;if(bs==null||sT<bs)R.bs[k]=sT;
+        m+=bs==null?`${sT.toFixed(3)}.`:Math.abs(sT-bs)<5e-4?'matching your best.':sT<bs?`personal best, up ${g3(bs-sT)}.`:`${g3(sT-bs)} down on your best.`;if(bs==null||sT<bs)R.bs[k]=sT;
         if(k&&R.bl&&R.bl[k]!=null&&Math.abs(tS-R.bl[k])>=5e-4){const d=tS-R.bl[k];m+=` ${d<0?'Minus':'Plus'} ${g3(Math.abs(d))} to your best lap.`}
         say('s'+R.runs+'_'+H.n+'_'+k,m,2)}}}
       R.pf=fi;
@@ -5025,9 +5035,9 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         if(prev!=null&&prev>0&&H.n===prev+1&&H.last){const t=H.last,pb=R.myB,ev=H.lastEv||[],EV={lock:'the lock-up into ',wide:'running wide out of ',snap:'the snap in ',early:'braking early for '};
           const DL=H.lastDel?ev.find(x=>x.ty==='off'):null,ev2=ev.filter(x=>x.ty!=='off');
           {const pole=!(H.D&&H.D.code),pbN=!DL&&(pb==null||t<pb-5e-4),p1=pbN&&posOf(t)===1&&timed.length>=3,x=ev2[0],imp=H.lapImp,MS={lock:k=>`Locked up into ${turnN(k)}, sorry.`,wide:k=>`Ran wide out of ${turnN(k)}. Lost it there.`,snap:k=>`Nearly lost the rear in ${turnN(k)}.`,early:k=>`Braked too early for ${turnN(k)}, too cautious.`};
-            const dm=DL?`Yeah, I know. Too greedy at ${turnN(DL.k)}.`:p1?'Yes! Get in there! That felt good.':pb==null&&pbN?'Okay, that\'s a lap on the board.':pbN?(x?`Better. Still a bit left in ${turnN(x.k)}.`:'That\'s better. Good lap.'):imp?`That lap was ruined in ${imp}.`:x?(MS[x.ty]||(()=>'Lost a bit there.'))(x.k):pole&&pb!=null&&Math.abs(t-pb)<5e-4?'Same again. That\'s everything the car has got.':'Can\'t find any more. The rears are going off.';
-            obSay(typeof dm==='string'?dm:'Lost a bit there.','dl'+R.runs+'_'+H.n,now,myDrvName(),3);if(p1)gestSet(ob.hot,'fist',1.4);else if(DL||imp||x&&!pbN)gestSet(ob.hot,'shake',0.8);H.lapImp=null}
-          let m=DL?`Lap time ${fmtLap(t)}, but it's deleted: track limits at ${turnN(DL.k)}. `:`Lap time ${fmtLap(t)}. `;if(ev2.length)m+=`Lost time with ${listJoin(ev2.map(x=>EV[x.ty]+turnN(x.k)))}. `;
+            const dm=imp?null:DL?`Yeah, I know. Too greedy at ${turnN(DL.k)}.`:p1?'Yes! Get in there! That felt good.':pb==null&&pbN?'Okay, that\'s a lap on the board.':pbN?(x?`Better. Still a bit left in ${turnN(x.k)}.`:'That\'s better. Good lap.'):imp?`That lap was ruined in ${imp}.`:x?(MS[x.ty]||(()=>'Lost a bit there.'))(x.k):pole&&pb!=null&&Math.abs(t-pb)<5e-4?'Same again. That\'s everything the car has got.':'Can\'t find any more. The rears are going off.';
+            if(dm!==null)obSay(typeof dm==='string'?dm:'Lost a bit there.','dl'+R.runs+'_'+H.n,now,myDrvName(),2,'lap'+R.runs+'_'+prev);if(p1)gestSet(ob.hot,'fist',1.4);else if(DL||imp||x&&!pbN)gestSet(ob.hot,'shake',0.8);H.lapImpX=imp?{at:imp,by:H.lapImpBy}:null;H.lapImp=null}
+          let m=DL?`Lap time ${fmtLap(t)}, but it's deleted: track limits at ${turnN(DL.k)}. `:`Lap time ${fmtLap(t)}. `;if(H.lapImpX)m+=`You lost time behind ${H.lapImpX.by||'traffic'} in ${H.lapImpX.at}, the stewards have it. `;if(ev2.length)m+=`Lost time with ${listJoin(ev2.map(x=>EV[x.ty]+turnN(x.k)))}. `;
           if(H.D&&H.D.code){const MO=(H.lastMo||[]).filter(x=>!ev.some(e=>e.k===x.k)),rank={exit:3,push:2,entry:1,twitch:0},top=[...MO].sort((a,b)=>rank[b.ty]-rank[a.ty]||b.a-a.a).slice(0,2);
             const DES={exit:k=>`oversteer on the exit of ${turnN(k)}`,push:k=>`understeer through ${turnN(k)}`,entry:k=>`the rear loose into ${turnN(k)}`,twitch:k=>`a twitch through ${turnN(k)}`},
               TIP={exit:k=>`Be patient with the throttle out of ${turnN(k)}.`,push:k=>`Slow in, fast out at ${turnN(k)}, don't over-drive the entry.`,entry:k=>`Get the braking done a little earlier for ${turnN(k)}.`,twitch:()=>''};
@@ -5038,7 +5048,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
           m+=t<=(pb??1e9)?`That's ${standing(t)}.`:`You stay ${standing(H.best)}.`;
           if(t<=(pb??1e9))R.bl=R.sx&&R.sx.slice()}R.myB=H.best;
           if(H.ph==='in')m+=H.auto?' That\'s the run, the tyres are done. Cool-down lap, then box.':' Cool-down lap, then box.';else m+=' Tyres have one more lap in them. Go again.';
-          say('lap'+R.runs+'_'+prev,m,3)}
+          say('lap'+R.runs+'_'+prev,m,3);H.lapImpX=null}
         R.sx=[]}
       if(H.box&&!R.boxSaid){R.boxSaid=1;if(!H.auto)say('boxcopy'+R.runs+H.n,H.ph==='fly'?'Copy. Finish the lap, then cool-down lap and box.':'Copy, box this lap. We\'ll abort the run.',2)}
       if(!H.box&&R.boxSaid&&(H.ph==='fly'||H.ph==='out')){R.boxSaid=0;say('stay'+R.runs+H.n+now.toFixed(0),'Copy, staying out.',2)}
@@ -5060,11 +5070,11 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         const T=ahead(700);
         if(T&&H.ph!=='in'){const c0=meet(fi,myProf,T.fi,profOf(T),T.inLap?T.capF:null,T),near=c0&&c0.t<=16||gapTo(T.fi)<250,cx=near?fut(T.id):null,c=cx&&(cx.pit||cx.ahead)?cx:null,who=nm(T),cool=H.e&&H.e.ph==='cool';
           if(c&&c.pit){if(c.t<=12&&!cool)say('p'+T.id,`${who} ahead is on an in lap, pitting. They'll be off the track before you get there.`,1)}
-          else if(c&&c.t<=12&&c.t>=2.5){
+          else if(c&&c.t<=12&&c.t>=4){
             if(T.ph==='push')say('t'+T.id,`${who} ahead, ${what(T)}. You're quicker, ${secs(c.t)} to them, ${where(c.f)}.`+(cool?' Back off, don\'t get in their way.':' Pass where you can, don\'t lose your lap.'),2);
             else if(cool)say('t'+T.id,`${who} ahead, ${what(T)}, ${secs(c.t)}. Keep a gap, no need to pass on this lap.`,1);
             else say('t'+T.id,`Traffic. ${who}, ${what(T)}, ${secs(c.t)}. You'll catch them ${where(c.f)}. `+(T.park?`They're pulling over on the ${side(T.side)}.`:T.side?`They're moving over to the ${side(T.side)}.`:'They know you\'re coming.')+(T.inLap?' They\'re pitting this lap.':''),2)}
-          else if(c&&!c.pit&&c.t<2.5&&R.said['t'+T.id]&&!cool){say('c'+T.id,`${who}, ${secs(c.t)}, `+(Math.abs(T.lat)>1?`on the ${side(T.lat)}.`:'on the racing line.'),3)}}
+          else if(c&&!c.pit&&c.t<2.5&&!cool){say('c'+T.id,`${who}${R.said['t'+T.id]?'':` ahead, ${what(T)}`}, ${secs(c.t)}, `+(Math.abs(T.lat)>1?`on the ${side(T.lat)}.`:'on the racing line.'),3)}}
         // on a slow lap: a car on a flying lap coming up behind
         if(H.e&&H.e.ph==='cool'){let B=null,gb=1e9;for(const e of tfOn()){const d=wr(fi-e.fi)*DS;if(d>1200)delete R.said['k'+e.id];if(e.ph!=='push')continue;if(d>5&&d<gb){gb=d;B=e}}
           if(B&&!R.said['k'+B.id]){const c0=meet(B.fi,profOf(B),fi,myProf,null),c=c0&&c0.t<=16||gb<250?fut(B.id):null;if(c&&!c.pit&&c.ahead===false&&c.t<=10&&c.t>=2)say('k'+B.id,`${nm(B)} behind, ${what(B)}, ${secs(c.t)}. `+(H.e.park?'Pull over, let them by.':H.e.side?`Move over to the ${side(H.e.side)}, let them by.`:'Stay off the line, let them by.'),3)}}
@@ -5072,35 +5082,65 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         if(PLh&&H.ph!=='in'){const tm=timeTo(PLh.i1,myProf);if(tm!=null&&tm<12)for(const e of ob.tf){if(e.st!=='out'||!e.legs)continue;let rem=-e.s;for(let j=e.li;j<e.legs.length;j++)rem+=e.legs[j].len;const tj=rem/20;
           if(tj<tm-2&&tj>0.5)say('x'+e.id+'_'+R.runs,`${nm(e)} leaving the pits, they'll join ahead of you at the exit, ${secs(tm-tj)} in front, on an out lap.`,2)}}}
       return}
-    if(ob.mode!=='hot'){const me=ob.me,res=st.race&&st.race.res;if(!me||!res)return;const col=me.c.col,say=(id,txt,pri)=>add(id,txt,pri,col),sn=x=>x.name.split(' ').pop(),L=ob.list||[],c=me.c,lap=clamp(Math.floor(Math.max(me.s.k,0)/res.ncp)+1,1,res.laps);
+    if(ob.mode!=='hot'){const me=ob.me,res=st.race&&st.race.res;if(!me||!res)return;const col=me.c.col,say=(id,txt,pri)=>add(id,txt,pri,col),ncp0=()=>res.ncp,sn=x=>x.name.split(' ').pop(),L=ob.list||[],c=me.c,lap=clamp(Math.floor(Math.max(me.s.k,0)/res.ncp)+1,1,res.laps);
       // flags
       if(R.flag!==ob.flag){const was=R.flag;R.flag=ob.flag;if(was!==undefined){const n=(R.fn=(R.fn||0)+1);
         say('f'+n,ob.flag==='SC'?'Safety car, safety car. Stay above the delta, no overtaking.':ob.flag==='VSC'?'VSC, VSC. Slow down, keep the delta positive.':was?'Green, green, green. Go.':'',3)}}
       // the stop
       const w=[...c.pw.values()].find(w=>w.tin>rp.t&&w.tin-rp.t<35);if(w&&me.s.state==='run'){const nx=c.stints.find(x=>x.from>lap),tn=nx&&TY[nx.c]?TY[nx.c].name:'';
         say('box'+w.tin.toFixed(0),`Box, box. Box this lap${tn?' for '+tn+'s':''}.`,3)}
-      if(me.s.state==='pit')R.pitAt=rp.t;if(me.s.state!=='run'||me.s.launch)return;
+      // your own moment: a spin, a touch, a car that's done; the driver says it and the engineer answers
+      for(const E of res.ev){if(E.id!==c.id||E.t>rp.t||rp.t-E.t>4||!/^(spin|err|out)$/.test(E.type))continue;const k='inc'+E.t.toFixed(1);if(R.said[k])continue;R.incT=rp.t;
+        const hit=/ touch /.test(E.txt),by=hit?E.txt.split(' and ')[0].split(' ').pop():'',dn=radDrv().name;
+        const d=E.type==='out'?'I\'m out. The car\'s done, sorry guys.':E.type==='err'?'Big moment there. Caught it.':hit?`Contact! ${by} hit me.`:'Spun it, sorry. Going again.',
+          e=E.type==='out'?'Copy. Pull off somewhere safe and switch it off.':E.type==='err'?'Copy. Reset, plenty of laps left.':hit?'Copy, we saw it. Get it going, careful rejoining.':'Copy. Careful rejoining, cars coming.';
+        R.said[k]=1;R.q.push({txt:d,pri:3,col,t:now,id:k,who:dn});add(k+'r',e,3,col);const rq=R.q.find(m=>m.id===k+'r');if(rq)rq.after=k}
+      if(me.s.state==='pit')R.pitAt=rp.t;R.pitT=R.pitT||{};for(const e of L)if(e.s.state==='pit')R.pitT[e.c.id]=rp.t;
+      const O0=raceOrd(L,ncp0()),P0=O0.indexOf(me)+1;
+      // the flag: where you finished, against where you started
+      if(me.s.state==='fin'){if(P0&&!R.finSaid&&R.lapC!=null){R.finSaid=1;const gd=c.grid?c.grid-P0:0;
+        say('fin',(P0===1?`Chequered flag! You've won it! P1! Brilliant drive.`:P0<=3?`Chequered flag. P${P0}, that's a podium! Great job.`:P0<=10?`Chequered flag. P${P0}, good points today.`:`Chequered flag. P${P0}.`)+(c.grid&&gd?` From P${c.grid} on the grid, ${Math.abs(gd)} place${Math.abs(gd)===1?'':'s'} ${gd>0?'gained':'lost'}.`:'')+(P0>10?' Not our day. We\'ll learn from it.':' Cool-down lap, bring it back to parc fermé.'),3)}return}
+      if(me.s.state!=='run'||me.s.launch)return;
       // the car ahead on the road and the one behind: a lapped car, a car lapping you, or a fight for position. Gaps are the timing's intervals
       // (at the last timing point), and 'closing' means the interval really is coming down: smaller than it was a few timing points back
-      const ncp=res.ncp,O=raceOrd(L,ncp),iv=(A,Bc)=>{const g=raceIvl(A,Bc,ncp);return g&&g.t!=null?g.t:null},
+      const ncp=res.ncp,O=O0,iv=(A,Bc)=>{const g=raceIvl(A,Bc,ncp);return g&&g.t!=null?g.t:null},
         ivAt=(A,Bc,k)=>{const ta=A.c.X[k],tb=Bc.c.X[k];return k<0||isNaN(ta)||isNaN(tb)?null:tb-ta},
         trend=(A,Bc)=>{const k=Bc.s.k,now=ivAt(A,Bc,k),was=ivAt(A,Bc,k-Math.max(2,Math.round(ncp/3)));return now==null||was==null?0:now-was};
       let T=null,g=1e9,B=null,gb=1e9;for(const e of L){if(e===me||e.s.fi==null)continue;const d=gapTo(e.s.fi),db=((me.s.fi-e.s.fi)%N+N)%N*DS;
         if(d>300){delete R.said['r'+e.c.id];delete R.said['b'+e.c.id]}if(db>250){delete R.said['d'+e.c.id];delete R.said['bl'+e.c.id]}if(e.s.state!=='run')continue;if(d>4&&d<g){g=d;T=e}if(db>4&&db<gb){gb=db;B=e}}
-      const mv=Math.max(me.s.v||1,1),gs=x=>x.toFixed(1);
-      if(T){const cv=(me.s.v||0)-(T.s.v||0),lapped=T.s.k<me.s.k,lapsUs=T.s.k>me.s.k+ncp/2;
+      const mv=Math.max(me.s.v||1,1),gs=x=>x.toFixed(1),calm=(me.s.v||0)>20&&!(R.incT&&rp.t-R.incT<10); /* (no battle calls while you're stopped or sorting out a spin) */
+      if(T&&calm){const cv=(me.s.v||0)-(T.s.v||0),lapped=T.s.k<me.s.k,lapsUs=T.s.k>me.s.k+ncp/2;
         if(lapped&&g<250&&cv>1)say('b'+T.c.id,`Blue flags for ${sn(T.c)}, they're a lap down. They have to let you by.`,2);
         else if(!lapped&&!lapsUs){const x=iv(T,me),tr=trend(T,me);
           if(x!=null&&x<1.6&&tr<-0.1){let z=-1;for(let k=0;k<N;k++){const j=(Math.floor(me.s.fi)+k)%N,jp=(j+N-1)%N;if(inDRS(r,j)&&!inDRS(r,jp)){z=j;break}}
-            say('r'+T.c.id,me.s.drs?`DRS is open. ${sn(T.c)}, ${gs(x)}, go for it.`:`Gap to ${sn(T.c)} ${gs(x)}, closing.${z>=0&&x<1.0?` You'll have DRS ${where(z).replace(/^in |^into /,'out of ')}.`:' Keep pushing.'}`,2)}}}
-      if(B&&B.s.state==='run'){const lapsUs=B.s.k>me.s.k+ncp/2||B.s.k>me.s.k&&gb<200;
+            const drsEn=lap>=3&&!ob.flag&&!res.scs.some(q=>rp.t>=q.t1&&lap<q.l1+3);
+            say('r'+T.c.id,me.s.drs?`DRS is open. ${sn(T.c)}, ${gs(x)}, go for it.`:`Gap to ${sn(T.c)} ${gs(x)}, closing.${z>=0&&x<1.0&&drsEn?` You'll have DRS ${where(z).replace(/^in |^into /,'out of ')}.`:x<1.0&&!drsEn&&!ob.flag?` No DRS ${lap<3?'until lap 3':'yet after the restart'}, keep pushing.`:' Keep pushing.'}`,2)}}}
+      if(B&&calm&&B.s.state==='run'){const lapsUs=B.s.k>me.s.k+ncp/2||B.s.k>me.s.k&&gb<200;
         if(lapsUs){if(gb<150)say('bl'+B.c.id,`Blue flag. ${sn(B.c)} is lapping you, let them through.`,3)}
         else if(B.s.k<=me.s.k){const x=iv(me,B),tr=trend(me,B);
           if(x!=null&&x<1.0&&tr<-0.05)say('d'+B.c.id,`${sn(B.c)} behind, ${gs(x)}${B.s.drs?', with DRS':''}. Defend ${where(me.s.fi+100/DS).replace(/^on the straight before /,'into ')}.`,2)}}
-      // positions gained or lost: in the running order, once it has held for a couple of seconds (not a flicker as two cars cross a timing point)
-      const pos=O.indexOf(me)+1;if(pos&&pos!==R.posC){R.posC=pos;R.posT=rp.t}
-      if(pos&&R.pos&&pos===R.posC&&pos!==R.pos&&rp.t-R.posT>2){const why=me.s.state==='pit'||R.pitAt&&rp.t-R.pitAt<25?' after the stop':'';
-        say('p'+lap+'_'+pos,pos<R.pos?`P${pos}${why}. Good job, keep it going.`:`P${pos} now${why}. Head down, we go again.`,1);R.pos=pos}else if(pos&&!R.pos)R.pos=pos}}
+      const pos=O.indexOf(me)+1,ahd=()=>O.slice(0,pos-1).map(e=>e.c.id);if(pos&&pos!==R.posC){R.posC=pos;R.posT=rp.t}
+      // at the line: the start told once it has settled, then every few laps where you are and the gaps around you, and the last lap
+      if(R.lapC==null||lap<R.lapC||lap>R.lapC+1){R.lapC=lap;if(pos){R.pos=pos;R.ahd=ahd()}}
+      else if(lap===R.lapC+1&&pos){R.lapC=lap;const A=O[pos-2],Bh=O[pos],ga=A&&A.s.state==='run'?iv(A,me):null,gbh=Bh&&Bh.s.state==='run'?iv(me,Bh):null,
+          gaps=(A?(ga!=null?` ${sn(A.c)} ahead, ${gs(ga)}`:''):'')+(gbh!=null?`${A&&ga!=null?',':''} ${sn(Bh.c)} behind, ${gs(gbh)}.`:A&&ga!=null?'.':'');
+        if(lap===2){const gd=c.grid?c.grid-pos:0;say('l1',`End of lap one, P${pos}.`+(c.grid?gd?` Started P${c.grid}, ${Math.abs(gd)} place${Math.abs(gd)===1?'':'s'} ${gd>0?'gained':'lost'}.`:' Held position off the start.':'')+gaps,1)}
+        else if(lap===res.laps)say('last',`Last lap. P${pos}.${gaps} Bring it home.`,2);
+        else if(!ob.flag&&(lap-1)%4===0)say('g'+lap,`Lap ${lap} of ${res.laps}. P${pos}.${gaps}`,1);
+        if(lap===2){R.pos=pos;R.ahd=ahd()}}
+      // positions gained or lost: in the running order, once it has held for a few seconds (not a flicker as two cars cross a timing point), and why:
+      // a pass, being passed, a car ahead stopping or out of the race. Not through the scramble of the first lap: that is told at the line
+      const ofId=id=>L.find(e=>e.c.id===id),nl=a=>listJoin(a.map(e=>sn(e.c)));
+      if(lap>=2&&pos&&R.pos&&pos===R.posC&&pos!==R.pos&&rp.t-R.posT>3){const was=new Set(R.ahd||[]),nowA=new Set(ahd()),
+          up=[...was].filter(id=>!nowA.has(id)).map(ofId).filter(Boolean),dn=[...nowA].filter(id=>!was.has(id)).map(ofId).filter(Boolean),
+          mine=me.s.state==='pit'||R.pitAt&&rp.t-R.pitAt<25,pitd=up.filter(e=>e.s.state==='pit'||R.pitT[e.c.id]&&rp.t-R.pitT[e.c.id]<30),outd=up.filter(e=>e.s.state==='out'||e.c.out),
+          psd=up.filter(e=>!pitd.includes(e)&&!outd.includes(e)),dnP=dn.filter(e=>!(R.pitT[e.c.id]&&rp.t-R.pitT[e.c.id]<40));
+        let m=`P${pos}`;
+        if(mine){const A=O[pos-2],ga=A&&iv(A,me);m+=` after the stop`+(A&&ga!=null?`, ${sn(A.c)} ahead, ${gs(ga)}.`:'.')}
+        else{const why=[];if(psd.length)why.push(`good move on ${nl(psd)}`);if(pitd.length)why.push(`${nl(pitd)} ${pitd.length>1?'have':'has'} pitted`);if(outd.length)why.push(`${nl(outd)} ${outd.length>1?'are':'is'} out of the race`);
+          if(dnP.length)why.push(`${nl(dnP)} got by${R.incT&&rp.t-R.incT<20?' while you were sorting it out':''}`);else if(dn.length)why.push(`${nl(dn)} ${dn.length>1?'are':'is'} ahead on fresher tyres`);
+          m+=why.length?', '+why.join(', ')+'.':'.';m+=pos<R.pos?(psd.length?' Keep it going.':''):dnP.length?' Head down, stay with them.':''}
+        say('p'+lap+'_'+pos+'_'+Math.round(rp.t),m,1);R.pos=pos;R.ahd=ahd()}}}
 }
 /* ---------- run data: the pit wall's screens, after a run ----------
    The timing board, your laps with their sectors, and the telemetry of any lap against another: speed, throttle and brake
