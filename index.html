@@ -1261,18 +1261,21 @@ function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0
    a convex loop that never folds back on itself, loses */
 function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=c.nt/c.km;
   return Math.min(per,4)/4*0.3+Math.min(f.cornerPct||0,25)/25*0.3+Math.min((c.med||0)+(c.fast||0),6)/6*0.25+Math.min(f.linked||0,6)/6*0.2+(f.tech?0.1:0)-Math.max(0,(f.fill||0)-0.6)*0.75-Math.max(0,(f.straightPct||0)-70)/100}
-async function rankCands(tok=st.btok){const cur=st.cands[st.idx],cands=st.cands,G=st.G;busy('Checking each layout against the FIA rules…');
+/* every layout found for the area (st.candAll) is checked at the road width asked for; the ones that can't be built at it (widened to 12 m, a road
+   runs into another part of the lap) are left out of the list (st.cands) until the width goes back */
+async function rankCands(tok=st.btok){const cur=st.cands[st.idx],cands=st.candAll||st.cands,G=st.G;busy('Checking each layout against the FIA rules…');
   for(const c of cands){await new Promise(z=>setTimeout(z,0));if(tok!==st.btok)return -1;const r=analyze(G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[]}
   const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp(c.ot||0,0,80))/12+((c.tmp||[]).includes(1)?0.15:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
-  await raceOTs(cands,(d,n)=>tok===st.btok&&busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of cands)c.r=null;if(tok!==st.btok)return -1;
-  cands.sort((a,b)=>(rk(b)-rk(a))||(b.score-a.score)); /* the rules met, then what the lap is like to drive and watch: the width rules count only by how near the lap comes to them (wide roads are the straight ones, and no real street circuit is 12 m wide all round), the others in full. Missing the lap length or crossing itself never pays */busy(false);return cur?cands.indexOf(cur):-1}
+  await raceOTs(cands,(d,n)=>tok===st.btok&&busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of cands){c.ok=!!c.r;c.r=null}if(tok!==st.btok)return -1;
+  cands.sort((a,b)=>(rk(b)-rk(a))||(b.score-a.score)); /* the rules met, then what the lap is like to drive and watch: the width rules count only by how near the lap comes to them (wide roads are the straight ones, and no real street circuit is 12 m wide all round), the others in full. Missing the lap length or crossing itself never pays */busy(false);st.cands=cands.filter(c=>c.ok);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow,tok){if(tok==null)tok=st.btok=(st.btok||0)+1;
   busy('Testing layouts…');
   const cands=await generate(st.G,st.seed,{},(n,c)=>tok===st.btok&&busy(`Testing layouts… ${n} tried, ${c} good`));if(tok!==st.btok)return;
-  busy(false);st.cands=cands;
+  busy(false);st.cands=st.candAll=cands;
   if(!cands.length){if(!noShow)status(st.must?(st.G.mustD>600?`No street within 600 m of ${st.must.name}: set Must pass to Anywhere, or drop the pin nearer a road.`:`No loop of 3.5–7 km that passes ${st.must.name} fits these streets. Try a pin on a bigger road, or set Must pass to Anywhere.`):'No loop of 3.5–7 km fits these streets. Draw a bigger box, or try a denser part of town.',true);return}
   await rankCands(tok);if(tok!==st.btok||noShow)return;
-  if(st.idx>=cands.length)st.idx=0;
+  if(!st.cands.length){status('None of the layouts found here can be built at race-legal widths: widened to 12 m, their roads run into other parts of the lap. Set Road width to As mapped, or draw a box over wider streets.',true);return}
+  if(st.idx>=st.cands.length)st.idx=0;
   show();
 }
 function show(){
@@ -1332,7 +1335,7 @@ function loadCircuit(id){ // a real circuit from its surveyed outline: one close
     real:{id:cid,name,gp,city,street:!!street,w,start:start&&xy(start),pit}};
   const r=analyze(G,raw,raw.map(()=>0),true);if(!r){status('That circuit could not be analysed.',true);return}
   {const[ps,pe,px]=(pit||'').split(':');r.pit=ps||'';r.pitM=pe?[+pe,+px]:null} // the side, and the real lane's metres before and after the line (from OpenStreetMap)
-  st.G=G;st.city=city;st.bbox=null;st.cands=[];st.idx=0;st.rev=false;
+  st.G=G;st.city=city;st.bbox=null;st.cands=st.candAll=[];st.idx=0;st.rev=false;
   if(st.rect){map.removeLayer(st.rect);st.rect=null}
   st.track=r;draw(r);panel(r);resetRace();$('#real').value=cid;
   status(`${name}, the real ${gp} layout. Pick another, or draw a box to build a street circuit.`);
@@ -1443,7 +1446,9 @@ $('#lays').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;c
 $('#rev').onclick=()=>{st.rev=!st.rev;show()};
 const nturnTxt=v=>v<8?'Any':v+' turns';$('#nturn').oninput=e=>{$('#nval').textContent=nturnTxt(+e.target.value)};
 $('#nturn').onchange=e=>{const v=+e.target.value;st.turns=v<8?0:v;if(st.G&&!st.G.real){st.idx=0;build()}};
-$('#fiaw').onchange=async e=>{st.fia=e.target.value==='1';if(st.G&&!st.G.real&&st.cands&&st.cands.length){const tok=st.btok=(st.btok||0)+1,k=await rankCands(tok);if(tok!==st.btok)return;st.idx=Math.max(0,k);show()}}; /* the width changes how each layout measures up: put them in order again, staying on this one */
+$('#fiaw').onchange=async e=>{st.fia=e.target.value==='1';if(st.G&&!st.G.real&&st.candAll&&st.candAll.length){const tok=st.btok=(st.btok||0)+1,was=st.cands[st.idx],k=await rankCands(tok);if(tok!==st.btok)return;
+  if(!st.cands.length){status('None of the layouts found here can be built at race-legal widths: widened to 12 m, their roads run into other parts of the lap. Set Road width to As mapped, or draw a box over wider streets.',true);return}
+  if(k<0&&was)st.moved='The layout you were on can\'t be built at race-legal widths (widened to 12 m, its roads run into another part of the lap), so this is the best one that can.';st.idx=Math.max(0,k);show()}}; /* the width changes how each layout measures up: put them in order again, staying on this one */
 const save=(name,text,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)};
 const fname=()=>trackName(st.track).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'circuit';
 $('#geojson').onclick=()=>{const r=st.track,ll=p=>{const q=st.G.toLL(p);return[+q[1].toFixed(6),+q[0].toFixed(6)]};const line=r.P.map(ll);line.push(line[0]);
@@ -1529,14 +1534,14 @@ function passQ(r){const n=r.C.length,N=r.N;return r.C.map((c,k)=>{const pv=r.C[(
     return{q:(0.02+0.45*fs*fb+0.12*fb)*fw,drs:r.drs.some(([a,b])=>(c.i0-b+N)%N<60),fw,Ls:pv.after,dv,w,fast:c.va>150/3.6}})}
 /* how well each layout races: two quick races on each (the same simulation as the Race tab, on background threads), counting the passes after the
    first lap. No formula for it held up against the races themselves: passing comes from how the cars close up as much as from the corners */
-async function raceOTs(cands,onProg){let done=0;const jobs=[];
-  for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch()||matchTrack(c.r)); /* (the first time an area is built no layout is shown yet, so there's no field from it: each is matched on its own) */c.otN=[];for(const sd of[st.seed*31+1,st.seed*31+2])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
+async function raceOTs(cands,onProg){let done=0;const jobs=[],got=new Map(),fk=st.fia; /* (this run's own counts: a run started again before this one ends keeps its own) */
+  for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch()||matchTrack(c.r)); /* (the first time an area is built no layout is shown yet, so there's no field from it: each is matched on its own) */got.set(c,[]);for(const sd of[st.seed*31+1,st.seed*31+2])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
   const total=jobs.length;if(!total)return;
   try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4);
     await Promise.all(Array.from({length:nw},()=>new Promise(res=>{const w=new Worker(url);let job=null;const next=()=>{job=jobs.shift();if(!job){w.terminate();res();return}w.postMessage(job.m)};
-      w.onmessage=e=>{const x=e.data&&e.data[0];if(x&&x.ot)job.c.otN.push(x.ot.filter(o=>o[2]>1).length);onProg&&onProg(++done,total);next()};w.onerror=er=>{er.preventDefault&&er.preventDefault();onProg&&onProg(++done,total);next()};next()})));
+      w.onmessage=e=>{const x=e.data&&e.data[0];if(x&&x.ot)got.get(job.c).push(x.ot.filter(o=>o[2]>1).length);onProg&&onProg(++done,total);next()};w.onerror=er=>{er.preventDefault&&er.preventDefault();onProg&&onProg(++done,total);next()};next()})));
     URL.revokeObjectURL(url)}catch(e){}
-  for(const c of cands)if(c.otN){c.ot=c.otN.length?c.otN.reduce((a,b)=>a+b,0)/c.otN.length:-1;c.otK=st.fia;c.otN=null}} /* (kept until the road width changes) */
+  for(const[c,n]of got){c.ot=n.length?n.reduce((a,b)=>a+b,0)/n.length:-1;c.otK=fk}} /* (kept until the road width changes) */
 function raceSetup(r){
   const n=r.C.length,N=r.N,cp=r.C.map(c=>c.i0).concat([N]),rl=r.rl,ds=rl.ds;
   const base=cp.map((i,j)=>r.T[i]-(j?r.T[cp[j-1]]:0));
