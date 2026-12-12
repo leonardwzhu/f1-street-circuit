@@ -2661,55 +2661,109 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
 /* ---------- the steering wheel in the cockpit view: it turns with the car, its lights, screen, paddles and buttons work ---------- */
 function wheelMake(){
   const T=THREE,W=new T.Group(),rot=new T.Group();W.add(rot);
-  const carbon=new T.MeshStandardMaterial({color:0x17181c,roughness:0.45,metalness:0.35}),rub=new T.MeshStandardMaterial({color:0x0c0c0e,roughness:0.95}),
-    alu=new T.MeshStandardMaterial({color:0x9a9ca3,roughness:0.35,metalness:0.8}),suit=new T.MeshStandardMaterial({color:0x333333,roughness:0.85});let glove;
-  // the body: a flat-bottomed carbon plate with a raised face
-  {const sh=new T.Shape(),w=.108,h=.068,r=.02;sh.moveTo(-w+r,-h);sh.lineTo(w-r,-h);sh.quadraticCurveTo(w,-h,w,-h+r);sh.lineTo(w,h-.03);sh.quadraticCurveTo(w-.01,h,w-.04,h);
-    sh.quadraticCurveTo(0,h+.012,-w+.04,h);sh.quadraticCurveTo(-w+.01,h,-w,h-.03);sh.lineTo(-w,-h+r);sh.quadraticCurveTo(-w,-h,-w+r,-h);
-    const g=new T.ExtrudeGeometry(sh,{depth:.026,bevelEnabled:true,bevelThickness:.004,bevelSize:.004,bevelSegments:2});g.translate(0,0,-.013);rot.add(new T.Mesh(g,carbon))}
-  // grips, angled out like handlebars
-  [-1,1].forEach(sd=>{const g=new T.CylinderGeometry(.021,.021,.12,12);const m=new T.Mesh(g,rub);m.position.set(sd*.122,-.008,-.004);m.rotation.z=sd*.16;rot.add(m)});
-  // the screen
+  /* carbon twill: 2 mm tows woven two over, two under, so the weave catches the light in diagonal steps */
+  const twill=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+    for(let i=0;i<8;i++)for(let j=0;j<8;j++){const h=((i-j)%4+4)%4<2,g=x.createLinearGradient(i*8,j*8,h?i*8:i*8+8,h?j*8+8:j*8);g.addColorStop(0,h?'#26282e':'#131418');g.addColorStop(.5,h?'#1c1e23':'#1a1b20');g.addColorStop(1,h?'#121317':'#24262b');x.fillStyle=g;x.fillRect(i*8,j*8,8,8)}
+    const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(62,62);t.anisotropy=4;return t})();
+  const carbon=new T.MeshStandardMaterial({color:0xffffff,map:twill,roughness:0.32,metalness:0.25}),matB=new T.MeshStandardMaterial({color:0x0d0d0f,roughness:0.75}),
+    rub=new T.MeshStandardMaterial({color:0x1a1a1c,roughness:0.97}),alu=new T.MeshStandardMaterial({color:0xb4b7be,roughness:0.3,metalness:0.85}),
+    dAlu=new T.MeshStandardMaterial({color:0x3a3c42,roughness:0.35,metalness:0.8}),suit=new T.MeshStandardMaterial({color:0x333333,roughness:0.85});
+  // the body: a moulded carbon shell, flat along the bottom, rising to a brow over the shift lights, running out into the grips at the sides
+  {const sh=new T.Shape(),P=[[0,-.066],[.07,-.066],[.098,-.052,.094,-.066],[.104,-.03,.104,-.044],[.104,.044],[.09,.066,.104,.062],[.04,.071,.07,.07],[0,.075,.02,.075]];
+    const pts=P;sh.moveTo(0,-.066);for(let k=1;k<pts.length;k++){const b=pts[k];b.length>2?sh.quadraticCurveTo(b[2],b[3],b[0],b[1]):sh.lineTo(b[0],b[1])}
+    /* back down the other side: each curve's control point belongs to the segment ending at the point before it */
+    for(let k=pts.length-1;k>0;k--){const a=pts[k],b=pts[k-1];a.length>2?sh.quadraticCurveTo(-a[2],a[3],-b[0],b[1]):sh.lineTo(-b[0],b[1])}
+    const g=new T.ExtrudeGeometry(sh,{depth:.026,bevelEnabled:true,bevelThickness:.005,bevelSize:.005,bevelSegments:3,curveSegments:10});g.translate(0,0,-.013);rot.add(new T.Mesh(g,carbon))}
+  // the faceplate: matt black, printed with what each button and rotary does (redrawn in the team's colour)
+  const fcv=document.createElement('canvas');fcv.width=768;fcv.height=480;const ftex=new T.CanvasTexture(fcv);ftex.anisotropy=8;
+  {const sh=new T.Shape(),w=.094,h=.059,r=.012;sh.moveTo(-w+r,-h);sh.lineTo(w-r,-h);sh.quadraticCurveTo(w,-h,w,-h+r);sh.lineTo(w,h-r);sh.quadraticCurveTo(w,h,w-r,h);sh.lineTo(-w+r,h);sh.quadraticCurveTo(-w,h,-w,h-r);sh.lineTo(-w,-h+r);sh.quadraticCurveTo(-w,-h,-w+r,-h);
+    const g=new T.ExtrudeGeometry(sh,{depth:.002,bevelEnabled:true,bevelThickness:.0008,bevelSize:.0008,bevelSegments:1});g.translate(0,0,.0165);rot.add(new T.Mesh(g,matB));
+    const d=new T.Mesh(new T.PlaneGeometry(.188,.118),new T.MeshStandardMaterial({map:ftex,transparent:true,roughness:.8}));d.position.z=.0195;rot.add(d)}
+  // grips: moulded rubber, swelling into the palm, with a ridge between each finger and a lip at either end; angled out like handlebars
+  {const prof=[];for(let k=0;k<=40;k++){const y=-.062+.124*k/40,u=(y+.062)/.124;let rr=.0175+.0045*Math.sin(Math.PI*Math.min(1,u*1.15));
+      [.027,.008,-.009].forEach(c=>{rr+=.0009*Math.exp(-(((y-c)/.0035)**2))});if(u<.06)rr+=.003*(1-u/.06);if(u>.94)rr+=.003*((u-.94)/.06);prof.push(new T.Vector2(rr,y))}
+    prof.unshift(new T.Vector2(0,-.062));prof.push(new T.Vector2(0,.062));
+    [-1,1].forEach(sd=>{const m=new T.Mesh(new T.LatheGeometry(prof,28),rub);m.position.set(sd*.122,-.008,-.004);m.rotation.z=sd*.16;rot.add(m)})}
+  // the screen, in a bezel under glass
   const cv=document.createElement('canvas');cv.width=320;cv.height=192;const tex=new T.CanvasTexture(cv);tex.anisotropy=4;
   const scr=new T.Mesh(new T.PlaneGeometry(.1,.06),new T.MeshBasicMaterial({map:tex,toneMapped:false}));scr.position.set(0,.01,.0222);rot.add(scr);
-  {const b=new T.Mesh(new T.BoxGeometry(.108,.068,.004),carbon);b.position.set(0,.01,.019);rot.add(b)}
-  // shift lights across the top: five green, five red, five blue
-  const leds=[];for(let k=0;k<15;k++){const m=new T.Mesh(new T.BoxGeometry(.0058,.0052,.003),new T.MeshBasicMaterial({color:0x111111,toneMapped:false}));m.position.set(-.0665+k*.0095,.06,.019);m.userData.c=k<5?0x18e830:k<10?0xff1a1a:0x3a6bff;rot.add(m);leds.push(m)}
-  // buttons and rotaries
-  const btn=(x,y,col,lbl)=>{const m=new T.Mesh(new T.CylinderGeometry(.0068,.0068,.006,14),new T.MeshStandardMaterial({color:col,roughness:.5,emissive:0x000000}));m.rotation.x=Math.PI/2;m.position.set(x,y,.019);m.userData={col,lbl,z:.019};rot.add(m);return m};
-  const B={pl:btn(-.085,.03,0xf2f2f2,'PL'),n:btn(-.085,.006,0x2a6cff,'N'),rad:btn(-.085,-.018,0xf5c400,'RADIO'),drs:btn(.085,.03,0x18c040,'DRS'),ot:btn(.085,.006,0xff7a00,'OT'),bbx:btn(.085,-.018,0xc0c0c0,'BOX')};
-  const rots=[-.054,-.018,.018,.054].map(x=>{const g=new T.Group();g.position.set(x,-.043,.019);const k=new T.Mesh(new T.CylinderGeometry(.0085,.0085,.009,16),alu);k.rotation.x=Math.PI/2;g.add(k);
-    const t=new T.Mesh(new T.BoxGeometry(.0018,.006,.002),new T.MeshBasicMaterial({color:0xffffff}));t.position.set(0,.0045,.0048);g.add(t);rot.add(g);return g});
-  // gear-change paddles behind the grips, hinged at their inner edge
-  const pads=[-1,1].map(sd=>{const g=new T.Group();g.position.set(sd*.05,.012,-.018);const m=new T.Mesh(new T.BoxGeometry(.07,.05,.003),alu);m.position.set(sd*.04,0,0);g.add(m);rot.add(g);return g});
-  // gloved hands round the grips: four fingers curled round the back of each grip, the padded back of the glove towards the driver,
-  // a cuff at the wrist, thumbs on the face. (Around a grip: angle 0 points at the driver, 90 degrees outwards, 180 behind the wheel.)
-  const gpal=new T.MeshStandardMaterial({color:0x1d1d20,roughness:0.9}),fab=new T.MeshStandardMaterial({color:0xffffff,roughness:0.85}),
-    fG=(sd,a,r,y)=>new T.Vector3(sd*Math.sin(a)*r,y,Math.cos(a)*r);glove=fab;
+  {const b=new T.Mesh(new T.BoxGeometry(.108,.068,.004),carbon);b.position.set(0,.01,.019);rot.add(b);
+    const gl=new T.Mesh(new T.PlaneGeometry(.1,.06),new T.MeshStandardMaterial({color:0xffffff,roughness:.05,metalness:1,transparent:true,opacity:.07}));gl.position.set(0,.01,.0226);rot.add(gl)}
+  // shift lights in a strip across the top: five green, five red, five blue; three flag lights in each top corner
+  {const hs=new T.Mesh(new T.BoxGeometry(.176,.011,.005),matB);hs.position.set(0,.0595,.0195);rot.add(hs)}
+  const led=(x,y,c)=>{const m=new T.Mesh(new T.CylinderGeometry(.0027,.0027,.002,12),new T.MeshBasicMaterial({color:0x151515,toneMapped:false}));m.rotation.x=Math.PI/2;m.position.set(x,y,.0222);m.userData.c=c;rot.add(m);return m};
+  const leds=[];for(let k=0;k<15;k++)leds.push(led(-.0665+k*.0095,.0595,k<5?0x18e830:k<10?0xff1a1a:0x3a6bff));
+  const flagL=[];[-1,1].forEach(sd=>{for(let k=0;k<2;k++)flagL.push(led(sd*(.0745+.0062*k),.0595,0xffc800))});
+  // buttons: a bezel ring and a domed cap that sinks when pressed
+  const capG=new T.LatheGeometry([[0,.0034],[.0048,.0032],[.0062,.0022],[.0065,0],[0,0]].map(([x,y])=>new T.Vector2(x,y)).reverse(),18),ringG=new T.TorusGeometry(.0072,.0011,6,20);
+  const btn=(x,y,col,lbl)=>{const r=new T.Mesh(ringG,dAlu);r.position.set(x,y,.0195);rot.add(r);const m=new T.Mesh(capG,new T.MeshStandardMaterial({color:col,roughness:.45,emissive:0x000000}));m.rotation.x=Math.PI/2;m.position.set(x,y,.019);m.userData={col,lbl,z:.019};rot.add(m);return m};
+  const BX=.079,B={pl:btn(-BX,.03,0xf2f2f2,'PL'),n:btn(-BX,.006,0x2a6cff,'N'),rad:btn(-BX,-.018,0xf5c400,'RADIO'),drs:btn(BX,.03,0x18c040,'DRS'),ot:btn(BX,.006,0xff7a00,'OT'),bbx:btn(BX,-.018,0xc0c0c0,'BOX')};
+  btn(-BX,-.043,0x8a8a8a,'-1');btn(BX,-.043,0x8a8a8a,'+1');
+  // rotaries: knurled aluminium knobs with a pointer, on a printed scale
+  const knG=(()=>{const g=new T.CylinderGeometry(.0088,.0092,.009,40,1),p=g.attributes.position;for(let k=0;k<p.count;k++){const x=p.getX(k),z=p.getZ(k),r=Math.hypot(x,z);if(r<1e-4)continue;const a=Math.atan2(z,x),f=1+.06*(Math.round(a/(Math.PI/20)*2)%2?1:-1)*(Math.abs(p.getY(k))<.0044?1:.4);p.setX(k,x*f);p.setZ(k,z*f)}g.computeVertexNormals();return g})();
+  const rots=[-.054,-.018,.018,.054].map(x=>{const g=new T.Group();g.position.set(x,-.043,.019);const k=new T.Mesh(knG,alu);k.rotation.x=Math.PI/2;g.add(k);
+    const cap=new T.Mesh(new T.CylinderGeometry(.0068,.0068,.0012,24),dAlu);cap.rotation.x=Math.PI/2;cap.position.z=.0046;g.add(cap);
+    const t=new T.Mesh(new T.BoxGeometry(.0016,.0064,.0012),new T.MeshBasicMaterial({color:0xffffff}));t.position.set(0,.003,.0054);g.add(t);rot.add(g);return g});
+  // behind: the quick-release hub, the shift paddles behind the grips (hinged at their inner edge) and the clutch paddles below them
+  {const hub=new T.Mesh(new T.CylinderGeometry(.021,.024,.03,24),dAlu);hub.rotation.x=Math.PI/2;hub.position.z=-.03;rot.add(hub);
+    const col=new T.Mesh(new T.CylinderGeometry(.013,.013,.3,16),matB);col.rotation.x=Math.PI/2;col.position.set(0,0,-.19);W.add(col)}
+  const blade=(w,h,sk)=>{const s=new T.Shape();s.moveTo(0,-h/2);s.lineTo(w*.75,-h/2);s.quadraticCurveTo(w,-h/2,w,-h/2+sk);s.lineTo(w,h/2-sk*.5);s.quadraticCurveTo(w,h/2,w*.75,h/2);s.lineTo(0,h/2);s.lineTo(0,-h/2);
+    return new T.ExtrudeGeometry(s,{depth:.003,bevelEnabled:true,bevelThickness:.0008,bevelSize:.0008,bevelSegments:1})};
+  const pads=[-1,1].map(sd=>{const g=new T.Group();g.position.set(sd*.05,.014,-.02);const m=new T.Mesh(blade(.078,.048,.012),carbon);m.scale.x=sd;m.position.z=-.0015;g.add(m);rot.add(g);return g});
+  [-1,1].forEach(sd=>{const m=new T.Mesh(blade(.06,.02,.006),alu);m.scale.x=sd;m.position.set(sd*.055,-.036,-.024);rot.add(m)});
+  /* gloved hands round the grips. Around a grip: angle 0 points at the driver, 90 degrees outwards, 180 behind the wheel. The back of each hand faces up and
+     out towards the driver, four fingers wrap round the back of the grip in three joints each, the fingertips by the paddles; the thumbs lie on the face.
+     The glove is the team's colour on the back and a darker, grippier skin on the palm side (vertex shading), with a padded knuckle guard */
+  const glove=new T.MeshStandardMaterial({color:0xffffff,roughness:0.82,vertexColors:true}),knk=new T.MeshStandardMaterial({color:0x333333,roughness:0.7}),strap=new T.MeshStandardMaterial({color:0x222222,roughness:0.9});
+  const fG=(sd,a,r,y)=>new T.Vector3(sd*Math.sin(a)*r,y,Math.cos(a)*r);
+  const shade=(g,pf)=>{const p=g.attributes.position,n=g.attributes.normal,c=new Float32Array(p.count*3),v=new T.Vector3(),w=new T.Vector3();
+    for(let k=0;k<p.count;k++){v.fromBufferAttribute(p,k);w.fromBufferAttribute(n,k);const f=clamp(pf(v,w),0,1),q=1-.72*f;c[3*k]=q;c[3*k+1]=q;c[3*k+2]=q}g.setAttribute('color',new T.BufferAttribute(c,3))};
+  const tube=(P,rf,pf,seg=26,rs=12,mat=glove)=>{const cu=new T.CatmullRomCurve3(P,false,'centripetal'),g=new T.TubeGeometry(cu,seg,1,rs,false),p=g.attributes.position,v=new T.Vector3(),o=new T.Vector3();
+    for(let i=0;i<=seg;i++){cu.getPointAt(i/seg,o);const r=rf(i/seg);for(let j=0;j<=rs;j++){const k=i*(rs+1)+j;v.fromBufferAttribute(p,k).sub(o).multiplyScalar(r).add(o);p.setXYZ(k,v.x,v.y,v.z)}}
+    g.computeVertexNormals();shade(g,pf);return new T.Mesh(g,mat)};
+  const blob=(pos,sc,q,pf,mat)=>{const g=new T.SphereGeometry(1,22,16);g.scale(sc.x,sc.y,sc.z);g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(q));g.translate(pos.x,pos.y,pos.z);if(pf)shade(g,pf);return new T.Mesh(g,mat||glove)};
+  const basis=(x,y)=>{const X=x.clone().normalize(),Z=new T.Vector3().crossVectors(X,y).normalize(),Y=new T.Vector3().crossVectors(Z,X);return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(X,Y,Z))};
+  /* a finger's radius along it: thicker at the base, a bulge at each knuckle, rounded off at the tip */
+  const fR=s=>u=>{let r=s*(.0094-.0018*u+.0007*Math.exp(-(((u-.46)/.05)**2))+.0005*Math.exp(-(((u-.77)/.045)**2)));if(u>.9)r*=Math.sqrt(Math.max(0,1-((u-.9)/.1)**2))*.85+.15;return r};
+  const onGrip=(v,n)=>{const l=Math.hypot(v.x,v.z)||1;return .5-1.6*(n.x*v.x+n.z*v.z)/l}; /* palm side: the side facing the grip */
+  const AK=1.72,AW=.22,FY=[.037,.0185,0,-.017],FS=[1,1.05,.97,.84],FA=[0,0,-.06,-.2];
   const hands=[-1,1].map(sd=>{const h=new T.Group();h.position.set(sd*.122,-.008,0);h.rotation.z=sd*.16;const curl=new T.Group();h.add(curl);
-    [[.03,.0088,4.3],[.012,.0092,4.45],[-.006,.0088,4.35],[-.022,.0076,4.05]].forEach(([y,r,a1])=>{
-      const P=[];for(let k=0;k<=8;k++){const a=0.55+(a1-0.55)*k/8;P.push(fG(sd,a,.021+r+.002*(1-k/8),y-.004*k/8))}
-      curl.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(P),16,r,7,false),fab));const kb=new T.Mesh(new T.SphereGeometry(r*1.3,10,8),fab);kb.position.copy(P[0]);curl.add(kb);const tip=new T.Mesh(new T.SphereGeometry(r,8,6),fab);tip.position.copy(P[8]);curl.add(tip)});
-    // the back of the glove, padded over the knuckles, and the cuff
-    const bk=new T.Mesh(new T.SphereGeometry(1,16,12),fab);bk.scale.set(.029,.05,.013);bk.position.copy(fG(sd,0.62,.034,-.012));bk.rotation.y=sd*0.62;curl.add(bk);
-    const pm=new T.Mesh(new T.SphereGeometry(1,12,10),gpal);pm.scale.set(.02,.042,.016);pm.position.copy(fG(sd,1.9,.03,-.01));curl.add(pm);
-    const cf=new T.Mesh(new T.CylinderGeometry(.027,.029,.026,14),fab);cf.position.copy(fG(sd,0.8,.026,-.052));cf.rotation.x=-0.35;h.add(cf);
-    const st=new T.Mesh(new T.CylinderGeometry(.0285,.0295,.008,14),suit);st.position.copy(cf.position);st.rotation.x=-0.35;h.add(st);
+    FY.forEach((y,j)=>{const s=FS[j],a=AK+FA[j],L=[0,.59,1.18,1.6,2.02,2.36,2.68].map(x=>x*(.95+.05*s)),R=[.037,.0345,.0318,.031,.0305,.0301,.0296];
+      const P=L.map((d,k)=>fG(sd,a+d,R[k]*(s<.9?.985:1),y-.0007*k));curl.add(tube(P,fR(s),onGrip))});
+    /* the back of the hand from the knuckles to the wrist, its palm under it against the grip, the knuckle guard over it, the ball of the thumb */
+    const K=fG(sd,AK,.035,.012),Wp=fG(sd,AW,.064,.004),ax=K.clone().sub(Wp),mid=K.clone().add(Wp).multiplyScalar(.5),up=new T.Vector3(0,sd,0),q=basis(ax,up);
+    const nrm=new T.Vector3(0,0,1).applyQuaternion(q);if(nrm.x*sd<0)nrm.negate();
+    curl.add(blob(mid.clone().addScaledVector(nrm,.001),new T.Vector3(ax.length()*.56,.034,.0125),q,(v,n)=>.5-2*n.dot(nrm)));
+    curl.add(blob(mid.clone().addScaledVector(nrm,-.009).addScaledVector(ax,.08),new T.Vector3(ax.length()*.5,.031,.012),q,()=>1));
+    /* the knuckle guard: a padded bar across the four knuckles, a pad on each */
+    {const KP=[fG(sd,AK-.05,.0385,FY[0]+.007),...FY.map((y,j)=>fG(sd,AK+FA[j]-.05,.0392,y+.001)),fG(sd,AK+FA[3]-.05,.0385,FY[3]-.006)];curl.add(tube(KP,u=>.0052*Math.min(1,Math.sin(Math.PI*u)*3),()=>0,24,10,knk))}
+    const B=fG(sd,-.12,.035,.02),then=blob(B.clone().add(Wp).multiplyScalar(.5).addScaledVector(nrm,-.004),new T.Vector3(B.distanceTo(Wp)*.55,.014,.0125),basis(B.clone().sub(Wp),up),(v,n)=>.5-2*n.dot(nrm));curl.add(then);
+    // the wrist, for the forearm to meet
+    curl.add(blob(Wp,new T.Vector3(.026,.022,.026),new T.Quaternion(),()=>0));
     // an open hand, for a wave or a raised hand at another car
-    const op=new T.Group();op.visible=false;{const pl=new T.Mesh(new T.SphereGeometry(1,14,10),fab);pl.scale.set(.042,.05,.016);op.add(pl);
-      [-.024,-.008,.008,.024].forEach((x,k)=>{const f=new T.Mesh(new T.CylinderGeometry(.0078,.0085,k===0||k===3?.05:.058,8),fab);f.position.set(x,.068+(k===1||k===2?.004:0),0);f.rotation.z=-x*1.2;op.add(f);
-        const t=new T.Mesh(new T.SphereGeometry(.0078,8,6),gpal);t.position.set(x*1.06,f.position.y+(k===0||k===3?.025:.029),0);op.add(t)});
-      const tb=new T.Mesh(new T.CylinderGeometry(.0085,.009,.04,8),fab);tb.position.set(sd*.045,.012,.004);tb.rotation.z=sd*0.9;op.add(tb)}
+    const op=new T.Group();op.visible=false;{const pf=(v,n)=>.5-2*n.z;op.add(blob(new T.Vector3(0,0,0),new T.Vector3(.042,.048,.015),new T.Quaternion(),pf));
+      [-.025,-.0085,.0085,.025].forEach((x,k)=>{const s=k===3?.85:k===1?1.05:1,l=.075*s,P=[0,.33,.66,1].map(u=>new T.Vector3(x+x*.5*u,.036+l*u,-.004*u*u));op.add(tube(P,fR(s),pf,18,10))});
+      op.add(tube([new T.Vector3(sd*.03,-.02,0),new T.Vector3(sd*.05,.0,.004),new T.Vector3(sd*.062,.022,.004),new T.Vector3(sd*.068,.042,0)],fR(1.12),pf,18,10))}
     h.add(op);rot.add(h);
-    // the thumb: two joints laid on the face of the wheel by the buttons
-    const th=new T.Group();{const a=new T.Mesh(new T.CylinderGeometry(.0095,.0105,.026,9),fab);a.rotation.z=sd*1.05;a.position.set(sd*.01,-.008,-.002);th.add(a);
-      const b=new T.Mesh(new T.CylinderGeometry(.0088,.0095,.022,9),fab);b.rotation.z=sd*0.75;b.position.set(-sd*.008,.004,.001);th.add(b);
-      const tp=new T.Mesh(new T.SphereGeometry(.0088,8,6),gpal);tp.position.set(-sd*.016,.0105,.001);th.add(tp)}
-    th.userData.rest=new T.Vector3(sd*.104,.016,.028);th.position.copy(th.userData.rest);rot.add(th);return{h,th,curl,op}});
-  // forearms from the elbows (fixed in the car) to the wrists (which turn with the wheel)
+    // the thumb, its base fixed at the hand, laid along the face of the wheel; it swings round to whichever button it presses
+    h.updateMatrix();const base=B.clone().applyMatrix4(h.matrix);base.z=.033;
+    const th=new T.Group();th.position.copy(base);th.add(tube([0,.016,.03,.045,.056].map((x,k)=>new T.Vector3(x,0,[.001,.002,.0015,-.0005,-.004][k])),u=>(.0108-.0022*u+.0006*Math.exp(-(((u-.55)/.06)**2)))*(u>.88?Math.sqrt(Math.max(0,1-((u-.88)/.12)**2))*.85+.15:1),(v,n)=>.5-2*n.z,20,12));
+    th.userData={base,L:.05,rest:new T.Vector3(sd*.077,.041,.024)};rot.add(th);return{h,th,curl,op,Wp}});
+  // forearms from the elbows (fixed in the car) to the wrists (which turn with the wheel), the gloves' cuffs over the sleeves with their strap
   const arms=[-1,1].map(sd=>{const m=new T.Mesh(new T.CylinderGeometry(.025,.031,1,14),suit);W.add(m);return m});
-  W.userData={rot,leds,scr,tex,cv,B,rots,pads,hands,arms,glove,suit,ang:0,gear:0,padT:[0,0],press:null,bb:56,bbT:0,lastDrs:false,lastPit:false,draw:0,soc:0.8};
+  const cuffs=[-1,1].map(()=>{const g=new T.Group(),cG=new T.CylinderGeometry(.0345,.027,.058,18,1,true);cG.translate(0,.028,0);shade(cG,()=>0);const c=new T.Mesh(cG,glove);c.material=glove;g.add(c);
+    const sG=new T.CylinderGeometry(.0335,.0318,.014,18);sG.translate(0,.03,0);g.add(new T.Mesh(sG,strap));W.add(g);return g});
+  W.userData={rot,leds,flagL,scr,tex,cv,fcv,ftex,B,rots,pads,hands,arms,cuffs,glove,knk,strap,suit,ang:0,gear:0,padT:[0,0],press:null,bb:56,bbT:0,lastDrs:false,lastPit:false,draw:0,soc:0.8};
   return W}
+/* the faceplate's print: what each button and rotary is, the scales round the rotaries, a pinstripe in the team's colour */
+function wheelFace(U,acc){const x=U.fcv.getContext('2d'),w=768,h=480,X=v=>(v+.094)/.188*w,Y=v=>(.059-v)/.118*h,S=w/.188;x.clearRect(0,0,w,h);
+  x.strokeStyle=acc;x.lineWidth=4;x.beginPath();x.moveTo(X(-.062),Y(.049));x.lineTo(X(.062),Y(.049));x.stroke();
+  x.lineWidth=3;x.strokeRect(X(-.056),Y(.046),.112*S,.072*S);
+  x.fillStyle='#e8e8e8';x.textAlign='center';x.textBaseline='middle';x.font='700 17px Titillium Web,Arial,sans-serif';
+  [['PL',-1,.03],['N',-1,.006],['RADIO',-1,-.018],['-1',-1,-.043],['DRS',1,.03],['OT',1,.006],['BOX',1,-.018],['+1',1,-.043]].forEach(([t,sd,y])=>x.fillText(t,X(sd*.079),Y(y-.0105)));
+  [['BBAL',-.054],['ENTRY',-.018],['MID',.018],['STRAT',.054]].forEach(([t,cx])=>{x.font='700 15px Titillium Web,Arial,sans-serif';x.fillStyle='#e8e8e8';x.fillText(t,X(cx),Y(-.0285));
+    x.strokeStyle='#bbb';x.lineWidth=2;for(let k=0;k<12;k++){const a=-Math.PI*.75+k*Math.PI*1.5/11,r0=.0105*S,r1=(k%3?.0118:.0128)*S;x.beginPath();x.moveTo(X(cx)+Math.sin(a)*r0,Y(-.043)-Math.cos(a)*r0);x.lineTo(X(cx)+Math.sin(a)*r1,Y(-.043)-Math.cos(a)*r1);x.stroke()}});
+  U.ftex.needsUpdate=true}
 function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   const T=THREE;
   if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
@@ -2718,7 +2772,7 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.64,-.69),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
   const W=ob.wheel,U=W.userData,ck=ob.ckpit;W.visible=!!(on&&car);if(ck)ck.visible=W.visible;if(!W.visible)return;
   const ch=car.userData.ch;
-  if(U.car!==car){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A);U.suit.color.set(B);
+  if(U.car!==car){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A);U.suit.color.set(B);U.strap.color.set(B);U.knk.color.set(B).multiplyScalar(.7);wheelFace(U,new T.Color(A).getStyle());
     // the cockpit round the driver: the tub's sides rising either side, padded along the top, and the front edge of the opening
     if(!ob.ckpit){const g=new T.Group(),mB=new T.MeshStandardMaterial({color:0x222222,roughness:.4,metalness:.3}),mP=new T.MeshStandardMaterial({color:0x0e0e10,roughness:.95});
       [-1,1].forEach(sd=>{const sh=new T.Shape();[[.05,.45],[.05,.81],[-.2,.79],[-.55,.735],[-.95,.69],[-.95,.45]].forEach(([z,y],k)=>k?sh.lineTo(-z,y):sh.moveTo(-z,y));
@@ -2733,8 +2787,9 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   // wrists follow the grips round; elbows stay put
   /* a gesture: the left hand comes off the wheel and up out of the cockpit (raised at a car, or a fist), and back */
   const G=car.userData.gest,ge=G&&G.go&&G.ty!=='shake'?G.e||0:0,gP=new T.Vector3(-.3+(G&&G.ty==='wave'?.03*Math.sin(G.t*9):0),.3+(G&&G.ty==='fist'?.035*Math.sin(G.t*13):0),.1);
-  U.rot.updateMatrix();{const h=U.hands[0].h,r0=new T.Vector3(-.122,-.008,0);if(ge>0){const li=gP.clone().applyMatrix4(new T.Matrix4().copy(U.rot.matrix).invert());h.position.lerpVectors(r0,li,ge);h.rotation.z=-.16*(1-ge)}else{h.position.copy(r0);h.rotation.z=-.16}U.hands[0].th.visible=ge<0.15;{const o=ge>0.35&&G&&G.ty!=='fist';U.hands[0].op.visible=o;U.hands[0].curl.visible=!o}}
-  U.arms.forEach((a,k)=>{const sd=k?1:-1,w=new T.Vector3(sd*.136,-.07,.014).applyMatrix4(U.rot.matrix).lerp(gP.clone().add(new T.Vector3(0,-.07,.03)),k?0:ge),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w);a.position.copy(w).add(e).multiplyScalar(.5);a.scale.set(1,d.length(),1);a.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())});
+  U.rot.updateMatrix();{const h=U.hands[0].h,r0=new T.Vector3(-.122,-.008,0);if(ge>0){const li=gP.clone().applyMatrix4(new T.Matrix4().copy(U.rot.matrix).invert());h.position.lerpVectors(r0,li,ge);h.rotation.z=-.16*(1-ge)}else{h.position.copy(r0);h.rotation.z=-.16}U.hands[0].th.visible=ge<0.15;U.hands[1].h.updateMatrix();h.updateMatrix();{const o=ge>0.35&&G&&G.ty!=='fist';U.hands[0].op.visible=o;U.hands[0].curl.visible=!o}}
+  U.arms.forEach((a,k)=>{const sd=k?1:-1,H=U.hands[k],w=H.Wp.clone().applyMatrix4(H.h.matrix).applyMatrix4(U.rot.matrix),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w).normalize(),c=U.cuffs[k],w2=w.clone().addScaledVector(d,.04),l=e.distanceTo(w2);
+    c.position.copy(w).addScaledVector(d,-.008);c.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d);a.position.copy(w2).add(e).multiplyScalar(.5);a.scale.set(1,l,1);a.quaternion.copy(c.quaternion)}); /* (the glove's cuff over the end of the sleeve) */
   // shift lights: fill from 9,600 rpm, all blue and flashing at the limit
   const rpm=st2.rpm||0,fr=clamp((rpm-9600)/2300,0,1),n=Math.round(fr*15),fl=rpm>11850&&(performance.now()/70|0)%2;U.leds.forEach((m,k)=>m.material.color.setHex(rpm>11850?(fl?0x3a6bff:0x111111):k<n?m.userData.c:0x111111));
   // paddles: right pulls for an upshift, left for a downshift
@@ -2745,9 +2800,12 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   // brake balance: forward for a big stop, back again out of the corner; the left thumb clicks the rotary round
   const bbW=st2.acc<-30&&st2.v>55?57.5:st2.acc>4?55.5:U.bb;U.bbT-=dts;if(bbW!==U.bb&&U.bbT<=0&&!U.press){U.bb=bbW;U.bbT=2.5;press(0,'bb')}
   U.rots[0].rotation.z+=((U.bb-56)*-0.9-U.rots[0].rotation.z)*(1-Math.exp(-dts/0.05));
-  if(U.press){const P=U.press;P.t+=dts;const th=U.hands[P.k].th,tgt=P.b==='bb'?U.rots[0].position:U.B[P.b].position,f=P.t<0.15?P.t/0.15:P.t<0.3?1:Math.max(0,1-(P.t-0.3)/0.15);
-    th.position.lerpVectors(th.userData.rest,new T.Vector3(tgt.x+(P.k?.006:-.006),tgt.y,.028),f);if(P.b!=='bb')U.B[P.b].position.z=U.B[P.b].userData.z-(P.t>0.12&&P.t<0.3?.002:0);if(P.t>0.45){U.press=null;th.position.copy(th.userData.rest)}}
-  U.B.drs.material.emissive.setHex(st2.drs?0x0c8020:0);U.B.pl.material.emissive.setHex(st2.pit?0x7a7a7a:0);U.B.bbx.material.emissive.setHex(st2.box&&(performance.now()/300|0)%2?0x6a1a8a:0);
+  /* each thumb swings from its base to the button (or the rotary's rim) and back, pressing down at the end */
+  const aimT=(th,tg,f)=>{const b=th.userData.base,p=th.userData.rest.clone().lerp(tg,f),dx=p.x-b.x,dy=p.y-b.y;th.rotation.set(0,0,Math.atan2(dy,dx));th.scale.x=clamp(Math.hypot(dx,dy)/th.userData.L,.8,1.3);th.position.z=b.z-.0025*clamp((f-.7)/.3,0,1)};
+  U.hands.forEach(H=>aimT(H.th,H.th.userData.rest,0));
+  if(U.press){const P=U.press;P.t+=dts;const th=U.hands[P.k].th,tgt=P.b==='bb'?U.rots[0].position.clone().add(new T.Vector3(-.009,.004,0)):U.B[P.b].position,f=P.t<0.15?P.t/0.15:P.t<0.3?1:Math.max(0,1-(P.t-0.3)/0.15);
+    aimT(th,new T.Vector3(tgt.x,tgt.y,0),f);if(P.b!=='bb')U.B[P.b].position.z=U.B[P.b].userData.z-(P.t>0.12&&P.t<0.3?.0015:0);if(P.t>0.45)U.press=null}
+  U.B.drs.material.emissive.setHex(st2.drs?0x0c8020:0);{const on=st2.flag&&(performance.now()/250|0)%2;U.flagL.forEach(m=>m.material.color.setHex(on?m.userData.c:0x151515))}U.B.pl.material.emissive.setHex(st2.pit?0x7a7a7a:0);U.B.bbx.material.emissive.setHex(st2.box&&(performance.now()/300|0)%2?0x6a1a8a:0);
   // battery: spent on the straights at full power, won back under braking
   U.soc=clamp(U.soc+(st2.acc<-5?0.05:st2.thr>0.9&&st2.v>40?-0.018:0.004)*dts,0.05,1);
   // the screen, ten times a second
