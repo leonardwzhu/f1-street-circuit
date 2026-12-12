@@ -3641,9 +3641,9 @@ function buildScene(r){
      8 m up, looking back up the road at the cars braking towards it from as far as it can see (up to 500 m); one on the outside of the exit, 5 m up,
      that pans with them as they go by and holds them as they go away; another long lens on the inside, past the apex; and pan cameras every 200 m or so along the straights. All stand on platforms behind the barrier, high enough to see over the catch fence */
   const tc=[];r.C.forEach((c,k)=>{const sd=c.ang>0?-1:1,nm='Turn '+(k+1);tc.push({i:(c.i0+Math.round(8/DS))%N,sd,kind:'long',name:nm,h:12,back:500,fwd:12});tc.push({i:(c.ap+Math.round(10/DS))%N,sd:-sd,kind:'long',name:nm,h:10,back:350,fwd:20}); /* (and one on the inside, past the apex, looking across at the car as it brakes and turns in: clear of the outside fence the braking line runs along) */
-    tc.push({i:(c.i1+Math.round(25/DS))%N,sd,kind:'pan',name:nm,h:6.5,back:90,fwd:Math.min(240,Math.max(80,(c.after||200)-20))})});
+    tc.push({i:(c.i1+Math.round(25/DS))%N,sd,kind:'pan',name:nm,h:6.5,back:130,fwd:Math.min(420,Math.max(150,(c.after||200)-20))})});
   tc.sort((a,b)=>a.i-b.i);if(!tc.length)tc.push({i:0,sd:1,kind:'pan',name:'Start',h:5,back:150,fwd:150});
-  for(let k=0,n=tc.length;k<n;k++){const a=tc[k],b=tc[(k+1)%n],gap=((b.i-a.i+N)%N||N)*DS,m=Math.floor(gap/200);for(let q=1;q<=m&&gap>250;q++)tc.push({i:(a.i+Math.round(q*gap/(m+1)/DS))%N,sd:q%2?-a.sd:a.sd,kind:'pan',name:'Straight',h:6.5,back:160,fwd:140})}
+  for(let k=0,n=tc.length;k<n;k++){const a=tc[k],b=tc[(k+1)%n],gap=((b.i-a.i+N)%N||N)*DS,m=Math.floor(gap/200);for(let q=1;q<=m&&gap>250;q++)tc.push({i:(a.i+Math.round(q*gap/(m+1)/DS))%N,sd:q%2?-a.sd:a.sd,kind:'pan',name:'Straight',h:6.5,back:220,fwd:320})}
   tc.sort((a,b)=>a.i-b.i);ob.tvCams=tc.map(c=>{const ro=ob.RO?ob.RO[c.sd>0?0:1][c.i]:2,p=obPos(r,c.i,c.sd*(r.Wd[c.i]/2+Math.min(ro,25)+1.5));return{...c,x:p.x,y:p.y+c.h,z:p.z}}); /* (on a platform just behind the barrier and its fence, wherever that is) */ob.tv=null;
   ob.bldMesh=null;if(ob.builtFor!==r)ob.cityTry=0;ob.builtFor=r;ob.raceFor=st.race;ob.bldFor=null;ob.streetsFor=null;ob.flat=[];ob.greens=[];clearTimeout(ob.cityTimer);
   // mini map
@@ -5502,12 +5502,17 @@ function tvCam(r,p,fi,v,dt){
   const start=(mode,o={})=>{Object.assign(S,{mode,t0:S.clk,aim:null,aimV:null,hp:null,...o});S.last=mode==='cam'?C[S.k].kind:mode;
     if(mode==='ob')lbl('Onboard · '+tvWho())};
   const cut=()=>{if(ob.mode==='race'&&ob.cap&&ob.cap.shot)return;
-    const cand=[],spare=[];C.forEach((c,k)=>{if(S.mode==='cam'&&k===S.k)return;const d=rel(c),rem=(c.fwd-d)/Math.max(v,12);if(!covers(c,d)){if(d>=-c.back&&d<=c.fwd&&see(c,d)&&rem>0.8)spare.push([rem-3,k]);return}if(rem<2.4){if(rem>0.8)spare.push([rem,k]);return}
-      cand.push([Math.min(rem,7)+(c.kind!==S.last?2.5:0)+(c.kind==='long'&&d<-120?1.5:0),k])});cand.sort((a,b)=>b[0]-a[0]);
+    const cand=[],spare=[];C.forEach((c,k)=>{if(S.mode==='cam'&&k===S.k)return;const d=rel(c),rem=(c.fwd-d)/Math.max(v,12);if(!covers(c,d)){if(d>=-c.back&&d<=c.fwd&&see(c,d)&&rem>0.8)spare.push([rem-3,k]);return}if(rem<4.5){if(rem>0.8)spare.push([rem,k]);return}{let ok=true;for(let x=d+20,x1=Math.min(c.fwd,d+Math.max(v,12)*5);x<=x1;x+=20)if(!see(c,x)){ok=false;break}if(!ok){spare.push([rem-4,k]);return}} /* (in sight for the next 5 s, not just here: no shot cut short by a building half a second in) */
+      cand.push([Math.min(rem,10)+(c.kind!==S.last?2.5:0)+(c.kind==='long'&&d<-120?1.5:0),k])});cand.sort((a,b)=>b[0]-a[0]);
     const close=others().filter(o=>o.ah<0&&o.dd<25).length>0,rnd=Math.random();
-    if(S.clk-S.lastOb>S.obGap&&S.last!=='ob'){S.lastOb=S.clk;S.obGap=24+Math.random()*20;const cams=close?['rear','tcam']:['tcam','tcam','wing'];start('ob',{cam:cams[Math.floor(rnd*cams.length)],dur:4+Math.random()*2.5});return}
-    if(!cand.length&&spare.length){spare.sort((a,b)=>b[0]-a[0]);cand.push(spare[0])} /* (a short shot from a camera that can see the car beats cutting to the air) */
-    if((!cand.length||S.clk-S.lastHeli>70&&rnd<0.25)&&S.last!=='heli'){S.lastHeli=S.clk;start('heli',{dur:5+Math.random()*2,ha:Math.random()*Math.PI*2});return}
+    if(S.clk-S.lastOb>S.obGap&&S.last!=='ob'){S.lastOb=S.clk;S.obGap=40+Math.random()*25;const cams=close?['rear','tcam']:['tcam','tcam','wing'];start('ob',{cam:cams[Math.floor(rnd*cams.length)],dur:6+Math.random()*3});return}
+    if(!cand.length){ /* no camera with a clear view for the next few seconds: stay on this one while it still sees the car, else an onboard, else the helicopter, else the best of the rest */
+      if(S.mode==='cam'&&S.clk-S.t0<14){const c=C[S.k],d=rel(c);if(d>=-c.back-50&&d<=c.fwd+40&&see(c,d))return}
+      if(S.last!=='ob'&&S.clk-S.lastOb>15){S.lastOb=S.clk;start('ob',{cam:close?'rear':'tcam',dur:5+Math.random()*2});return}
+      if(S.mode==='heli'&&S.clk-S.t0<15){S.dur+=1.5;return} /* (the aerial holds on a little, until a camera has it) */
+      if(S.last!=='heli'){S.lastHeli=S.clk;start('heli',{dur:6+Math.random()*3,ha:Math.random()*Math.PI*2});return} /* (the helicopter always has the car) */
+      if(spare.length){spare.sort((a,b)=>b[0]-a[0]);cand.push(spare[0])}}
+    if((!cand.length||S.clk-S.lastHeli>70&&rnd<0.25)&&S.last!=='heli'){S.lastHeli=S.clk;start('heli',{dur:7+Math.random()*3,ha:Math.random()*Math.PI*2});return}
     if(cand.length){S.k=cand[0][1];start('cam');return}
     start('heli',{dur:5,ha:Math.random()*Math.PI*2})};
   if(!S){S=ob.tv={clk:0,mode:'',lastOb:0,obGap:14+Math.random()*10,lastHeli:0,last:'',fov:20};cut()}
@@ -5517,7 +5522,8 @@ function tvCam(r,p,fi,v,dt){
   if(sh&&sh.k!=null){if(S.mode!=='cam'||S.k!==sh.k){S.k=sh.k;start('cam')}}
   else if(S.mode==='end'||S.mode==='')cut();
   else if(S.mode==='heli'){if(S.clk-S.t0>S.dur)cut()}
-  else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0;if(d>c.fwd||d<-c.back-50||age>9||age>2.5&&!covers(c,d))cut()}
+  else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0,vis=d>=-c.back-50&&d<=c.fwd+40&&see(c,d);S.lost=vis?0:(S.lost||0)+dt; /* a shot holds 5 s at least (as a director holds it), cut short only when the camera has really lost the car for a moment */
+    if(S.lost>0.5||age>12||age>5&&(d>c.fwd||!covers(c,d)))cut()}
   if(S.mode==='ob')return; // (the onboard camera is set up where the chassis cameras are)
   const e=tau=>1-Math.exp(-Math.min(dt,0.05)/tau),ws=Math.min(dt,0.05);
   const car=new T.Vector3(p.x+p.dx*v*0.06,p.y+0.55,p.z+p.dz*v*0.06); // led a little, as an operator does
