@@ -4643,19 +4643,21 @@ function limitMoments(r,q,rnd,cost){q=q*(1+1.2*WXG.w)+0.3*WXG.w; /* (a wet road:
     tAt=j=>r.T[wr(j)]+Math.floor(j/N)*r.T[N],overT=(j0,dur,fn)=>{const t0=tAt(j0);for(let j=j0;j<j0+N;j++){const t=tAt(j)-t0;if(t>dur)break;fn(j,t)}}; // (by the time the lap takes to get there, not by the metre)
   for(const C of cornersOf(r)){if(C.drop<1.5)continue;
     // always: the small corrections at the limit, a few hundredths of a radian
-    {const ph=rnd()*6.28,fq=1+rnd()*1.5,a=0.004*(1+q);over(C.b,C.e-C.b,(j,f)=>put(sl,j,a*Math.sin(Math.PI*f)*Math.sin(ph+fq*6.28*f)))}
-    if(rnd()>0.16+0.16*q)continue;
-    const va=r.v[C.ap],slow=va<42,fast=va>60,u=rnd(),A=(0.6+0.8*rnd())*(0.7+0.6*q),o=C.out||1;
-    const ty=slow?(u<0.55?'exit':u<0.78?'entry':'push'):fast?(u<0.45?'push':u<0.75?'twitch':'entry'):(u<0.4?'exit':u<0.7?'push':u<0.88?'entry':'twitch');
-    if(ty==='exit'){const a=0.022+0.022*A,T=0.9+0.4*rnd(),rho=0.18+0.08*rnd(),D=slideLen(T,rho),W=1.4*T; // the snap on the power, the catch, the fishtail
-      overT(C.ap+1,D,(j,t)=>put(sl,j,a*slideShape(t,T,rho)));
-      overT(C.ap+1,W,(j,t)=>{const b=Math.sin(Math.PI*t/W)**2;put(lat,j,o*0.7*A*b);dip(j,0.025*A*b)})} // (running a little wide while it's caught, a lift that costs a little)
-    else if(ty==='entry'){const a=0.012+0.014*A,T=1.2+0.4*rnd(),rho=0.15,j0=C.b+Math.round(Math.max(4,C.ap-C.b)*0.4); // the rear light on the brakes into the turn
-      overT(j0,slideLen(T,rho),(j,t)=>{const x=slideShape(t,T,rho);put(sl,j,a*x);dip(j,0.01*A*Math.max(0,x))})}
-    else if(ty==='push'){const a=0.015+0.015*A,tr=0.35+0.15*rnd(); // the front washes out mid-corner: wide of the apex, then it bites again
-      overT(C.ap-4,6*tr,(j,t)=>{const x=pushShape(t,tr);put(sl,j,-a*x);put(lat,j,o*(0.5+0.8*A)*pushShape(t-0.15,tr));dip(j,0.03*A*x)})}
-    else{const a=0.01+0.012*A,T=0.4+0.1*rnd();overT(C.ap-2,slideLen(T,0.2),(j,t)=>put(sl,j,a*slideShape(t,T,0.2)))} // a twitch over a kerb or a bump
-    mo.push({k:C.k,ty,a:A})}
+    {const ph=rnd()*6.28,fq=1.5+rnd()*2,a=0.007*(1+q);over(C.b,C.e-C.b,(j,f)=>put(sl,j,a*Math.sin(Math.PI*f)*Math.sin(ph+fq*6.28*f)))}
+    // a push lap is on the edge: most corners have a moment in them, a few have two (a nervous entry, then the rear on the power), and now and then a big one
+    const va=r.v[C.ap],slow=va<42,fast=va>60,o=C.out||1;let ent=false;
+    for(let n=0;n<2;n++){if(rnd()>(n?ent?0.3+0.2*q:0:Math.min(0.85,0.38+0.22*q)))break;
+    const u=rnd(),big=rnd()<0.08+0.08*q?1.6:1,A=(0.6+0.8*rnd())*(0.7+0.6*q)*big;
+    const ty=n?'exit':slow?(u<0.55?'exit':u<0.8?'entry':'push'):fast?(u<0.4?'push':u<0.7?'twitch':'entry'):(u<0.45?'exit':u<0.7?'push':u<0.9?'entry':'twitch');ent=ty==='entry';
+    if(ty==='exit'){const a=0.035+0.04*A,T=0.6+0.35*rnd(),rho=0.2+0.12*rnd(),D=slideLen(T,rho),W=1.6*T; /* the snap on the power: it steps out in a fraction of a second, is caught, and swings back */
+      overT(C.ap+1+Math.round(rnd()*3),D,(j,t)=>put(sl,j,a*slideShape(t,T,rho)));
+      overT(C.ap+1,W,(j,t)=>{const b=Math.sin(Math.PI*t/W)**2;put(lat,j,o*0.8*A*b);dip(j,0.03*A*b)})} // (running a little wide while it's caught, a lift that costs a little)
+    else if(ty==='entry'){const a=0.022+0.026*A,T=0.8+0.4*rnd(),rho=0.18,j0=C.b+Math.round(Math.max(4,C.ap-C.b)*(0.3+0.2*rnd())); // the rear light on the brakes into the turn
+      overT(j0,slideLen(T,rho),(j,t)=>{const x=slideShape(t,T,rho);put(sl,j,a*x);dip(j,0.012*A*Math.max(0,x))})}
+    else if(ty==='push'){const a=0.022+0.022*A,tr=0.3+0.15*rnd(); // the front washes out mid-corner: wide of the apex, then it bites again
+      overT(C.ap-4,6*tr,(j,t)=>{const x=pushShape(t,tr);put(sl,j,-a*x);put(lat,j,o*(0.6+0.9*A)*pushShape(t-0.15,tr));dip(j,0.03*A*x)})}
+    else{const a=0.018+0.02*A,T=0.3+0.12*rnd();overT(C.ap-2+Math.round(rnd()*6),slideLen(T,0.25),(j,t)=>put(sl,j,a*slideShape(t,T,0.25)))} // a twitch over a kerb or a bump
+    mo.push({k:C.k,ty,a:A})}}
   return{sl,lat,mf,mo}}
 // the pole lap: the lap model's own speeds and time, the car still moving around under the driver at the limit
 function poleLap(r){const M=limitMoments(r,0,Math.random,false);return{N:r.N,T:r.T,v:r.v,lap:r.lap,lat:M.lat,sl:M.sl,ev:[],mo:M.mo,code:null,pole:true}}
