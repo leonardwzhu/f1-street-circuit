@@ -3886,6 +3886,14 @@ function roofOf(b,v2,y,h,rc,out){ // the mapped roof shape: domes, spires and pi
   const T=THREE,P=v2;let A=0,cx=0,cy=0;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],f=p.x*q.y-q.x*p.y;A+=f;cx+=(p.x+q.x)*f;cy+=(p.y+q.y)*f}A/=2;if(Math.abs(A)<4)return;cx/=6*A;cy/=6*A;A=Math.abs(A);
   const rs=b.rs||'',rh=parseFloat(b.rh),col='#'+rc.getHexString();
   if(rs==='dome'||rs==='onion'){const R=Math.sqrt(A/Math.PI)*0.92,H=rh>0?rh:R*(rs==='onion'?1.6:0.9),g=new T.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2);g.scale(R,H,R);g.translate(cx,y,-cy);out.push({g,c:/^(church|cathedral|mosque)$/.test(b.bt)?'#9aa79c':col});return}
+  /* a skillion: one slope, falling the way roof:direction points (compass degrees or N, NE, …), its top edge roof:height above the walls; with walls,
+     the ends under the slope are closed. A part that is only a roof (no walls) is just the sloping surface */
+  if(rs==='skillion'){const CMP={N:0,NNE:22.5,NE:45,ENE:67.5,E:90,ESE:112.5,SE:135,SSE:157.5,S:180,SSW:202.5,SW:225,WSW:247.5,W:270,WNW:292.5,NW:315,NNW:337.5},
+      dg=isFinite(parseFloat(b.rd))?parseFloat(b.rd):CMP[String(b.rd||'').toUpperCase()]??0,dx=Math.sin(dg*Math.PI/180),dy=Math.cos(dg*Math.PI/180);let s0=1e9,s1=-1e9;
+    for(const v of P){const q=v.x*dx+v.y*dy;s0=Math.min(s0,q);s1=Math.max(s1,q)}const H=rh>0?rh:Math.min(3,(s1-s0)*0.25),hz=v=>y+H*(s1-(v.x*dx+v.y*dy))/Math.max(s1-s0,1e-6);
+    let ts;try{ts=T.ShapeUtils.triangulateShape(P,[])}catch(e){return}const pos=[];for(const t of ts)for(const q of t)pos.push(P[q].x,hz(P[q]),-P[q].y);
+    if(b.wl!=='no')for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],hp=hz(p),hq=hz(q);if(hp-y<0.05&&hq-y<0.05)continue;pos.push(p.x,y,-p.y,q.x,y,-q.y,q.x,hq,-q.y,p.x,y,-p.y,q.x,hq,-q.y,p.x,hp,-p.y)}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));out.push({g,c:col});return}
   // an oriented box around the footprint, for spires and pitched roofs
   let best=null;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],l=p.distanceTo(q);if(l<1)continue;const ux=(q.x-p.x)/l,uy=(q.y-p.y)/l;let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;
     for(const v of P){const a=v.x*ux+v.y*uy,bb=-v.x*uy+v.y*ux;a0=Math.min(a0,a);a1=Math.max(a1,a);b0=Math.min(b0,bb);b1=Math.max(b1,bb)}const ar=(a1-a0)*(b1-b0);if(!best||ar<best.ar)best={ar,ux,uy,a0,a1,b0,b1}}
@@ -3899,6 +3907,49 @@ function roofOf(b,v2,y,h,rc,out){ // the mapped roof shape: domes, spires and pi
   if(long){const bm=(b0+b1)/2;r0=pt(a0+hip,bm,y+H);r1=pt(a1-hip,bm,y+H);pos.push(...cs[0],...cs[1],...r1,...cs[0],...r1,...r0,...cs[2],...cs[3],...r0,...cs[2],...r0,...r1,...cs[3],...cs[0],...r0,...cs[1],...cs[2],...r1)}
   else{const am=(a0+a1)/2;r0=pt(am,b0+hip,y+H);r1=pt(am,b1-hip,y+H);pos.push(...cs[1],...cs[2],...r1,...cs[1],...r1,...r0,...cs[3],...cs[0],...r0,...cs[3],...r0,...r1,...cs[0],...cs[1],...r0,...cs[2],...cs[3],...r1)}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));out.push({g,c:col})}
+/* a lattice tower (tower:construction=lattice: the Eiffel Tower's kind) is open ironwork, not a block. Four legs rise from the corners of its
+   footprint and lean in on an exponential curve (the half-width falls to 8% + 92% e^(-z/0.3H) of the base's: the Eiffel Tower's own profile, 125 m
+   square at the foot, about 70 m at the first platform, 40 m at the second, 18 m under the top), each leg a box girder until they meet at the second
+   platform, one shaft above; arches between the legs under the first platform; the platforms at their mapped heights (else a fifth and two-fifths
+   of the way up), the cabin at the top and the antenna to the full mapped height. The bracing is a see-through texture, so the sky and the city
+   show through as they do; at night it is lit gold. Parts mapped inside it give the heights; it is built here rather than from them, as a
+   lattice can't be drawn as solid blocks */
+function latticeTex(){if(latticeTex.t)return latticeTex.t;const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.strokeStyle='#fff';x.lineCap='square';
+  x.lineWidth=12;x.strokeRect(6,6,116,116);x.lineWidth=6;x.beginPath();x.moveTo(0,0);x.lineTo(128,128);x.moveTo(128,0);x.lineTo(0,128);x.stroke();x.lineWidth=4;x.beginPath();x.moveTo(0,64);x.lineTo(128,64);x.stroke();
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return latticeTex.t=t}
+function latticeTower(b,v2,gb,H,parts,col,night){const T=THREE,P=v2;
+  // the footprint's smallest box: its centre, its axes and half-sizes
+  let best=null;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],l=p.distanceTo(q);if(l<1)continue;const ux=(q.x-p.x)/l,uy=(q.y-p.y)/l;let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;
+    for(const v of P){const a=v.x*ux+v.y*uy,bb=-v.x*uy+v.y*ux;a0=Math.min(a0,a);a1=Math.max(a1,a);b0=Math.min(b0,bb);b1=Math.max(b1,bb)}const ar=(a1-a0)*(b1-b0);if(!best||ar<best.ar)best={ar,ux,uy,a0,a1,b0,b1}}
+  if(!best)return 0;const{ux,uy}=best,am=(best.a0+best.a1)/2,bm=(best.b0+best.b1)/2,hA=(best.a1-best.a0)/2,hB=(best.b1-best.b0)/2,W=(s,t,y)=>[(am+s)*ux-(bm+t)*uy,gb+y,-((am+s)*uy+(bm+t)*ux)];
+  // heights from the parts mapped inside it: the structure's top (under the antenna), the cabin, the platforms
+  const pr=parts.map(e=>({mh:parseFloat(e.mh)||0,h:parseFloat(e.h)||0})).filter(x=>x.h>x.mh);let Hs=0;for(const x of pr)if(x.h<H-2)Hs=Math.max(Hs,x.h);if(!(Hs>0.5*H))Hs=0.9*H;
+  const cab=pr.filter(x=>x.mh>=0.8*Hs&&x.h<=Hs+0.5).sort((a,b)=>a.mh-b.mh)[0]||{mh:0.92*Hs,h:Hs},pl=[];
+  for(const x of pr.filter(x=>x.mh>8&&x.mh<0.7*Hs&&x.h-x.mh<=10).sort((a,b)=>a.mh-b.mh)){const k=pl.find(q=>Math.abs(q.z0-x.mh)<3);if(k)k.z1=Math.min(k.z1,x.h);else pl.push({z0:x.mh,z1:x.h})}
+  if(!pl.length)pl.push({z0:0.19*Hs,z1:0.19*Hs+4},{z0:0.385*Hs,z1:0.385*Hs+4});pl.forEach(q=>{q.z1=Math.max(q.z1,q.z0+3)});
+  const f=z=>0.08+0.92*Math.exp(-z/(0.3*Hs)),wA=z=>hA*f(z),wB=z=>hB*f(z),zm=(pl[1]||{z0:0.385*Hs}).z0,lf=z=>Math.min(1,0.4*f(z)**0.18/f(z));
+  const lat=[],luv=[],sol=[],quad=(A,a,bq,c,d,u0,u1,v0,v1)=>{A.push(...a,...bq,...c,...a,...c,...d);if(A===lat)luv.push(u0,v0,u1,v0,u1,v1,u0,v0,u1,v1,u0,v1)};
+  // a closed ring of corners (s,t) at two heights, its faces braced
+  const ring=(cs0,cs1,z0,z1)=>{let u=0;for(let k=0;k<cs0.length;k++){const a=cs0[k],bq=cs0[(k+1)%cs0.length],c=cs1[(k+1)%cs1.length],d=cs1[k],l=Math.hypot(bq[0]-a[0],bq[1]-a[1]),u1=u+Math.max(1,Math.round(l/7));
+    quad(lat,W(a[0],a[1],z0),W(bq[0],bq[1],z0),W(c[0],c[1],z1),W(d[0],d[1],z1),u,u1,z0/7,z1/7);u=u1}};
+  const box=(s0,s1,t0,t1,z0,z1)=>{const c=[[s0,t0],[s1,t0],[s1,t1],[s0,t1]],Ps=c.map(([s,t])=>W(s,t,z0)),Qs=c.map(([s,t])=>W(s,t,z1));for(let k=0;k<4;k++)quad(sol,Ps[k],Ps[(k+1)%4],Qs[(k+1)%4],Qs[k]);quad(sol,Qs[0],Qs[1],Qs[2],Qs[3]);quad(sol,Ps[3],Ps[2],Ps[1],Ps[0])};
+  const legC=(sa,sb,z)=>{const A=wA(z),B=wB(z),la=A*lf(z),lb=B*lf(z);return[[sa*A,sb*B],[sa*(A-la),sb*B],[sa*(A-la),sb*(B-lb)],[sa*A,sb*(B-lb)]]};
+  const n1=Math.max(6,Math.ceil(zm/6));for(const[sa,sb]of[[1,1],[-1,1],[-1,-1],[1,-1]])for(let i=0;i<n1;i++){const z0=zm*i/n1,z1=zm*(i+1)/n1;ring(legC(sa,sb,z0),legC(sa,sb,z1),z0,z1)}
+  const sh=z=>[[wA(z),wB(z)],[-wA(z),wB(z)],[-wA(z),-wB(z)],[wA(z),-wB(z)]],n2=Math.max(6,Math.ceil((cab.mh-zm)/8));for(let i=0;i<n2;i++){const z0=zm+(cab.mh-zm)*i/n2,z1=zm+(cab.mh-zm)*(i+1)/n2;ring(sh(z0),sh(z1),z0,z1)}
+  // the arches between the legs, under the first platform, on the face of the tower
+  {const p1=pl[0].z0,za=0.4*p1,S=wA(za)*(1-lf(za)),SB=wB(za)*(1-lf(za)),m=16;
+    for(const[ax,sg]of[[0,1],[0,-1],[1,1],[1,-1]])for(let i=0;i<m;i++){const g=k=>{const x=-1+2*k/m,z=za+(p1-za)*Math.sqrt(Math.max(0,1-x*x));return ax?[sg*wA(z),x*SB,z]:[x*S,sg*wB(z),z]},a=g(i),bq=g(i+1);
+      quad(lat,W(a[0],a[1],a[2]-2.5),W(bq[0],bq[1],bq[2]-2.5),W(bq[0],bq[1],bq[2]),W(a[0],a[1],a[2]),i,i+1,0,0.4)}}
+  // the platforms: a girder band round the outside and a floor (the first one open in the middle), the cabin at the top, the antenna
+  pl.forEach((q,k)=>{const A=wA(q.z0)+1.5,B=wB(q.z0)+1.5;ring([[A,B],[-A,B],[-A,-B],[A,-B]],[[A,B],[-A,B],[-A,-B],[A,-B]],q.z0,q.z1);
+    if(k===0){const iA=A*0.5,iB=B*0.5;box(iA,A,-B,B,q.z0,q.z0+1);box(-A,-iA,-B,B,q.z0,q.z0+1);box(-iA,iA,iB,B,q.z0,q.z0+1);box(-iA,iA,-B,-iB,q.z0,q.z0+1)}else box(-A,A,-B,B,q.z0,q.z0+1)});
+  {const A=wA(cab.mh)*0.75,B=wB(cab.mh)*0.75;box(-A,A,-B,B,cab.mh,cab.h);const A2=wA(cab.mh)+1,B2=wB(cab.mh)+1;ring([[A2,B2],[-A2,B2],[-A2,-B2],[A2,-B2]],[[A2,B2],[-A2,B2],[-A2,-B2],[A2,-B2]],cab.mh,cab.mh+3)}
+  if(H>cab.h+2){const r0=Math.min(2,wA(cab.h)*0.3),z0=cab.h,n=4;for(let i=0;i<n;i++){const za=z0+(H-z0)*i/n,zb=z0+(H-z0)*(i+1)/n,ra=r0*(1-0.7*i/n);box(-ra,ra,-ra,ra,za,zb)}} /* (stepping in as it rises) */
+  const g1=new T.BufferGeometry();g1.setAttribute('position',new T.Float32BufferAttribute(lat,3));g1.setAttribute('uv',new T.Float32BufferAttribute(luv,2));g1.computeVertexNormals();
+  const m1=new T.Mesh(g1,new T.MeshLambertMaterial({color:col,map:latticeTex(),transparent:true,alphaTest:0.12,side:T.DoubleSide,emissive:night?0xc07a22:0x000000}));m1.renderOrder=2;m1.name='lattice tower';
+  const g2=new T.BufferGeometry();g2.setAttribute('position',new T.Float32BufferAttribute(sol,3));g2.computeVertexNormals();
+  const m2=new T.Mesh(g2,new T.MeshLambertMaterial({color:col,side:T.DoubleSide,emissive:night?0x8a5418:0x000000}));m2.name='lattice tower decks';
+  for(const m of[m1,m2]){ob.scene.add(m);ob.city.push(m)}return H}
 function labelTex(txt,o={}){const c=document.createElement('canvas'),x=c.getContext('2d'),f=o.font||'700 44px Titillium Web,Arial,sans-serif';x.font=f;const w=Math.min(1024,Math.ceil(x.measureText(txt).width)+48);c.width=w;c.height=o.h||72;
   x.font=f;x.fillStyle=o.bg||'rgba(21,21,30,.82)';x.fillRect(0,0,w,c.height);if(o.bar){x.fillStyle=o.bar;x.fillRect(0,c.height-6,w,6)}x.fillStyle=o.fg||'#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(txt,w/2,c.height/2+2,w-24);
   const t=new THREE.CanvasTexture(c);t.anisotropy=4;return{t,ar:w/c.height}}
@@ -4069,10 +4120,14 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
   for(const e of raw.elements||[]){const t=e.tags||{};
         const kind=t.building?'b':t['building:part']?'part':t.natural==='tree'?'tree':t.natural==='tree_row'?'trow':(t.natural==='water'||t.waterway==='riverbank')?'water':(t.natural==='wood'||t.landuse==='forest'||t.natural==='scrub')?'wood':'green';
         if(e.type==='node'){const p=[+e.lat.toFixed(6),+e.lon.toFixed(6)];if(kind==='tree')el.push({k:'tree',p});else if(t.name)el.push({k:'poi',p,n:t.name,t:t.shop?'shop':t.amenity||t.tourism||''});continue}
+        /* (a building or a part of one: its heights, colours, materials and roof, whether it has walls at all (a canopy or a part that is only a
+           sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
+        const bAt=o=>{o.h=t.height;o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.rd=t['roof:direction'];
+          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
         if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};
-          if(kind==='b'||kind==='part'){o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.bt=t.building;o.m=t['building:material'];if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
+          if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
           el.push(o)}
-        else if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='b')Object.assign(o,{h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour'],rs:t['roof:shape'],bt:t.building,m:t['building:material'],n:t.name&&(t.tourism||t.historic||t.amenity)?t.name:undefined});el.push(o)})}
+        else if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='b'||kind==='part'){bAt(o);if(kind==='b'&&t.name&&(t.tourism||t.historic||t.amenity))o.n=t.name}el.push(o)})}
   return el}
 function cityRetry(r){ // the city servers were busy: count down and try again, waiting longer each time
   ob.cityTry=(ob.cityTry||0)+1;let n=[8,15,30][ob.cityTry-1]||60;
@@ -4177,11 +4232,11 @@ async function loadBuildings(r){
   if(ob.bldFor===r)return;ob.bldFor=r;clearTimeout(ob.cityTimer);
   if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){console.warn(e)}}
   const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
-  const key='v3:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
+  const key='v4:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
   if(!data){obMsg('Loading the city around the track…');
     const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
-    const q=`[out:json][timeout:60];(way["building"](around:200,${P});way["building:part"](around:200,${P});relation["building"](around:200,${P});node["natural"="tree"](around:170,${P});way["natural"="tree_row"](around:170,${P});way["leisure"~"^(park|garden|pitch|playground|dog_park)$"](around:230,${P});way["landuse"~"^(grass|recreation_ground|village_green|forest|meadow|cemetery|flowerbed)$"](around:230,${P});way["natural"~"^(water|wood|scrub|grassland)$"](around:230,${P});way["waterway"="riverbank"](around:230,${P});relation["natural"="water"](around:230,${P});relation["leisure"="park"](around:230,${P});relation["landuse"~"^(grass|forest)$"](around:230,${P});node["name"]["shop"](around:70,${P});node["name"]["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|fuel|cinema|theatre|ice_cream|nightclub)$"](around:70,${P});node["name"]["tourism"~"^(hotel|museum)$"](around:70,${P}););out geom qt;`;
+    const q=`[out:json][timeout:60];(way["building"](around:200,${P});way["building:part"](around:200,${P});relation["building"](around:200,${P});relation["building:part"](around:200,${P});node["natural"="tree"](around:170,${P});way["natural"="tree_row"](around:170,${P});way["leisure"~"^(park|garden|pitch|playground|dog_park)$"](around:230,${P});way["landuse"~"^(grass|recreation_ground|village_green|forest|meadow|cemetery|flowerbed)$"](around:230,${P});way["natural"~"^(water|wood|scrub|grassland)$"](around:230,${P});way["waterway"="riverbank"](around:230,${P});relation["natural"="water"](around:230,${P});relation["leisure"="park"](around:230,${P});relation["landuse"~"^(grass|forest)$"](around:230,${P});node["name"]["shop"](around:70,${P});node["name"]["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|fuel|cinema|theatre|ice_cream|nightclub)$"](around:70,${P});node["name"]["tourism"~"^(hotel|museum)$"](around:70,${P}););out geom qt;`;
     const prev=netSay;netSay=t=>obMsg(t.replace('streets','the city'));
     try{const raw=await hedged(q,[]);
       data={elements:cityEls(raw)};idb.set(key,data)}
@@ -4234,11 +4289,17 @@ async function loadBuildings(r){
     // mapped building parts (arches, towers, spires, domes) replace the plain block
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;v2.forEach(v=>{bx0=Math.min(bx0,v.x);by0=Math.min(by0,v.y);bx1=Math.max(bx1,v.x);by1=Math.max(by1,v.y)});
     const mine=parts.length?parts.filter(q=>!q.used&&q.cx>bx0&&q.cx<bx1&&q.cy>by0&&q.cy<by1&&inP(v2,q.cx,q.cy)):[];
+    if(b.lat&&h>=30){for(const q of mine)q.used=1;const top=latticeTower(b,v2,gb,h,mine.map(q=>q.e),c.clone(),night);if(top){if(b.n)marks.push({n:b.n,v2,top:gb+top});bl.push({id:b.id,v2,gb,h:top});n++;continue}}
     if(mine.length){const plain=plainT(b);let top=0;for(const q of mine){q.used=1;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;let pm=parseFloat(e.mh);if(!(pm>=0))pm=parseFloat(e.ml)>0?parseFloat(e.ml)*3.3:0;if(pm>=ph)continue;top=Math.max(top,ph);
         if(plain){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
-        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh;prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);
-        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:rc)}catch(er){}if(rh>0.2)roofOf({rs,rh,bt:b.bt},q.v,gb+wallTop,ph,rc,extra)}}
+        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl;
+        if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
+        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:rc)}catch(er){}if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,wl},q.v,gb+wallTop,ph,rc,extra)}}
       if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,6)});bl.push({id:b.id,v2,gb,h:top||h});n++;continue}
+    /* a roof on its own (a canopy, a shelter): the roof on slim posts, open underneath, 4 m up unless the map says */
+    if(b.bt==='roof'){const hh=parseFloat(b.h)>0&&parseFloat(b.h)<30?parseFloat(b.h):4,y1=gb+hh,st=Math.max(1,Math.ceil(v2.length/8));prism(v2,ts,y1-0.45,y1,rc,wpos,wuv,wcol,true,true,b.id);roofOf(b,v2,y1,hh,rc,extra);
+      for(let i=0;i<v2.length;i+=st){const p=v2[i];prism([new T.Vector2(p.x-0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y+0.15),new T.Vector2(p.x-0.15,p.y+0.15)],[[0,1,2],[0,2,3]],gb-0.5,y1-0.45,c,wpos,wuv,wcol,true,false,b.id)}
+      bl.push({id:b.id,v2,gb,h:hh});n++;continue}
     if(plainT(b)){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});n++;continue}
     for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+h,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
     roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});
