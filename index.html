@@ -3555,11 +3555,14 @@ function buildScene(r){
     [-1,1].forEach(sd=>{const p=new T.Mesh(new T.PlaneGeometry(2.4,0.6),new T.MeshBasicMaterial({map:tx}));p.position.set(sd*0.985,0.62,0.2);p.rotation.y=sd*Math.PI/2;g.add(p)});
     g.userData={la,lb};g.visible=false;ob.sc=g;ob.carGroup.add(g)}
   if(st.race)st.race.res.cars.forEach(c=>{const t=TEAMS.find(t=>t.name===c.team),m=carMesh(t?t.id:'F1',c.code,c.stints[0].c);ob.carGroup.add(m);ob.cars[c.id]=m});
-  // TV cameras: one on the outside of each corner before turn-in, more along long straights
-  const tc=[];r.C.forEach((c,k)=>tc.push({i:(c.i0-Math.round(45/DS)+N)%N,sd:c.ang>0?-1:1,name:'Turn '+(k+1)}));tc.sort((a,b)=>a.i-b.i);
-  if(!tc.length)tc.push({i:0,sd:1,name:'Start'});
-  for(let k=0,n=tc.length;k<n;k++){const a=tc[k],b=tc[(k+1)%n],gap=((b.i-a.i+N)%N||N)*DS,m=Math.floor(gap/200);for(let q=1;q<=m&&gap>260;q++)tc.push({i:(a.i+Math.round(q*gap/(m+1)/DS))%N,sd:q%2?-a.sd:a.sd,name:'Straight'})}
-  tc.sort((a,b)=>a.i-b.i);ob.tvCams=tc.map(c=>{const p=obPos(r,c.i,c.sd*(r.Wd[c.i]/2+1.9));return{...c,x:p.x,y:p.y+11,z:p.z}});ob.tv=null;
+  /* TV cameras, placed as a broadcaster places them, on towers and platforms behind the barriers: at each corner a long-lens camera on the outside,
+     8 m up, looking back up the road at the cars braking towards it from as far as it can see (up to 500 m); one on the outside of the exit, 5 m up,
+     that pans with them as they go by and holds them as they go away; and pan cameras along long straights */
+  const tc=[];r.C.forEach((c,k)=>{const sd=c.ang>0?-1:1,nm='Turn '+(k+1);tc.push({i:(c.i0+Math.round(8/DS))%N,sd,kind:'long',name:nm,h:8,back:500,fwd:12});
+    tc.push({i:(c.i1+Math.round(25/DS))%N,sd,kind:'pan',name:nm,h:5,back:90,fwd:Math.min(240,Math.max(80,(c.after||200)-20))})});
+  tc.sort((a,b)=>a.i-b.i);if(!tc.length)tc.push({i:0,sd:1,kind:'pan',name:'Start',h:5,back:150,fwd:150});
+  for(let k=0,n=tc.length;k<n;k++){const a=tc[k],b=tc[(k+1)%n],gap=((b.i-a.i+N)%N||N)*DS,m=Math.floor(gap/300);for(let q=1;q<=m&&gap>400;q++)tc.push({i:(a.i+Math.round(q*gap/(m+1)/DS))%N,sd:q%2?-a.sd:a.sd,kind:'pan',name:'Straight',h:5,back:160,fwd:140})}
+  tc.sort((a,b)=>a.i-b.i);ob.tvCams=tc.map(c=>{const p=obPos(r,c.i,c.sd*(r.Wd[c.i]/2+3.5));return{...c,x:p.x,y:p.y+c.h,z:p.z}});ob.tv=null;
   ob.bldMesh=null;if(ob.builtFor!==r)ob.cityTry=0;ob.builtFor=r;ob.raceFor=st.race;ob.bldFor=null;ob.streetsFor=null;ob.flat=[];ob.greens=[];clearTimeout(ob.cityTimer);
   // mini map
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;r.S.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])});
@@ -4329,7 +4332,7 @@ function obFrame(ts){
   F.lat+=(v*v*p.k/g-F.lat)*ease(0.12);F.lon+=(acc/g-F.lon)*ease(0.15);
   const ew=r.Wd[i]/2-1.1,kerb=v>8&&!p.pit&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2));
   // camera
-  const cp=ob.view==='tv'&&ob.mode==='race'&&ob.cap,sh=cp&&ob.cap.shot,cam=cp&&ob.cap.view?ob.cap.view:sh&&rp.t<sh.t?'chase':ob.view,vr=v/VMAX,t=ts/1000,shake=(0.004*vr*vr+(kerb?0.02:0))*(run?1:0);
+  const tvOb=ob.view==='tv'?tvTick(dt):null,cp=ob.view==='tv'&&ob.mode==='race'&&ob.cap,sh=cp&&ob.cap.shot,cam=cp&&ob.cap.view?ob.cap.view:sh&&rp.t<sh.t?'chase':tvOb&&!sh?tvOb:ob.view,vr=v/VMAX,t=ts/1000,shake=(0.004*vr*vr+(kerb?0.02:0))*(run?1:0);
   const ah=p.off?{x:p.x+p.dx*(14+v*0.45),z:p.z+p.dz*(14+v*0.45)}:p.pit?obPos(r,fi+(14+v*0.45)/DS,p.o):rlPos(r,fi+(14+v*0.45)/DS,ob.me?ob.me.m.userData.lat||0:p.la||0);let lx=ah.x-p.x,lz=ah.z-p.z;const ll=Math.hypot(lx,lz)||1;lx=p.dx*0.62+lx/ll*0.38;lz=p.dz*0.62+lz/ll*0.38;
   F.lx+=(lx-F.lx)*ease(0.08);F.lz+=(lz-F.lz)*ease(0.08);
   ob.cam.up.set(0,1,0);ob.cam.near=0.25;if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
@@ -4666,6 +4669,19 @@ function tfCool(r){ // the cool-down lap's speed at every point: a cruise of abo
   for(let n=0;n<2;n++){for(let k=2*N;k>0;k--){const i=k%N,j=(i+N-1)%N,u=v[i],ds=RL.ds[j]||DS;v[j]=Math.min(v[j],Math.sqrt(u*u+2*0.5*dec(u,u*u*Math.abs(RL.kr[i]))*ds))}
     for(let k=0;k<2*N;k++){const i=k%N,j=(i+1)%N,u=v[i],ds=RL.ds[i]||DS;v[j]=Math.min(v[j],Math.sqrt(u*u+2*0.4*acc(u,u*u*Math.abs(RL.kr[i]))*ds))}}
   return v}
+/* the line a car on a slow lap drives, worked out once for the track: off the racing line on whichever side has more room, keeping a car's width
+   clear of it where the road allows but not hugging the wall, and crossing the road only where the racing line itself crosses, gradually over
+   a hundred metres or so (a stretch on one side shorter than 400 m is folded into the sides around it), as a driver cruising back to the pits does */
+function tfCoolLine(r){const L=rlRoom(r);if(L.cl)return L.cl;const N=r.N,W=Math.round(100/DS),sd=new Int8Array(N);
+  for(let i=0;i<N;i++){let a=0,b=0;for(let j=-W;j<=W;j++){const m=(i+j+N)%N;a+=L.rmR[m];b-=L.rmL[m]}sd[i]=a>=b?1:-1}
+  for(let it=0;it<N;it++){let st=0;while(st<N&&sd[st]===sd[(st+N-1)%N])st++;if(st>=N)break;let ch=false; /* (runs, from a change of side) */
+    for(let k=0;k<N;){const i0=(st+k)%N;let n=1;while(k+n<N&&sd[(i0+n)%N]===sd[i0])n++;if(n*DS<400){for(let j=0;j<n;j++)sd[(i0+j)%N]=-sd[i0];ch=true;break}k+=n}if(!ch)break}
+  const lo=i=>L.rmL[i]+0.7,hi=i=>L.rmR[i]-0.7;let c=new Float64Array(N);
+  for(let i=0;i<N;i++){const rm=sd[i]>0?L.rmR[i]:-L.rmL[i];c[i]=sd[i]*Math.max(0,Math.min(rm-0.9,Math.max(3,rm*0.55)))}
+  for(let it=0;it<24;it++){const d=new Float64Array(N);for(let i=0;i<N;i++){let t=0;for(let j=-4;j<=4;j++)t+=c[(i+j+N)%N];d[i]=clamp(t/9,Math.min(0,lo(i)),Math.max(0,hi(i)))}c=d}
+  /* and never across the road faster than a metre every 20 m: where the road narrows suddenly, the line has already eased in before it */
+  const gs=DS/20;for(let it=0;it<3;it++){for(let k=2*N;k>0;k--){const i=k%N,j=(i+1)%N;c[i]=clamp(c[i],c[j]-gs,c[j]+gs)}for(let k=0;k<2*N;k++){const i=k%N,j=(i+N-1)%N;c[i]=clamp(c[i],c[j]-gs,c[j]+gs)}}
+  return L.cl=c}
 function tfInit(r){const N=r.N,L=ob.tfM||[],rnd=rng(N*31+7),lc=r.C.length?r.C[r.C.length-1]:null;ob.tfV=tfCool(r);
   ob.tfPrep=lc&&lc.i1>N/2?lc.i1:Math.round(N*0.9);
   ob.tf=L.map((m,k)=>{const push=rnd()<0.3,fi=(N*(k+0.5)/L.length+rnd()*N/(3*L.length))%N,pace=(()=>{const x=rnd(),M=getMatch(),so=M&&[...M.drivers].sort((a,b)=>a.off-b.off),d=so&&so.find(y=>y.code===m.userData.code);return d?1/(1+0.0015+d.off-so[0].off+x*0.003):1-0.004-x*0.008})(),v=push?r.v[Math.floor(fi)]*pace:ob.tfV[Math.floor(fi)];
@@ -4823,10 +4839,12 @@ function tfFuture(r,H,hor,want){if(!ob.tf)return{done:true,out:{},run:()=>true};
   return J}
 function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes bigger ones); me: the onboard car where it is on the track ({fi, lat off the racing line, v}), or null
   if(!ob.tf)tfInit(r);const T=ob.tf,N=r.N,L=rlRoom(r),RL=r.rl,vAt=f=>{const i=Math.floor(f)%N;return r.v[i]+(r.v[(i+1)%N]-r.v[i])*(f-Math.floor(f))},gapOf=(a,b)=>((b-a)%N+N)%N*DS;
-  const room=f=>{const i=Math.floor(f)%N;let lo=-1e9,hi=1e9;for(let k=0;k<=3;k++){const m=(i+k)%N;lo=Math.max(lo,L.rmL[m]);hi=Math.min(hi,L.rmR[m])}return[lo,hi]};
+  const room=(f,n=3)=>{const i=Math.floor(f)%N;let lo=-1e9,hi=1e9;for(let k=0;k<=n;k++){const m=(i+k)%N;lo=Math.max(lo,L.rmL[m]);hi=Math.min(hi,L.rmR[m])}return[lo,hi]};
   while(h>1e-6){const q=Math.min(h,qm);h-=q;ob.tfClk=(ob.tfClk||0)+q;
     const TR=T.filter(e=>!e.st||e.st==='run');for(const e of T)if(e.st&&e.st!=='run')tfPit(r,e,q,TR,me); // (a car joining the track this step moves on it from the next)
     const all=TR.map(e=>({fi:e.fi,lat:e.lat,v:e.v,e}));if(me)all.push({fi:me.fi,lat:me.lat,v:me.v,e:me.act||null});
+    for(const e of T)if(e.st==='in'&&e.li===0&&e.legs&&!TR.includes(e)){const lg=e.legs[0],q2=lg.at(clamp(e.s,0,lg.len)),f2=((q2.fi%N)+N)%N,c0=obPos(r,q2.fi,0),c1=obPos(r,q2.fi,1),k2=Math.floor(f2)%N;
+      all.push({fi:f2,lat:(q2.x-c0.x)*(c1.x-c0.x)+(q2.z-c0.z)*(c1.z-c0.z)-RL.off[k2],v:e.v,e:{ph:'in',pitIn:true}})} /* (a car turning into the pit lane is still in the way of the ones behind it) */
     for(const e of me&&me.act?[...TR,me.act]:TR){const i=Math.floor(e.fi)%N,vl=vAt(e.fi),[lo,hi]=room(e.fi);
       const CV=ob.tfV,vc=CV[i]+(CV[(i+1)%N]-CV[i])*(e.fi-Math.floor(e.fi));let vt=e.ph==='push'?vl*e.pace:vc;
       const edge=sd=>sd>0?Math.max(hi*0.95,hi-0.1):Math.min(lo*0.95,lo+0.1); // as far over as it goes, giving way
@@ -4854,18 +4872,16 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
         if(e.park){const cl=e.pg!=null&&e.pg-P.g>0.5*q;e.pg=P.g;if(!cl&&(e.pt+=q)>(P.g<25?1.5:10)){e.park=false;e.side=0;e.noPark=8}} /* (and if the car behind has had to stop behind it, not squeezing by, it goes at once) */ // never parked for long: while the faster car is still closing it waits, but if it stops coming it doesn't wait for it
         if(e.park){let k=0;for(;k<40;k++){const m=(i+k)%N;if((e.side>0?L.rmR[m]:-L.rmL[m])-clamp(P.lat,-1,1)*e.side<2.4)break} // pulled over and stopped while there's still room beside it
           const clr=(e.lat-P.lat)*e.side,over=clr>=2.9||Math.abs(edge(e.side)-e.lat)<0.7,dv=e.v*Math.max(0,2.9-clr)/Math.max(0.5,Math.min(2.4,0.3+0.04*e.v)); // (clear of its line; metres it covers getting there)
-          if(k<1&&!(over&&clr>=2.2)||!over&&k*DS<dv+10){e.park=false;e.side=0;e.noPark=3}else if(k<1)vt=0;else if(over)vt=Math.min(vt,Math.sqrt(2*10*Math.max(0,(k-2)*DS)),9)} // over first, then slow, stopping short of where the room runs out; if the room runs out before it can get over, it drives on (never stopped on the line)
+          if(k<1&&!(over&&clr>=2.2)||!over&&k*DS<dv+10){e.park=false;e.side=0;e.noPark=3}else if(k<1)vt=0;else if(over)vt=Math.min(vt,Math.sqrt(2*6*Math.max(0,(k-2)*DS)),9)} // over first, then slow, stopping short of where the room runs out; if the room runs out before it can get over, it drives on (never stopped on the line)
         /* with nowhere to go yet, it keeps to the edge at its own pace and pulls over at the first place with room. It doesn't race off up the road
            in front of the faster car, looking towed along by it: if that car still catches it, it has to lift and wait behind, and that's the
            impeding the drivers complain of (and report). A car on a flying lap of its own just keeps its pace */
         else if(cool&&!e.park&&(tc<6||P.g<80)&&Math.abs(e.lat-P.lat)>=2.4&&(e.side>0?far.R:far.L))vt=Math.min(vt,vl*0.6)} // over, with room all the way, it lifts, and the flying car is by sooner
       if(e.noPark>0)e.noPark-=q;if(!P)e.ref=null;if(P)e.hold=2.5;else if(e.side&&(e.hold=(e.hold||0)-q)<=0){e.side=0;e.park=false} // back onto the line a couple of seconds after it has gone by
-      // a car that isn't on a flying lap keeps off the racing line: it holds one side of the road, close to the edge, through the corners as well as
-      // down the straights, whichever side has more room over the next 200 m. It changes sides only with no flying car coming, and not often
-      if(e.ph==='cool'){if(e.side)e.cs=e.side;e.csT=(e.csT||0)+q;
-        if(!e.cs||!P&&e.csT>4){let a=0,b=0;for(let k=4;k<44;k++){const m=(i+k)%N;a+=L.rmR[m];b-=L.rmL[m]}a/=40;b/=40;const sd=a>=b?1:-1;
-          if(!e.cs||sd!==e.cs&&Math.abs(a-b)>2&&Math.max(a,b)>2.5){e.cs=sd;e.csT=0}}}else e.cs=0;
-      let want=e.side?edge(e.side):e.cs?(e.cs>0?Math.max(0,hi-0.35):Math.min(0,lo+0.35)):0;
+      // a car that isn't on a flying lap keeps off the racing line, on the slow lap's own line (tfCoolLine): no weaving from side to side
+      const CL=tfCoolLine(r),clAt=f=>{const i0=Math.floor(f)%N,u=f-Math.floor(f);return CL[i0]*(1-u)+CL[(i0+1)%N]*u};
+      if(e.ph==='cool')e.cs=e.side||Math.sign(clAt(e.fi+20/DS))||e.cs||1;else e.cs=0; /* (the side it's on: its line's, a little ahead) */
+      let want=e.side?edge(e.side):e.ph==='cool'?clAt(e.fi+6/DS):0;
       if(e.ref&&!e.side&&((e.ref.f-e.fi)%N+N)%N<10)want=edge(e.ref.x); // easing over towards where it will pull in
       // off the line it's on a tighter or wider arc than the line's own: inside it, slower (it is past the corner's entry before it knows, so looks 30 m ahead)
       if(e.ph==='cool'&&!e.me&&Math.abs(want)>0.5){for(let k=0;k<7;k++){const m=(i+k)%N,kr=RL.kr[m],ke=kr/Math.max(0.3,1-kr*want);
@@ -4876,10 +4892,14 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
         if(Math.abs(tgt-best.lat)>=2.6&&e.v>best.v+2&&bg<60)want=tgt;else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
       // speed: up inside the grip that cornering leaves, down as hard as the brakes allow
       const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]/Math.max(0.3,1-RL.kr[i]*e.lat)),fl=e.ph==='push'; // (its own arc's load, off the line too) a car not on a flying lap pulls at 70% and lifts or brakes at 60%, harder only to stop where it pulls over
-      if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*(fl?1:0.7)*q);else e.v=Math.max(vt,v0-dec(v0,ay)*(fl||e.park?1:P?0.6:0.5)*q);e.v=Math.min(e.v,Math.max(vl,v0-dec(v0,ay)*q));
+      let dr=fl?dec(v0,ay):e.park?Math.min(dec(v0,ay),7):dec(v0,ay)*(P?0.6:0.5); /* (pulling over to stop: a firm stop, not an emergency one) */
+      if(!fl&&!e.park&&vt<v0&&vt>=vc-0.5){let need=0;for(let k=1;k<=60;k+=3){const m=(i+k)%N,w=CV[m];need=Math.max(need,(v0*v0-w*w)/(2*Math.max(1,k*DS-(e.fi-Math.floor(e.fi))*DS)))}
+        dr=Math.min(dr,Math.max(2.5,need*1.15))} /* (above its cruising pace, it lifts and coasts down: about 2.5 m/s², more only for the next corner) */
+      if(vt>v0)e.v=Math.min(vt,v0+acc(v0,ay)*(fl?1:0.7)*q);else e.v=Math.max(vt,v0-dr*q);e.v=Math.min(e.v,Math.max(vl,v0-dec(v0,ay)*q));
       e.a=(e.v-v0)/q;
       // steering across, as in the race: a couple of metres a second at most
-      want=clamp(want,lo,hi);const vmax=Math.min(2.4,0.3+0.04*e.v,0.3*e.v),ac=clamp(9*(want-e.lat)-6*e.lv,-4.5,4.5);e.lv=clamp(e.lv+ac*q,-vmax,vmax);{const[bl,bh]=rlBounds(r,e.fi),nl=e.lat+e.lv*q;e.lat=clamp(nl,bl-0.3,bh+0.3);if(e.lat!==nl)e.lv=0} // held inside the road's room as rlPos smooths it, not stepped at each 5 m point
+      {const[l2,h2]=room(e.fi,Math.max(3,Math.ceil(e.v*1.5/DS)));want=clamp(want,Math.min(l2,0),Math.max(h2,0))} /* (where the road narrows ahead, in good time: a second and a half's look) */
+      want=clamp(want,lo,hi);const vmax=Math.min(2.4,0.3+0.04*e.v,0.3*e.v),ac=clamp(9*(want-e.lat)-6*e.lv,-4.5,4.5);e.lv=clamp(e.lv+ac*q,-vmax,vmax);{const[bl,bh]=rlBounds(r,e.fi),nl=e.lat+e.lv*q,cl=clamp(nl,bl-0.3,bh+0.3);if(cl!==nl){e.lat+=clamp(cl-e.lat,-4*q,4*q);e.lv=0}else e.lat=nl} /* (outside it, as just off the pit exit, eased back in rather than snapped) */ // held inside the road's room as rlPos smooths it, not stepped at each 5 m point
       
       const f0=e.fi;e.fi=(e.fi+e.v*q/(RL.ds[i]||DS))%N;
       const cr=x=>f0<x&&e.fi>=x||f0>e.fi&&(x>f0||x<=e.fi); // crossed track point x this step
@@ -4899,12 +4919,12 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
     // (side by side, it is eased sideways instead, out to 2.45 m apart where the road allows). Compared where the cars really are, the road's edge included
     const offAt=f=>{const i=Math.floor(f)%N;return RL.off[i]+(RL.off[(i+1)%N]-RL.off[i])*(f-Math.floor(f))},LEN=5.8/DS;
     const C=TR.map(e=>({e,fi:e.fi,o:rlPos(r,e.fi,e.lat).o}));
-    for(const e of T)if(e.st==='in'&&e.li===0){const lg=e.legs[0],q=lg.at(clamp(e.s,0,lg.len)),c0=obPos(r,q.fi,0),c1=obPos(r,q.fi,1); /* a car slowing for the pit entry is still in the way: the others keep off it */
+    for(const e of T)if(e.st==='in'&&e.li===0&&!TR.includes(e)){const lg=e.legs[0],q=lg.at(clamp(e.s,0,lg.len)),c0=obPos(r,q.fi,0),c1=obPos(r,q.fi,1); /* a car slowing for the pit entry is still in the way: the others keep off it */
       C.push({e:{me:true,v:e.v,fi:q.fi},fi:((q.fi%N)+N)%N,o:(q.x-c0.x)*(c1.x-c0.x)+(q.z-c0.z)*(c1.z-c0.z)})}if(me)C.push(me.act?{e:me.act,fi:me.act.fi,o:rlPos(r,me.act.fi,me.act.lat).o}:{e:null,fi:me.fi,o:me.lat+offAt(me.fi)});
     for(let pass=0;pass<2;pass++)for(const A of C)for(const B of C){if(A===B)continue;const d=((B.fi-A.fi)%N+N)%N,yd=A.e&&A.e.side||B.e&&B.e.side,sep=yd?2.25:2.45;if(d<=0||d>=LEN||Math.abs(A.o-B.o)>=sep)continue; // (a car pulled over to let one by is passed closer: wheels a hand's width apart)
       const mv=c=>c.e&&!c.e.me,X=mv(A)?A:mv(B)?B:A.e?A:B,Y=X===A?B:A;if(!X.e)continue;const[lo,hi]=X.e.side?rlBounds(r,X.fi).map((x,k)=>x+(k?0.3:-0.3)):room(X.fi).map((x,k)=>x+(k?0.2:-0.2)),sg=X.o>=Y.o?1:-1,o2=Y.o+sg*sep,l2=X.e.lat+(o2-X.o);
       if(d<LEN*0.7&&l2>=lo&&l2<=hi){const gap=Math.abs(A.o-B.o),mvB=gap<2.15?l2-X.e.lat:clamp(l2-X.e.lat,-3*q,3*q); /* eased across as a steer, not snapped (only bodywork actually touching is put right at once) */X.e.lat+=mvB;X.e.lv=clamp(mvB/q,-3,3);X.o+=mvB;continue}
-      if(yd){const l3=clamp(l2,lo,hi);X.o+=l3-X.e.lat;X.e.lat=l3;if(Math.abs(A.o-B.o)>=2.15||!(A.e&&(!A.e.me||A.e.id!=null)))continue; /* no room beside: the one behind stops behind it instead */A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v);continue} // squeezed by on the narrowest streets: never sent off up the road ahead of the car it was letting by
+      if(yd){const l3=clamp(l2,lo,hi),m3=Math.abs(A.o-B.o)<1.6?l3-X.e.lat:clamp(l3-X.e.lat,-4*q,4*q);X.o+=m3;X.e.lat+=m3; /* (eased across, unless the bodies already overlap) */if(Math.abs(A.o-B.o)>=2.15||!(A.e&&(!A.e.me||A.e.id!=null)))continue; /* no room beside: the one behind stops behind it instead */A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v);continue} // squeezed by on the narrowest streets: never sent off up the road ahead of the car it was letting by
       if(mv(A)||A.e&&!B.e||A.e&&A.e.id!=null){A.e.fi=A.fi=((B.fi-LEN)%N+N)%N;A.e.v=Math.min(A.e.v,B.e?B.e.v:me.v)}else{B.e.fi=B.fi=(A.fi+LEN)%N;B.e.v=Math.max(B.e.v,A.e?A.e.v:me.v)}} // the car behind waits (yours too, on its out and in laps); the one in front is moved on only past a car that can't be held, as a last resort
     /* and a last look where the two cars are really drawn: in a tight corner the line's offset changes fast between one car and the next, so two
        cars can be further apart across the road on paper than they are on the tarmac. Measured along the way they point, a car closer than a
@@ -5332,25 +5352,56 @@ function losClear(a,b){ // nothing of the city (buildings, trees) between two po
   const T=THREE,rc=ob.rc||(ob.rc=new T.Raycaster()),d=new T.Vector3().subVectors(b,a),len=d.length();rc.set(a,d.normalize());rc.near=0.5;rc.far=Math.max(1,len-3);
   return rc.intersectObjects((ob.city||[]).filter(o=>(o.isMesh||o.isInstancedMesh)&&!o.userData.noLos&&(o.visible||o.userData.los)),false).length===0}
 function camSees(r,c,fi){const T=THREE,k=Math.round(fi),q=obPos(r,k,0);return losClear(new T.Vector3(c.x,c.y,c.z),new T.Vector3(q.x,q.y+1,q.z))}
-function tvCam(r,p,fi,v,dt){ // broadcast director: trackside cameras that pan with the car, cut as it passes, and a helicopter
-  const N=r.N,C=ob.tvCams,now=performance.now()/1000,i=p.i,ahead=c=>((c.i-i+N)%N)*DS,L=N*DS;
-  let S=ob.tv;const sees=c=>{const nc=(ob.city||[]).length;if(c.losN!==nc){c.losN=nc;c.los=camSees(r,c,c.i-50/DS)||camSees(r,c,c.i-15/DS)}return c.los};
-  const pick=()=>{let b=-1,bd=240;C.forEach((c,k)=>{const d=ahead(c);if(d>25&&d<bd&&sees(c)){bd=d;b=k}});return b}; // nearest camera up the road, if one is close enough to see the car
-  const heli=()=>{S.heli=now+6.5;S.lastHeli=now;S.hp=null};
-  const cut=()=>{const k=pick();if(k<0||(now-S.lastHeli>22&&Math.random()<0.3)){if(!S.heli||now>S.heli)heli()}else{S.heli=0;S.k=k}S.aim=null};
-  if(!S){S=ob.tv={k:0,heli:0,lastHeli:now-12,aim:null,fov:30,hp:null};cut()}
+/* the TV director. Shots as a Grand Prix broadcast cuts them: a long-lens camera picking the car up far down the road and holding it, tight, as
+   it brakes towards the corner; a pan camera on the exit swinging round with it and watching it go away; a cut to an onboard camera (the T-cam
+   above the airbox, the nose, or the rear-facing one when there's a car right behind) every half a minute or so; now and then the helicopter,
+   high and wide. Each shot runs about 3 to 8 s and the next is a different kind of camera. A camera is framed by an operator: it leads the car
+   a little, follows with a moment's lag, zooms smoothly to keep the car the same size (wider, to take both in, when another car is right with
+   it), and on a long lens trembles very slightly */
+function tvTick(dt){const S=ob.tv;if(!S)return null;S.clk+=dt;if(S.mode==='ob'){if(S.clk-S.t0>S.dur){S.mode='end';return null}return S.cam}return null}
+function tvCam(r,p,fi,v,dt){
+  const T=THREE,N=r.N,C=ob.tvCams,i=p.i,L=N*DS;let S=ob.tv;
+  const rel=c=>{let d=((i-c.i+N)%N)*DS;if(d>L/2)d-=L;return d}; // where the car is against a camera: <0 still coming, >0 gone past
+  const see=(c,d)=>{const nc=(ob.city||[]).length;if(c.losN!==nc){c.losN=nc;c.vis={}}const key=Math.round(d/20);if(c.vis[key]==null)c.vis[key]=camSees(r,c,(c.i+d/DS+N)%N);return c.vis[key]};
+  const covers=(c,d)=>d>=-c.back&&d<=c.fwd&&see(c,d)&&see(c,Math.min(c.fwd,d+40)); /* (in its range, and it can see the car there and a little further on) */
+  const others=()=>{const out=[];for(const m of[...Object.values(ob.cars||{}),...(ob.tf||[]).map(e=>e.m),ob.hot])if(m&&m.visible&&m.parent){const q=m.position,dd=Math.hypot(q.x-p.x,q.z-p.z);if(dd>1.5&&dd<45)out.push({m,dd,ah:(q.x-p.x)*p.dx+(q.z-p.z)*p.dz})}return out};
+  const lbl=t=>{$('#obtv').textContent=t};
+  const start=(mode,o={})=>{Object.assign(S,{mode,t0:S.clk,aim:null,aimV:null,hp:null,...o});S.last=mode==='cam'?C[S.k].kind:mode;
+    if(mode==='ob')lbl('Onboard · '+(ob.mode==='race'&&ob.me?ob.me.c.code:radDrv().code))};
+  const cut=()=>{if(ob.mode==='race'&&ob.cap&&ob.cap.shot)return;
+    const cand=[];C.forEach((c,k)=>{if(S.mode==='cam'&&k===S.k)return;const d=rel(c);if(!covers(c,d))return;const rem=(c.fwd-d)/Math.max(v,12);if(rem<2.4)return;
+      cand.push([Math.min(rem,7)+(c.kind!==S.last?2.5:0)+(c.kind==='long'&&d<-120?1.5:0),k])});cand.sort((a,b)=>b[0]-a[0]);
+    const close=others().filter(o=>o.ah<0&&o.dd<25).length>0,rnd=Math.random();
+    if(S.clk-S.lastOb>S.obGap&&S.last!=='ob'){S.lastOb=S.clk;S.obGap=24+Math.random()*20;const cams=close?['rear','tcam']:['tcam','tcam','wing'];start('ob',{cam:cams[Math.floor(rnd*cams.length)],dur:4+Math.random()*2.5});return}
+    if((!cand.length||S.clk-S.lastHeli>50&&rnd<0.35)&&S.last!=='heli'){S.lastHeli=S.clk;start('heli',{dur:6+Math.random()*3,ha:Math.random()*Math.PI*2});return}
+    if(cand.length){S.k=cand[0][1];start('cam');return}
+    start('heli',{dur:5,ha:Math.random()*Math.PI*2})};
+  if(!S){S=ob.tv={clk:0,mode:'',lastOb:0,obGap:14+Math.random()*10,lastHeli:-30,last:'',fov:20};cut()}
   // a highlight: the trackside camera that looks at the place it happens, held for the whole shot
-  const sh=ob.cap&&ob.cap.shot;if(sh&&sh.k===undefined){const cand=[];C.forEach((c,k)=>{let rel=((c.i-sh.fi+N)%N)*DS;if(rel>L/2)rel-=L;if(rel<-150||rel>60)return;cand.push([Math.abs(rel+30),k])});cand.sort((a,b)=>a[0]-b[0]);
+  const sh=ob.cap&&ob.cap.shot;if(sh&&sh.k===undefined){const cand=[];C.forEach((c,k)=>{let rl=((c.i-sh.fi+N)%N)*DS;if(rl>L/2)rl-=L;if(rl<-150||rl>60)return;cand.push([Math.abs(rl+30),k])});cand.sort((a,b)=>a[0]-b[0]);
     sh.k=null;for(const[,k]of cand)if(camSees(r,C[k],sh.fi)&&camSees(r,C[k],sh.fi-30/DS)){sh.k=k;break}if(sh.k==null)sh.t=1e12} // nowhere to see it from: stay behind the car
-  if(sh&&sh.k!=null){S.k=sh.k;S.heli=0}
-  else if(S.heli){if(now>S.heli)cut()}else{const d=ahead(C[S.k]),past=d>L/2?L-d:0;if(past>38||(!past&&d>240))cut()}
-  const e=tau=>1-Math.exp(-Math.min(dt,0.05)/tau),car=new THREE.Vector3(p.x+p.dx*v*0.08,p.y+0.6,p.z+p.dz*v*0.08);
-  let pos;
-  if(S.heli){const want=new THREE.Vector3(p.x-p.dx*50-p.dz*38,p.y+75,p.z-p.dz*50+p.dx*38);if(!S.hp)S.hp=want.clone();S.hp.lerp(want,e(1.4));pos=S.hp;$('#obtv').textContent='Helicopter'}
-  else{const c=C[S.k];pos=new THREE.Vector3(c.x,c.y,c.z);$('#obtv').textContent=c.name+' camera'}
-  if(!S.aim)S.aim=car.clone();S.aim.lerp(car,e(0.12));
-  const dist=pos.distanceTo(S.aim),want=clamp(2*Math.atan((S.heli?20:6.5)/dist)*180/Math.PI,4,55);S.fov+=(want-S.fov)*e(0.3);
+  if(sh&&sh.k!=null){if(S.mode!=='cam'||S.k!==sh.k){S.k=sh.k;start('cam')}}
+  else if(S.mode==='end'||S.mode==='')cut();
+  else if(S.mode==='heli'){if(S.clk-S.t0>S.dur)cut()}
+  else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0;if(d>c.fwd||d<-c.back-50||age>9||age>2.5&&!covers(c,d))cut()}
+  if(S.mode==='ob')return; // (the onboard camera is set up where the chassis cameras are)
+  const e=tau=>1-Math.exp(-Math.min(dt,0.05)/tau),ws=Math.min(dt,0.05);
+  const car=new T.Vector3(p.x+p.dx*v*0.12,p.y+0.55,p.z+p.dz*v*0.12); // led a little, as an operator does
+  // another car right with this one: framed together
+  let mid=car,span=0;{const o=others().filter(o=>o.dd<32).sort((a,b)=>a.dd-b.dd)[0];if(o){const q=o.m.position;mid=car.clone().lerp(new T.Vector3(q.x,q.y+0.55,q.z),0.45);span=o.dd}}
+  let pos,frame;
+  if(S.mode==='heli'){const a=S.ha+(S.clk-S.t0)*0.06,want=new T.Vector3(p.x-p.dx*60+Math.cos(a)*110,p.y+85,p.z-p.dz*60+Math.sin(a)*110);if(!S.hp)S.hp=want.clone();S.hp.lerp(want,e(1.6));pos=S.hp;frame=34+span;lbl('Live · Aerial')}
+  else{const c=C[S.k];pos=new T.Vector3(c.x,c.y,c.z);frame=(c.kind==='long'?4.6:7.5)+span*0.9;lbl('Live')}
+  // the operator: a damped follow (a moment's lag, no overshoot to speak of), and the zoom eased
+  if(!S.aim){S.aim=mid.clone();S.aimV=new T.Vector3()}
+  {const w=S.mode==='heli'?2.2:7,acc=mid.clone().sub(S.aim).multiplyScalar(w*w).sub(S.aimV.clone().multiplyScalar(2*w));S.aimV.addScaledVector(acc,ws);S.aim.addScaledVector(S.aimV,ws);
+    if(S.aim.distanceTo(mid)>25){S.aim.copy(mid);S.aimV.set(0,0,0)}}
+  const dist=pos.distanceTo(S.aim),want=clamp(2*Math.atan(frame/2/dist)*180/Math.PI,0.9,50);
+  if(S.clk-S.t0<0.05)S.fov=want;else S.fov=Math.exp(Math.log(S.fov)+(Math.log(want)-Math.log(S.fov))*e(S.mode==='heli'?1.2:0.45));
   ob.cam.position.copy(pos);ob.cam.lookAt(S.aim);ob.cam.fov=S.fov;
+  // a long lens on a tripod (or a helicopter's gimbal) is never quite still
+  const t=S.clk,amp=S.mode==='heli'?0.0012:(C[S.k].kind==='long'?0.00045:0.0003)*(1+Math.min(2,20/Math.max(S.fov,1))*0.15);
+  ob.cam.rotateX((Math.sin(t*4.1)*0.5+Math.sin(t*7.3+1)*0.3+Math.sin(t*1.7+2)*0.2)*amp);ob.cam.rotateY((Math.sin(t*3.3+0.5)*0.5+Math.sin(t*6.1+2)*0.3+Math.sin(t*1.3)*0.2)*amp);
 }
 $('#obspd').onchange=e=>ob.speed=+e.target.value;
 // day or night: rebuild the scene in the new light, keeping the race where it is
