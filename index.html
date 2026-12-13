@@ -1449,9 +1449,9 @@ function drawTrace(){
   const sec=[r.s1,r.s2].map(i=>`<line x1="${X(i)}" x2="${X(i)}" y1="${mt}" y2="${H-mb}" stroke="var(--mut)" stroke-dasharray="3 3"/>`).join('');
   s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${ticks}${sec}<path d="${d}" fill="none" stroke="var(--red)" stroke-width="2"/>${tl}${W>420?km.join(''):''}<text x="${ml}" y="${mt-1}" style="fill:var(--mut);font-size:11px" dy="0">km/h</text></svg>`;
 }
-const ro=new ResizeObserver(()=>{drawOutline();drawTrace()});const mro=new ResizeObserver(()=>{map.invalidateSize();if(st.fitB&&!st.mapMoved)map.fitBounds(st.fitB,{padding:[30,30],animate:false})}); /* (the circuit kept in view when the map changes size, a phone turned or the panel opened, unless you've moved the map yourself) */
+const ro=new ResizeObserver(()=>{drawOutline();drawTrace()});let mroT=0;const mro=new ResizeObserver(()=>{map.invalidateSize();clearTimeout(mroT);mroT=setTimeout(()=>{if(st.fitB&&!st.mapMoved){map.invalidateSize();map.fitBounds(st.fitB,{padding:[30,30],animate:false})}},300)}); /* (the circuit kept in view when the map changes size, a phone turned or the panel opened, unless you've moved the map yourself) */
 {const mc=map.getContainer(),moved=()=>{st.mapMoved=true};map.on('dragstart',moved);mc.addEventListener('wheel',moved,{passive:true});mc.addEventListener('dblclick',moved);mc.addEventListener('touchstart',e=>{if(e.touches.length>1)moved()},{passive:true});
-  mc.addEventListener('click',e=>{if(e.target.closest('.leaflet-control-zoom'))moved()})}mro.observe($('.mapwrap'));ro.observe($('#outline'));ro.observe($('#trace'));
+  mc.addEventListener('click',e=>{if(e.target.closest('.leaflet-control-zoom'))moved()})}mro.observe($('.mapwrap'));mro.observe(map.getContainer());ro.observe($('#outline'));ro.observe($('#trace'));
 
 /* ---------- controls ---------- */
 $('#regen').onclick=async()=>{if(st.idx<st.cands.length-1){st.idx++;show()}else{st.seed++;st.idx=0;await build()}};
