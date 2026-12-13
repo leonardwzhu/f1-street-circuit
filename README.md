@@ -272,7 +272,17 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - no sudden moves: cars steer across the road at a believable rate, a car closing in from behind starts to pull out before it reaches the gearbox ahead, the field runs two by two only until it has funnelled through Turn 1, and a queue of cars at a hairpin stays in line instead of being shoved apart;
   - a safety car with flashing lights that joins ahead of the leader, gathers the field behind it and pulls in before the restart.
 - Watch any race moment: click an entry in the race log, an overtake marker on the map (⇄ with the number of passes at that corner) or a dot on the lap chart. The replay jumps to just before it and plays it on the TV cameras.
-- Watch highlights: a reel of the start, the crashes, spins and contact, the safety-car restarts, the best passes and the finish, played back to back with captions. Next moment skips ahead.
+- Watch highlights: the race cut as a TV highlights package, about 4 to 6 minutes and 20 to 30 moments, played back to back with captions (the button says how many and how long). Next moment skips ahead. It covers:
+  - the start, through the first corners, and the first-lap scramble;
+  - every crash and collision, a retirement from the points, spins and the front-runners' lock-ups;
+  - the safety car or VSC going out, and the restart;
+  - every change of lead;
+  - duels: two drivers trading places more than once inside half a minute (a switchback, a pass straight back), as one clip from the first move to the last;
+  - the stops that matter: the leader's, a slow one at the front, and any that gains places (the undercut);
+  - the best passes, for the podium and the points first, late in the race, without DRS, round the outside and with a switchback;
+  - the closest battles that didn't end in a pass (within half a second across the line for three laps in the points), followed from behind;
+  - the fastest lap and the chequered flag.
+  - Every tenth of the race gets at least one moment (its best pass, else its closest battle, else a stop at the front), so the reel tells the whole race, not only its busiest laps.
   - The passes are picked like a broadcaster would: for the lead and the podium first, then late in the race, then real passes over easy DRS ones, never the same two cars twice and not the start shuffle.
   - Each pass is shot from behind the attacker as it closes in, then cut to the trackside camera that looks at the place it happens, as long as nothing (a building, a tree) is in the way. Crashes and spins stay on the chase camera so you always see the car.
 - The race HUD shows your position, the lap, the gap to the cars ahead and behind, and the tyre compound and its age. A banner shows the safety car, VSC and pit lane.
