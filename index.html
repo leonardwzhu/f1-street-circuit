@@ -4246,11 +4246,11 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
         /* (a building or a part of one: its heights, colours, materials and roof, whether it has walls at all (a canopy or a part that is only a
            sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
         const bAt=o=>{o.h=t.height;o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.rd=t['roof:direction'];
-          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
+          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
         if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};
-          if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
+          if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||t.wikidata&&!/^(hotel|apartments|residential|house|office|commercial|retail)$/.test(t.building)||t.man_made==='tower'||t.leisure==='stadium'||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
           el.push(o)}
-        else if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='b'||kind==='part'){bAt(o);if(kind==='b'&&t.name&&(t.tourism||t.historic||t.amenity))o.n=t.name}el.push(o)})}
+        else if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='b'||kind==='part'){bAt(o);if(kind==='b'&&t.name&&(t.tourism||t.historic||t.amenity||t.wikidata))o.n=t.name}el.push(o)})}
   return el}
 function cityRetry(r){ // the city servers were busy: count down and try again, waiting longer each time
   ob.cityTry=(ob.cityTry||0)+1;let n=[8,15,30][ob.cityTry-1]||60;
@@ -4284,6 +4284,16 @@ const winCache={};
             second and fifth floors (a Paris block's, and many European streets'); 4 bays by 8 floors a tile
    modern:  offices and shops: a band of glass along every floor between plain spandrels, mullions every bay; 4 by 4
    glass:   towers: a curtain wall, each panel reflecting the sky a little differently, aluminium mullions and floor lines; 4 by 4 */
+/* the wall of a church: dressed stone in courses and, one to a bay, a tall pointed (lancet) window with its tracery; the window glows warm at
+   night from the lights inside. The stone is white here and takes the building's own colour */
+function lancetTex(){if(lancetTex.t)return lancetTex.t;const w=128,h=256,arch=(x,a,b,y0,y1)=>{const m=(a+b)/2,r=b-a;x.beginPath();x.moveTo(a,y1);x.lineTo(a,y0+r*0.85);x.arc(b,y0+r*0.85,r,Math.PI,Math.PI*1.333,false);x.arc(a,y0+r*0.85,r,Math.PI*1.667,0,false);x.lineTo(b,y1);x.closePath();return m};
+  const day=canvasTex(w,h,(x)=>{x.fillStyle='#f2efe8';x.fillRect(0,0,w,h);x.strokeStyle='rgba(120,110,95,0.22)';x.lineWidth=1;for(let y=8;y<h;y+=12){x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke()}
+      x.fillStyle='rgba(90,80,70,0.18)';x.fillRect(0,0,9,h);x.fillRect(w-9,0,9,h); /* (the buttress between bays, a shade darker) */
+      x.fillStyle='#d9d3c6';arch(x,34,94,26,236);x.fill();x.fillStyle='#2d3644';arch(x,40,88,34,230);x.fill();
+      x.strokeStyle='#b9b1a2';x.lineWidth=3;x.beginPath();x.moveTo(64,62);x.lineTo(64,230);x.moveTo(40,150);x.lineTo(88,150);x.stroke();x.beginPath();x.arc(64,52,9,0,Math.PI*2);x.stroke()}),
+    lit=canvasTex(w,h,(x)=>{x.fillStyle='#000';x.fillRect(0,0,w,h);const g=x.createLinearGradient(0,34,0,230);g.addColorStop(0,'#ffcf7a');g.addColorStop(1,'#d9823a');x.fillStyle=g;arch(x,40,88,34,230);x.fill();
+      x.strokeStyle='#000';x.lineWidth=3;x.beginPath();x.moveTo(64,62);x.lineTo(64,230);x.moveTo(40,150);x.lineTo(88,150);x.stroke()});
+  for(const t of[day,lit]){t.wrapS=THREE.RepeatWrapping;t.wrapT=THREE.ClampToEdgeWrapping;t.anisotropy=4}return lancetTex.t={day,lit}}
 function winTex(night){
   if(winCache[night])return winCache[night];
   const mk=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t},R=n=>{const a=[];for(let i=0;i<n;i++)a.push(Math.random());return a},LC=['#ffd58a','#ffe7b8','#f6c27a','#fff1d0'];
@@ -4384,7 +4394,7 @@ async function loadBuildings(r){
   if(ob.bldFor===r)return;ob.bldFor=r;clearTimeout(ob.cityTimer);
   if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){console.warn(e)}}
   const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
-  const key='v4:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
+  const key='v5:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
   if(!data){obMsg('Loading the city around the track…');
     const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
@@ -4445,6 +4455,101 @@ async function loadBuildings(r){
       const q=[a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y];if(plain){ppos.push(...q);for(let k=0;k<6;k++)pcol.push(col.r*sh,col.g*sh,col.b*sh)}else{arrW.push(...q);uvW.push(u,0,u1,0,u1,(y1-y0)/3.3,u,0,u1,(y1-y0)/3.3,u,(y1-y0)/3.3);for(let k=0;k<6;k++)colW.push(col.r*sh,col.g*sh,col.b*sh)}u=u1}
     for(const t of ts){for(const q of t){ppos.push(v[q].x,y1,-v[q].y);pcol.push(col.r*0.92,col.g*0.92,col.b*0.92)}if(bottom)for(const q of t.slice().reverse()){ppos.push(v[q].x,y0,-v[q].y);pcol.push(col.r*0.55,col.g*0.55,col.b*0.55)}}};
   const millIds=new Set(data.land?data.land.mill.filter(m=>m.w).map(m=>m.id):[]);
+  /* ---- the important buildings, built from what they are. Few landmarks are mapped in 3D (a cathedral is usually just its outline, a name and
+     perhaps a height), so drawn as they come they would be plain blocks. Each kind is built the way that kind is: a church with its steep roof,
+     tower and spire, a mosque with its dome and minarets, a stadium as an open bowl, a television tower with its shaft and pod. Mapped parts,
+     where there are any, always win over these ---- */
+  const gpos=[],guv=[],gcol=[],NFk=night?0.62:1,fl=k=>night?k.multiply(new T.Color(1.05,0.93,0.76)):k, /* (at night the landmarks are floodlit, warm) */K=(hex,f=1)=>fl(new T.Color(hex).multiplyScalar(NFk*f)),
+    arP=V=>{let a=0;for(let i=0;i<V.length;i++){const p=V[i],q=V[(i+1)%V.length];a+=p.x*q.y-q.x*p.y}return Math.abs(a)/2},
+    oRect=V=>{let best=null;for(let i=0;i<V.length;i++){const p=V[i],q=V[(i+1)%V.length],l=p.distanceTo(q);if(l<1)continue;const ux=(q.x-p.x)/l,uy=(q.y-p.y)/l;let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;
+        for(const v of V){const a=v.x*ux+v.y*uy,bb=-v.x*uy+v.y*ux;a0=Math.min(a0,a);a1=Math.max(a1,a);b0=Math.min(b0,bb);b1=Math.max(b1,bb)}const ar=(a1-a0)*(b1-b0);if(!best||ar<best.ar)best={ar,ux,uy,a0,a1,b0,b1}}
+      if(!best)return null;let{ux,uy,a0,a1,b0,b1}=best;if(a1-a0<b1-b0){[ux,uy]=[-uy,ux];[a0,a1,b0,b1]=[b0,b1,-a1,-a0]} /* (a along its length) */
+      return{ux,uy,a0,a1,b0,b1,L:a1-a0,W:b1-b0,ar:(a1-a0)*(b1-b0),at:(a,bb)=>new T.Vector2(a*ux-bb*uy,a*uy+bb*ux)}};
+  /* a wall with the church's lancet windows: whole bays to each stretch of wall (at least one), the window the height of the wall */
+  const gWall=(V,y0,y1,yb,col,seed)=>{for(let i=0;i<V.length;i++){const a=V[i],bb=V[(i+1)%V.length],l=a.distanceTo(bb);if(l<0.2)continue;const n=l<2.5?0.5:Math.max(1,Math.round(l/5.5)),sh=0.88+((i*7+seed)%5)*0.03,vb=t=>(t-yb)/(y1-yb);
+    gpos.push(a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y);guv.push(0,vb(y0),n,vb(y0),n,1,0,vb(y0),n,1,0,1);for(let k=0;k<6;k++)gcol.push(col.r*sh,col.g*sh,col.b*sh)}};
+  const capP=(V,y,k)=>{let ts;try{ts=T.ShapeUtils.triangulateShape(V,[])}catch(e){return}for(const t of ts)triD(...t.map(q=>[V[q].x,y,-V[q].y]),k)};
+  /* a roof that follows the outline, whatever its shape: rising from every wall at the same pitch (tn, the rise per metre in), with eaves out
+     ov metres, up to cap metres above the walls, where what's left of it is flat (a ridge, on a long narrow building) */
+  const footRoof=(V,y0,tn,cap,k,ov)=>{let R=ov?offP(V,ov,arP(V))||V:V,y=y0;const st=0.45;for(let it=0;it<140;it++){const A=arP(R),N=offP(R,-st,A),ny=y+st*tn;if(!N||ny-y0>cap)break;
+      for(let i=0;i<R.length;i++){const p=R[i],q=R[(i+1)%R.length],p2=N[i],q2=N[(i+1)%R.length];quadD([p.x,y,-p.y],[q.x,y,-q.y],[q2.x,ny,-q2.y],[p2.x,ny,-p2.y],k)}R=N;y=ny}
+    capP(R,y,k);return y};
+  const solid=(g,x,y,yy,k)=>{g.translate(x,y,-yy);extra.push({g,c:k.clone()})},
+    cyl=(x,yy,y0,y1,r0,r1,k,seg=12)=>{if(y1-y0<0.05)return;solid(new T.CylinderGeometry(r1,r0,y1-y0,seg,1,false),x,(y0+y1)/2,yy,k)},
+    cone=(x,yy,y0,hh,r,k,seg=8,rot=0)=>{const g=new T.ConeGeometry(r,hh,seg);if(rot)g.rotateY(rot);solid(g,x,y0+hh/2,yy,k)},
+    domeG=(x,yy,y0,R,H,k)=>{const g=new T.SphereGeometry(1,24,12,0,Math.PI*2,0,Math.PI/2);g.scale(R,H,R);solid(g,x,y0,yy,k)};
+  const lmkKind=b=>{const bt=b.bt||'',pw=b.am==='place_of_worship',rl=b.rel||'';if(b.lat)return '';
+    if(bt==='mosque'||pw&&rl==='muslim')return 'mosque';
+    if(/^(temple|shrine|pagoda)$/.test(bt)||pw&&/^(buddhist|hindu|shinto|taoist|jain|sikh)$/.test(rl))return 'temple';
+    if(/^(church|cathedral|chapel|basilica)$/.test(bt)||pw&&(rl==='christian'||!rl&&bt!=='synagogue'))return 'church';
+    if(bt==='stadium'||b.ls==='stadium')return 'stadium';
+    if(bt==='triumphal_arch')return 'arch';
+    if(/^(castle|fort)$/.test(bt)||/^(castle|fort|citadel)$/.test(b.hi||''))return 'castle';
+    if(bt==='tower'||b.mm==='tower'||b.tt)return /^(bell_tower|clock)$/.test(b.tt||'')||bt==='bell_tower'?'belfry':'tower';
+    if(bt==='bell_tower')return 'belfry';
+    if(b.n&&(b.wd||b.hi||b.tr==='attraction'||/^(townhall|courthouse|theatre|library)$/.test(b.am||''))&&/^(palace|government|civic|townhall|museum|public|yes|courthouse|university|theatre|library|synagogue)$/.test(bt)||bt==='palace')return 'civic';
+    return ''};
+  /* a church: its walls with tall pointed windows; a steep roof (gabled along the nave where the outline is a plain oblong, otherwise following the
+     outline: transepts, chapels and apse each under their own slope); at the west end a square tower with an octagonal spire, or for a cathedral
+     two towers flanking the front and a slender spire over the crossing. A small chapel gets a little bell turret on the ridge instead */
+  const buildChurch=(b,v2,gb,h,c,rc,ht)=>{const R=oRect(v2);if(!R||R.W<3)return 0;const A=arP(v2),{L,W,a0,a1,b0,b1,at}=R,bm=(b0+b1)/2,cath=/^(cathedral|basilica)$/.test(b.bt)||W>=20&&L>=50,
+      slate=okCol(b.rc)?rc.clone():K(cath?0x56616b:0x5e6670),spireC=K(0x55666b);
+    let hw=clamp(W*0.5+3,4,cath?28:16),ridge=hw+Math.min(W,L)*0.5*1.15;if(ht&&h<ridge*1.15){ridge=Math.max(h,ridge*0.8);hw=Math.min(hw,ridge*0.6)} /* (a mapped height lower than that is the walls' or the ridge's, often well under the real thing: the roof keeps a church's pitch) */
+    gWall(v2,gb-1.5,gb+hw,gb,c,b.id);
+    const rect=A>0.86*R.ar;if(rect){const C=[at(a0,b0),at(a1,b0),at(a1,b1),at(a0,b1)],r0=at(a0,bm),r1=at(a1,bm),yw=gb+hw,yr=gb+ridge,P=(v,y)=>[v.x,y,-v.y];
+        quadD(P(C[0],yw),P(C[1],yw),P(r1,yr),P(r0,yr),slate);quadD(P(C[2],yw),P(C[3],yw),P(r0,yr),P(r1,yr),slate);triD(P(C[3],yw),P(C[0],yw),P(r0,yr),c);triD(P(C[1],yw),P(C[2],yw),P(r1,yr),c)}
+    else footRoof(v2,gb+hw,1.15,ridge-hw,slate,0.25);
+    /* the west end: of the two ends of its length, the one further west (churches face west, the altar east) */
+    const west=at(a0,bm).x<=at(a1,bm).x?a0:a1,dir=west===a0?1:-1,s=clamp(W*(cath?0.3:0.42),3,cath?15:11);
+    if(L<s*2.4||W<5){const m=at((a0+a1)/2+dir*L*0.3,bm);cyl(m.x,m.y,gb+ridge-0.4,gb+ridge+2.2,0.7,0.7,c,6);cone(m.x,m.y,gb+ridge+2.2,2.6,0.9,spireC,6);return 1}
+    const tower=(ta,tb,top,spire)=>{const m=at(ta,tb),sq=[at(ta-s/2,tb-s/2),at(ta+s/2,tb-s/2),at(ta+s/2,tb+s/2),at(ta-s/2,tb+s/2)];if(T.ShapeUtils.isClockWise(sq))sq.reverse();
+      gWall(sq,gb-1.5,gb+top,gb+top*0.45,c,b.id+7); /* (the windows in the upper part: the belfry) */
+      const pin=offP(sq,0.35,s*s);if(pin){band(pin,sq,gb+top-0.6,gb+top,c,1,1,0,1)}capP(sq,gb+top,c);
+      if(spire)cone(m.x,m.y,gb+top,spire,s*0.5*1.02,spireC,8,Math.PI/8+Math.atan2(R.uy,R.ux));
+      else{cone(m.x,m.y,gb+top,s*0.35,s*0.62,slate,4,Math.PI/4+Math.atan2(R.uy,R.ux));for(const[ka,kb]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const q=at(ta+ka*(s/2-0.5),tb+kb*(s/2-0.5));cone(q.x,q.y,gb+top,s*0.4,0.45,c,6)}}};
+    if(cath&&W>=s*2.2){const top=ht&&h>ridge*1.3?h:ridge+s*1.6,ta=west+dir*s/2;tower(ta,b0+s/2+0.2,top,0);tower(ta,b1-s/2-0.2,top,0);
+      const x=at(west+dir*L*0.62,bm);if(inP(v2,x.x,x.y))cone(x.x,x.y,gb+ridge-0.5,W*0.8,1.3,spireC,8)}
+    else{const sp=s*2.4,top=ht&&h>ridge*1.4?Math.max(ridge+s,h-sp):ridge+s*1.5;tower(west+dir*s/2,bm,top,sp)}
+    return 1};
+  /* a mosque: low walls, a dome on a drum over the prayer hall, a gilded finial, and minarets (one to four, by its size) at the corners: slim
+     shafts with a balcony round them and a pencil cap */
+  const buildMosque=(b,v2,ts,gb,h,c,ht)=>{const R=oRect(v2);if(!R)return 0;const A=arP(v2),{L,W,a0,a1,b0,b1,at}=R;let cx=0,cy=0;v2.forEach(v=>{cx+=v.x;cy+=v.y});cx/=v2.length;cy/=v2.length;if(!inP(v2,cx,cy)){const m=at((a0+a1)/2,(b0+b1)/2);cx=m.x;cy=m.y}
+    const hw=clamp(Math.sqrt(A)*0.3+4,5,ht?Math.min(h,18):16),Rd=clamp(Math.min(L,W)*0.3,2.5,22),domeC=okCol(b.rc)?new T.Color(b.rc).multiplyScalar(NFk):K(b.id%3===0?0xc9a246:0x7f9497),gold=K(0xd8b04a);
+    prism(v2,ts,gb-1.5,gb+hw,c,wpos,wuv,wcol,true,false,b.id);const pin=offP(v2,-0.4,A);if(pin)band(v2,pin,gb+hw,gb+hw+0.8,c,1,1,1,0);
+    cyl(cx,cy,gb+hw,gb+hw+Rd*0.35,Rd*1.02,Rd*1.02,c,24);domeG(cx,cy,gb+hw+Rd*0.35,Rd,Rd*1.1,domeC);const dt=gb+hw+Rd*1.45;cyl(cx,cy,dt,dt+Rd*0.25,0.12,0.12,gold,6);domeG(cx,cy,dt+Rd*0.12,0.35,0.35,gold);
+    const n=A>1500?4:A>350?2:1,mh=Math.min(95,Math.max(hw+Rd*2.6,24,ht&&h>hw*1.8?h:0)),cs=[[a0,b0],[a1,b1],[a1,b0],[a0,b1]].slice(0,n);
+    for(const[ca,cb]of cs){let q=null;for(const f of[2.5,4,6]){const w=at(ca+(ca===a0?f:-f),cb+(cb===b0?f:-f));if(inP(v2,w.x,w.y)){q=w;break}}if(!q)continue;
+      cyl(q.x,q.y,gb-1,gb+mh*0.78,1.5,1.25,c,10);cyl(q.x,q.y,gb+mh*0.78,gb+mh*0.78+0.7,2.2,2.2,c,10);cyl(q.x,q.y,gb+mh*0.78+0.7,gb+mh*0.93,1.05,1.0,c,10);cone(q.x,q.y,gb+mh*0.93,mh*0.07+2,1.25,domeC,10)}
+    return 1};
+  /* a temple: walls under a broad hipped roof with deep eaves */
+  const buildTemple=(b,v2,ts,gb,h,c,rc,ht)=>{const A=arP(v2),hw=clamp(Math.sqrt(A)*0.25+3,3.5,ht?Math.max(3.5,h*0.55):12);prism(v2,ts,gb-1.5,gb+hw,c,wpos,wuv,wcol,true,false,b.id);
+    footRoof(v2,gb+hw,0.72,ht?Math.max(2,h-hw):Math.sqrt(A)*0.3,okCol(b.rc)?rc:K(0x5a4a42),1.3);return 1};
+  /* a stadium: an open bowl. The outer wall, the stands stepping down inside it to the pitch, and a roof over the upper stands */
+  const buildStadium=(b,v2,gb,h,c,ht)=>{const A=arP(v2),R=oRect(v2);if(!R||A<2500)return 0;const D=clamp(Math.min(R.L,R.W)*0.26,10,38),hs=ht?clamp(h,8,70):clamp(Math.min(R.L,R.W)*0.13,10,36),
+      conc=K(0xc4c2bc),seat=K([0x2f5fa8,0xb83a32,0x3d7d4e,0x8a8f96][b.id%4]),roofK=K(0xe6e6e2),pitch=K(0x4f8f3e);
+    band(v2,v2,gb-1.5,gb+hs,conc,0,1,0,0);let Rg=v2,y=gb+hs,d=0;const steps=7;for(let k=0;k<steps;k++){const N=offP(v2,-(d+D/steps),A);if(!N)break;const ny=gb+hs-(k+1)*(hs-1.2)/steps;
+      band(N,N,ny,y,k%2?seat:conc,0,1,0,0); /* (the riser) */for(let i=0;i<Rg.length;i++){const p=Rg[i],q=Rg[(i+1)%Rg.length],p2=N[i],q2=N[(i+1)%Rg.length];quadD([p.x,y,-p.y],[q.x,y,-q.y],[q2.x,y,-q2.y],[p2.x,y,-p2.y],seat)}
+      Rg=N;y=ny;d+=D/steps}
+    capP(Rg,gb+0.15,pitch);const rIn=offP(v2,-D*0.6,A);if(rIn)for(let i=0;i<v2.length;i++){const p=v2[i],q=v2[(i+1)%v2.length],p2=rIn[i],q2=rIn[(i+1)%v2.length];quadD([p.x,gb+hs+0.8,-p.y],[q.x,gb+hs+0.8,-q.y],[q2.x,gb+hs+3,-q2.y],[p2.x,gb+hs+3,-p2.y],roofK)}
+    return 1};
+  /* a television or observation tower: a tapering concrete shaft, the glazed pod three quarters of the way up, and the mast above it */
+  const buildTower=(b,v2,gb,h,c,ht)=>{const A=arP(v2),R=oRect(v2);if(!R||!ht||h<45||Math.max(R.L,R.W)>h/3.5)return 0;let cx=0,cy=0;v2.forEach(v=>{cx+=v.x;cy+=v.y});cx/=v2.length;cy/=v2.length;
+    const r0=clamp(Math.sqrt(A/Math.PI),3,14),pod=h*0.7,ms=h*0.84,conc=okCol(b.c)?c:K(0xcfccc4),glass=K(0x3b4b5c),red=K(0xc8402f),wht=K(0xeeeeee);
+    cyl(cx,cy,gb-1,gb+pod,r0,r0*0.5,conc,16);cyl(cx,cy,gb+pod,gb+pod+h*0.025,r0*0.6,r0*1.7,conc,20);cyl(cx,cy,gb+pod+h*0.025,gb+pod+h*0.065,r0*1.7,r0*1.7,glass,20);cyl(cx,cy,gb+pod+h*0.065,gb+pod+h*0.085,r0*1.7,r0*0.55,conc,20);
+    cyl(cx,cy,gb+pod+h*0.085,gb+ms,r0*0.45,r0*0.38,conc,14);const mr=Math.max(0.6,r0*0.12);for(let k=0;k<4;k++)cyl(cx,cy,gb+ms+k*(h-ms)/4,gb+ms+(k+1)*(h-ms)/4,mr*(1-k*0.15),mr*(1-(k+1)*0.15),k%2?wht:red,8);return 1};
+  /* a bell or clock tower: the square tower, an open belfry stage and a pyramid roof */
+  const buildBelfry=(b,v2,ts,gb,h,c,rc)=>{const R=oRect(v2);if(!R||Math.max(R.L,R.W)>h*0.8)return 0;const sd=Math.min(R.L,R.W);gWall(v2,gb-1.5,gb+h-sd*0.9,gb+h*0.6,c,b.id);capP(v2,gb+h-sd*0.9,c);
+    const pin=offP(v2,0.3,arP(v2));if(pin)band(pin,v2,gb+h-sd*0.9-0.5,gb+h-sd*0.9,c,1,1,0,1);roofOf({rs:'pyramidal',rh:sd*0.9,bt:'church'},v2,gb+h-sd*0.9,h,okCol(b.rc)?rc:K(0x5e6670),extra);return 1};
+  /* a castle or fort: battlements along the top of its walls, and at a castle's corners round towers with conical roofs */
+  const buildCastle=(b,v2,ts,gb,h,c)=>{const hh=clamp(h,6,40);prism(v2,ts,gb-1.5,gb+hh,c,wpos,wuv,wcol,true,false,b.id);const sl=K(0x4f5761);
+    for(let i=0;i<v2.length;i++){const p=v2[i],q=v2[(i+1)%v2.length],l=p.distanceTo(q);if(l<1.5)continue;const ux=(q.x-p.x)/l,uy=(q.y-p.y)/l;for(let d=0.8;d<l-0.4;d+=1.8){const x=p.x+ux*d-uy*-0.3,y=p.y+uy*d+ux*-0.3;boxD(x,y,ux,uy,0.45,0.3,gb+hh,gb+hh+1,c)}}
+    if(b.bt==='castle'||b.hi==='castle'){let m=0;for(let i=0;i<v2.length&&m<6;i++){const a=v2[(i+v2.length-1)%v2.length],p=v2[i],q=v2[(i+1)%v2.length],e1=p.distanceTo(a),e2=p.distanceTo(q);if(e1<6||e2<6)continue;
+      const cr=(p.x-a.x)*(q.y-p.y)-(p.y-a.y)*(q.x-p.x);if(cr<=0)continue;const r=clamp(Math.min(e1,e2)*0.18,2,4.5);cyl(p.x,p.y,gb-1,gb+hh+3,r,r,c,14);cone(p.x,p.y,gb+hh+3,r*2.2,r*1.15,sl,14);m++}}
+    return 1};
+  /* a triumphal arch: two piers, the great arch through the middle of its depth, and the attic over it */
+  const buildArch=(b,v2,gb,h,c)=>{const R=oRect(v2);if(!R||R.ar>arP(v2)*1.25)return 0;const{a0,a1,b0,b1,ux,uy}=R,am=(a0+a1)/2,bm=(b0+b1)/2,ow=R.L*0.3,oh=h*0.62,m=R.at(am,bm),pa=(a0+am-ow/2)/2,pb=(am+ow/2+a1)/2,hw=(b1-b0)/2;
+    for(const pc of[pa,pb]){const q=R.at(pc,bm);boxD(q.x,q.y,ux,uy,(am-ow/2-a0)/2,hw,gb-1,gb+h,c)}boxD(m.x,m.y,ux,uy,ow/2+0.05,hw,gb+oh,gb+h,c);
+    const po=offP([R.at(a0,b0),R.at(a1,b0),R.at(a1,b1),R.at(a0,b1)],0.4,R.ar);if(po)band(po,[R.at(a0,b0),R.at(a1,b0),R.at(a1,b1),R.at(a0,b1)],gb+h*0.8,gb+h*0.84,c,1,1,0,1);return 1};
   /* buildings mapped over each other: the same building twice, a whole block outlined as one building with its houses also mapped inside it,
      a tower inside its podium. Drawn as they are, two walls lie in the same plane and the two facades fight over it, flickering between two
      textures. So: of a pair the same, the taller is kept; a block outline mostly filled by the buildings mapped inside it gives way to them;
@@ -4493,12 +4598,16 @@ async function loadBuildings(r){
     if(b.bt==='roof'){const hh=parseFloat(b.h)>0&&parseFloat(b.h)<30?parseFloat(b.h):4,y1=gb+hh,st=Math.max(1,Math.ceil(v2.length/8));prism(v2,ts,y1-0.45,y1,rc,wpos,wuv,wcol,true,true,b.id);roofOf(b,v2,y1,hh,rc,extra);
       for(let i=0;i<v2.length;i+=st){const p=v2[i];prism([new T.Vector2(p.x-0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y+0.15),new T.Vector2(p.x-0.15,p.y+0.15)],[[0,1,2],[0,2,3]],gb-0.5,y1-0.45,c,wpos,wuv,wcol,true,false,b.id)}
       bl.push({id:b.id,v2,gb,h:hh});n++;continue}
-    if(plainT(b)){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});n++;continue}
+    const lk=lmkKind(b),ht=parseFloat(b.h)>2;
+    if(lk&&lk!=='civic'&&!b.rs){let top=h,ok=0;try{const cg=c.clone();if(night)fl(cg.multiplyScalar(1.6));if(lk==='church'||lk==='mosque'||lk==='temple'||lk==='castle'||lk==='arch'||lk==='belfry'){if(!okCol(b.c)&&!mc)fl(cg.set(lk==='mosque'?0xe8e2d4:lk==='temple'&&!/^(hindu|jain)$/.test(b.rel||'')?0xb8483a:0xd8ccb0).multiplyScalar(tone*(night?0.62*1.6:1)))} /* (stone, white plaster, or a temple's red, unless the map says) */
+        ok=lk==='church'?buildChurch(b,v2,gb,h,cg,rc,ht):lk==='mosque'?buildMosque(b,v2,ts,gb,h,cg,ht):lk==='temple'?buildTemple(b,v2,ts,gb,h,cg,rc,ht):lk==='stadium'?buildStadium(b,v2,gb,h,cg,ht):lk==='tower'?buildTower(b,v2,gb,h,cg,ht):lk==='belfry'?buildBelfry(b,v2,ts,gb,h,cg,rc):lk==='castle'?buildCastle(b,v2,ts,gb,h,cg):buildArch(b,v2,gb,h,cg)}catch(e){console.warn(e);ok=0}
+      if(ok){if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,8)});bl.push({id:b.id,v2,gb,h:top});n++;continue}}
+    if(plainT(b)&&lk!=='civic'){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h});bl.push({id:b.id,v2,gb,h});n++;continue}
     /* its style: glass towers; offices, shops, sheds and concrete in ribbon windows (and some of the rest, more in American and Asian cities than
        European ones); everything else the classic punched windows. Houses keep their gabled roofs; the rest get a cornice, a parapet and plant */
     const hr=((b.id*2654435761)>>>0)/4294967296,house=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|garage|garages|shed|hut)$/.test(b.bt||''),
       modBT=/^(office|commercial|retail|industrial|warehouse|supermarket|civic|government|hospital|school|university|college|train_station|transportation|parking|hotel|public|sports_centre|stadium)$/.test(b.bt||''),
-      sty=b.m==='glass'||(h>45&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
+      civ=lk==='civic'&&!b.rs&&h<60,sty=civ?'classic':b.m==='glass'||(h>45&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
     if(sty==='glass'&&!okCol(b.c))c.lerp(nightW.setScalar(night?0.5:1),0.55);
     let A2=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length];A2+=p.x*q.y-q.x*p.y}A2=Math.abs(A2)/2;
     /* a Paris roof: in France a block of 4 to 9 floors with no mapped roof gets the zinc mansard, its dormers and chimney stacks */
@@ -4506,8 +4615,9 @@ async function loadBuildings(r){
     if(mans){const z=zinc.copy(rc).multiplyScalar(0.92+hr*0.16);for(let k=0;k<v2.length;k++){const a=v2[k],bb=v2[(k+1)%v2.length],a1=mans[k],b1=mans[(k+1)%v2.length];
         quadD([a.x,gb+Hw,-a.y],[bb.x,gb+Hw,-bb.y],[b1.x,gb+top,-b1.y],[a1.x,gb+top,-a1.y],z)}
       for(const t of ts){const[p0,p1,p2]=t.map(q=>[mans[q].x,gb+top,-mans[q].y]);triD(p0,p1,p2,zinc2.copy(z).multiplyScalar(1.06))}}
+    else if(civ){const po=offP(v2,0.5,A2);if(po)band(po,v2,gb+Hw-0.7,gb+Hw,coping.copy(c).multiplyScalar(1.07),1,1,0,1);footRoof(v2,gb+Hw,0.62,Math.min(8,Math.sqrt(A2)*0.22),okCol(b.rc)?rc:K(0x6b7179),0)} /* (an important public building: a cornice, and a slate roof over its whole outline rather than a flat one with plant on it) */
     else for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+Hw,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
-    const nx0=extra.length;if(!mans)roofOf(b,v2,gb+Hw,Hw,rc,extra);const pitched=extra.length>nx0;
+    const nx0=extra.length;if(!mans&&!civ)roofOf(b,v2,gb+Hw,Hw,rc,extra);const pitched=civ||extra.length>nx0;
     if(b.n)marks.push({n:b.n,v2,top:gb+top});bl.push({id:b.id,v2,gb,h:top});
     const g0=h>7?4.2:0,vo=sty==='classic'?(h<10?2:0):((b.id>>>3)%4);let u=sty==='classic'?0:(b.id%7);const[WP,WU,WC]=WS[sty],ao=y=>0.8+0.2*Math.min(1,Math.max(0,y-gb)/10);
     for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.97+((i*7+b.id)%3)*0.015;
@@ -4546,6 +4656,7 @@ async function loadBuildings(r){
   try{landmarkLabels(marks)}catch(e){console.warn(e)}try{shopSigns(r,data,bl,toXY)}catch(e){console.warn(e)}
   const wt=winTex(night),wallMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.lit:null}),shopMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.shop,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.shopLit:null});
   outline(mesh(wpos,wallMat,wuv,wcol));for(const k of['modern','glass']){const[P,U,C]=WS[k];outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt[k].day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt[k].lit:null}),U,C))}
+  if(gpos.length){const lt=lancetTex();outline(mesh(gpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:lt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?lt.lit:null,emissiveIntensity:night?0.85:0}),guv,gcol))}
   mesh(dpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,dcol);outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
   // trees: mapped street trees, tree rows and planted parks
   for(const e of data.elements){if(e.k==='tree'){const q=toXY(e.p);trees.push([q[0],q[1],(q[0]*131+q[1]*71)|0])}else if(e.k==='trow'){const P=e.g.map(toXY);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<l;d+=8)trees.push([a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l,(d*97+i*13)|0])}}}
@@ -4581,7 +4692,7 @@ async function loadBuildings(r){
       let mx=0,my=0,mz=0;for(const t of list){mx+=t[0];my+=PO.get(t).y;mz-=t[1]}C.c.set(mx/list.length,my/list.length,mz/list.length);for(const[x,y]of list)C.r=Math.max(C.r,Math.hypot(x-C.c.x,-y-C.c.z));C.r+=12;ob.trees.push(C)};
     for(const L of cellsOf(800))block(L,false);for(const L of cellsOf(200))block(L,true)}
   if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
-    quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|mosque|temple|synagogue|stadium)$"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P}););out geom qt;`)
+    quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|basilica|mosque|temple|synagogue|stadium|castle|palace)$"](around:500,${P});way["building"]["amenity"="place_of_worship"](around:500,${P});way["building"]["wikidata"](around:500,${P});way["building"]["man_made"="tower"]["height"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P});relation["building"]["wikidata"](around:500,${P}););out geom qt;`)
       .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
       .catch(()=>{})}
   // the real traffic lights and road signs, fetched once in the background and kept with the city
