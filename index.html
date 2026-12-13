@@ -1227,7 +1227,7 @@ async function start(b,keep,hop=0){const tok=st.btok=(st.btok||0)+1; /* (a newer
   if(a>BOXA*1.01){status(`That box is ${a.toFixed(0)} km². A circuit (at most 7 km a lap) can't reach further than 3.5 km either way, so keep it within ${BOXA} km² (${2*BOXR} × ${2*BOXR} km).`,true);return}
   if(a<0.8){status(`That box is ${a.toFixed(1)} km². A 3.5 km lap needs at least about 1 km².`,true);return}
   if(!keep){st.seed=Math.floor(Math.random()*1e6);st.idx=0;st.rev=false}
-  const box=b=>{st.bbox=b;if(st.rect)map.removeLayer(st.rect);st.rect=L.rectangle([[b.s,b.w],[b.n,b.e]],{color:'#e10600',weight:1,dashArray:'4 6',fill:false,interactive:false}).addTo(map);map.fitBounds([[b.s,b.w],[b.n,b.e]],{padding:[20,20]})};
+  const box=b=>{st.bbox=b;if(st.rect)map.removeLayer(st.rect);st.rect=L.rectangle([[b.s,b.w],[b.n,b.e]],{color:'#e10600',weight:1,dashArray:'4 6',fill:false,interactive:false}).addTo(map);st.fitB=null;map.fitBounds([[b.s,b.w],[b.n,b.e]],{padding:[20,20]})};
   trackLayer.clearLayers();status('Asking OpenStreetMap for the streets…');busy('Asking for streets…');
   st.city='';
   box(b);cityName(b);
@@ -1384,7 +1384,7 @@ function draw(r){
   L.polyline(sf,{color:'#fff',weight:7}).addTo(trackLayer);L.polyline(sf,{color:'#000',weight:7,dashArray:'3 3'}).bindTooltip('Start / finish').addTo(trackLayer);
   L.marker(ll(r.P[0]),{icon:L.divIcon({className:'tn sf',html:'',iconSize:null})}).bindTooltip('Start / finish · grid behind, '+Math.round(r.run)+' m to Turn 1').addTo(trackLayer);
   r.C.forEach((c,k)=>{const o=outward(r,c,34);L.marker(ll(o),{icon:L.divIcon({className:'tn',html:String(k+1),iconSize:null}),keyboard:false}).bindTooltip(`Turn ${k+1} · ${c.ang>0?'left':'right'} ${Math.abs(Math.round(c.ang))}° · ${kmh(c.va)} km/h`).addTo(trackLayer)});
-  map.fitBounds(L.latLngBounds(all),{padding:[30,30]});
+  st.fitB=L.latLngBounds(all);st.mapMoved=false;map.fitBounds(st.fitB,{padding:[30,30]});
 }
 const pitSd=r=>r.pit?(r.pit==='L'?1:-1):r.pitM||!r.v?signedArea(r.P)>0?1:-1:pitGeo(r).sd; // pit lane on the left (+1) or right of the start straight (a generated lane: whichever side pitGeo found best)
 function signedArea(P){let a=0;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]}return a/2}
@@ -1449,7 +1449,9 @@ function drawTrace(){
   const sec=[r.s1,r.s2].map(i=>`<line x1="${X(i)}" x2="${X(i)}" y1="${mt}" y2="${H-mb}" stroke="var(--mut)" stroke-dasharray="3 3"/>`).join('');
   s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${ticks}${sec}<path d="${d}" fill="none" stroke="var(--red)" stroke-width="2"/>${tl}${W>420?km.join(''):''}<text x="${ml}" y="${mt-1}" style="fill:var(--mut);font-size:11px" dy="0">km/h</text></svg>`;
 }
-const ro=new ResizeObserver(()=>{drawOutline();drawTrace()});const mro=new ResizeObserver(()=>map.invalidateSize());mro.observe($('.mapwrap'));ro.observe($('#outline'));ro.observe($('#trace'));
+const ro=new ResizeObserver(()=>{drawOutline();drawTrace()});const mro=new ResizeObserver(()=>{map.invalidateSize();if(st.fitB&&!st.mapMoved)map.fitBounds(st.fitB,{padding:[30,30],animate:false})}); /* (the circuit kept in view when the map changes size, a phone turned or the panel opened, unless you've moved the map yourself) */
+{const mc=map.getContainer(),moved=()=>{st.mapMoved=true};map.on('dragstart',moved);mc.addEventListener('wheel',moved,{passive:true});mc.addEventListener('dblclick',moved);mc.addEventListener('touchstart',e=>{if(e.touches.length>1)moved()},{passive:true});
+  mc.addEventListener('click',e=>{if(e.target.closest('.leaflet-control-zoom'))moved()})}mro.observe($('.mapwrap'));ro.observe($('#outline'));ro.observe($('#trace'));
 
 /* ---------- controls ---------- */
 $('#regen').onclick=async()=>{if(st.idx<st.cands.length-1){st.idx++;show()}else{st.seed++;st.idx=0;await build()}};
@@ -3236,8 +3238,8 @@ function buildScene(r){
     sky=new T.Color(night?0x0b1222:0xc9dae8).lerp(new T.Color(night?0x10141c:0x8d959e),wk).getHex(),sc=ob.scene=new T.Scene();sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160*(1-0.45*wk),(night?700:1100)*(1-0.5*wk));
   // afternoon sun with soft shadows that follow the camera's car; a sky dome with a bright haze around the sun
   const sunDir=ob.sunDir=new T.Vector3(0.52,0.6,0.6).normalize();
-  sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x5e584e,(night?0.5:0.5)+0.25*wk));
-  const sun=ob.sun=new T.DirectionalLight(night?0xfff1d6:0xfff0dc,(night?0.35:1.2)*(1-0.6*wk));sun.position.copy(sunDir).multiplyScalar(500);sc.add(sun);sc.add(sun.target);
+  sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x7d766a,(night?0.5:0.68)+0.25*wk)); /* (by day more of the sky's light, and the light thrown back off the street, into the shade: a wall away from the sun is in shadow, not black) */
+  const sun=ob.sun=new T.DirectionalLight(night?0xfff1d6:0xfff0dc,(night?0.35:1.1)*(1-0.6*wk));sun.position.copy(sunDir).multiplyScalar(500);sc.add(sun);sc.add(sun.target);
   // under the floodlights the cars are lit from above as brightly as the track: a light over the camera's car keeps it (and its neighbours) out of the dark
   ob.flood=null;if(night){ob.flood=new T.PointLight(0xfff4e2,1.1,38,1);sc.add(ob.flood)}
   ob.ren.shadowMap.enabled=!night;ob.ren.shadowMap.type=T.PCFShadowMap;ob.q=null;
@@ -4709,8 +4711,11 @@ async function loadBuildings(r){
         if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:mon?(/^(dome|onion)$/.test(rs)?pc.getHex():0x9ea4a8):rc)}catch(er){}if(night&&mon&&!okCol(e.rc))rc.multiplyScalar(0.62);if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,wl},q.v,gb+wallTop,ph,rc,extra)}}
       /* parts that cover only a little of the building's footprint at the ground (some of it mapped in 3D, the rest not, or the parts not all
          downloaded) leave the building standing as a whole, at its own height, with the parts on it */
-      {let A0=0;v2.forEach((p,i)=>{const w=v2[(i+1)%v2.length];A0+=p.x*w.y-w.x*p.y});A0=Math.abs(A0)/2;let gA=0,gH=0;for(const q of mine){const qm=parseFloat(q.e.mh)||0;if(!q.skip&&qm<1){gA+=q.A;gH=Math.max(gH,q.H)}}
-        if(A0>0&&gA<A0*0.6){const hb=Math.max(4,gH||Math.min(h,parseFloat(b.l)>0?parseFloat(b.l)*4.5:h)); /* (as tall as its parts at the ground, not its tower or dome) */if(mon){const nf=parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.max(1,Math.round(hb/6)),[NP,NU,NC]=WS.neo;prism(v2,ts,gb-1.5,gb+hb,c,NP,NU,NC,false,false,b.id,4.2,clamp(hb/nf,3.6,9))}
+      {let gH=0;for(const q of mine){const qm=parseFloat(q.e.mh)||0;if(!q.skip&&qm<1)gH=Math.max(gH,q.H)}
+        /* (how much of the outline the parts cover from above, at any height, sampled on a grid: an arch's legs and the lintels over its openings
+           cover it all, so it stays open underneath; a building with half its parts missing does not) */
+        let tot=0,cov=0;const sx=(bx1-bx0)/14,sy=(by1-by0)/14;for(let i=0;i<14;i++)for(let j=0;j<14;j++){const x=bx0+(i+0.5)*sx,y=by0+(j+0.5)*sy;if(!inP(v2,x,y))continue;tot++;if(mine.some(q=>inP(q.v,x,y)))cov++}
+        if(tot>0&&cov<tot*0.6){const hb=Math.max(4,gH||Math.min(h,parseFloat(b.l)>0?parseFloat(b.l)*4.5:h)); /* (as tall as its parts at the ground, not its tower or dome) */if(mon){const nf=parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.max(1,Math.round(hb/6)),[NP,NU,NC]=WS.neo;prism(v2,ts,gb-1.5,gb+hb,c,NP,NU,NC,false,false,b.id,4.2,clamp(hb/nf,3.6,9))}
           else prism(v2,ts,gb-1.5,gb+hb,c,wpos,wuv,wcol,plain,false,b.id);top=Math.max(top,hb)}}
       if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,6),ic:plain?18:b.wd||b.tr==='attraction'?12:6});bl.push({id:b.id,v2,gb,h:top||h});n++;continue}
     /* a roof on its own (a canopy, a shelter): the roof on slim posts, open underneath, 4 m up unless the map says */
