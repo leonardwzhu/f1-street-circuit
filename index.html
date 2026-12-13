@@ -2404,9 +2404,22 @@ function sndDrive(S,V,t,rpm,thr,v,gain,pan,lpf,dop,inside){ // set one engine vo
   V.boost+=((ld>0.5&&rpm>7000?1:0)-V.boost)*(ld>0.5?0.04:0.12);u(V.tu.frequency,(2600+5200*V.boost*rpm/12000)*dop,0.08);u(V.tg.gain,0.012*V.boost,0.08);
   u(V.mg.frequency,Math.max(60,v*38)*dop,0.03);u(V.mgg.gain,(thr>0.6||thr===0)&&v>5?0.012+0.01*(v/VMAX):0.004,0.1); // deploying on the throttle, harvesting off it
   u(V.vg.gain,gain,0.05);u(V.air.frequency,lpf,0.08);if(V.pan)u(V.pan.pan,pan,0.05)}
+/* the sound across a tab switch: hidden, the page goes quiet (the audio is paused, not left droning on its last note); back, it picks up
+   again. A browser may stop the audio itself while the tab is away ('suspended', or Safari's 'interrupted') and may only let it start
+   again from a tap or a key, so it is asked to resume whenever it isn't running, and if it won't, the next tap or key press wakes it.
+   An audio context the browser has closed is built anew */
+function sndWake(){const S=ob.snd;if(!S||ob.mute||document.hidden)return;const ac=S.ac;
+  if(ac.state==='closed'){ob.snd=null;sndInit();return}
+  if(ac.state==='running'||S.waking)return;S.waking=1;
+  const p=ac.resume();const done=()=>{S.waking=0;if(ac.state!=='running'&&!sndWake.arm){sndWake.arm=1;const g=()=>{sndWake.arm=0;['pointerdown','keydown','touchend'].forEach(e=>removeEventListener(e,g,true));sndWake()};['pointerdown','keydown','touchend'].forEach(e=>addEventListener(e,g,true))}};
+  if(p&&p.then)p.then(done,done);else done()}
+document.addEventListener('visibilitychange',()=>{const S=ob.snd;if(!S)return;
+  if(document.hidden){S.out.gain.cancelScheduledValues(S.ac.currentTime);S.out.gain.setValueAtTime(0,S.ac.currentTime);if(S.ac.state==='running')S.ac.suspend()}
+  else{S.t0=S.ac.currentTime;sndWake()}});
+addEventListener('pageshow',()=>sndWake());
 function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
   const S=ob.snd;if(!S)return;const ac=S.ac,t=ac.currentTime,u=(a,x,k)=>a.setTargetAtTime(x,t,k),dt=clamp(t-S.t0,1e-3,0.2);S.t0=t;
-  if(ac.state==='suspended'&&on)ac.resume();
+  if(ac.state!=='running'&&on)sndWake(); /* (not only 'suspended': Safari says 'interrupted' after a tab switch) */
   u(S.out.gain,on?0.55:0,0.06);
   // where a car sits from the camera: louder close by, duller far away, to the side it's on, and higher as it comes, lower as it goes
   const place=(V,p,id)=>{if(!sp||!sp.cam||!p)return{g:0,pan:0,lpf:18000,dop:1};const c=sp.cam.position,dx=p.x-c.x,dy=(p.y||0)-c.y,dz=p.z-c.z,d=Math.hypot(dx,dy,dz),e=sp.cam.matrixWorld.elements;
