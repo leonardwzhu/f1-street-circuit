@@ -4287,7 +4287,7 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
         /* (a building or a part of one: its heights, colours, materials and roof, whether it has walls at all (a canopy or a part that is only a
            sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
         const bAt=o=>{o.h=t.height;o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.rd=t['roof:direction'];
-          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
+          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
         if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};
           if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||t.wikidata&&!/^(hotel|apartments|residential|house|office|commercial|retail)$/.test(t.building)||t.man_made==='tower'||t.leisure==='stadium'||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
           el.push(o)}
@@ -4335,6 +4335,18 @@ function lancetTex(){if(lancetTex.t)return lancetTex.t;const w=128,h=256,arch=(x
     lit=canvasTex(w,h,(x)=>{x.fillStyle='#000';x.fillRect(0,0,w,h);const g=x.createLinearGradient(0,34,0,230);g.addColorStop(0,'#ffcf7a');g.addColorStop(1,'#d9823a');x.fillStyle=g;arch(x,40,88,34,230);x.fill();
       x.strokeStyle='#000';x.lineWidth=3;x.beginPath();x.moveTo(64,62);x.lineTo(64,230);x.moveTo(40,150);x.lineTo(88,150);x.stroke()});
   for(const t of[day,lit]){t.wrapS=THREE.RepeatWrapping;t.wrapT=THREE.ClampToEdgeWrapping;t.anisotropy=4}return lancetTex.t={day,lit}}
+/* the wall of a capitol, a palace, a ministry or a museum: dressed stone, a pilaster between bays, and one tall window to a bay and a floor,
+   with its moulded surround, a cornice hood over it and a sill under it. One bay (4.2 m) by one floor (as tall as the building's floors are) a
+   tile; the stone is white here and takes the building's own colour */
+function neoTex(){if(neoTex.t)return neoTex.t;const w=128,h=192,win=(x,fill)=>{x.fillStyle=fill;x.fillRect(46,52,36,108)};
+  const day=canvasTex(w,h,(x)=>{x.fillStyle='#f4f1ea';x.fillRect(0,0,w,h);x.strokeStyle='rgba(120,110,95,0.16)';x.lineWidth=1;for(let y=12;y<h;y+=16){x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke()}
+      x.fillStyle='#fbfaf6';x.fillRect(0,0,13,h);x.fillRect(w-13,0,13,h);x.fillStyle='rgba(80,70,60,0.2)';x.fillRect(13,0,3,h);x.fillRect(w-16,0,3,h); /* (the pilasters, standing proud, a shadow beside each) */
+      x.fillStyle='#e4dfd4';x.fillRect(40,46,48,120);x.fillStyle='#fbfaf6';x.fillRect(36,34,56,8);x.fillStyle='rgba(80,70,60,0.28)';x.fillRect(38,42,52,4); /* (the surround, and the hood with its shadow) */
+      x.fillStyle='#fbfaf6';x.fillRect(40,164,48,6);win(x,'#29313d');x.strokeStyle='#e9e5dc';x.lineWidth=3;x.beginPath();x.moveTo(64,52);x.lineTo(64,160);for(const y of[88,124]){x.moveTo(46,y);x.lineTo(82,y)}x.stroke();
+      x.fillStyle='rgba(255,255,255,0.10)';x.fillRect(48,54,14,40)}),
+    lit=canvasTex(w,h,(x)=>{x.fillStyle='#000';x.fillRect(0,0,w,h);const g=x.createLinearGradient(0,52,0,160);g.addColorStop(0,'#ffd892');g.addColorStop(1,'#c9843f');win(x,g);
+      x.strokeStyle='#000';x.lineWidth=3;x.beginPath();x.moveTo(64,52);x.lineTo(64,160);for(const y of[88,124]){x.moveTo(46,y);x.lineTo(82,y)}x.stroke()});
+  for(const t of[day,lit]){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4}return neoTex.t={day,lit}}
 function winTex(night){
   if(winCache[night])return winCache[night];
   const mk=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t},R=n=>{const a=[];for(let i=0;i<n;i++)a.push(Math.random());return a},LC=['#ffd58a','#ffe7b8','#f6c27a','#fff1d0'];
@@ -4472,7 +4484,7 @@ async function loadBuildings(r){
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
-  const pal=cityPalette(),wpos=[],wuv=[],wcol=[],WS={classic:[wpos,wuv,wcol],modern:[[],[],[]],glass:[[],[],[]]},dpos=[],dcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
+  const pal=cityPalette(),wpos=[],wuv=[],wcol=[],WS={classic:[wpos,wuv,wcol],modern:[[],[],[]],glass:[[],[],[]],neo:[[],[],[]]},dpos=[],dcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
   /* the details (cornices, parapets, mansards, dormers, chimneys, rooftop plant), flat-shaded and unlined */
   const NF=night?0.5:1,nightW=new T.Color(),zinc=new T.Color(),zinc2=new T.Color(),dorm=new T.Color(),chim=new T.Color(),coping=new T.Color(),house2=new T.Color(),
     metal=new T.Color(0x9aa1a8).multiplyScalar(NF),plant=new T.Color(0xa3a8ad).multiplyScalar(NF),glassD=new T.Color(0x2e3743).multiplyScalar(NF);
@@ -4490,10 +4502,10 @@ async function loadBuildings(r){
   const boxD=(x,y,ux,uy,a,w,y0,y1,k)=>{const C=[[a,w],[-a,w],[-a,-w],[a,-w]].map(([s,t])=>new T.Vector2(x+ux*s-uy*t,y+uy*s+ux*t));band(C,C,y0,y1,k,0,1,0,0);
     quadD([C[0].x,y1,-C[0].y],[C[1].x,y1,-C[1].y],[C[2].x,y1,-C[2].y],[C[3].x,y1,-C[3].y],k)};
   const inP=(V,x,y)=>{let k=false;for(let i=0,j=V.length-1;i<V.length;j=i++)if(((V[i].y>y)!==(V[j].y>y))&&(x<(V[j].x-V[i].x)*(y-V[i].y)/(V[j].y-V[i].y)+V[i].x))k=!k;return k};
-  const parts=[];for(const e of data.elements){if(e.k!=='part')continue;const P=poly(e.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v))v.reverse();let cx=0,cy=0;v.forEach(q=>{cx+=q.x;cy+=q.y});parts.push({e,v,cx:cx/v.length,cy:cy/v.length})}
+  const parts=[];for(const e of data.elements){if(e.k!=='part'||e.ind)continue;const P=poly(e.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v))v.reverse();let cx=0,cy=0;v.forEach(q=>{cx+=q.x;cy+=q.y});parts.push({e,v,cx:cx/v.length,cy:cy/v.length})}
   const plainT=b=>!!b.hi||/^(church|cathedral|chapel|mosque|temple|synagogue|shrine|triumphal_arch|monument|tower|castle|palace|bell_tower|ruins)$/.test(b.bt||'');
-  const prism=(v,ts,y0,y1,col,arrW,uvW,colW,plain,bottom,seed)=>{let u=0;for(let i=0;i<v.length;i++){const a=v[i],bb=v[(i+1)%v.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.86+((i*7+seed)%5)*0.035;
-      const q=[a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y];if(plain){ppos.push(...q);for(let k=0;k<6;k++)pcol.push(col.r*sh,col.g*sh,col.b*sh)}else{arrW.push(...q);uvW.push(u,0,u1,0,u1,(y1-y0)/3.3,u,0,u1,(y1-y0)/3.3,u,(y1-y0)/3.3);for(let k=0;k<6;k++)colW.push(col.r*sh,col.g*sh,col.b*sh)}u=u1}
+  const prism=(v,ts,y0,y1,col,arrW,uvW,colW,plain,bottom,seed,su=3.4,sv=3.3)=>{let u=0;for(let i=0;i<v.length;i++){const a=v[i],bb=v[(i+1)%v.length],l=a.distanceTo(bb),u1=u+l/su,sh=0.86+((i*7+seed)%5)*0.035;
+      const q=[a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y];if(plain){ppos.push(...q);for(let k=0;k<6;k++)pcol.push(col.r*sh,col.g*sh,col.b*sh)}else{arrW.push(...q);uvW.push(u,0,u1,0,u1,(y1-y0)/sv,u,0,u1,(y1-y0)/sv,u,(y1-y0)/sv);for(let k=0;k<6;k++)colW.push(col.r*sh,col.g*sh,col.b*sh)}u=u1}
     for(const t of ts){for(const q of t){ppos.push(v[q].x,y1,-v[q].y);pcol.push(col.r*0.92,col.g*0.92,col.b*0.92)}if(bottom)for(const q of t.slice().reverse()){ppos.push(v[q].x,y0,-v[q].y);pcol.push(col.r*0.55,col.g*0.55,col.b*0.55)}}};
   const millIds=new Set(data.land?data.land.mill.filter(m=>m.w).map(m=>m.id):[]);
   /* ---- the important buildings, built from what they are. Few landmarks are mapped in 3D (a cathedral is usually just its outline, a name and
@@ -4610,8 +4622,8 @@ async function loadBuildings(r){
       for(const k of rest){const q=Q[k];if(q.h<=o.h+0.3)bDrop.add(q.b.id);else bSet.set(q.b.id,0.25)}})}
   for(const b of data.elements){if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b.id))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue; // every wall, not just its corners, stays off the track
     let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:Math.max(4,med*(0.75+((b.id*2654435761)%1000)/1000*0.5))}
-    const mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:0);
-    const lmk=plainT(b),tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
+    const mon=lmkKind(b)==='civic',mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,marble:0xeeebe4,granite:0xb9b3aa,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:mon?0xe9e4d8:0); /* (a capitol, a palace, a ministry: pale stone unless the map says) */
+    const lmk=plainT(b)||mon,tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
     if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else facade(c,b,h,mc,pal);c.multiplyScalar(tone);if(night)c.multiplyScalar(0.62); /* (the share of its daytime colour a facade keeps at night, in the city's light) */
     rc.set(pal.roof);if(night)rc.multiplyScalar(0.45);if(okCol(b.rc))try{rc.set(b.rc);if(night)rc.multiplyScalar(0.45)}catch(e){}
     let v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
@@ -4630,10 +4642,27 @@ async function loadBuildings(r){
       for(const q of mine){if(q.skip)continue;for(const o of mine){if(o===q||o.skip||o.A<q.A*0.85||o.A===q.A&&o.e.id<q.e.id||!inP(o.v,q.cx,q.cy))continue;const om=parseFloat(o.e.mh)||0,qm=parseFloat(q.e.mh)||0;if(Math.abs(om-qm)>0.5)continue;
         if(q.H<=o.H+0.3){q.skip=1;break}if(!q.set){const sv=offP(q.v,-0.2,q.A);if(sv){q.v=sv;q.set=1}}}}
       for(const q of mine){if(q.skip)continue;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;let pm=parseFloat(e.mh);if(!(pm>=0))pm=parseFloat(e.ml)>0?parseFloat(e.ml)*3.3:0;if(pm>=ph)continue;top=Math.max(top,ph);
-        if(plain){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
-        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl;
-        if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
-        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:rc)}catch(er){}if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,wl},q.v,gb+wallTop,ph,rc,extra)}}
+        if(plain||mon){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,marble:0xeeebe4,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}if(night&&okCol(e.c))pc.multiplyScalar(0.62)}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
+        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl,wh=wallTop-pm;
+        /* a monument's part: round and small (a drum under a dome, a rotunda) it is a colonnade, columns round a plain core under an entablature,
+           or a plain band if it is too low for columns; otherwise its walls are the classical facade, a tall window to a bay and a floor (the floors
+           as the map counts them, or about 6 m each), with a cornice and a balustrade along a flat top */
+        let circ=false,R0=0,ccx=0,ccy=0;if(mon&&q.v.length>=10){let P=0;q.v.forEach((p,i)=>{P+=p.distanceTo(q.v[(i+1)%q.v.length]);ccx+=p.x;ccy+=p.y});ccx/=q.v.length;ccy/=q.v.length;R0=Math.sqrt(q.A/Math.PI);circ=4*Math.PI*q.A/(P*P)>0.82&&R0<32}
+        if(wl!=='no'&&mon&&circ){const core=offP(q.v,-Math.min(1.8,R0*0.18),q.A)||q.v,ent=Math.min(2.2,wh*0.16);let cts;try{cts=T.ShapeUtils.triangulateShape(core,[])}catch(er){cts=pts}
+          if(wh>=6){prism(core,cts,gb+pm,gb+wallTop-ent,dorm.copy(pc).multiplyScalar(0.9),null,null,null,true,pm>0.5,e.id);const ou=offP(q.v,0.15,q.A)||q.v;band(ou,core,gb+wallTop-ent,gb+wallTop,coping.copy(pc).multiplyScalar(1.03),1,1,0,1);
+            const nC=Math.max(10,Math.round(2*Math.PI*R0/3.1)),cr=clamp(R0*0.045,0.3,0.95),Rc=R0-cr*1.2,chh=wh-ent,hx='#'+pc.getHexString();
+            for(let k=0;k<nC;k++){const a=k/nC*Math.PI*2,g=new T.CylinderGeometry(cr*0.86,cr,chh,10);g.translate(ccx+Rc*Math.cos(a),gb+pm+chh/2,-(ccy+Rc*Math.sin(a)));extra.push({g,c:hx})}}
+          else prism(q.v,pts,gb+pm,gb+wallTop,pc,null,null,null,true,pm>0.5,e.id)}
+        else if(wl!=='no'&&mon){const nf=parseFloat(e.l)>0?Math.round(parseFloat(e.l)):Math.max(1,Math.round(wh/6));const[NP,NU,NC]=WS.neo;
+          if(wh>=3)prism(q.v,pts,gb+pm,gb+wallTop,pc,NP,NU,NC,false,pm>0.5,e.id,4.2,clamp(wh/nf,3.6,9));else prism(q.v,pts,gb+pm,gb+wallTop,pc,null,null,null,true,pm>0.5,e.id);
+          if((!rs||rs==='flat')&&wh>=4){const po=offP(q.v,0.5,q.A);if(po)band(po,q.v,gb+wallTop-0.9,gb+wallTop,coping.copy(pc).multiplyScalar(1.04),1,1,0,1);const pin=offP(q.v,-0.35,q.A);if(pin)band(q.v,pin,gb+wallTop,gb+wallTop+1.0,coping.copy(pc).multiplyScalar(0.97),1,1,1,0)}}
+        else if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
+        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:mon?(/^(dome|onion)$/.test(rs)?pc.getHex():0x9ea4a8):rc)}catch(er){}if(night&&mon&&!okCol(e.rc))rc.multiplyScalar(0.62);if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,wl},q.v,gb+wallTop,ph,rc,extra)}}
+      /* parts that cover only a little of the building's footprint at the ground (some of it mapped in 3D, the rest not, or the parts not all
+         downloaded) leave the building standing as a whole, at its own height, with the parts on it */
+      {let A0=0;v2.forEach((p,i)=>{const w=v2[(i+1)%v2.length];A0+=p.x*w.y-w.x*p.y});A0=Math.abs(A0)/2;let gA=0,gH=0;for(const q of mine){const qm=parseFloat(q.e.mh)||0;if(!q.skip&&qm<1){gA+=q.A;gH=Math.max(gH,q.H)}}
+        if(A0>0&&gA<A0*0.6){const hb=Math.max(4,gH||Math.min(h,parseFloat(b.l)>0?parseFloat(b.l)*4.5:h)); /* (as tall as its parts at the ground, not its tower or dome) */if(mon){const nf=parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.max(1,Math.round(hb/6)),[NP,NU,NC]=WS.neo;prism(v2,ts,gb-1.5,gb+hb,c,NP,NU,NC,false,false,b.id,4.2,clamp(hb/nf,3.6,9))}
+          else prism(v2,ts,gb-1.5,gb+hb,c,wpos,wuv,wcol,plain,false,b.id);top=Math.max(top,hb)}}
       if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,6),ic:plain?18:b.wd||b.tr==='attraction'?12:6});bl.push({id:b.id,v2,gb,h:top||h});n++;continue}
     /* a roof on its own (a canopy, a shelter): the roof on slim posts, open underneath, 4 m up unless the map says */
     if(b.bt==='roof'){const hh=parseFloat(b.h)>0&&parseFloat(b.h)<30?parseFloat(b.h):4,y1=gb+hh,st=Math.max(1,Math.ceil(v2.length/8));prism(v2,ts,y1-0.45,y1,rc,wpos,wuv,wcol,true,true,b.id);roofOf(b,v2,y1,hh,rc,extra);
@@ -4648,7 +4677,7 @@ async function loadBuildings(r){
        European ones); everything else the classic punched windows. Houses keep their gabled roofs; the rest get a cornice, a parapet and plant */
     const hr=((b.id*2654435761)>>>0)/4294967296,house=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|garage|garages|shed|hut)$/.test(b.bt||''),
       modBT=/^(office|commercial|retail|industrial|warehouse|supermarket|civic|government|hospital|school|university|college|train_station|transportation|parking|hotel|public|sports_centre|stadium)$/.test(b.bt||''),
-      civ=lk==='civic'&&!b.rs&&h<60,sty=civ?'classic':b.m==='glass'||(h>45&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
+      civ=lk==='civic'&&!b.rs&&h<60,sty=civ?'neo':b.m==='glass'||(h>45&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
     if(sty==='glass'&&!okCol(b.c))c.lerp(nightW.setScalar(night?0.5:1),0.55);
     let A2=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length];A2+=p.x*q.y-q.x*p.y}A2=Math.abs(A2)/2;
     /* a Paris roof: in France a block of 4 to 9 floors with no mapped roof gets the zinc mansard, its dormers and chimney stacks */
@@ -4660,13 +4689,14 @@ async function loadBuildings(r){
     else for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+Hw,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
     const nx0=extra.length;if(!mans&&!civ)roofOf(b,v2,gb+Hw,Hw,rc,extra);const pitched=civ||extra.length>nx0;
     if(b.n)marks.push({n:b.n,v2,top:gb+top,ic:b.tr==='attraction'?12:lk==='civic'?8:b.wd?4:0});bl.push({id:b.id,v2,gb,h:top});
-    const g0=h>7?4.2:0,vo=sty==='classic'?(h<10?2:0):((b.id>>>3)%4);let u=sty==='classic'?0:(b.id%7);const[WP,WU,WC]=WS[sty],ao=y=>0.8+0.2*Math.min(1,Math.max(0,y-gb)/10);
-    for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.97+((i*7+b.id)%3)*0.015;
+    const neo=sty==='neo',FH=neo?clamp(Hw/Math.max(1,parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.round(Hw/6)),3.6,9):3.3,SU=neo?4.2:3.4, /* (a monument's floors are tall: as the map counts them, or about 6 m) */
+      g0=h>7&&!neo?4.2:0,vo=sty==='classic'?(h<10?2:0):neo?0:((b.id>>>3)%4);let u=sty==='classic'||neo?0:(b.id%7);const[WP,WU,WC]=WS[sty],ao=y=>0.8+0.2*Math.min(1,Math.max(0,y-gb)/10);
+    for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/SU,sh=0.97+((i*7+b.id)%3)*0.015;
       const wall=(arr,uv,col,ya,yb,va,vb)=>{arr.push(a.x,ya,-a.y,bb.x,ya,-bb.y,bb.x,yb,-bb.y,a.x,ya,-a.y,bb.x,yb,-bb.y,a.x,yb,-a.y);uv.push(u,va,u1,va,u1,vb,u,va,u1,vb,u,vb);const fa=sh*ao(ya),fb=sh*ao(yb);
         /* at night the street lights and the shop windows light the foot of every facade, warm, fading out a few floors up */
         const gw=y=>night?1.5*Math.exp(-Math.max(0,y-gb)/7):0,ga=gw(ya),gB=gw(yb);
         for(const[f,g]of[[fa,ga],[fa,ga],[fb,gB],[fa,ga],[fb,gB],[fb,gB]])col.push(c.r*f*(1+g),c.g*f*(1+g*0.86),c.b*f*(1+g*0.62))};
-      wall(WP,WU,WC,g0?gb+g0:gb-1.5,gb+Hw,vo+(g0?0:-0.45),vo+(Hw-g0+(g0?0:1.5))/3.3-(g0?0:0.45));if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}
+      wall(WP,WU,WC,g0?gb+g0:gb-1.5,gb+Hw,vo+(g0?0:-1.5/FH),vo+(Hw-g0+(g0?0:1.5))/FH-(g0?0:1.5/FH));if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}
       /* the dormers, one over each bay of windows, clear of the corners */
       if(mans&&l>=4){const ex=(bb.x-a.x)/l,ey=(bb.y-a.y)/l,nx=-ey,ny=ex,P=(w,s,y)=>[a.x+ex*w+nx*s,gb+Hw+y,-(a.y+ey*w+ny*s)],fc=dorm.copy(c).multiplyScalar(1.08),zc=zinc2.copy(rc).multiplyScalar(0.85);
         for(let k=Math.ceil(u-0.5);k+0.5<u1;k++){const w=(k+0.5-u)*3.4;if(w<1.4||w>l-1.4)continue;
@@ -4697,6 +4727,7 @@ async function loadBuildings(r){
   try{landmarkLabels(marks)}catch(e){console.warn(e)}try{shopSigns(r,data,bl,toXY)}catch(e){console.warn(e)}
   const wt=winTex(night),wallMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.lit:null}),shopMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.shop,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.shopLit:null});
   outline(mesh(wpos,wallMat,wuv,wcol));for(const k of['modern','glass']){const[P,U,C]=WS[k];outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt[k].day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt[k].lit:null}),U,C))}
+  {const[P,U,C]=WS.neo;if(P.length){const nt=neoTex();outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:nt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?nt.lit:null,emissiveIntensity:night?0.8:0}),U,C))}}
   if(gpos.length){const lt=lancetTex();outline(mesh(gpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:lt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?lt.lit:null,emissiveIntensity:night?0.85:0}),guv,gcol))}
   mesh(dpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,dcol);outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
   // trees: mapped street trees, tree rows and planted parks
@@ -4735,6 +4766,16 @@ async function loadBuildings(r){
   if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
     quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|basilica|mosque|temple|synagogue|stadium|castle|palace)$"](around:500,${P});way["building"]["amenity"="place_of_worship"](around:500,${P});way["building"]["wikidata"](around:500,${P});way["building"]["man_made"="tower"]["height"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P});relation["building"]["wikidata"](around:500,${P}););out geom qt;`)
       .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
+      .catch(()=>{})}
+  /* every mapped part of the named landmarks, however far across them from the track: the city download only takes parts within 200 m of it,
+     so a big building beside the track (a capitol, a palace) would lose its far side, its dome and its towers. Fetched once, after the
+     landmarks further out are in */
+  if(data.far&&!data.pt2&&ob.ptFor!==r){ob.ptFor=r;
+    const L=data.elements.filter(e=>e.k==='b'&&e.n&&e.g.length>2).map(e=>{let s=90,w=180,n=-90,ea=-180;for(const[la,lo]of e.g){s=Math.min(s,la);n=Math.max(n,la);w=Math.min(w,lo);ea=Math.max(ea,lo)}return{s,w,n,ea,a:(n-s)*(ea-w)}}).sort((a,b)=>b.a-a.a).slice(0,40);
+    const bb=b=>[b.s-2e-4,b.w-2e-4,b.n+2e-4,b.ea+2e-4].map(x=>x.toFixed(5)).join(',');
+    if(!L.length)data.pt2=1;
+    else quiet(`[out:json][timeout:40];(${L.map(b=>`way["building:part"](${bb(b)});relation["building:part"](${bb(b)});`).join('')});out geom qt;`)
+      .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));data.elements.push(...add);data.pt2=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
       .catch(()=>{})}
   // the real traffic lights and road signs, fetched once in the background and kept with the city
   if(data.furn&&!(st.G.real&&!st.G.real.street)){try{streetFurniture(r,data.furn,clear)}catch(e){console.warn(e)}}
