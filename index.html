@@ -2547,20 +2547,73 @@ function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;
    {c,z0,z1,per,w}, sd the car's right-hand side in another colour (a split down the middle), tip the nose tip, fw the front wing's main
    plane, fe its flaps and endplates, pa a patch on the sidepod's side {c,z,y,rz,ry}, rw/rf the rear wing's main plane and flap, h the halo,
    n the car numbers, ro the paint's roughness (gloss low, matte high) */
+/* each team's paint as it is on the car, drawn as layers over its main colour, each later one over the earlier: a layer covers a stretch of the car
+   (z from the nose back, |x| out from the centre line) cut by up to two straight edges (lvH: in the side view, through two points, keeping the side a
+   third point is on; lvHt: in the plan view), and only facing up (ny: the least upward slope of the surface) or only the sides (nm: the most), one
+   side of the car (sd 1 right, -1 left), or in stripes (st: [repeat, width, lean]). Model axes: x across, y up, z back (the nose is at -2.2,
+   the front wing ahead of -2.12, the cockpit about -0.9 to -0.1, the sidepods out past |x| 0.36 from -0.8 to 1.3 with their tops at 0.7 falling
+   to 0.5, the airbox 1.06 high over -0.2 to 1, the engine cover down to 0.77 at 1.6). fw/fe: the front wing's main plane and its flaps and
+   endplates; tip: the nose tip; rw/rf: the rear wing's main plane and flap; h: the halo; n: the numbers; a: the second colour the lists show; ro: how matt */
+function lvH(z1,y1,z2,y2,zq,yq){const a=y2-y1,b=-(z2-z1),c=-a*z1-b*y1,s=a*zq+b*yq+c<0?-1:1;return[a*s,b*s,c*s,0]}
+function lvHt(z1,x1,z2,x2,zq,xq){const a=x2-x1,d=-(z2-z1),c=-a*z1-d*x1,s=a*zq+d*xq+c<0?-1:1;return[a*s,0,c*s,d*s]}
+const lvBe=(z1,y1,z2,y2)=>lvH(z1,y1,z2,y2,z1,-9),lvAb=(z1,y1,z2,y2)=>lvH(z1,y1,z2,y2,z1,9);
+/* a band a few centimetres wide along a line in the side view: a pinstripe */
+const lvPin=(c,z1,y1,z2,y2,w,o={})=>({c,z:[Math.min(z1,z2),Math.max(z1,z2)],h:[lvAb(z1,y1,z2,y2),lvBe(z1,y1+w,z2,y2+w)],...o});
 const LIVS={
-  RBR:{t:'#1b2d6b',b:'#0f1424',p:'#0f1424',pw:0,r:'#1b2d6b',s:[.40,.05,0,9],pod:'#2c5bb5',sp:'#14204c',sz:[-1.15,1.9],tip:'#ffcc00',fw:'#0f1424',fe:'#d7102b',pa:{c:'#d7102b',z:.55,y:.55,rz:.42,ry:.12},rw:'#1b2d6b',rf:'#0f1424',h:'#0f1424',n:'#ffcc00',ro:.16},
-  RB:{t:'#f2f3f5',b:'#f2f3f5',p:'#1a4fd6',pw:.022,r:'#1634cb',rA:1,s:[.40,.07,0,1.15],tip:'#1634cb',fw:'#1634cb',fe:'#f2f3f5',pa:{c:'#d7102b',z:.6,y:.62,rz:.3,ry:.08},rw:'#121316',rf:'#1634cb',h:'#1634cb',n:'#1634cb',ro:.62},
-  FER:{t:'#e8000b',b:'#121316',p:'#121316',pw:0,r:'#e8000b',s:[.30,.05,0,9],sp:'#f4f4f4',sz:[-1.25,1.55],tip:'#e8000b',fw:'#121316',fe:'#121316',rw:'#e8000b',rf:'#121316',h:'#f4f4f4',n:'#f4f4f4',ro:.18},
-  MER:{t:'#c3c7cc',b:'#0f1012',p:'#00d2be',pw:.016,r:'#0f1012',s:[.30,.06,0,.6],st:{c:'#0f1012',z0:-.42,z1:.44,per:.22,w:.07},tip:'#c3c7cc',fw:'#0f1012',fe:'#c3c7cc',rw:'#0f1012',rf:'#0f1012',h:'#0f1012',n:'#00d2be',ro:.22},
-  MCL:{t:'#ff8000',b:'#25272b',p:'#25272b',pw:0,r:'#ff8000',s:[.38,.04,0,9],sp:'#1c1d21',sz:[.35,1.95],tip:'#ff8000',fw:'#25272b',fe:'#ff8000',rw:'#ff8000',rf:'#25272b',h:'#25272b',n:'#25272b',ro:.26},
-  AST:{t:'#00513f',b:'#003d30',p:'#cedc00',pw:.01,r:'#00513f',s:[.45,.03,0,9],tip:'#00513f',fw:'#003d30',fe:'#cedc00',rw:'#003d30',rf:'#cedc00',h:'#003d30',n:'#cedc00',ro:.55},
-  ALP:{t:'#0a52b8',b:'#121316',p:'#ff87bc',pw:.009,r:'#ff87bc',s:[.44,.05,0,1.35],pa:{c:'#ff87bc',z:.2,y:.6,rz:.35,ry:.05},tip:'#0a52b8',fw:'#121316',fe:'#ff87bc',rw:'#ff87bc',rf:'#0a52b8',h:'#121316',n:'#ff87bc',ro:.24},
-  WIL:{t:'#0d2a6e',b:'#0a1f52',p:'#0d2a6e',pw:0,r:'#0d2a6e',s:[.45,.05,0,9],sp:'#f4f4f4',sz:[.6,1.95],pod:'#00aeef',tip:'#0d2a6e',fw:'#f4f4f4',fe:'#f4f4f4',rw:'#f4f4f4',rf:'#f4f4f4',h:'#0d2a6e',n:'#f4f4f4',ro:.3},
-  HAA:{t:'#f2f3f5',b:'#121316',p:'#e00a1e',pw:.02,r:'#f2f3f5',s:[.46,.04,0,9],pa:{c:'#e00a1e',z:.75,y:.55,rz:.5,ry:.05},tip:'#121316',fw:'#121316',fe:'#e00a1e',rw:'#121316',rf:'#e00a1e',h:'#121316',n:'#e00a1e',ro:.3},
-  AUD:{t:'#727981',b:'#141416',p:'#141416',pw:0,r:'#141416',rA:1,s:[.45,.04,0,.55],pod:'#c4161c',tip:'#727981',fw:'#141416',fe:'#727981',rw:'#141416',rf:'#141416',h:'#141416',n:'#c4161c',ro:.3},
-  CAD:{t:'#dfe0e2',b:'#dfe0e2',p:'#dfe0e2',pw:0,r:'#dfe0e2',s:[.45,.05,0,9],sd:'#121214',tip:'#121214',fw:'#121214',fe:'#121214',rw:'#121214',rf:'#dfe0e2',h:'#121214',n:'#9a9da2',ro:.28},
-  F1:{t:'#e10600',b:'#e10600',p:'#f2f2f2',pw:.01,r:'#e10600',s:[.45,.05,0,9],tip:'#e10600',fw:'#e10600',fe:'#f2f2f2',rw:'#e10600',rf:'#f2f2f2',h:'#e10600',n:'#f2f2f2',ro:.34}};
-const LIV={};for(const k in LIVS)LIV[k]=[LIVS[k].t,LIVS[k].fe===LIVS[k].t?LIVS[k].p:LIVS[k].fe];
+  RBR:{t:'#16224d',a:'#d7102b',ro:.62,L:[{c:'#0c1229',h:[lvBe(-2.2,.31,1.8,.44)]},
+    {c:'#28479a',z:[-0.7,1.55],h:[lvAb(-0.7,.44,1.55,.56),lvBe(-0.7,.93,1.55,.74)],nm:.6}, /* the lighter Ford blue down the sides */
+    {c:'#d7102b',z:[-0.7,0.45],x:[.36,9],h:[lvAb(-0.7,.36,0.45,.38),lvBe(-0.7,.6,0.45,.5)],nm:.85}, /* the charging bulls on the sidepods */
+    {c:'#ffcc00',z:[-0.2,0.05],x:[.36,9],h:[lvAb(-0.7,.42,0.45,.42),lvBe(-0.7,.54,0.45,.47)],nm:.85},
+    {c:'#d7102b',z:[0.2,1.05],x:[0,.36],h:[lvAb(0.2,.84,1.05,.8),lvBe(0.2,.96,1.05,.86)],nm:.6}, /* and on the engine cover */
+    {c:'#d7102b',z:[-2.12,-1.9]}],tip:'#ffcc00',fw:'#0c1229',fe:'#d7102b',rw:'#16224d',rf:'#0c1229',h:'#16224d',n:'#ffcc00'},
+  RB:{t:'#f2f3f5',a:'#1634cb',ro:.62,L:[{c:'#1634cb',h:[lvBe(-2.2,.27,1.8,.36)]},
+    lvPin('#1634cb',-2.1,.355,0.7,.52,.026,{nm:.6}),lvPin('#1634cb',-0.8,.66,1.25,.53,.022), /* blue ribbons along the chassis and over the sidepods */
+    {c:'#1634cb',z:[1.05,9]},{c:'#121316',z:[1.05,9],h:[lvBe(1.05,.62,1.9,.74)]}, /* blue then black at the back of the engine cover */
+    {c:'#d7102b',z:[0.2,0.95],x:[0,.36],h:[lvAb(0.2,.84,0.95,.8),lvBe(0.2,.96,0.95,.87)],nm:.6}],
+    tip:'#1634cb',fw:'#f2f3f5',fe:'#1634cb',rw:'#121316',rf:'#1634cb',h:'#1634cb',n:'#1634cb'},
+  FER:{t:'#e8000b',a:'#f4f4f4',ro:.14,L:[{c:'#141416',h:[lvBe(-2.2,.3,1.8,.43)]},
+    {c:'#141416',z:[-1.75,-0.75],x:[0,.36],h:[lvBe(-1.75,.52,-0.75,.66)],nm:.5}, /* black on the chassis sides */
+    {c:'#f4f4f4',z:[-0.32,0.42],x:[0,.32],h:[lvAb(-0.3,.9,0.4,.9)]}, /* white round the airbox */
+    lvPin('#f4f4f4',0.05,.86,1.6,.71,.045,{x:[0,.36],nm:.6}),lvPin('#f4f4f4',-1.0,.715,-0.32,.86,.03,{x:[0,.36],nm:.6})],
+    tip:'#e8000b',fw:'#141416',fe:'#141416',rw:'#141416',rf:'#e8000b',h:'#e8000b',n:'#f4f4f4'},
+  MER:{t:'#111214',a:'#00d2be',ro:.2,L:[{c:'#c3c7cc',z:[-9,-0.3],h:[lvAb(-2.2,.3,-0.3,.56)]}, /* silver nose and chassis top, black lvBe */
+    {c:'#c3c7cc',z:[-0.9,0.85],x:[.36,9],h:[lvAb(-0.9,.36,0.85,.4),lvH(0.35,.3,0.85,.76,-1,.5)]}, /* silver over the front of the sidepods, cut back on a slant */
+    {c:'#c3c7cc',z:[-0.6,0.3],x:[0,.36],h:[lvAb(-0.6,.7,0.3,.84)]},
+    {c:'#111214',z:[0.12,0.7],x:[.36,9],h:[lvAb(0,.4,0.7,.43)],st:[.14,.065,.55]}, /* four black stripes across them */
+    lvPin('#00d2be',-2.2,.285,1.25,.41,.028)], /* the turquoise line sweeping low along the car */
+    tip:'#c3c7cc',fw:'#111214',fe:'#c3c7cc',rw:'#111214',rf:'#111214',h:'#111214',n:'#f2f2f2'},
+  MCL:{t:'#ff8000',a:'#232428',ro:.24,L:[{c:'#232428',h:[lvBe(-2.2,.33,1.6,.52)]}, /* anthracite along the bottom of the sides */
+    {c:'#232428',z:[0.3,9],x:[0,.34],h:[lvHt(0.3,0.06,1.6,0.3,1.6,0)]}, /* and over the engine cover, a wedge widening back */
+    {c:'#232428',z:[-1.6,-0.4],x:[0,.36],h:[lvBe(-1.6,.5,-0.4,.7)],nm:.5}],
+    tip:'#ff8000',fw:'#232428',fe:'#ff8000',rw:'#ff8000',rf:'#232428',h:'#232428',n:'#232428'},
+  AST:{t:'#005a46',a:'#cedc00',ro:.55,L:[{c:'#0c1411',h:[lvBe(-2.2,.3,1.8,.42)]},
+    lvPin('#cedc00',-2.1,.34,1.45,.5,.018),{c:'#00473a',z:[0.2,9],x:[0,.36],ny:.45}], /* the lime line; a darker green over the engine cover */
+    tip:'#005a46',fw:'#00473a',fe:'#cedc00',rw:'#00473a',rf:'#cedc00',h:'#00473a',n:'#cedc00'},
+  ALP:{t:'#0a5ec8',a:'#ff87bc',ro:.2,L:[{c:'#ff87bc',z:[-9,-0.4],h:[lvH(-0.4,.3,-1.15,.95,-3,.5)]}, /* pink nose and chassis front, cut back on a slant */
+    {c:'#121316',h:[lvBe(-2.2,.3,1.8,.42)]},
+    {c:'#ff87bc',z:[-0.75,0.55],x:[.36,9],ny:.5}, /* pink on top of the sidepods */
+    lvPin('#ff87bc',-0.5,.46,1.6,.62,.02,{nm:.6})],
+    tip:'#ff87bc',fw:'#121316',fe:'#ff87bc',rw:'#0a5ec8',rf:'#ff87bc',h:'#121316',n:'#ff87bc'},
+  WIL:{t:'#1a49c4',a:'#00aeef',ro:.28,L:[{c:'#0a1638',h:[lvBe(-2.2,.32,1.8,.46)]},
+    {c:'#00aeef',z:[-0.8,0.9],x:[.36,9],h:[lvAb(-0.8,.42,0.9,.44),lvH(0.35,.3,0.9,.75,-1,.5)]}, /* the lighter blue on the sidepods */
+    {c:'#f4f4f4',z:[0.35,9],x:[0,.3],ny:.45,h:[lvHt(0.35,0.04,1.6,0.2,1.6,0)]}, /* a white flash down the engine cover */
+    {c:'#0a1638',z:[-1.7,-0.5],x:[0,.36],ny:.55}],
+    tip:'#1a49c4',fw:'#0a1638',fe:'#f4f4f4',rw:'#0a1638',rf:'#1a49c4',h:'#0a1638',n:'#f4f4f4'},
+  HAA:{t:'#f2f3f5',a:'#e00a1e',ro:.3,L:[{c:'#121316',h:[lvBe(-2.2,.33,1.8,.5)]},
+    lvPin('#e00a1e',-0.75,.4,1.25,.62,.07),lvPin('#e00a1e',-0.6,.33,1.25,.52,.025), /* red streaks swept up the sidepods */
+    lvPin('#e00a1e',-2.1,.31,-0.9,.5,.03),{c:'#121316',z:[1.3,9],h:[lvBe(1.3,.6,1.9,.8)]}],
+    tip:'#e00a1e',fw:'#121316',fe:'#e00a1e',rw:'#121316',rf:'#e00a1e',h:'#121316',n:'#e00a1e'},
+  AUD:{t:'#7a8089',a:'#c4161c',ro:.3,L:[{c:'#141416',z:[0.2,9],h:[lvH(0.2,1.15,0.9,.3,2,.5)]}, /* carbon black over the engine cover, from the airbox back */
+    {c:'#c4161c',z:[-0.85,1.0],x:[.36,9],h:[lvH(0.45,.3,1.0,.75,-1,.5)]}, /* Audi red on the sidepods */
+    {c:'#141416',h:[lvBe(-2.2,.3,1.8,.42)]}],
+    tip:'#7a8089',fw:'#141416',fe:'#7a8089',rw:'#141416',rf:'#141416',h:'#141416',n:'#c4161c'},
+  CAD:{t:'#dfe0e2',a:'#121214',ro:.28,L:[{c:'#121214',sd:1}, /* one side white, the other black */
+    {c:'#dfe0e2',z:[0.15,1.5],x:[.3,9],sd:1,h:[lvAb(0.15,.38,1.5,.5),lvBe(0.15,.66,1.5,.56)],st:[.075,.04,-.9]}, /* a white fade at the back of the black side's sidepod */
+    {c:'#dfe0e2',z:[0.55,1.5],x:[.3,9],sd:1,h:[lvAb(0.15,.4,1.5,.5),lvBe(0.15,.64,1.5,.56)]},
+    {c:'#121214',sd:-1,h:[lvBe(-2.2,.28,1.8,.36)]}],
+    tip:'#121214',fw:'#dfe0e2',fe:'#121214',rw:'#121214',rf:'#dfe0e2',h:'#121214',n:'#9a9da2'},
+  F1:{t:'#e10600',a:'#f2f2f2',ro:.34,L:[lvPin('#f2f2f2',-2.1,.4,1.6,.55,.02)],tip:'#e10600',fw:'#e10600',fe:'#f2f2f2',rw:'#e10600',rf:'#f2f2f2',h:'#e10600',n:'#f2f2f2'}};
+const LIV={};for(const k in LIVS)LIV[k]=[LIVS[k].t,LIVS[k].a];
 const NUM={NOR:1,PIA:81,VER:3,HAD:6,ANT:12,RUS:63,LEC:16,HAM:44,LAW:30,LIN:41,GAS:10,COL:43,BEA:87,HUL:27,BOR:5,ALB:23,SAI:55,ALO:14,STR:18,PER:11,BOT:77};
 const carKit={geo:{},tex:null,mat:null};
 const CARLIFT=0.06; // the tyres stand on the road surface and its paint (laid 3-5 cm above the ground line), not sunk into them
@@ -2666,35 +2719,32 @@ const HELM={VER:'#1e3f9a',HAD:'#f2f2f2',NOR:'#d9f20a',PIA:'#1a1a1a',LEC:'#f5f5f5
 function helmCol(code,A){return HELM[code]||A}
 function carGPiece(nm,key){ // one vertex-coloured geometry for the body or halo in a livery, or a wheel: one draw each
   const c=carKit.gp||(carKit.gp={}),k=nm+(/^w/.test(nm)?'':key);if(c[k])return c[k];
-  const ps=carGLB().filter(q=>q.name===nm&&q.mat!=='tyre type colour'&&q.mat!=='backlight');if(!ps.length)return c[k]=null;const L=LIVS[key]||LIVS.F1,lv=q=>q.mat==='body'||q.mat==='Livery Colour 2';
+  const ps=carGLB().filter(q=>q.name===nm&&q.mat!=='tyre type colour'&&q.mat!=='backlight'&&q.mat!=='tyre');if(!ps.length)return c[k]=null;const L=LIVS[key]||LIVS.F1,lv=q=>q.mat==='body'||q.mat==='Livery Colour 2';
   const g=mergeCol(ps.map(q=>({g:q.geo,c:nm==='halo'&&lv(q)?L.h:carGCol(q.mat,key)})));
   if(nm==='body'){const f=[];ps.forEach(q=>{const n=q.geo.attributes.position.count,v=lv(q)?1:0;for(let i=0;i<n;i++)f.push(v)});g.setAttribute('liv',new THREE.Float32BufferAttribute(f,1))} /* (which surfaces carry the paint) */
   return c[k]=g}
 /* the painted bodywork: a material per team that colours each pixel by its place on the car (the model's own coordinates: x across, y up, z forward negative) */
-function livMat(key){const K=carKit.lm||(carKit.lm={});if(K[key])return K[key];const T=THREE,L=LIVS[key]||LIVS.F1,C=x=>new T.Color(x);
-  const m=carKit.mat.clone(),Z=new T.Vector4(0,0,0,0),st=L.st;m.roughness=L.ro??0.34;m.metalness=0.12;m.clearcoat=clamp(1.1-1.3*m.roughness,0.05,0.85); /* gloss liveries under a lacquer that mirrors the sky; matt ones dull */
-  const u={lC:{value:[L.t,L.b,L.p,L.tip,L.fw,L.fe,L.pa?L.pa.c:L.t,L.r,L.sp||L.t,L.pod||L.t,L.sd||L.t,st?st.c:L.t].map(C)},lS:{value:new T.Vector4(...L.s)},lPw:{value:L.pw},
-    lPa:{value:L.pa?new T.Vector4(L.pa.z,L.pa.y,L.pa.rz,L.pa.ry):Z},lF:{value:new T.Vector4(L.sp?1:0,L.pod?1:0,L.sd?1:0,L.rA?1:0)},lSz:{value:new T.Vector2(...(L.sz||[0,0]))},
-    lSt:{value:st?new T.Vector4(st.z0,st.z1,st.per,st.w):Z}};
+function livMat(key){const K=carKit.lm||(carKit.lm={});if(K[key])return K[key];const T=THREE,L=LIVS[key]||LIVS.F1,C=x=>new T.Color(x),NL=10,V=()=>new T.Vector4();
+  const m=carKit.mat.clone();m.roughness=L.ro??0.34;m.metalness=0.12;m.clearcoat=clamp(1.1-1.3*m.roughness,0.05,0.85); /* gloss liveries under a lacquer that mirrors the sky; matt ones dull */
+  const u={lC:{value:[L.t,L.tip,L.fw,L.fe].map(C)},lN:{value:Math.min(NL,L.L.length)},lCo:{value:[]},lA:{value:[]},lP:{value:[]},lQ:{value:[]},lM:{value:[]},lK:{value:[]}};
+  for(let i=0;i<NL;i++){const y=L.L[i]||{c:'#000'},z=y.z||[-9,9],x=y.x||[0,9],h=y.h||[],st=y.st||[0,0,0];
+    u.lCo.value.push(C(y.c));u.lA.value.push(V().set(z[0],z[1],x[0],x[1]));u.lP.value.push(V().fromArray(h[0]||[0,0,1,0]));u.lQ.value.push(V().fromArray(h[1]||[0,0,1,0]));
+    u.lM.value.push(V().set(y.ny??-2,y.nm??2,y.sd||0,0));u.lK.value.push(V().set(st[0],st[1],st[2],0))}
   m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,u);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float liv;varying float vLiv;varying vec3 vLp;varying vec3 vLn;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLiv=liv;vLp=position;vLn=normal;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-uniform vec3 lC[12];uniform vec4 lS;uniform float lPw;uniform vec4 lPa;uniform vec4 lF;uniform vec2 lSz;uniform vec4 lSt;varying float vLiv;varying vec3 vLp;varying vec3 vLn;
+uniform vec3 lC[4];uniform int lN;uniform vec3 lCo[${NL}];uniform vec4 lA[${NL}];uniform vec4 lP[${NL}];uniform vec4 lQ[${NL}];uniform vec4 lM[${NL}];uniform vec4 lK[${NL}];varying float vLiv;varying vec3 vLp;varying vec3 vLn;
 vec3 livCol(vec3 p,vec3 n){float ax=abs(p.x);
   if(p.y<0.13||(n.y<-0.6&&p.y<0.55))return vec3(0.055,0.056,0.062); /* the floor and undersides: bare carbon (low down: a face on the nose's top whose normal points down is still paint) */
-  if(p.z<-2.12&&!(ax<0.3&&p.y>0.2)){if(ax>0.8||p.y>0.2)return lC[5];return lC[4];} /* the front wing: main plane, flaps and endplates */
-  if(p.z<-2.1&&ax<0.3)return lC[3]; /* the nose tip */
-  if(lF.z>0.5)return p.x>0.0?lC[10]:lC[0]; /* a car split down the middle: one colour each side */
-  float sy=lS.x+lS.y*p.z+lS.z*p.z*p.z;bool up=p.y>sy||n.y>0.72;vec3 c=up?lC[0]:lC[1]; /* (the tops in the top colour; the split runs along the sides) */
-  if((up||lF.w>0.5)&&p.z>lS.w+0.35*(p.y-0.5))c=lC[7];
-  if(lPw>0.0&&abs(p.y-sy)<lPw&&abs(n.x)>0.3)c=lC[2];
-  bool pod=ax>0.36&&p.z>-0.9&&p.z<1.5;
-  if(lF.y>0.5&&pod)c=lC[9];
-  if(lF.x>0.5&&ax<0.36&&p.z>lSz.x&&p.z<lSz.y&&(up||n.y>0.3))c=lC[8];
-  if(lSt.z>0.0&&pod&&n.y>0.45&&p.z>lSt.x&&p.z<lSt.y&&mod(p.z-lSt.x,lSt.z)<lSt.w)c=lC[11];
-  if(lPa.z>0.0&&ax>0.33){vec2 q=vec2((p.z-lPa.x)/lPa.z,(p.y-lPa.y)/lPa.w);if(dot(q,q)<1.0)c=lC[6];}
+  if(p.z<-2.12&&!(ax<0.3&&p.y>0.2)){if(ax>0.8||p.y>0.2)return lC[3];return lC[2];} /* the front wing: main plane, flaps and endplates */
+  if(p.z<-2.1&&ax<0.3)return lC[1]; /* the nose tip */
+  vec3 c=lC[0];vec4 q=vec4(p.z,p.y,1.0,ax);
+  for(int i=0;i<${NL};i++){if(i>=lN)break;vec4 A=lA[i],M=lM[i],K=lK[i];
+    if(p.z<A.x||p.z>A.y||ax<A.z||ax>A.w||dot(lP[i],q)<0.0||dot(lQ[i],q)<0.0||n.y<M.x||n.y>M.y||M.z*p.x<0.0)continue;
+    if(K.x>0.0&&mod(p.z+K.z*p.y-A.x,K.x)>K.y)continue;
+    c=lCo[i];}
   return c;}`).replace('#include <color_fragment>','#include <color_fragment>\nif(vLiv>0.5)diffuseColor.rgb=diffuse*livCol(vLp,normalize(vLn));')};
-  m.customProgramCacheKey=()=>'livery2';return K[key]=m}
+  m.customProgramCacheKey=()=>'livery3';return K[key]=m}
 function carMesh(key,code,tyre){
   if(carGLB())return carModel(key,code,tyre);
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
@@ -2736,6 +2786,11 @@ function carKitModel(){ // shared pieces the model lacks: suspension arms, and t
     sh.moveTo(...P[0]);P.slice(1).forEach(q=>sh.lineTo(...q));Q.reverse().forEach(q=>sh.lineTo(...q));const g=new T.ExtrudeGeometry(sh,{depth:0.73,bevelEnabled:false,curveSegments:2});g.rotateY(Math.PI/2);g.translate(-0.365,0,0);g.computeVertexNormals();return g};
   const main=foil([1.94,0.818],[2.265,0.872],0.03,-0.012),flap=foil([-0.17,0],[0,0],0.022,-0.008); // the flap is drawn about its pivot at its trailing edge
   return carKit.mx={armG,main,flap}}
+/* the tyre on every wheel: turned from a profile, so it stays perfectly round as it spins (0.337 m radius, 0.36 m wide on an 18 inch rim), and
+   a disc for the rim at speed, as a camera sees a wheel turning thirty times a second: a blur, not spokes */
+function carTyre(){if(carKit.cty)return carKit.cty;const T=THREE,L=tyreLathe(0.337,0.36,0.19,false),b=new T.CylinderGeometry(0.192,0.192,0.345,40,1,false);b.rotateZ(Math.PI/2);
+  return carKit.cty={g:L.g,blur:b,R:0.337,W:0.36}}
+function tyreMat(c){const K=carKit.tyMat||(carKit.tyMat={});return K[c]||(K[c]=new THREE.MeshStandardMaterial({map:tyreTex((TY[c]||TY.S).col),roughness:0.62,metalness:0,side:THREE.DoubleSide}))}
 function carModel(key,code,tyre){ // the same car as carMesh builds, from the model: steerable, spinning wheels, the driver's helmet, number on the nose
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1,parts=carGLB();
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col});
@@ -2745,7 +2800,8 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   {if(!carKit.visor){carKit.visor=new T.SphereGeometry(.128,14,4,1.5*Math.PI-.95,1.9,1.12,.42);carKit.visorM=new T.MeshPhongMaterial({color:0x0b0c10,specular:0x667788,shininess:120})}helmet.add(new T.Mesh(carKit.visor,carKit.visorM))}
   const wm=carKit.wm||(carKit.wm={});if(!wm[key]){const L=LIVS[key]||LIVS.F1;wm[key]=[L.rw,L.rf].map(c=>new T.MeshStandardMaterial({color:c,roughness:0.4,metalness:0.2}))}
   const fp=new T.Group();fp.position.set(0,0.948,2.405);fp.add(new T.Mesh(carKitModel().flap,wm[key][1]));fp.rotation.x=-.6;g.add(fp);
-  g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key,wr:0.337};
+  const blurM=new T.MeshStandardMaterial({color:0x34363b,roughness:0.45,metalness:0.6,transparent:true,opacity:0,depthWrite:false});
+  g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key,wr:0.337,tyM:[],rims:[],blurM};
   g.add(new T.Mesh(carGPiece('body',key),livMat(key)));
   // the T-cam on top of the airbox: black on the team's first car, fluorescent yellow on the second, as the teams run them, so team-mates can be told apart
   {const tm=TEAM_OF[code],di=tm?tm.d.findIndex(d=>d[1]===code):0,tc=new T.Mesh(carKit.tcam||(carKit.tcam=new T.BoxGeometry(.075,.045,.13)),di===1?(carKit.tcY||(carKit.tcY=new T.MeshStandardMaterial({color:0xe8ff1a,roughness:.5,emissive:0x2a3300}))):(carKit.tcB||(carKit.tcB=new T.MeshStandardMaterial({color:0x0c0c0e,roughness:.5}))));
@@ -2761,7 +2817,9 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
     const gl=new T.Sprite(carKit.glow);gl.position.set(cx/a.count,cy/a.count,cz/a.count+0.03);gl.scale.set(0.55,0.55,1);gl.visible=false;gl.userData.noShadow=0;g.add(gl);
     g.userData.light={m:lm,gl,on:false}}}{const h=carGPiece('halo',key);if(h)halo.add(new T.Mesh(h,carKit.mat))}
   ['wFL','wFR','wRL','wRR'].forEach(nm=>{const q=parts.find(x=>x.name===nm);if(!q)return;const steer=new T.Group();steer.position.set(q.t[0],q.t[1]+CARLIFT,q.t[2]);const spin=new T.Group();steer.add(spin);g.add(steer);
-    spin.add(new T.Mesh(carGPiece(nm,key),carKit.mat));if(nm[1]==='F')spin.scale.x=0.8;parts.filter(x=>x.name===nm&&x.mat==='tyre type colour').forEach(x=>spin.add(new T.Mesh(x.geo,bandMat)));
+    const rim=new T.Mesh(carGPiece(nm,key),carKit.mat);spin.add(rim);if(nm[1]==='F')spin.scale.x=0.8;
+    const ty=new T.Mesh(carTyre().g,tyreMat(tyre||'S'));spin.add(ty);g.userData.tyM.push(ty); /* (a smooth round tyre: the model's own is a polygon whose corners rise and fall as it turns) */
+    const bl=new T.Mesh(carTyre().blur,blurM);bl.visible=false;spin.add(bl);g.userData.rims.push(rim,bl);
     g.userData.spin.push(spin);if(nm[1]==='F')g.userData.fw.push(steer)});
   const n=NUM[code];if(n!=null){const tx=numTex(n,key),pg=new T.PlaneGeometry(.36,.22),m=new T.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false});
     const p=new T.Mesh(pg,m);p.rotation.x=-Math.PI/2-.12;p.position.set(0,carKit.noseY+.012,-2.25);g.add(p)}
@@ -2996,7 +3054,8 @@ function carPose(m,p,fi,v,drs,dt,mode=''){ // place, pitch, steer, spin wheels, 
     u.pP={x:p.x,z:p.z,h:hd};
     if(mode==='pit'){const want=clamp(Math.atan(3.6*(u.kp||0)),-0.6,0.6);u.sp=u.sp==null||tp?want:u.sp+clamp(want-u.sp,-1.5*h,1.5*h)}else u.sp=null}
   u.fw.forEach(w=>w.rotation.y=mode==='grid'?0:mode==='pit'?(u.sp??0):u.sa);
-  {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);u.spin.forEach(s=>s.rotation.x=u.wrot)}
+  {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);u.spin.forEach(s=>s.rotation.x=u.wrot);
+    if(u.blurM&&dt>0){const st=Math.abs(d*DS/(u.wr||0.36)),o=clamp((st-0.25)/0.45,0,1);u.blurM.opacity=o;for(let k=0;k<u.rims.length;k+=2){u.rims[k].visible=o<0.9;u.rims[k+1].visible=o>0}}} /* (more than about a fifth of a turn a frame and the spokes would strobe: they blur into a disc) */
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
   const vv=v>0.5?v:mode==='grid'?0:r.v[i]+(r.v[j]-r.v[i])*(fi-Math.floor(fi));
@@ -3071,7 +3130,7 @@ function fxCar(m,v,a,fi,dt,o){if(!FX.spark||dt<=0)return;const u=m.userData,T=TH
     for(const x of[-0.75,0.75])for(let k=n(70*q);k>0;k--){const p=at(x+(Math.random()-0.5)*0.4,0.25+Math.random()*0.5,-2.6-Math.random()*0.6),sp=0.3+Math.random()*0.25;
       fxAdd(FX.smoke,p.x,p.y,p.z,vx*sp+(Math.random()-0.5)*2,0.6+Math.random()*1.4,vz*sp+(Math.random()-0.5)*2,1.1+Math.random()*0.6,0.9,4.5+3*q,0.3*Math.min(1,0.4+q),0.8,0.83,0.87,0)}}}
 }
-function setTyre(m,c){if(m.userData.tyre!==c&&TY[c]){m.userData.tyre=c;m.userData.band.color.set(TY[c].col)}}
+function setTyre(m,c){const u=m.userData;if(u.tyre!==c&&TY[c]){u.tyre=c;u.band.color.set(TY[c].col);(u.tyM||[]).forEach(t=>{if(!t.userData.own)t.material=tyreMat(c)})}}
 /* where the lap runs through a car park, and how far the lot reaches beyond each edge of the road there (m). A lot the race runs through is closed
    for the event and laid out like a purpose-built track, as at Miami (the Hard Rock Stadium's lots, graded and resurfaced, with proper run-off) or
    Madrid (IFEMA's grounds, with asphalt run-off painted red and yellow, tyre walls and fencing): so the barriers stand back in it, rather than
@@ -5112,7 +5171,7 @@ function tyreTex(col){ /* the tyre seen close up: sidewalls with the compound's 
     x.fillStyle='#141416';x.fillRect(0,0,w,h);x.fillStyle='#1d1d20';x.fillRect(0,row(8),w,row(18)-row(8));x.fillStyle='#202023';x.fillRect(0,row(10.5),w,row(15.5)-row(10.5));
     x.fillStyle='rgba(255,255,255,.05)';for(let k=0;k<3;k++)x.fillRect(0,row(11.5+k*1.6),w,1);
     x.fillStyle=col;[4,22].forEach(j=>x.fillRect(0,row(j)-3,w,6));
-    x.fillStyle='rgba(255,255,255,.18)';for(let k=0;k<4;k++)[2,24].forEach(j=>x.fillRect(k*w/4+w*0.06,row(j)-2,w*0.12,4))})}
+    x.fillStyle='rgba(255,255,255,.07)';[2,24].forEach(j=>x.fillRect(0,row(j)-1,w,2))})} /* (the lettering as a faint even ring: marks round the wall would strobe as it turns) */
 function scrubTex(){ /* a scrubbed tread: the slick surface worn matt and streaked round the tyre, a little darker in the middle where it does most of the work */
   if(carKit.scT)return carKit.scT;return carKit.scT=canvasTex(512,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='rgba(44,44,48,.9)';x.fillRect(0,0,w,h);
     for(let k=0;k<4200;k++){const y=Math.random()*h;x.fillStyle=Math.random()<0.55?'rgba(0,0,0,.28)':'rgba(255,255,255,.05)';x.fillRect(Math.random()*w,y,3+Math.random()*10,1)}
@@ -5127,12 +5186,11 @@ function grainTex(){ /* the graining: short ridges of torn rubber across the tre
   for(let y=0;y<Hh;y++){let a=0,l=0;for(let u=0;u<W;u++){const i=(y*W+u)*4;a+=d[i+3];l+=d[i]*d[i+3]}const A=a/W/255,L=a?l/a:90;bx.fillStyle=`rgba(${L*0.8|0},${L*0.8|0},${(L*0.8+3)|0},${Math.min(1,A*0.75).toFixed(3)})`;bx.fillRect(0,y,8,1)}
   return carKit.grT={sharp,blur:new THREE.CanvasTexture(b)}}
 function tyreDetail(car){const T=THREE,U=car.userData;U.tg=[];const G=grainTex();
-  for(let k=0;k<2;k++){const sp=U.spin[k];if(!sp||!sp.children[0])continue;const geo=sp.children[0].geometry;geo.computeBoundingBox();const bb=geo.boundingBox,c=bb.getCenter(new T.Vector3());
-    const R=(bb.max.y-bb.min.y)/2+0.004,W=(bb.max.x-bb.min.x)*0.97,L=tyreLathe(R,W,R*0.7,false),Lg=tyreLathe(R+0.0018,W,0,true);L.g.translate(c.x,c.y,c.z);Lg.g.translate(c.x,c.y,c.z);
-    const bm=new T.MeshStandardMaterial({roughness:0.5,metalness:0,side:T.DoubleSide}),base=new T.Mesh(L.g,bm);sp.add(base);
-    const mC=new T.MeshLambertMaterial({map:scrubTex(),transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),sc=new T.Mesh(Lg.g,mC);sc.renderOrder=1;sp.add(sc); /* (the scrubbing, over the new tread) */
+  for(let k=0;k<2;k++){const sp=U.spin[k],base=U.tyM&&U.tyM[k];if(!sp||!base)continue;const Ct=carTyre(),Lg=Ct.lg||(Ct.lg=tyreLathe(Ct.R+0.0018,Ct.W,0,true).g);
+    const bm=new T.MeshStandardMaterial({roughness:0.5,metalness:0,side:T.DoubleSide});base.material=bm;base.userData.own=1; /* (this car's own front tyres, to scrub and grain) */
+    const mC=new T.MeshLambertMaterial({map:scrubTex(),transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),sc=new T.Mesh(Lg,mC);sc.renderOrder=1;sp.add(sc); /* (the scrubbing, over the new tread) */
     const mS=new T.MeshLambertMaterial({map:G.sharp,transparent:true,opacity:0,depthWrite:false}),mB=new T.MeshLambertMaterial({map:G.blur,transparent:true,opacity:0,depthWrite:false});
-    const gs=new T.Mesh(Lg.g,mS);gs.renderOrder=2;sp.add(gs);const gb=new T.Mesh(Lg.g,mB);gb.scale.copy(sp.scale);gb.position.copy(sp.position);sp.parent.add(gb);[base,gs,gb].forEach(m=>m.userData.noShadow=0);
+    const gs=new T.Mesh(Lg,mS);gs.renderOrder=2;sp.add(gs);const gb=new T.Mesh(Lg,mB);gb.scale.copy(sp.scale);gb.position.copy(sp.position);sp.parent.add(gb);[gs,gb].forEach(m=>m.userData.noShadow=0);
     U.tg.push({bm,mS,mB,mC})}U.tgTy=null}
 function grainStep(car,lat,v,dt,sl,ts,RS){const U=car.userData;if(!U.spin||U.spin.length<2)return;if(!U.tg)tyreDetail(car);
   if(U.tgTy!==U.tyre){U.tgTy=U.tyre;const col='#'+(U.band?U.band.color.getHexString():'d22');for(const t of U.tg){t.bm.map=tyreTex(col);t.bm.needsUpdate=true}}
