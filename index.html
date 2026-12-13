@@ -3202,7 +3202,9 @@ function buildScene(r){
   ob.ren.shadowMap.enabled=!night;ob.ren.shadowMap.type=T.PCFShadowMap;ob.q=null;
   if(!night){sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);const c=sun.shadow.camera;c.left=c.bottom=-95;c.right=c.top=95;c.near=50;c.far=1100;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.04}
   {const R=2200,g=new T.SphereGeometry(R,40,20),pa=g.attributes.position,col=[],top=new T.Color(night?0x02040c:0x2f6fc6).lerp(new T.Color(night?0x0c1018:0x767e88),wk),hor=new T.Color(sky),glow=new T.Color(night?0x1a2238:0xfff6e0).lerp(new T.Color(sky),wk),c=new T.Color(),v=new T.Vector3();
-    for(let i=0;i<pa.count;i++){v.set(pa.getX(i),pa.getY(i),pa.getZ(i)).normalize();c.copy(hor).lerp(top,Math.pow(clamp(v.y,0,1),0.55));if(v.y<0)c.copy(hor);const d=Math.max(0,v.dot(sunDir));c.lerp(glow,Math.pow(d,24)*0.9+Math.pow(d,4)*0.18);col.push(c.r,c.g,c.b)}
+    const city=new T.Color(0x3a2e3a); /* at night the city's own light, a warm glow low over the rooftops under the dark */
+    for(let i=0;i<pa.count;i++){v.set(pa.getX(i),pa.getY(i),pa.getZ(i)).normalize();c.copy(hor).lerp(top,Math.pow(clamp(v.y,0,1),0.55));if(v.y<0)c.copy(hor);const d=Math.max(0,v.dot(sunDir));c.lerp(glow,Math.pow(d,24)*0.9+Math.pow(d,4)*0.18);
+      if(night&&wk<0.5)c.lerp(city,0.55*Math.pow(1-clamp(v.y,0,1),7));col.push(c.r,c.g,c.b)}
     g.setAttribute('color',new T.Float32BufferAttribute(col,3));ob.sky=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,side:T.BackSide,fog:false,depthWrite:false}));ob.sky.renderOrder=-1;ob.sky.userData.noShadow=1;sc.add(ob.sky);
     /* what the paint, the visor and the metal reflect: the same sky, a bright sun, the road's grey below the horizon and the walls' band along it,
        prefiltered for each roughness (glossy paint shows a sharp sky, matt paint a soft sheen) */
@@ -4285,8 +4287,15 @@ const winCache={};
 function winTex(night){
   if(winCache[night])return winCache[night];
   const mk=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t},R=n=>{const a=[];for(let i=0;i<n;i++)a.push(Math.random());return a},LC=['#ffd58a','#ffe7b8','#f6c27a','#fff1d0'];
+  /* a window at night: most dark; the lit ones each their own room, warm lamplight, a cooler office white or the flicker-blue of a screen,
+     brightest under the ceiling light and falling off towards the sill, some behind a drawn curtain and dimmer */
+  const litWin=(x,X,Y,w,h,rv,k,p,office)=>{if(rv>=p){x.fillStyle='#000';x.fillRect(X,Y,w,h);return}const q=rv/p,
+      col=office?(q<0.7?[226,232,224]:[255,226,170]):q<0.12?[150,175,255]:q<0.75?[255,203,130]:[255,232,190],br=0.45+0.55*((k*0.618+q*3.1)%1);
+    const g=x.createLinearGradient(0,Y,0,Y+h),C=(m)=>`rgb(${col.map(v=>Math.round(v*br*m)).join(',')})`;g.addColorStop(0,C(1));g.addColorStop(0.55,C(0.72));g.addColorStop(1,C(0.45));x.fillStyle=g;x.fillRect(X,Y,w,h);
+    if(!office&&q>0.5){x.fillStyle=C(0.42);x.fillRect(X,Y,w,h*0.62)} /* (curtains drawn: a dim glow through them) */
+    if(office){x.fillStyle='rgba(0,0,0,.35)';for(let c=X+w*0.25;c<X+w;c+=w*0.25)x.fillRect(c,Y,2,h)}};
   const cl=R(32),classic=(x,mask)=>{for(let r=0;r<8;r++)for(let i=0;i<4;i++){const cx=i*128,top=(7-r)*128,k=r*4+i;
-      if(mask){x.fillStyle=cl[k]<0.36?LC[k%4]:'#000';x.fillRect(cx+40,top+20,48,84);continue}
+      if(mask){litWin(x,cx+40,top+20,48,84,cl[k],k,0.4);continue}
       x.fillStyle='rgba(255,255,255,.32)';x.fillRect(cx+33,top+13,62,98);x.fillStyle='rgba(0,0,0,.10)';x.fillRect(cx+33,top+111,62,3); /* the stone surround and its shadow */
       const g=x.createLinearGradient(0,top+20,0,top+104);g.addColorStop(0,'#8597a8');g.addColorStop(1,'#39475a');x.fillStyle=g;x.fillRect(cx+40,top+20,48,84);
       if(cl[k]>0.8){x.fillStyle='rgba(235,228,214,.9)';x.fillRect(cx+40,top+20,48,26+cl[k]*20)} /* a drawn curtain */
@@ -4295,19 +4304,26 @@ function winTex(night){
       if(r===1||r===4){if(i===0){x.fillStyle='rgba(0,0,0,.28)';x.fillRect(0,top+108,512,7);x.fillStyle='#24262a';x.fillRect(0,top+82,512,3);for(let q=2;q<512;q+=7)x.fillRect(q,top+82,2,26)}}
       else{x.fillStyle='#2a2c30';x.fillRect(cx+40,top+86,48,2);for(let q=cx+41;q<cx+88;q+=6)x.fillRect(q,top+86,2,18)}}},
     md=R(16),modern=(x,mask)=>{for(let r=0;r<4;r++){const top=(3-r)*128;
-      if(mask){for(let i=0;i<4;i++){x.fillStyle=md[r*4+i]<0.3?['#c9cfb8','#d8d2b0','#b9c3c9'][i%3]:'#000';x.fillRect(i*128,top+36,128,78)}continue}
+      if(mask){for(let i=0;i<4;i++)litWin(x,i*128+3,top+36,122,78,md[r*4+i],r*4+i,0.34,true);continue}
       const g=x.createLinearGradient(0,top+36,0,top+114);g.addColorStop(0,'#9fb1c1');g.addColorStop(1,'#4b5d70');x.fillStyle=g;x.fillRect(0,top+36,512,78);
       x.fillStyle='rgba(255,255,255,.18)';for(let i=0;i<4;i++)if(md[r*4+i]>0.5)x.fillRect(i*128+8,top+40,50,70);
       x.fillStyle='#d6d9dc';for(let q=0;q<512;q+=64)x.fillRect(q,top+36,4,78);x.fillStyle='rgba(0,0,0,.14)';x.fillRect(0,top+114,512,4)}},
     gp=R(16),glass=(x,mask)=>{for(let r=0;r<4;r++)for(let i=0;i<4;i++){const cx=i*128,top=(3-r)*128,k=r*4+i;
-      if(mask){x.fillStyle=gp[k]<0.25?(k%2?'#c4ccc0':'#d4cdb0'):'#000';x.fillRect(cx,top,128,128);continue}
+      if(mask){litWin(x,cx+3,top+3,122,109,gp[k],k,0.3,true);continue}
       const g=x.createLinearGradient(cx,top,cx+40,top+128),t=gp[k];g.addColorStop(0,t>0.5?'#d3e0ea':'#b5c7d6');g.addColorStop(1,t>0.7?'#56697d':'#6c8197');x.fillStyle=g;x.fillRect(cx,top,128,128);
       x.fillStyle='rgba(30,40,52,.55)';x.fillRect(cx,top+112,128,16);x.fillStyle='#cfd5db';x.fillRect(cx,top,128,3);x.fillRect(cx,top,3,128);x.fillRect(cx+64,top,2,112)}};
   const pair=(w,h,f,rx,ry)=>{const day=mk(w,h,(x,W,H)=>{x.fillStyle='#fff';x.fillRect(0,0,W,H);f(x,false)}),lit=mk(w,h,(x,W,H)=>{x.fillStyle='#000';x.fillRect(0,0,W,H);f(x,true)});day.repeat.set(rx,ry);lit.repeat.set(rx,ry);return{day,lit}};
-  const shopD=(x,w,h,mask)=>{x.fillStyle=mask?'#000':'#fff';x.fillRect(0,0,w,h);if(mask){x.fillStyle='#ffdca0';x.fillRect(10,30,108,90);return}
-    x.fillStyle='#2c2f36';x.fillRect(6,18,116,6);const g=x.createLinearGradient(0,30,0,120);g.addColorStop(0,'#6f8396');g.addColorStop(1,'#2d3846');x.fillStyle=g;x.fillRect(10,30,108,90);
-    x.fillStyle='rgba(255,255,255,.8)';x.fillRect(62,30,4,90)};
-  const shop=mk(128,128,(x,w,h)=>shopD(x,w,h,false)),shopLit=mk(128,128,(x,w,h)=>shopD(x,w,h,true)),C=pair(512,1024,classic,0.25,0.125);
+  /* the shop fronts: four different ones across the texture. At night a café or a shop still open glows warm or white from inside, brightest
+     at the ceiling and the counter, with its sign lit; the rest are shut behind dark grey shutters */
+  const SH=[[255,214,150],[235,240,255],[0,0,0],[255,190,120],[0,0,0],[220,235,255],[255,222,170],[0,0,0]];
+  const shopD=(x,w,h,mask)=>{x.fillStyle=mask?'#000':'#fff';x.fillRect(0,0,w,h);for(let i=0;i<4;i++){const X=i*128;
+    if(mask){const c=SH[(i*3+1)%8];if(!c[0]&&!c[1]){x.fillStyle='#0b0b0c';x.fillRect(X+10,30,108,90);x.fillStyle='rgba(120,120,125,.25)';for(let y=32;y<120;y+=6)x.fillRect(X+10,y,108,2);continue}
+      const C=m=>`rgb(${c.map(v=>Math.round(v*m)).join(',')})`,g=x.createLinearGradient(0,30,0,120);g.addColorStop(0,C(1));g.addColorStop(0.5,C(0.62));g.addColorStop(1,C(0.82));x.fillStyle=g;x.fillRect(X+10,30,108,90);
+      x.fillStyle=C(0.25);x.fillRect(X+20,70+i*4,30,40);x.fillRect(X+74,78,34,32); /* (people and shelves against the light) */x.fillStyle=C(0.08);x.fillRect(X+62,30,4,90);
+      x.fillStyle=C(1.0);x.fillRect(X+14,18,100,6);continue} /* (the sign over it, lit) */
+    x.fillStyle='#2c2f36';x.fillRect(X+6,18,116,6);const g=x.createLinearGradient(0,30,0,120);g.addColorStop(0,'#6f8396');g.addColorStop(1,'#2d3846');x.fillStyle=g;x.fillRect(X+10,30,108,90);
+    x.fillStyle='rgba(255,255,255,.8)';x.fillRect(X+62,30,4,90)}};
+  const shop=mk(512,128,(x,w,h)=>shopD(x,w,h,false)),shopLit=mk(512,128,(x,w,h)=>shopD(x,w,h,true));shop.repeat.set(0.25,1);shopLit.repeat.set(0.25,1);const C=pair(512,1024,classic,0.25,0.125);
   return winCache[night]={day:C.day,lit:C.lit,classic:C,modern:pair(512,512,modern,0.25,0.25),glass:pair(512,512,glass,0.25,0.25),shop,shopLit}}
 function furnEls(raw){ // traffic lights and the road signs we can draw, from a node download
   const out=[];for(const e of raw.elements||[]){if(e.type!=='node')continue;const t=e.tags||{},ts=String(t.traffic_sign||''),p=[+e.lat.toFixed(6),+e.lon.toFixed(6)];
@@ -4429,20 +4445,45 @@ async function loadBuildings(r){
       const q=[a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y];if(plain){ppos.push(...q);for(let k=0;k<6;k++)pcol.push(col.r*sh,col.g*sh,col.b*sh)}else{arrW.push(...q);uvW.push(u,0,u1,0,u1,(y1-y0)/3.3,u,0,u1,(y1-y0)/3.3,u,(y1-y0)/3.3);for(let k=0;k<6;k++)colW.push(col.r*sh,col.g*sh,col.b*sh)}u=u1}
     for(const t of ts){for(const q of t){ppos.push(v[q].x,y1,-v[q].y);pcol.push(col.r*0.92,col.g*0.92,col.b*0.92)}if(bottom)for(const q of t.slice().reverse()){ppos.push(v[q].x,y0,-v[q].y);pcol.push(col.r*0.55,col.g*0.55,col.b*0.55)}}};
   const millIds=new Set(data.land?data.land.mill.filter(m=>m.w).map(m=>m.id):[]);
-  for(const b of data.elements){if(b.k!=='b'||millIds.has(b.id))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue; // every wall, not just its corners, stays off the track
+  /* buildings mapped over each other: the same building twice, a whole block outlined as one building with its houses also mapped inside it,
+     a tower inside its podium. Drawn as they are, two walls lie in the same plane and the two facades fight over it, flickering between two
+     textures. So: of a pair the same, the taller is kept; a block outline mostly filled by the buildings mapped inside it gives way to them;
+     a lower building inside a bigger one is hidden by it anyway and is left out; a taller one inside is set back 25 cm, so where its walls
+     would lie on the bigger one's they are behind them */
+  const bDrop=new Set(),bSet=new Map();{const Q=[];for(const b of data.elements){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));
+      let A=0,cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;v.forEach((p,i)=>{const q=v[(i+1)%v.length];A+=p.x*q.y-q.x*p.y;cx+=p.x;cy+=p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
+      let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:med}Q.push({b,v,A:Math.abs(A)/2,cx:cx/v.length,cy:cy/v.length,bb:[x0,y0,x1,y1],h})}
+    const cell=new Map(),CS=60;Q.forEach((q,k)=>{for(let x=Math.floor(q.bb[0]/CS);x<=Math.floor(q.bb[2]/CS);x++)for(let y=Math.floor(q.bb[1]/CS);y<=Math.floor(q.bb[3]/CS);y++){const kk=x*100003+y;let a=cell.get(kk);if(!a)cell.set(kk,a=[]);a.push(k)}});
+    const inside=Q.map(()=>[]);Q.forEach((q,k)=>{const seen=new Set();for(const j of cell.get(Math.floor(q.cx/CS)*100003+Math.floor(q.cy/CS))||[]){if(j===k||seen.has(j))continue;seen.add(j);const o=Q[j];
+      if(o.A>=q.A*0.85&&q.cx>o.bb[0]&&q.cx<o.bb[2]&&q.cy>o.bb[1]&&q.cy<o.bb[3]&&inP(o.v,q.cx,q.cy))inside[j].push(k)}}); /* (inside[j]: those whose middle is inside j, and no bigger than it) */
+    Q.forEach((o,j)=>{const ins=inside[j].filter(k=>!bDrop.has(Q[k].b.id));if(!ins.length||bDrop.has(o.b.id))return;
+      const same=ins.filter(k=>Q[k].A>o.A*0.85);for(const k of same){const q=Q[k];if(q.h>o.h+0.5||(Math.abs(q.h-o.h)<=0.5&&q.b.id<o.b.id)){bDrop.add(o.b.id);return}bDrop.add(q.b.id)}
+      const rest=ins.filter(k=>!bDrop.has(Q[k].b.id));if(!rest.length)return;
+      let cov=0,n=0;const[x0,y0,x1,y1]=o.bb,st=Math.max(1,Math.sqrt((x1-x0)*(y1-y0)/300));for(let x=x0+st/2;x<x1;x+=st)for(let y=y0+st/2;y<y1;y+=st){if(!inP(o.v,x,y))continue;n++;if(rest.some(k=>inP(Q[k].v,x,y)))cov++}
+      if(rest.length>=2&&cov>0.5*n){bDrop.add(o.b.id);return} /* (a block outline: its own buildings drawn instead) */
+      for(const k of rest){const q=Q[k];if(q.h<=o.h+0.3)bDrop.add(q.b.id);else bSet.set(q.b.id,0.25)}})}
+  for(const b of data.elements){if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b.id))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue; // every wall, not just its corners, stays off the track
     let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:Math.max(4,med*(0.75+((b.id*2654435761)%1000)/1000*0.5))}
     const mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:0);
     const lmk=plainT(b),tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
-    if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else facade(c,b,h,mc,pal);c.multiplyScalar(tone);if(night)c.multiplyScalar(0.5);
+    if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else facade(c,b,h,mc,pal);c.multiplyScalar(tone);if(night)c.multiplyScalar(0.62); /* (the share of its daytime colour a facade keeps at night, in the city's light) */
     rc.set(pal.roof);if(night)rc.multiplyScalar(0.45);if(okCol(b.rc))try{rc.set(b.rc);if(night)rc.multiplyScalar(0.45)}catch(e){}
-    const v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
+    let v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
+    if(bSet.has(b.id)){let a=0;v2.forEach((p,i)=>{const q=v2[(i+1)%v2.length];a+=p.x*q.y-q.x*p.y});const sv=offP(v2,-bSet.get(b.id),Math.abs(a)/2);if(sv)v2=sv}
     let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
     let gb=1e9;for(const v of v2)gb=Math.min(gb,tH(v.x,v.y));if(!ob.el)gb=0;
     // mapped building parts (arches, towers, spires, domes) replace the plain block
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;v2.forEach(v=>{bx0=Math.min(bx0,v.x);by0=Math.min(by0,v.y);bx1=Math.max(bx1,v.x);by1=Math.max(by1,v.y)});
     const mine=parts.length?parts.filter(q=>!q.used&&q.cx>bx0&&q.cx<bx1&&q.cy>by0&&q.cy<by1&&inP(v2,q.cx,q.cy)):[];
     if(b.lat&&h>=30){for(const q of mine)q.used=1;const top=latticeTower(b,v2,gb,h,mine.map(q=>q.e),c.clone(),night);if(top){if(b.n)marks.push({n:b.n,v2,top:gb+top});bl.push({id:b.id,v2,gb,h:top});n++;continue}}
-    if(mine.length){const plain=plainT(b);let top=0;for(const q of mine){q.used=1;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;let pm=parseFloat(e.mh);if(!(pm>=0))pm=parseFloat(e.ml)>0?parseFloat(e.ml)*3.3:0;if(pm>=ph)continue;top=Math.max(top,ph);
+    if(mine.length){const plain=plainT(b);let top=0;
+      /* parts over each other (a tower on its base, mapped from the ground): a lower one inside a bigger one is hidden by it and left out, a
+         taller one is set back 20 cm so its walls don't lie on the other's */
+      const pH=q=>{const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;return ph},pA=q=>{let a=0;q.v.forEach((p,i)=>{const w=q.v[(i+1)%q.v.length];a+=p.x*w.y-w.x*p.y});return Math.abs(a)/2};
+      for(const q of mine){q.used=1;q.A=pA(q);q.H=pH(q)}
+      for(const q of mine){if(q.skip)continue;for(const o of mine){if(o===q||o.skip||o.A<q.A*0.85||o.A===q.A&&o.e.id<q.e.id||!inP(o.v,q.cx,q.cy))continue;const om=parseFloat(o.e.mh)||0,qm=parseFloat(q.e.mh)||0;if(Math.abs(om-qm)>0.5)continue;
+        if(q.H<=o.H+0.3){q.skip=1;break}if(!q.set){const sv=offP(q.v,-0.2,q.A);if(sv){q.v=sv;q.set=1}}}}
+      for(const q of mine){if(q.skip)continue;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;let pm=parseFloat(e.mh);if(!(pm>=0))pm=parseFloat(e.ml)>0?parseFloat(e.ml)*3.3:0;if(pm>=ph)continue;top=Math.max(top,ph);
         if(plain){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
         const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl;
         if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
@@ -4471,7 +4512,9 @@ async function loadBuildings(r){
     const g0=h>7?4.2:0,vo=sty==='classic'?(h<10?2:0):((b.id>>>3)%4);let u=sty==='classic'?0:(b.id%7);const[WP,WU,WC]=WS[sty],ao=y=>0.8+0.2*Math.min(1,Math.max(0,y-gb)/10);
     for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/3.4,sh=0.97+((i*7+b.id)%3)*0.015;
       const wall=(arr,uv,col,ya,yb,va,vb)=>{arr.push(a.x,ya,-a.y,bb.x,ya,-bb.y,bb.x,yb,-bb.y,a.x,ya,-a.y,bb.x,yb,-bb.y,a.x,yb,-a.y);uv.push(u,va,u1,va,u1,vb,u,va,u1,vb,u,vb);const fa=sh*ao(ya),fb=sh*ao(yb);
-        for(const f of[fa,fa,fb,fa,fb,fb])col.push(c.r*f,c.g*f,c.b*f)};
+        /* at night the street lights and the shop windows light the foot of every facade, warm, fading out a few floors up */
+        const gw=y=>night?1.5*Math.exp(-Math.max(0,y-gb)/7):0,ga=gw(ya),gB=gw(yb);
+        for(const[f,g]of[[fa,ga],[fa,ga],[fb,gB],[fa,ga],[fb,gB],[fb,gB]])col.push(c.r*f*(1+g),c.g*f*(1+g*0.86),c.b*f*(1+g*0.62))};
       wall(WP,WU,WC,g0?gb+g0:gb-1.5,gb+Hw,vo+(g0?0:-0.45),vo+(Hw-g0+(g0?0:1.5))/3.3-(g0?0:0.45));if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,0,1);c.copy(c0)}
       /* the dormers, one over each bay of windows, clear of the corners */
       if(mans&&l>=4){const ex=(bb.x-a.x)/l,ey=(bb.y-a.y)/l,nx=-ey,ny=ex,P=(w,s,y)=>[a.x+ex*w+nx*s,gb+Hw+y,-(a.y+ey*w+ny*s)],fc=dorm.copy(c).multiplyScalar(1.08),zc=zinc2.copy(rc).multiplyScalar(0.85);
@@ -4528,8 +4571,8 @@ async function loadBuildings(r){
     // each tree's crown (or cone) and trunk, where they stand and their colour
     const pose=([x,y,hh,wd,con])=>{const s=(wd?1.35:0.8)+(Math.abs(hh)%40)/100,ht=(5+(Math.abs(hh)%5))*s,cr=(2.4+(Math.abs(hh>>3)%10)/10)*s,gy=tH(x,y),o={top:new T.Matrix4(),tr:new T.Matrix4(),col:new T.Color(),y:gy+ht*0.7};
       // conifers (pines, cypresses) in the woods and among the park trees: a tall dark cone, where a broadleaf tree has a round crown
-      if(con){const H2=ht*1.9,R2=cr*0.85;o.tr.compose(V.set(x,gy,-y),Q,S.set(1.2,ht*0.35,1.2));o.top.compose(V.set(x,gy+ht*0.3+H2/2,-y),Q,S.set(R2,H2,R2));o.col.setHSL(0.30+(Math.abs(hh)%6)/100,0.35,night?0.12:0.19+(Math.abs(hh>>4)%8)/100)}
-      else{o.tr.compose(V.set(x,gy,-y),Q,S.set(1,ht*0.62,1));o.top.compose(V.set(x,gy+ht*0.62+cr*0.7,-y),Q,S.set(cr,cr*0.9,cr));o.col.setHSL(0.24+(Math.abs(hh)%9)/100,0.38+(Math.abs(hh>>2)%15)/100,night?0.16:0.27+(Math.abs(hh>>4)%10)/100)}
+      if(con){const H2=ht*1.9,R2=cr*0.85;o.tr.compose(V.set(x,gy,-y),Q,S.set(1.2,ht*0.35,1.2));o.top.compose(V.set(x,gy+ht*0.3+H2/2,-y),Q,S.set(R2,H2,R2));o.col.setHSL(0.30+(Math.abs(hh)%6)/100,0.35,night?0.2:0.19+(Math.abs(hh>>4)%8)/100)}
+      else{o.tr.compose(V.set(x,gy,-y),Q,S.set(1,ht*0.62,1));o.top.compose(V.set(x,gy+ht*0.62+cr*0.7,-y),Q,S.set(cr,cr*0.9,cr));o.col.setHSL(0.24+(Math.abs(hh)%9)/100,0.42+(Math.abs(hh>>2)%15)/100,night?0.27:0.27+(Math.abs(hh>>4)%10)/100)}
       return o};const PO=new Map();for(const t of tv)PO.set(t,pose(t));
     const block=(list,hi)=>{const br=list.filter(t=>!t[4]),cf=list.filter(t=>t[4]),C={m:[],hi,r:0,c:new T.Vector3()};
       const im=(g,m,L,nm,tr)=>{if(!L.length)return;const o=new T.InstancedMesh(g,m,L.length);o.name=nm;o.frustumCulled=false;o.castShadow=hi;o.receiveShadow=false;o.visible=false;
@@ -5006,7 +5049,7 @@ function drvLap(r,dv,v0){
   return{N,T:P.T,v:P.v,lap:P.T[N],lat,sl,M:MO,xo,ev,esc,mo:MO.mo,code:dv.code,name:dv.name}}
 // the flying lap's clock, line and slide: the driver's lap if one is being driven (the pole lap otherwise), and any offset the car came onto it with, eased out over 150 m
 function flyNew(r,H,fi,lat,v0){const dv=ob.lapBy>=0&&ob.gTeam!=null?drvOf(ob.gTeam,ob.lapBy):null;H.D=dv?drvLap(r,dv,v0):poleLap(r);H.lo=(lat||0)-latAt(H.D,fi);H.lf=fi;return lapAt((H.D||r).T,fi)}
-function flyLat(H,fi){const N=st.track.N;let d=(((fi-H.lf)%N)+N)%N;if(d>N-5)d=0;const w=d<30?0.5+0.5*Math.cos(Math.PI*d/30):0;return latAt(H.D,fi)+(H.lo||0)*w}
+function flyLat(H,fi){const N=st.track.N;let d=(((fi-H.lf)%N)+N)%N;if(d>N-5)d=0;const w=d<30?0.5+0.5*Math.cos(Math.PI*d/30):0;return latAt(H.D,fi)+(H.lo||0)*w+(H.dg||0)} /* (H.dg: off the line, going round a car) */
 // a path through points (3D x, z and height): where along it the car is, which way the path runs, how sharply it bends (as the steering sees it:
 // reversing, the wheels turn the other way for the same bend), and the track point it is beside
 function polyLeg(r,pts,f0,back){const N=r.N,S=[0];for(let k=1;k<pts.length;k++)S.push(S[k-1]+Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]));const len=S[S.length-1];
@@ -5062,7 +5105,7 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
       if(H.ph==='out'&&!H.box){if(e.ph==='cool'&&cr(H.pp)){e.ph='push';e.side=0;e.park=false}
         const i=Math.floor(e.fi),vl=r.v[i]+(r.v[(i+1)%N]-r.v[i])*(e.fi-i),line=cr(0);
         if(e.ph==='push'&&(e.v>=vl-0.5&&Math.abs(e.lat)<0.3||line)||line&&e.ph==='cool'&&prev>N/2){ // up to speed and on the line: the flying lap from here
-          H.ph='fly';H.n=Math.max(e.fi<N/2?1:0,H.nK||0);H.hv=null;H.lost=0;H.nK=0;ob.t=flyNew(r,H,wr(e.fi),e.lat,null);H.e=null;hotBtn()}}
+          H.ph='fly';H.n=Math.max(e.fi<N/2?1:0,H.nK||0);H.hv=null;H.lost=0;H.dg=0;H.dgv=0;H.dgO=null;H.nK=0;ob.t=flyNew(r,H,wr(e.fi),e.lat,null);H.e=null;hotBtn()}}
       continue}
     if(H.ph==='esc'){const X=H.ex;
       if(X.st==='in'){X.v=Math.max(0,X.v-X.a*q);X.s=Math.min(X.sS,X.s+X.v*q);if(X.v<0.3||X.s>=X.sS){X.v=0;X.st='stop';X.w=0}}
@@ -5073,18 +5116,31 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
       continue}
     if(H.ph==='fly'){const D0=H.D||r,Q0=idxAtS(D0,ob.t),fa=Q0.fi;
       /* traffic: a car ahead on this line that isn't getting out of the way (no room to, or too late) is the flying car's problem, as in a real
-         session. It lifts and brakes in time to sit 10 m behind it, at its speed, and only goes back up to the lap's own speed once the road is clear.
+         session. It lifts and brakes in time to sit 15 m behind it, at its speed, and only goes back up to the lap's own speed once the road is clear.
          The lap runs on its own speeds, more slowly where it's held (H.hv, the speed it's allowed), and the time lost goes on the lap time */
-      {const vP=Math.max(1,Q0.v),la=flyLat(H,fa);let cap=1e9;
-        for(const o of tfOn()){const g=((o.fi-fa)%N+N)%N*DS;if(g<0.5||g>300||o.v>=vP)continue;const need=Math.max(0,(o.side?2.2:2.5)-Math.abs(o.lat-la)),away=o.side&&need/Math.min(2.4,0.3+0.04*o.v)<0.6*g/Math.max(0.5,vP-o.v); /* (moving over in good time: it will be clear before the flying car gets there) */
-          if(away&&g>30||Math.abs(o.lat-la)>=(o.side?2.2:2.5))continue; /* (a car pulled over is passed closer, as the others pass it; one still moving over when you're nearly on it is braked for) */
-          cap=Math.min(cap,g<12?o.v:Math.sqrt(o.v*o.v+2*0.8*dec(o.v)*Math.max(0,g-10)))}
-        let hv=H.hv??vP;if(cap<vP)hv=Math.max(Math.min(cap,hv),Math.min(hv,vP)-dec(hv)*(cap<hv-15?1.4:1)*q); /* (harder than a lap's braking only for a car that's suddenly there) */else hv=hv>=vP-0.3?vP:Math.min(vP,hv+acc(hv)*q);
+      {const vP=Math.max(1,Q0.v),la=flyLat(H,fa),la0=la-(H.dg||0),RM=rlRoom(r),vmx=Math.min(2.4,0.3+0.04*vP),fi0=Math.floor(fa)%N;let cap=1e9,dgT=null;
+        /* or round it: a car it is catching, with room beside it from here to past it, is passed off the line (2.9 m across from it, on the side it has
+           left open or the wider one), as long as the flying car can get over in good time. It keeps that line until the car is a few metres behind */
+        if(H.dgO){const o=H.dgO,gA=((o.fi-fa)%N+N)%N*DS,bh=gA>N*DS/2?N*DS-gA:-gA,nr=H.dgL<0?RM.rmL[fi0]>H.dgL+0.3:RM.rmR[fi0]<H.dgL-0.3;if(!tfOn().includes(o)||bh>8||-bh>150||nr&&bh<0)H.dgO=null;else dgT=H.dgL-la0} /* (the road closing before it's by after all: it drops back behind) */
+        for(const o of tfOn()){const g=((o.fi-fa)%N+N)%N*DS;if(g<0.5||g>300||o.v>=vP)continue;
+          if(o===H.dgO){if(g<10&&Math.abs(o.lat-la)<2.2)cap=Math.min(cap,o.v);continue} /* (still not over when it's nearly on it: it waits) */
+          if(!H.dgO&&g<90&&Math.abs(o.lat-la)<2.5){const mo=Math.floor(o.fi)%N,pr=o.side?[-o.side]:RM.rmR[mo]-o.lat>=o.lat-RM.rmL[mo]?[1,-1]:[-1,1];
+            for(const sd of pr){const tgt=o.lat+sd*2.9;let ok=Math.abs(tgt-la)/vmx<0.7*g/Math.max(0.5,vP-o.v);
+              const dP=vP*(g+14)/Math.max(0.5,vP-o.v)+10;if(dP>500)ok=false; /* (room all the way to where it's past: the distance it covers until the car is 8 m behind it) */for(const o2 of tfOn()){if(!ok)break;if(o2===o)continue;let g2=((o2.fi-fa)%N+N)%N*DS;if(g2>N*DS/2)g2-=N*DS;if(g2>-8&&g2<dP&&o2.v<vP+3&&Math.abs(o2.lat-tgt)<2.6)ok=false} /* (and nobody else on that side, where it will be) */for(let k=0;ok&&k<=Math.ceil(dP/DS);k++){const m=(fi0+k)%N;ok=sd>0?RM.rmR[m]>=tgt-0.05:RM.rmL[m]<=tgt+0.05}
+              if(ok){H.dgO=o;H.dgL=tgt;dgT=tgt-la0;break}}
+            if(H.dgO===o)continue}const need=Math.max(0,(o.side?2.2:2.5)-Math.abs(o.lat-la)),away=o.side&&need/Math.min(2.4,0.3+0.04*o.v)<0.6*g/Math.max(0.5,vP-o.v); /* (moving over in good time: it will be clear before the flying car gets there) */
+          if(away&&g>30||Math.min(Math.abs(o.lat-la),Math.abs(o.lat+(o.lv||0)*0.5-la))>=(o.side?2.2:2.5))continue; /* (and where it's heading: a car coming back across in front is braked for) */ /* (a car pulled over is passed closer, as the others pass it; one still moving over when you're nearly on it is braked for) */
+          cap=Math.min(cap,g<15?Math.max(0,o.v-(15-g)*0.6):Math.sqrt(o.v*o.v+2*0.8*dec(o.v)*Math.max(0,g-15)))} /* (following 15 m back, room to stop if it does; closer, a little slower than it, to drop back) */
+        {const lo=Math.min(0,RM.rmL[fi0]-la0),hi=Math.max(0,RM.rmR[fi0]-la0),tg=clamp(dgT??0,lo,hi),ac=clamp(9*(tg-(H.dg||0))-6*(H.dgv||0),-4.5,4.5);
+          H.dgv=clamp((H.dgv||0)+ac*q,-vmx,vmx);H.dg=clamp((H.dg||0)+H.dgv*q,lo,hi);if(Math.abs(H.dg)<1e-3&&Math.abs(H.dgv)<1e-3&&dgT==null){H.dg=0;H.dgv=0}} /* (steered across, a couple of metres a second at most) */
+        let hv=H.hv??vP;
+        for(const o of tfOn()){const g=((o.fi-fa)%N+N)%N*DS;if(g>0.5&&g<7&&Math.abs(o.lat-la)<2.15)hv=Math.min(hv,Math.max(0,o.v-0.5))} /* (never into the back of a car that cuts in or stops just in front: held a length behind it, as the others are) */
+        if(cap<vP)hv=hv<cap?Math.min(cap,hv+acc(hv)*q):Math.max(cap,Math.min(hv,vP)-dec(hv)*(cap<hv-15?1.4:1)*q); /* (and back up as the car ahead pulls away, not stuck at the speed it was held to) */ /* (harder than a lap's braking only for a car that's suddenly there) */else hv=hv>=vP-0.3?vP:Math.min(vP,hv+acc(hv)*q);
         H.hv=hv;const k=Math.min(1,hv/vP);ob.t+=q*k;H.lost=(H.lost||0)+q*(1-k)}
       // straight on at the corner: down the escape road from here, the lap is gone
       if(H.D&&H.D.esc&&H.n>0&&ob.t<D0.lap){const E=H.D.esc,Q=idxAtS(D0,ob.t);if(fa<E.i&&Q.fi>=E.i){const la=flyLat(H,Q.fi),p=rlPos(r,Q.fi,la),X={...E,st:'in',s:0,v:Q.v};
         Object.assign(X,escLegs(r,X,p));X.a=Math.max(18,X.v*X.v/(2*Math.max(5,X.sS)));X.sS=Math.min(X.sS,X.v*X.v/(2*X.a)+0.5);H.ex=X;H.ph='esc';H.escK=E.k;H.D.esc=null;hotBtn();continue}}
-      if(ob.t>=D0.lap){ob.t-=D0.lap;const del=!!(H.D&&H.D.ev.some(x=>x.ty==='off')),LT=D0.lap+(H.lost||0);H.lost=0;H.lastDel=del;if(H.n>0){H.last=LT;if(!del)H.best=Math.min(H.best??1e9,LT);H.lastEv=H.D?H.D.ev:null;H.lastMo=H.D&&H.D.mo||[];(H.runMo=H.runMo||[]).push(...H.lastMo);(H.laps=H.laps||[]).push({run:H.run||1,n:H.n,lap:LT,T:D0.T,v:D0.v,ev:H.D?H.D.ev:[],code:H.D?H.D.code:null,del})}H.n++;{const la=flyLat(H,N),ve=H.D?H.D.v[N]:null;flyNew(r,H,0,la,ve)}
+      if(ob.t>=D0.lap){ob.t-=D0.lap;const del=!!(H.D&&H.D.ev.some(x=>x.ty==='off')),LT=D0.lap+(H.lost||0);H.lost=0;H.lastDel=del;if(H.n>0){H.last=LT;if(!del)H.best=Math.min(H.best??1e9,LT);H.lastEv=H.D?H.D.ev:null;H.lastMo=H.D&&H.D.mo||[];(H.runMo=H.runMo||[]).push(...H.lastMo);(H.laps=H.laps||[]).push({run:H.run||1,n:H.n,lap:LT,T:D0.T,v:D0.v,ev:H.D?H.D.ev:[],code:H.D?H.D.code:null,del})}H.n++;{const la=flyLat(H,N)-(H.dg||0),ve=H.D?H.D.v[N]:null;flyNew(r,H,0,la,ve)}
         if(H.n>=3&&!H.box){H.box=true;H.auto=true} // two timed laps on these tyres: the engineer calls it in
         if(H.box){const Q=idxAtS(H.D||r,ob.t);H.ph='in';drive(Q.fi,Q.v,flyLat(H,Q.fi),'cool');hotBtn()}}
       continue}
@@ -5106,7 +5162,7 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
   if(H.ph==='esc'){const X=H.ex,L=X.st==='in'||X.st==='stop'?X.L1:X.st==='go'?X.L3:X.L2,s=X.st==='look'?X.L2.len:X.s,P=legPose(L,s);
     return{...P,fs:(H.odo=(H.odo||0)+X.v*h/DS),v:X.v,lapT:0,mode:'',drs:false,fx:1,fo:X.st==='in'&&X.v>3?{lock:1,lockSide:0}:{}}}
   if(H.ph==='fly'){const Q=idxAtS(H.D||r,ob.t),fi=Q.fi,v=Math.min(Q.v,H.hv??Q.v),la=flyLat(H,fi),xo=H.D&&H.D.xo?lapAtS(H.D.xo,fi):0,p=Math.abs(xo)>0.02?rlOff(r,fi,la,Math.sign(xo),Math.abs(xo)):rlPos(r,fi,la);p.la=la;
-    const LX=f=>flyLat(H,f)+(H.D&&H.D.xo?lapAtS(H.D.xo,f):0),yaw=Math.atan((LX(fi+0.4)-LX(fi-0.4))/(0.8*DS));
+    const LX=f=>flyLat(H,f)+(H.D&&H.D.xo?lapAtS(H.D.xo,f):0),yaw=Math.atan((LX(fi+0.4)-LX(fi-0.4))/(0.8*DS)+(H.dgv||0)/Math.max(5,v));
     return{p,fi,fs:fi,v,lapT:H.n>0?ob.t+(H.lost||0):0,mode:'',drs:inDRS(r,p.i)&&v>40/3.6,fx:1,yaw:v>5?yaw:0,slide:slAt(H.D,fi),fo:{dust:Math.abs(xo)>1.4?clamp((Math.abs(xo)-1.4)/1.2,0,1):0}}}
   let leg,s;if(H.ph==='garage'){leg=L.garage();s=0}else if(H.ph==='parked'||H.ph==='box'&&!H.legs){leg=L.push;s=L.push.len}else{leg=H.legs[Math.min(H.li,H.legs.length-1)];s=H.li>=H.legs.length?leg.len:H.s}
   if(H.ph==='box'){leg=L.inn(0)[1];s=leg.len}
@@ -5347,7 +5403,7 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
           if(!sd&&cool&&!e.ref){for(let k=2;k<90&&!e.ref;k++)for(const x of farX||!cur?[1,-1]:[cur]){let ok2=true;for(let j=0;j<5&&ok2;j++){const m=(i+k+j)%N;ok2=(x>0?L.rmR[m]:-L.rmL[m])-clamp(P.lat,-1,1)*x>=2.7}
             if(ok2&&Math.abs((x>0?L.rmR[(i+k)%N]*0.95:L.rmL[(i+k)%N]*0.95)-e.lat)<k*DS*0.1){e.ref={f:(i+k)%N,x};break}}}}
         if(e.ref&&!e.side){const d=((e.ref.f-e.fi)%N+N)%N;if(d>N/2)e.ref=null;else if(d<1.5){e.side=e.ref.x;e.park=true;e.pt=0;e.pg=null;e.ref=null}}
-        if(e.park){const cl=e.pg!=null&&e.pg-P.g>0.5*q;e.pg=P.g;if(!cl&&(e.pt+=q)>(P.g<25?1.5:10)){e.park=false;e.side=0;e.noPark=8}} /* (and if the car behind has had to stop behind it, not squeezing by, it goes at once) */ // never parked for long: while the faster car is still closing it waits, but if it stops coming it doesn't wait for it
+        if(e.park){const cl=e.pg!=null&&e.pg-P.g>0.5*q;e.pg=P.g;if(!cl&&(e.pt+=q)>(P.g<25&&P.v<8?1.5:10)){e.park=false;e.side=0;e.noPark=8}} /* (and if the car behind has had to stop behind it, not squeezing by, it goes at once: really stopped, not just easing past, or it would pull out in front of a car about to go by) */ // never parked for long: while the faster car is still closing it waits, but if it stops coming it doesn't wait for it
         if(e.park){let k=0;for(;k<40;k++){const m=(i+k)%N;if((e.side>0?L.rmR[m]:-L.rmL[m])-clamp(P.lat,-1,1)*e.side<2.4)break} // pulled over and stopped while there's still room beside it
           const clr=(e.lat-P.lat)*e.side,over=clr>=2.9||Math.abs(edge(e.side)-e.lat)<0.7,dv=e.v*Math.max(0,2.9-clr)/Math.max(0.5,Math.min(2.4,0.3+0.04*e.v)); // (clear of its line; metres it covers getting there)
           if(k<1&&!(over&&clr>=2.2)||!over&&k*DS<dv+10){e.park=false;e.side=0;e.noPark=3}else if(k<1)vt=0;else if(over)vt=Math.min(vt,Math.sqrt(2*6*Math.max(0,(k-2)*DS)),9)} // over first, then slow, stopping short of where the room runs out; if the room runs out before it can get over, it drives on (never stopped on the line)
@@ -5367,9 +5423,9 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
         if(Math.abs(ke)>Math.abs(kr)+1e-4){const vc2=r.v[m]*Math.sqrt(0.8*Math.abs(kr)/Math.abs(ke));vt=Math.min(vt,Math.sqrt(vc2*vc2+2*0.5*dec(vc2)*Math.max(0,k*DS-3)))}}}
       // catching the car ahead: alongside if there's room, otherwise sit behind it (a car parked to let it by is passed: it is off the line by as much as the cars ever are side by side)
       let best=null,bg=1e9,psg=false;for(const o of all){if(o.e===e)continue;const g=gapOf(e.fi,o.fi);if(g>0.5&&g<200&&g<bg){bg=g;best=o}}
-      if(best&&Math.abs(best.lat-e.lat)<(best.e&&best.e.park?2.5:2.6)&&e.v>best.v-0.5){const yl=e.ph==='push'&&best.e&&best.e.ph&&best.e.ph!=='push', /* (a car on a flying lap going by one that isn't: round the side it has left, and it doesn't wait to be quicker than it is now, only to want to be) */
-          sdp=yl&&best.e.side?-best.e.side:yl?(hi-best.lat>=best.lat-lo?1:-1):best.lat>(lo+hi)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,lo,hi);
-        if(Math.abs(tgt-best.lat)>=(yl?2.35:2.6)&&(yl?Math.max(e.v,vt)>best.v+2&&bg<90:e.v>best.v+2&&bg<60)){want=tgt;psg=yl}else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
+      if(best&&Math.abs(best.lat-e.lat)<(best.e&&best.e.park?2.5:2.6)&&(e.ph==='push'?Math.max(e.v,vt):e.v)>best.v-0.5){const yl=e.ph==='push'&&best.e&&best.e.ph&&best.e.ph!=='push', /* (a car on a flying lap going by one that isn't: round the side it has left. A car on a flying lap doesn't wait to be quicker than it is now, only to want to be: stuck behind at the slower car's speed it would never get by) */
+          [pl,ph]=room(((best.fi-1)%N+N)%N,Math.ceil(15/DS)+1), /* (the room where it will be alongside, not just where it is now: it steers for it as the road opens) */sdp=yl&&best.e.side?-best.e.side:yl?(ph-best.lat>=best.lat-pl?1:-1):best.lat>(pl+ph)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,pl,ph);
+        if(Math.abs(tgt-best.lat)>=(yl?2.35:2.6)&&(e.ph==='push'?Math.max(e.v,vt)>best.v+2&&bg<(yl?90:60):e.v>best.v+2&&bg<60)){want=tgt;psg=e.ph==='push'}else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
       // speed: up inside the grip that cornering leaves, down as hard as the brakes allow
       const v0=e.v,ay=v0*v0*Math.abs(RL.kr[i]/Math.max(0.3,1-RL.kr[i]*e.lat)),fl=e.ph==='push'; // (its own arc's load, off the line too) a car not on a flying lap pulls at 70% and lifts or brakes at 60%, harder only to stop where it pulls over
       let dr=fl?dec(v0,ay):e.park?Math.min(dec(v0,ay),7):dec(v0,ay)*(P?0.6:0.5); /* (pulling over to stop: a firm stop, not an emergency one) */
