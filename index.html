@@ -4207,8 +4207,9 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     // zebra crossings just short of each junction
     if(w>=2.5&&!fw)for(const end of['a','b']){if(!(end==='a'?jA:jB))continue;const tj=end==='a'?Math.max(cl[1],cl[-1]):len-Math.min(ce[1],ce[-1]),d0=end==='a'?tj+0.6:len-tj-0.6-3;if(d0<0||d0+3>len)continue;
       const c=at(d0+1.5,0);if(out(c[0],c[1])<2)continue;for(let o=-w+0.4;o<w-0.5;o+=1.1)qd('paint',P(...at(d0,o),RD+0.012),P(...at(d0,o+0.55),RD+0.012),P(...at(d0+3,o),RD+0.012),P(...at(d0+3,o+0.55),RD+0.012))}
-    // parked cars in the parking lane of wider streets, clear of the junctions and crossings
-    if(w>=4.8&&!LIFT&&!fw&&typeof k==='number'){const lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of[1,-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(k*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
+    /* parked cars along the kerb, clear of the junctions and crossings: both sides of a street 8.4 m wide or more, one side of a narrower one from
+       6 m (a lane of nearly 4 m left beside them, as on most city side streets) */
+    if(w>=2.9&&!LIFT&&!fw&&typeof k==='number'){const lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of w>=4.2?[1,-1]:[k%2?1:-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(k*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
       const q=at(d,sd*(w-1.15)),q2=at(d+1,sd*(w-1.15));if(out(q[0],q[1])<4||ob.inPit&&ob.inPit(q[0],q[1])||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2))continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0]),h])}}}
   LIFT=null;
   // the pavement corners at each junction, with their kerbs
@@ -4243,7 +4244,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     piers.forEach(([x,y,a,g0,y1,wd],k)=>{Q.setFromAxisAngle(Ax,a);Sv.set(1.3,Math.max(0.5,y1-g0+0.5),wd);Pv.set(x,g0-0.5,-y);M.compose(Pv,Q,Sv);im.setMatrixAt(k,M)});ob.scene.add(im);ob.flat.push(im)}
   if(ob._tents){ob.flat.push(...ob._tents);ob._tents=null}
   // parked cars: a body and a glasshouse, in everyday colours
-  if(parked.length){const pk=parked.slice(0,1800),body=new T.BoxGeometry(4.3,0.85,1.78);body.translate(0,0.62,0);const cab=new T.BoxGeometry(2.3,0.62,1.6);cab.translate(-0.2,1.35,0);
+  if(parked.length){const pk=parked.slice(0,3500),body=new T.BoxGeometry(4.3,0.85,1.78);body.translate(0,0.62,0);const cab=new T.BoxGeometry(2.3,0.62,1.6);cab.translate(-0.2,1.35,0);
     const cols=['#e8e8e8','#1d1f24','#8a8d93','#b9bcc2','#7a1f22','#1f3d6b','#2f4a36','#c9b99a','#f2f2f2','#3a3c42'],M=new T.Matrix4(),Q=new T.Color();
     const bi=new T.InstancedMesh(body,new T.MeshLambertMaterial({color:0xffffff}),pk.length),ci=new T.InstancedMesh(cab,new T.MeshLambertMaterial({color:night?0x15181d:0x2a3038}),pk.length);
     pk.forEach(([x,y,a,h],k)=>{M.makeRotationY(a);M.setPosition(x,tH(x,y),-y);bi.setMatrixAt(k,M);ci.setMatrixAt(k,M);bi.setColorAt(k,Q.set(cols[Math.floor(h*97)%cols.length]))});
@@ -4662,7 +4663,8 @@ async function tileCity(r,onP){const G=st.G,z=OFM.z,E=OFM.E,url=await ofmUrl(),n
     let run=[];const flush=()=>{let len=0;for(let k=1;k<run.length;k++)len+=Math.hypot(run[k][0]-run[k-1][0],run[k][1]-run[k-1][1]);if(len>=15){const g=run.map(([x,y])=>({lat:G.lat0+y/G.ky,lon:G.lon0+x/G.kx})),w={type:'way',id:id(),tags:l.t,geometry:g},md=Math.min(...run.map(([x,y])=>dAt(x,y)));
         if(md<=350&&(/^(motorway|trunk)/.test(l.t.highway)||l.t.bridge||+(l.t.layer||0)>0))hw.push(w);if(md<=900&&!/^service/.test(l.t.highway)&&!l.t.tunnel)rd.push(w)}run=[]};
     for(const q of D){if(onG(q[0],q[1])){flush()}else run.push(q)}flush()}
-  for(const P of seamMerge(bp,E))if(near(P.ring,200)){const t={building:'yes'};if(P.h&&P.h!==5)t.height=String(P.h);if(P.mh)t.min_height=String(P.mh);if(P.c)t['building:colour']=P.c;els.push({type:'way',id:id(),tags:t,geometry:geo(P.ring.concat([P.ring[0]]))})}
+  /* the buildings out to 450 m: those beyond 200 m (marked) are drawn plainer, walls with their windows and a roof, without the details */
+  for(const P of seamMerge(bp,E))if(near(P.ring,450)){const t={building:'yes'};if(!near(P.ring,200))t._far='1';if(P.h&&P.h!==5)t.height=String(P.h);if(P.mh)t.min_height=String(P.mh);if(P.c)t['building:colour']=P.c;els.push({type:'way',id:id(),tags:t,geometry:geo(P.ring.concat([P.ring[0]]))})}
   return{els,hw,rd,n:T.length}}
 function cityEls(raw){ // the parts of a city download that the 3D view uses, kept small for the cache
   const el=[],R=a=>a.map(p=>[+(+p.lat).toFixed(6),+(+p.lon).toFixed(6)]);
@@ -4672,7 +4674,7 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
         /* (a building or a part of one: its heights, colours, materials and roof, whether it has walls at all (a canopy or a part that is only a
            sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
         const bAt=o=>{o.h=t.height;o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.rd=t['roof:direction'];
-          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
+          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1;if(t._far)o.far=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
         if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};if(kind==='lu')o.lu=t.landuse;
           if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||t.wikidata&&!/^(hotel|apartments|residential|house|office|commercial|retail)$/.test(t.building)||t.man_made==='tower'||t.leisure==='stadium'||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
           el.push(o)}
@@ -4957,7 +4959,7 @@ async function loadBuildings(r){
   if(ob.bldFor===r)return;ob.bldFor=r;clearTimeout(ob.cityTimer);
   if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){console.warn(e)}}
   const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
-  const key='v5:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
+  const key='v6:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
   /* from the map tiles first: in a second or two, whatever the street servers are doing */
   if(!data){obMsg('Loading the city around the track…');try{const TC=await tileCity(r,(d,n)=>obMsg(`Loading the city around the track… ${d} of ${n} map tiles`));if(ob.bldFor!==r)return;
@@ -5145,7 +5147,12 @@ async function loadBuildings(r){
     let v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
     if(bSet.has(b.id)){let a=0;v2.forEach((p,i)=>{const q=v2[(i+1)%v2.length];a+=p.x*q.y-q.x*p.y});const sv=offP(v2,-bSet.get(b.id),Math.abs(a)/2);if(sv)v2=sv}
     let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
-    let gb=1e9;for(const v of v2)gb=Math.min(gb,tH(v.x,v.y));if(!ob.el)gb=0;
+    /* on a slope a building stands on its highest corner, so none of it is buried in the hill (measured from its lowest, a 3 m slope took the
+       ground floor of a house), with a plinth of darker stone below it down to the ground on the low side, as buildings on a hillside have:
+       8 m of plinth at most (a long block on a steep street steps into the hill beyond that) */
+    let gb=1e9,gt=-1e9;for(const v of v2){const g=tH(v.x,v.y);gb=Math.min(gb,g);gt=Math.max(gt,g)}if(!ob.el){gb=0;gt=0}
+    {const g0=gb-0.4;gb=Math.min(gt,gb+8);if(gb-g0>0.7){const pc2=c.clone().multiplyScalar(0.7);prism(v2,[],g0,gb+0.05,pc2,wpos,wuv,wcol,true,false,b.id|0)}}
+    if(b.far){prism(v2,ts,gb,gb+h,c,wpos,wuv,wcol,false,false,b.id|0);n++;continue} /* (a building beyond 200 m: its walls and windows and a flat roof, nothing more) */
     // mapped building parts (arches, towers, spires, domes) replace the plain block
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;v2.forEach(v=>{bx0=Math.min(bx0,v.x);by0=Math.min(by0,v.y);bx1=Math.max(bx1,v.x);by1=Math.max(by1,v.y)});
     const mine=parts.length?parts.filter(q=>!q.used&&q.cx>bx0&&q.cx<bx1&&q.cy>by0&&q.cy<by1&&inP(v2,q.cx,q.cy)):[];
@@ -5284,8 +5291,9 @@ async function loadBuildings(r){
       if(hi){im(crown,mC,br,'trees');im(cone,mC,cf,'conifers');im(trunk,mT,list,'tree trunks',true)}else{im(crownLo,mC,br,'trees far');im(coneLo,mC,cf,'conifers far')}
       let mx=0,my=0,mz=0;for(const t of list){mx+=t[0];my+=PO.get(t).y;mz-=t[1]}C.c.set(mx/list.length,my/list.length,mz/list.length);for(const[x,y]of list)C.r=Math.max(C.r,Math.hypot(x-C.c.x,-y-C.c.z));C.r+=12;ob.trees.push(C)};
     for(const L of cellsOf(800))block(L,false);for(const L of cellsOf(200))block(L,true)}
-  if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=ovPoly(pts,50);
-    quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|basilica|mosque|temple|synagogue|stadium|castle|palace)$"](around:500,${P});way["building"]["amenity"="place_of_worship"](around:500,${P});way["building"]["wikidata"](around:500,${P});way["building"]["man_made"="tower"]["height"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P});relation["building"]["wikidata"](around:500,${P});${data.src==='tiles'?`way["building"]["name"]["historic"](around:200,${P});way["building"]["name"]["amenity"~"^(townhall|theatre|museum|university|library|arts_centre)$"](around:200,${P});way["building"]["name"]["height"~"^([6-9][0-9]|[1-9][0-9][0-9])"](around:200,${P});`:''});out geom qt;`)
+  /* (with a city from map tiles, the mapped street trees and tree rows come with these too: tiles don't carry them, and the avenues would be bare) */
+  if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=ovPoly(pts,50),PT=data.src==='tiles'?ovPoly(pts,16):'';
+    quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|basilica|mosque|temple|synagogue|stadium|castle|palace)$"](around:500,${P});way["building"]["amenity"="place_of_worship"](around:500,${P});way["building"]["wikidata"](around:500,${P});way["building"]["man_made"="tower"]["height"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P});relation["building"]["wikidata"](around:500,${P});${data.src==='tiles'?`way["building"]["name"]["historic"](around:200,${P});way["building"]["name"]["amenity"~"^(townhall|theatre|museum|university|library|arts_centre)$"](around:200,${P});way["building"]["name"]["height"~"^([6-9][0-9]|[1-9][0-9][0-9])"](around:200,${P});node["natural"="tree"](around:170,${PT});way["natural"="tree_row"](around:170,${PT});`:''});out geom qt;`)
       .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));if(data.src==='tiles')tileUnder(data,add);data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
       .catch(()=>{})}
   /* every mapped part of the named landmarks, however far across them from the track: the city download only takes parts within 200 m of it,
