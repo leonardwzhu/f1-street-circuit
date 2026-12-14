@@ -583,7 +583,7 @@ function slim(data){ // keep only what the app uses: smaller to store, faster to
 }
 /* in a big box only the main roads come down (and service roads never), but a stadium's or a mall's car park is usually ringed by its own minor and service roads (SoFi's Stadium,
    Touchdown and District Drives): those are fetched too, around the biggest car parks, so the lap can turn off into them */
-async function lotRoads(data,fails){
+async function lotRoads(data,fails,say=busy){
   const lots=[],gLots=[];for(const e of data.elements){if(e.type!=='way'||!e.geometry||!e.tags||!(e.tags.amenity==='parking'||e.tags.highway==='pedestrian'&&e.tags.area==='yes'))continue;const g=e.geometry.filter(Boolean);if(g.length<4)continue;
     const la=g[0].lat,kx=111320*Math.cos(la*Math.PI/180);let a=0,s=90,w=180,n=-90,ea=-180;
     for(let i=0;i<g.length-1;i++){a+=(g[i].lon*kx)*(g[i+1].lat*110540)-(g[i+1].lon*kx)*(g[i].lat*110540);s=Math.min(s,g[i].lat);n=Math.max(n,g[i].lat);w=Math.min(w,g[i].lon);ea=Math.max(ea,g[i].lon)}
@@ -594,13 +594,14 @@ async function lotRoads(data,fails){
      green, or a lot drawn round a pond), and a section must never be laid across those */
   const gbb=gLots.sort((x,y)=>y.A-x.A).slice(0,60).map(L=>L.bb.map(x=>x.toFixed(4)).join(','));
   const q=`[out:json][timeout:40];(${bbs.map(bb=>`way["highway"~"^(unclassified|residential|service)$"]["area"!="yes"]["access"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through|alley|emergency_access)$"](${bb});`).join('')}${gbb.map(bb=>`way["leisure"~"^(park|garden|pitch|playground|nature_reserve)$"](${bb});way["natural"~"^(water|wood|scrub|grassland|wetland)$"](${bb});way["landuse"~"^(grass|forest|meadow|recreation_ground|cemetery)$"](${bb});`).join('')});out geom qt;`;
-  try{busy('Asking for the roads round the car parks…');const extra=slim(await hedged(q,[],{kill:25000})),have=new Set(data.elements.map(e=>e.type+e.id));
+  try{say('Asking for the roads round the car parks…');const extra=slim(await hedged(q,[],{kill:25000,say})),have=new Set(data.elements.map(e=>e.type+e.id));
     return{elements:data.elements.concat(extra.elements.filter(e=>!have.has(e.type+e.id)))}}catch(e){return data}
 }
 let netSay=t=>busy(t);
-async function fetchOne(url,q,signal,onHeaders){
+async function fetchOne(url,q,signal,onHeaders,say){
   const host=new URL(url).hostname;
   const res=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal});
+  if(res.status===400)throw new Error('bad query');
   if(res.status===500||res.status===502)throw new Error('broken (HTTP '+res.status+')');
   if(!res.ok)throw new Error(res.status===429?'busy (too many queries)':res.status===504||res.status===503?'busy (HTTP '+res.status+')':'HTTP '+res.status);
   /* Overpass answers "200 OK" and sends the first few hundred bytes (its header: version, copyright) before it has run the query at all; a query that then
@@ -608,7 +609,7 @@ async function fetchOne(url,q,signal,onHeaders){
      (16 KB), and until then the others can still be asked */
   const rd=res.body.getReader(),parts=[];let got=0,said=false;
   for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;if(!said&&got>16384){said=true;onHeaders()}
-    netSay(got>16384?`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`:`Waiting for ${host} to find the streets…`)}
+    (say||netSay)(got>16384?`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`:`Waiting for ${host} to find the streets…`)}
   const txt=await new Blob(parts).text();
   if(txt.trimStart()[0]!=='{')throw new Error(/runtime error: open64|No such file|osm3s_osm_base|Internal Server Error/i.test(txt)?'broken (server error)':/rate_limited|too many/i.test(txt)?'busy (too many queries)':'busy');
   const data=JSON.parse(txt);
@@ -646,9 +647,9 @@ function hedged(q,fails,opt={}){return new Promise((res,rej)=>{const go=()=>{ovq
 function hedged1(q,fails,opt={}){const killMs=opt.kill||55000;
   return new Promise((resolve,reject)=>{let started=0,settled=0,live=0,done=false;const ctls=[],list=ovpOrder();
     const next=()=>{if(done||started>=list.length||live>=3)return;const url=list[started++],ctl=new AbortController(),host=new URL(url).hostname,t0=performance.now();ctls.push(ctl);live++;
-      netSay(`Asking ${host} for streets…`);let hedge=setTimeout(next,7000);const kill=setTimeout(()=>ctl.abort(),killMs);
-      fetchOne(url,q,ctl.signal,()=>{clearTimeout(hedge);hedge=null}).then(d=>{clearTimeout(hedge);clearTimeout(kill);live--;ovpNote(url,true,performance.now()-t0);if(done)return;done=true;ctls.forEach(c=>c!==ctl&&c.abort());resolve(d)})
-        .catch(err=>{clearTimeout(hedge);clearTimeout(kill);live--;settled++;if(done)return;const msg=err.name==='AbortError'?'timed out':err.message,brk=/broken/.test(msg);fails.push(host+': '+msg);
+      (opt.say||netSay)(`Asking ${host} for streets…`);let hedge=setTimeout(next,7000);const kill=setTimeout(()=>ctl.abort(),killMs);
+      fetchOne(url,q,ctl.signal,()=>{clearTimeout(hedge);hedge=null},opt.say).then(d=>{clearTimeout(hedge);clearTimeout(kill);live--;ovpNote(url,true,performance.now()-t0);if(done)return;done=true;ctls.forEach(c=>c!==ctl&&c.abort());resolve(d)})
+        .catch(err=>{clearTimeout(hedge);clearTimeout(kill);live--;settled++;if(done)return;const msg=err.name==='AbortError'?'timed out':err.message,brk=/broken/.test(msg);if(msg==='bad query'){done=true;ctls.forEach(c=>c.abort());reject(err);return}fails.push(host+': '+msg);
           ovpNote(url,false,0,brk);ovp.cool.set(url,Date.now()+(brk?18e5:/429|busy|overloaded/.test(msg)?45000:20000));
           if(started<list.length)next();else if(settled>=started){done=true;reject(new Error('all busy'))}})};
     next()});
@@ -669,17 +670,38 @@ async function fetchStreets(b,alive=()=>true){
   /* and the open spaces a temporary circuit can be laid through: surface car parks, pedestrian squares and plazas, town squares (not the garden
      squares, which are parks), marketplaces, and roads mapped as paved areas (bus stations, service yards, wide forecourts) */
   const q=`[out:json][timeout:40];(way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});way["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"]["building"!~"."]["name"!~"garage|parkhaus|parking structure|parking deck|parkade|parking ramp",i](${bb});relation["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"]["building"!~"."]["name"!~"garage|parkhaus|parking structure|parking deck|parkade|parking ramp",i](${bb});way["highway"~"^(pedestrian|service|unclassified|residential|living_street)$"]["area"="yes"](${bb});${OPEN.map(f=>`way${f}(${bb});relation${f}(${bb});`).join('')});out geom qt;`;
-  const fails=[],t0=Date.now();
-  for(let round=0;round<7;round++){
-    if(round){ /* wait for a free slot: as long as the quickest server's status page says (2 s to spare), and longer each round all the same; about 4 minutes in all */
-      busy('Street servers are busy. Checking when one is free…');const ws=(await Promise.all(ENDPOINTS.map(ovpSlot))).filter(x=>x!=null);
+  /* the same, in one request: the open spaces go into a set, and the parks round any of them about 60 m across or more (a way round them of 230 m)
+     and the minor and service roads round the big ones (480 m round: 15,000 m²) come with the streets, rather than a second request for them after */
+  const LOTS=`way["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"]["building"!~"."]["name"!~"garage|parkhaus|parking structure|parking deck|parkade|parking ramp",i](${bb});relation["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"]["building"!~"."]["name"!~"garage|parkhaus|parking structure|parking deck|parkade|parking ramp",i](${bb});way["highway"~"^(pedestrian|service|unclassified|residential|living_street)$"]["area"="yes"](${bb});${OPEN.map(f=>`way${f}(${bb});relation${f}(${bb});`).join('')}`;
+  const q1=`[out:json][timeout:50];(${LOTS})->.lots;(way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});.lots;);out geom qt;way.lots(if:length()>230)->.g;(way["leisure"~"^(park|garden|pitch|playground|nature_reserve)$"](around.g:70);way["natural"~"^(water|wood|scrub|grassland|wetland)$"](around.g:70);way["landuse"~"^(grass|forest|meadow|recreation_ground|cemetery)$"](around.g:70););out geom qt;way.lots(if:length()>480)->.big;way["highway"~"^(unclassified|residential|service)$"]["area"!="yes"]["access"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through|alley|emergency_access)$"](around.big:70);out geom qt;`;
+  const fails=[],t0=Date.now();let one=!ovp.noOne,gone=false;st.srcNote=null;
+  /* once the streets from the map tiles have been used, the street servers' answer is still waited for (and saved for next time), with nothing said */
+  const say=t=>{if(!gone)busy(t)},nsay=t=>{if(!gone)netSay(t)};
+  /* the map tiles, asked for at once alongside: the same server as the 3D city's, quick and never busy. If the street servers haven't answered in 8 s,
+     the circuit is built from these */
+  const tp=tileStreets(b,big).catch(e=>{console.warn('streets from tiles:',e.message);return null});
+  const ovl=(async()=>{for(let round=0;round<7;round++){
+    if(round){if(gone)throw new Error('not needed now'); /* wait for a free slot: as long as the quickest server's status page says (2 s to spare), and longer each round all the same; about 4 minutes in all */
+      say('Street servers are busy. Checking when one is free…');const ws=(await Promise.all(ENDPOINTS.map(ovpSlot))).filter(x=>x!=null);
       let w=Math.min(90,Math.max(ws.length?Math.min(...ws)+2:0,[0,5,10,20,30,45,60][round]));
       if(ws.length&&Math.min(...ws)===0)ovp.cool.clear(); /* (a slot is free somewhere: every server may be asked again) */
-      for(;w>0;w--){if(!alive())throw new Error('cancelled');busy(`Street servers are busy. Asking again in ${w} s… (${Math.round((Date.now()-t0)/1000)} s so far)`);await new Promise(r=>setTimeout(r,1000))}}
-    if(!alive())throw new Error('cancelled');
-    try{let data=slim(await hedged(q,fails));data=await lotRoads(data,fails);cache.set(key,data);idb.set(key,data);return data}catch(e){}
-  }
-  const old=await savedCover(b,big);if(old){status(old.old?'Street servers busy: using streets saved from an earlier visit (from before car parks and squares were fetched, so none here).':'Street servers busy: using streets saved from an earlier visit to a box round this one.');return old.data}
+      for(;w>0;w--){if(gone)throw new Error('not needed now');if(!alive())throw new Error('cancelled');say(`Street servers are busy. Asking again in ${w} s… (${Math.round((Date.now()-t0)/1000)} s so far)`);await new Promise(r=>setTimeout(r,1000))}}
+    if(!gone&&!alive())throw new Error('cancelled');
+    try{let data;if(one){const raw=await hedged(q1,fails,{say:nsay}),seen=new Set();data=slim(raw);data.elements=data.elements.filter(e=>{const k=e.type+e.id;if(seen.has(k))return false;seen.add(k);return true})}
+      else{data=slim(await hedged(q,fails,{say:nsay}));data=await lotRoads(data,fails,say)}cache.set(key,data);idb.set(key,data);return data}
+    catch(e){if(/bad query/.test(e.message)&&one){one=false;ovp.noOne=1;round--}} /* (a server that can't read the one-request form: the two requests, as before) */
+  }throw new Error('busy')})();
+  ovl.catch(()=>{});
+  let r=await Promise.race([ovl.then(d=>({d}),e=>({e})),new Promise(res=>setTimeout(()=>res(null),8000))]);
+  if(!r)r=await new Promise(res=>{ovl.then(d=>res({d}),e=>res({e}));tp.then(t=>{if(t)res({t})})});
+  if(r.d)return r.d;
+  if(!alive())throw new Error('cancelled');
+  /* streets saved from an earlier visit to a box round this one are the whole thing (widths, lanes, car parks and squares): those first */
+  const old=await savedCover(b,big);
+  if(old&&(r.t||!old.old)){gone=true;status('Street servers slow: using streets saved from an earlier visit to a box round this one.');return old.data}
+  const tl=r.t||(r.e&&await tp);
+  if(tl){gone=true;st.srcNote='The street servers were slow, so these streets come from the map tiles: road widths are estimated from each road\'s type, and there are no car-park or square sections this time. The full street data is still downloading and is saved for the next time you build here.';return tl}
+  if(old){status('Street servers busy: using streets saved from an earlier visit (from before car parks and squares were fetched, so none here).');return old.data}
   throw new Error(`The free OpenStreetMap street servers are still busy after ${Math.max(1,Math.round((Date.now()-t0)/60000))} min of trying (${fails.slice(-ENDPOINTS.length).join('; ')}). Try again in a few minutes, or draw a smaller box. Boxes you have built before load instantly from this browser's saved copy.`);
 }
 function wayWidth(t){
@@ -1378,7 +1400,7 @@ function show(){
   if(st.rev){raw=raw.slice().reverse();const n=eid.length;eid=raw.map((_,i)=>c.eid[(n-2-i+n)%n])}
   $('#real').value='';const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
   st.track=r;draw(r);panel(r);resetRace();
-  const fz=c.fia,mv=st.moved?st.moved+' ':'';st.moved=null;status(mv+`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from best to worst (the FIA rules met, then the character of the lap and how it races); press New layout for the next.':''}`);
+  const fz=c.fia,mv=st.moved?st.moved+' ':'',sn=st.srcNote?' '+st.srcNote:'';st.moved=null;st.srcNote=null;status(mv+`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from best to worst (the FIA rules met, then the character of the lap and how it races); press New layout for the next.':''}`+sn);
   ['regen','prev','rev','copy','geojson','gpx','onboardBtn','exploreBtn'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
   try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':'')+(st.must?'&m='+st.must.lat.toFixed(5)+','+st.must.lon.toFixed(5)+','+encodeURIComponent(st.must.name):''))}catch(e){}
@@ -4476,6 +4498,58 @@ function seamMerge(pcs,E){const onS=q=>q[0]%E===0||q[1]%E===0,K=(a,b,k)=>k+'|'+a
     let bad=false;const rings=[];{let used=0;for(const k0 of nx.keys()){while((nx.get(k0)||[]).length){const R=[];let k=k0,g=0;for(;;){const L=nx.get(k);if(!L||!L.length){bad=true;break}const e=L.pop();used++;R.push(e[0]);k=e[1]+'';if(k===k0||g++>1e5)break}if(bad||k!==k0){bad=true;break}rings.push(R)}if(bad)break}if(used!==ne)bad=true}
     if(bad)ids.forEach(i=>out.push(pcs[i]));else for(const R of rings)if(ringArea(R)>0)out.push({...pcs[ids[0]],ring:R})}
   return out}
+/* the tiles covering an area at zoom 14, fetched six at a time and decoded */
+async function tileGet(la0,la1,lo0,lo1,max,onP){const z=OFM.z,n=2**z,url=await ofmUrl(),tx=lo=>Math.floor((lo+180)/360*n),ty=la=>Math.floor((1-Math.asinh(Math.tan(la*Math.PI/180))/Math.PI)/2*n),T=[];
+  for(let x=tx(lo0);x<=tx(lo1);x++)for(let y=ty(la1);y<=ty(la0);y++)T.push([x,y]);if(T.length>max)throw new Error('area too big for tiles');
+  let got=0;const tiles=[],q=T.slice();
+  await Promise.all(Array.from({length:6},async()=>{while(q.length){const[x,y]=q.shift(),res=await fetch(url.replace('{z}',z).replace('{x}',x).replace('{y}',y));if(!res.ok)throw new Error('tile '+res.status);
+    tiles.push({x,y,L:mvtDecode(await res.arrayBuffer())});onP&&onP(++got,T.length)}}));
+  return tiles}
+/* road pieces cut to each tile, then joined end to end again where a tile edge cut them (pieces of one road share their class and the rest) */
+function tileLines(tiles,pick){const E=OFM.E,lines=[];
+  for(const{x,y,L}of tiles){const gx0=x*E,gy0=y*E;for(const F of L.transportation||[]){if(F.type!==2)continue;const t=pick(F.pr);if(!t)continue;const key=JSON.stringify(t);
+      for(const P0 of F.parts)for(const l of clipLine(P0,E))lines.push({key,t,pts:l.map(p=>[p[0]+gx0,p[1]+gy0])})}}
+  /* each tile has its own rounding of a road, so the two pieces of one road cut at a tile edge meet the edge a unit or two apart: they're matched
+     along the edge (same road class and the rest, within 4 units, about 2 m), and the second piece starts where the first ended */
+  const onS=p=>p[0]%E===0||p[1]%E===0,sk=p=>(p[0]%E===0?'x'+p[0]:'y'+p[1]),byS=new Map(),byE=new Map(),put=(M,k,i)=>{let A=M.get(k);if(!A)M.set(k,A=[]);A.push(i)};
+  lines.forEach((l,i)=>{const a=l.pts[0],e=l.pts[l.pts.length-1];if(onS(a))put(byS,l.key+sk(a),i);if(onS(e))put(byE,l.key+sk(e),i)});
+  const near=(M,l,p,ok)=>{let best=null,bd=4;for(const j of M.get(l.key+sk(p))||[]){if(!ok(j))continue;const q=M===byS?lines[j].pts[0]:lines[j].pts[lines[j].pts.length-1],d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=j}}return best};
+  const used=new Uint8Array(lines.length),out=[];
+  for(let i=0;i<lines.length;i++){if(used[i])continue;let h=i,g=0;const seen=new Set([i]);for(;;){const p0=lines[h].pts[0];if(!onS(p0)||g++>500)break;const c=near(byE,lines[h],p0,j=>!used[j]&&!seen.has(j));if(c==null)break;seen.add(c);h=c} /* (back to where this road starts) */
+    used[h]=1;let pts=lines[h].pts.slice();for(let g2=0;g2<500;g2++){const e=pts[pts.length-1];if(!onS(e))break;const c=near(byS,lines[h],e,j=>!used[j]);if(c==null)break;used[c]=1;pts=pts.concat(lines[c].pts.slice(1))}
+    out.push({t:lines[h].t,pts})}
+  return out}
+/* the streets of a box from map tiles, as a street-server answer: when the street servers are slow, the circuit is built from these. Road classes, names,
+   one-way, bridges, tunnels and layers come with them; lane counts and widths don't (each road's width comes from its class), nor do the car parks and
+   squares. Tiles drop the corner where a side road meets a straight one (it's in line), so the roads are joined up again: wherever two cross on the same
+   level, or one ends on another, both get a corner there, and roads with a corner in the same place meet there */
+async function tileStreets(b,big,onP){const E=OFM.E,z=OFM.z,NE=2**z*E,m=0.004;
+  const tiles=await tileGet(b.s-m,b.n+m,b.w-m*1.4,b.e+m*1.4,48,onP),CL=big?/^(trunk|primary|secondary|tertiary)$/:/^(trunk|primary|secondary|tertiary|minor)$/;
+  const L=tileLines(tiles,pr=>{const c=pr.class;if(!CL.test(c||'')&&!(pr.ramp&&/^(motorway|trunk|primary|secondary|tertiary)$/.test(c||'')))return null;if(pr.access===false||pr.access==='no')return null;
+    const t={highway:(c==='minor'?'residential':c)+(pr.ramp?'_link':'')};if(c==='motorway'&&!pr.ramp)return null;if(pr.brunnel==='bridge')t.bridge='yes';if(pr.brunnel==='tunnel')t.tunnel='yes';if(pr.layer)t.layer=String(pr.layer);if(pr.oneway===1)t.oneway='yes';else if(pr.oneway===-1)t.oneway='-1';return t});
+  /* names, from the name layer: each road takes the name of the named line lying along it */
+  const nm=[];for(const{x,y,L:Ly}of tiles)for(const F of Ly.transportation_name||[]){if(F.type!==2||!(F.pr.name||F.pr.ref))continue;for(const P0 of F.parts)for(const l of clipLine(P0,E))nm.push({n:F.pr.name||F.pr.ref,pts:l.map(p=>[p[0]+x*E,p[1]+y*E])})}
+  const NG=new Map(),nk=(x,y)=>Math.floor(x/16)*1000003+Math.floor(y/16);nm.forEach((l,i)=>{for(let k=1;k<l.pts.length;k++){const a=l.pts[k-1],c=l.pts[k],s=Math.max(1,Math.ceil(Math.hypot(c[0]-a[0],c[1]-a[1])/8));for(let j=0;j<=s;j++){const kk=nk(a[0]+(c[0]-a[0])*j/s,a[1]+(c[1]-a[1])*j/s);let A=NG.get(kk);if(!A)NG.set(kk,A=new Set());A.add(i)}}});
+  const dSeg=(p,a,c)=>{const dx=c[0]-a[0],dy=c[1]-a[1],l=dx*dx+dy*dy||1,t=clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l,0,1);return Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t)};
+  const nameAt=p=>{let best=null,bd=4;for(const i of NG.get(nk(p[0],p[1]))||[]){const l=nm[i].pts;for(let k=1;k<l.length;k++){const d=dSeg(p,l[k-1],l[k]);if(d<bd){bd=d;best=nm[i].n}}}return best};
+  /* corners where roads cross or meet */
+  const segs=[];L.forEach((l,i)=>{for(let k=1;k<l.pts.length;k++)segs.push({i,k,a:l.pts[k-1],c:l.pts[k],lv:(l.t.bridge?'b':l.t.tunnel?'t':'')+(l.t.layer||'0')})});
+  const SG=new Map(),sk=(x,y)=>Math.floor(x/32)*1000003+Math.floor(y/32);segs.forEach((s,j)=>{const x0=Math.floor(Math.min(s.a[0],s.c[0])/32),x1=Math.floor(Math.max(s.a[0],s.c[0])/32),y0=Math.floor(Math.min(s.a[1],s.c[1])/32),y1=Math.floor(Math.max(s.a[1],s.c[1])/32);
+    for(let gx=x0;gx<=x1;gx++)for(let gy=y0;gy<=y1;gy++){const kk=gx*1000003+gy;let A=SG.get(kk);if(!A)SG.set(kk,A=[]);A.push(j)}});
+  const ins=L.map(l=>l.pts.map(()=>[])),done=new Set(),addAt=(s,t,p)=>{if(t>1e-6&&t<1-1e-6)ins[s.i][s.k].push([t,p])};
+  for(const A of SG.values())for(let u=0;u<A.length;u++)for(let v=u+1;v<A.length;v++){const s1=segs[A[u]],s2=segs[A[v]];if(s1.i===s2.i&&Math.abs(s1.k-s2.k)<=1)continue;if(s1.lv!==s2.lv)continue;const pk=A[u]+'_'+A[v];if(done.has(pk))continue;done.add(pk);
+    const r=[s1.c[0]-s1.a[0],s1.c[1]-s1.a[1]],q=[s2.c[0]-s2.a[0],s2.c[1]-s2.a[1]],den=r[0]*q[1]-r[1]*q[0];
+    if(Math.abs(den)>1e-9){const w=[s2.a[0]-s1.a[0],s2.a[1]-s1.a[1]],t=(w[0]*q[1]-w[1]*q[0])/den,uu=(w[0]*r[1]-w[1]*r[0])/den,l1=Math.hypot(...r),l2=Math.hypot(...q),e1=1.2/l1,e2=1.2/l2;
+      if(t>=-e1&&t<=1+e1&&uu>=-e2&&uu<=1+e2){ /* (where one ends on the other, the corner is that end itself, so both name the same spot) */
+        const p=t<=e1?s1.a:t>=1-e1?s1.c:uu<=e2?s2.a:uu>=1-e2?s2.c:[s1.a[0]+r[0]*t,s1.a[1]+r[1]*t];addAt(s1,clamp(t,0,1),p);addAt(s2,clamp(uu,0,1),p)}}}
+  /* every corner a node, named by where it is (to a tenth of a tile unit, about 6 cm): roads with a corner in the same place share it */
+  const toLL=(gx,gy)=>({lat:Math.atan(Math.sinh(Math.PI*(1-2*gy/NE)))*180/Math.PI,lon:gx/NE*360-180}),ids=new Map();let nid=0;const nodeId=p=>{const k=Math.round(p[0]*10)+','+Math.round(p[1]*10);let v=ids.get(k);if(v==null)ids.set(k,v=-(2e9+(++nid)));return v};
+  const inB=g=>g.lat>=b.s&&g.lat<=b.n&&g.lon>=b.w&&g.lon<=b.e,els=[];let wid=0;
+  L.forEach((l,i)=>{const P=[l.pts[0]];for(let k=1;k<l.pts.length;k++){ins[i][k].sort((a,c)=>a[0]-c[0]).forEach(([,p])=>P.push(p));P.push(l.pts[k])}
+    const D=[];for(const p of P){const lp=D[D.length-1];if(!lp||Math.hypot(lp[0]-p[0],lp[1]-p[1])>0.05)D.push(p)}if(D.length<2)return;
+    const g=D.map(p=>toLL(p[0],p[1]));if(!g.some(inB))return;const t={...l.t},n0=nameAt(D[D.length>>1])||nameAt(D[0]);if(n0)t.name=n0;
+    els.push({type:'way',id:-(3e9+(++wid)),nodes:D.map(nodeId),geometry:g,tags:t})});
+  return{elements:els,tiles:1}}
 async function tileCity(r,onP){const G=st.G,z=OFM.z,E=OFM.E,url=await ofmUrl(),n=2**z,NE=n*E;
   const toLL=(gx,gy)=>[Math.atan(Math.sinh(Math.PI*(1-2*gy/NE)))*180/Math.PI,gx/NE*360-180],toXY=(la,lo)=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky];
   /* how far each 30 m cell is from the track, out to 950 m */
