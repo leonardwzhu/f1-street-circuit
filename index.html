@@ -1135,7 +1135,11 @@ function racingLine(S,W){ // minimum-curvature line inside the real road: wide e
   // how far a point is inside the road: the margin to the nearest stretch of street within 150 m along the lap
   const inside=(i,x,y,hc=HC)=>{let best=-1e9;for(let d=-30;d<30;d++){const j=(i+d+n)%n,k=(j+1)%n,ax=S[j][0],ay=S[j][1],vx=S[k][0]-ax,vy=S[k][1]-ay,L2=vx*vx+vy*vy||1;
     let t=((x-ax)*vx+(y-ay)*vy)/L2;t=t<0?0:t>1?1:t;const m=(W[j]+(W[k]-W[j])*t)/2-hc-Math.hypot(x-ax-vx*t,y-ay-vy*t);if(m>best)best=m}return best};
-  const bounds=(i,hc,t0)=>{const ok=t=>inside(i,qx[i]+qnx[i]*t,qy[i]+qny[i]*t,hc)>=0;
+  /* the same question, yes or no (inside(...)>=0), asked of the nearest stretches first and done at the first that has the point inside: the same
+     answer, in a fraction of the time, since most points asked about are on the road */
+  const isIn=(i,x,y,hc)=>{for(let e=0;e<60;e++){const d=e&1?-((e+1)>>1):e>>1,j=(i+d+n)%n,k=(j+1)%n,ax=S[j][0],ay=S[j][1],vx=S[k][0]-ax,vy=S[k][1]-ay,L2=vx*vx+vy*vy||1;
+    let t=((x-ax)*vx+(y-ay)*vy)/L2;t=t<0?0:t>1?1:t;if((W[j]+(W[k]-W[j])*t)/2-hc-Math.hypot(x-ax-vx*t,y-ay-vy*t)>=0)return true}return false};
+  const bounds=(i,hc,t0)=>{const ok=t=>isIn(i,qx[i]+qnx[i]*t,qy[i]+qny[i]*t,hc);
     if(t0==null){for(let s=0;s<=60&&t0==null;s++)for(const t of s?[s*0.5,-s*0.5]:[0])if(ok(t)){t0=t;break}}
     if(t0==null||!ok(t0))return null;
     const edgeAt=(dir)=>{let a=t0,b=t0;while(Math.abs(b-t0)<40&&ok(b+dir*0.5))b+=dir*0.5;a=b;b=b+dir*0.5;for(let k=0;k<6;k++){const m=(a+b)/2;if(ok(m))a=m;else b=m}return a};
@@ -1158,7 +1162,7 @@ function racingLine(S,W){ // minimum-curvature line inside the real road: wide e
   for(let i=0;i<n;i++){if(!kb[i])continue;const b=bounds(i,0.45,qo[i]);if(!b)continue;if(kb[i]&1){mx[i]=Math.max(mx[i],b[1]);hi[i]=Math.max(0,W[i]/2-0.45)}if(kb[i]&2){mn[i]=Math.min(mn[i],b[0]);lo[i]=Math.max(0,W[i]/2-0.45)}}
   solve([[4,40],[2,60],[1,100]]);
   // the line between two points must not cut across the inside corner of a junction: where a midpoint would, pull the bound in and solve again
-  for(let pass=0;pass<4;pass++){let any=false;for(let i=0;i<n;i++){const j=(i+1)%n,m=inside(i,(X[i]+X[j])/2,(Y[i]+Y[j])/2,0.4);if(m>=0)continue;any=true;
+  for(let pass=0;pass<4;pass++){let any=false;for(let i=0;i<n;i++){const j=(i+1)%n,mx0=(X[i]+X[j])/2,my0=(Y[i]+Y[j])/2;if(isIn(i,mx0,my0,0.4))continue;const m=inside(i,mx0,my0,0.4);any=true;
       for(const k of[i,j]){if(qo[k]>(mn[k]+mx[k])/2)mx[k]=Math.max(mn[k],mx[k]+m-0.1);else mn[k]=Math.min(mx[k],mn[k]-m+0.1)}}
     if(!any)break;solve([[2,40],[1,80]])}
   toS();
@@ -1656,7 +1660,7 @@ function passQ(r){const n=r.C.length,N=r.N;return r.C.map((c,k)=>{const pv=r.C[(
 async function raceOTs(cands,onProg){let done=0;const jobs=[],got=new Map(),fk=st.fia; /* (this run's own counts: a run started again before this one ends keeps its own) */
   for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch()||matchTrack(c.r)); /* (the first time an area is built no layout is shown yet, so there's no field from it: each is matched on its own) */got.set(c,[]);for(const sd of[st.seed*31+1])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
   const total=jobs.length;if(!total)return;
-  try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4);
+  try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,Math.min(8,total));onProg&&onProg(0,total); /* (a thread for each race, up to 8, one core left for the page) */
     await Promise.all(Array.from({length:nw},()=>new Promise(res=>{const w=new Worker(url);let job=null;const next=()=>{job=jobs.shift();if(!job){w.terminate();res();return}w.postMessage(job.m)};
       w.onmessage=e=>{const x=e.data&&e.data[0];if(x&&x.ot)got.get(job.c).push(x.ot.filter(o=>o[2]>1).length);onProg&&onProg(++done,total);next()};w.onerror=er=>{er.preventDefault&&er.preventDefault();onProg&&onProg(++done,total);next()};next()})));
     URL.revokeObjectURL(url)}catch(e){}
