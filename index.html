@@ -788,7 +788,7 @@ function buildGraph(data,b){
   const ce=new Int32Array(cs[nV]),ct=new Int32Array(cs[nV]),fill=cs.slice(0,nV);
   E.forEach((e,i)=>{if(!alive[i])return;ce[fill[e.a]]=i;ct[fill[e.a]++]=e.b;ce[fill[e.b]]=i;ct[fill[e.b]++]=e.a});
   const vx=Float64Array.from(V,p=>p[0]),vy=Float64Array.from(V,p=>p[1]),elen=Float64Array.from(E,e=>e.len);
-  return {V,E,adj,alive,cs,ce,ct,vx,vy,elen,lat0,lon0,kx,ky,lots:lots.filter(L=>!L.sq),toLL:p=>[p[1]/ky+lat0,p[0]/kx+lon0]};
+  return {V,E,adj,alive,cs,ce,ct,vx,vy,elen,lat0,lon0,kx,ky,lots:lots.filter(L=>!L.sq),sqs:lots.filter(L=>L.sq),toLL:p=>[p[1]/ky+lat0,p[0]/kx+lon0]};
 }
 
 /* ---------- routing ---------- */
@@ -2215,7 +2215,7 @@ function pitSp(w,t){ // along the pit road: [metres, in track points, from the e
   if(t<w.TI)return profAt(w,w.IN,t);if(t<w.TI+w.stop)return[w.db,0];const q=t-w.TI-w.stop;if(q<w.TO)return profAt(w,w.OUT,q);return[w.Lp+w.vx*(q-w.TO),w.vx]}
 function pitAt(r,w,tau,dsp=0){ // where on the pit road: the route's own path, off the racing line, down the lane, into the box and back
   let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const R=pitRoute(r,w.ti??0),fi=((w.e+sp/DS)%r.N+r.N)%r.N,lat=R.lat(clamp(sp,0,R.Lp));
-  return{p:mapPt(r,fi,lat),fi,lat,rel:lat-R.off(fi),on:R.on(clamp(sp,0,R.Lp)),pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0};
+  return{p:mapPt(r,fi,lat),fi,lat,rel:lat-R.off(fi),on:R.on(clamp(sp,0,R.Lp)),pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0,sp,ti:w.ti??0,e0:w.e};
 }
 function recAt(c,tau){ // where the car was (metres along the racing line, all laps) and how fast, from the recorded race
   const R=st.race.res.rec,n=c.rs.length,u=(tau-R.t0)/R.dt;if(u<=0)return[c.rs[0],c.rv[0]];if(u>=n-1)return[c.rs[n-1],c.rv[n-1]];
@@ -2349,6 +2349,12 @@ function obPosS(r,fi,lat){ // obPos as a smooth curve (a cubic B-spline through 
   const N=r.N,fl=Math.floor(fi),t=fi-fl,u=1-t,w=[u*u*u/6,(3*t*t*t-6*t*t+4)/6,(-3*t*t*t+3*t*t+3*t+1)/6,t*t*t/6];let x=0,z=0;
   for(let m=0;m<4;m++){const q=obPos(r,fl-1+m,lat);x+=w[m]*q.x;z+=w[m]*q.z}return{...obPos(r,fi,lat),x,z}}
 function pitPose(r,s,po=0){ // a car on the pit road in 3D: on its route, eased from and back onto the racing line's own curve where the route leaves and rejoins it
+  const P=pitPose0(r,s,po);if(s.sp==null||s.ti==null)return P;
+  /* pointing the way it is going: along its own route, not along the track beside it. Off the racing line, across to the lane, over into the box and
+     back out, the car turns as it moves across (never slid sideways with its nose held parallel to the road), so its front wheels steer by it too */
+  const R=pitRoute(r,s.ti),N=r.N,at=d=>{const sp=clamp(d,0,R.Lp),fi=(((s.e0+sp/DS)%N)+N)%N,lat=R.lat(sp);return pitPose0(r,{fi,lat,on:R.on(sp),rel:lat-R.off(fi)},po)};
+  const a=at(s.sp-1),b=at(s.sp+1),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz);return l>0.3?{...P,dx:dx/l,dz:dz/l}:P}
+function pitPose0(r,s,po=0){
   const A=obPosS(r,s.fi,s.lat+po);if(!(s.on<1))return A;const B=rlPos(r,s.fi,0),L=s.rel+po,b=s.on; // off the line along its normal, past the road's edge if need be
   return{...A,x:B.x+B.dz*L+(A.x-B.x-B.dz*L)*b,y:B.y,z:B.z-B.dx*L+(A.z-B.z+B.dx*L)*b}}
 function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the left of it), heading and curvature
@@ -4329,16 +4335,16 @@ const ringsOf=rel=>{ // stitch a multipolygon's outer members into closed rings
 function cityEls(raw){ // the parts of a city download that the 3D view uses, kept small for the cache
   const el=[],R=a=>a.map(p=>[+(+p.lat).toFixed(6),+(+p.lon).toFixed(6)]);
   for(const e of raw.elements||[]){const t=e.tags||{};
-        const kind=t.building?'b':t['building:part']?'part':t.natural==='tree'?'tree':t.natural==='tree_row'?'trow':(t.natural==='water'||t.waterway==='riverbank')?'water':(t.natural==='wood'||t.landuse==='forest'||t.natural==='scrub')?'wood':'green';
+        const kind=t.building?'b':t['building:part']?'part':t.natural==='tree'?'tree':t.natural==='tree_row'?'trow':(t.natural==='water'||t.waterway==='riverbank')?'water':(t.natural==='wood'||t.landuse==='forest'||t.natural==='scrub')?'wood':t.amenity==='parking'?'lot':t.landuse&&!/^(grass|meadow|recreation_ground|village_green|cemetery|flowerbed|allotments|orchard|vineyard|farmland|plant_nursery|greenfield|park|forest)$/.test(t.landuse)?'lu':'green';
         if(e.type==='node'){const p=[+e.lat.toFixed(6),+e.lon.toFixed(6)];if(kind==='tree')el.push({k:'tree',p});else if(t.name)el.push({k:'poi',p,n:t.name,t:t.shop?'shop':t.amenity||t.tourism||''});continue}
         /* (a building or a part of one: its heights, colours, materials and roof, whether it has walls at all (a canopy or a part that is only a
            sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
         const bAt=o=>{o.h=t.height;o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.rd=t['roof:direction'];
           o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
-        if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};
+        if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};if(kind==='lu')o.lu=t.landuse;
           if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||t.wikidata&&!/^(hotel|apartments|residential|house|office|commercial|retail)$/.test(t.building)||t.man_made==='tower'||t.leisure==='stadium'||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
           el.push(o)}
-        else if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='b'||kind==='part'){bAt(o);if(kind==='b'&&t.name&&(t.tourism||t.historic||t.amenity||t.wikidata))o.n=t.name}el.push(o)})}
+        else if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='lu')o.lu=t.landuse;if(kind==='b'||kind==='part'){bAt(o);if(kind==='b'&&t.name&&(t.tourism||t.historic||t.amenity||t.wikidata))o.n=t.name}el.push(o)})}
   return el}
 function hwEls(raw){ // the freeway and bridge download, kept small: each way's line, class, width, lanes, and whether it is a bridge, a tunnel or on a layer
   const out=[];for(const e of raw.elements||[]){const t=e.tags||{};if(e.type!=='way'||!e.geometry||t.area==='yes'||/^(footway|path|cycleway|steps|pedestrian|bridleway|corridor|elevator|proposed|construction|platform|track|raceway|busway)$/.test(t.highway||''))continue;
@@ -4494,6 +4500,88 @@ function streetFurniture(r,furn,clear){ // place each light and sign at the kerb
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
     add(new T.Mesh(g,new T.MeshLambertMaterial({map:cv,transparent:true,alphaTest:0.5})));
     const gb=new T.BufferGeometry();gb.setAttribute('position',new T.Float32BufferAttribute(back,3));gb.computeVertexNormals();add(new T.Mesh(gb,new T.MeshLambertMaterial({color:0x8a8d93})))}}
+/* stand-ins where the map has nothing: the map has the streets of the whole area, but the city's buildings come down only within 200 m of the
+   track, and in many cities whole districts have no buildings mapped at all. So the streets out to 900 m are lined with buildings in the shape
+   of the place: as tall as the mapped buildings near the track (their middle height, the tall ones as often), houses with gardens where those
+   are mostly houses, a row along each side of the street set back as the street's own buildings are, joined in a terrace in European cities,
+   sheds where the land is mapped industrial and shops where it is retail. Never on a mapped park, wood, water, car park, square, railway or
+   open land, nor on any street. Within the 200 m only where the land is mapped built up, or there is no mapped building within 50 m (a district
+   the map hasn't drawn); and never within 20 m of the track, its run-off or the pits. Beyond the streets drawn in full, the streets themselves
+   in plain asphalt; and street trees and garden trees */
+function standIns(r,data,clear){
+  const G=st.G,out={b:[],t:[],road:[],lawn:[]};if(G.real&&!G.real.street)return out;
+  const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
+  const toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky],ll=(x,y)=>[y/G.ky+G.lat0,x/G.kx+G.lon0];
+  const kst=known.slice().sort((a,b)=>a-b),qt=f=>kst[Math.min(kst.length-1,Math.floor(kst.length*f))],pal=cityPalette(),la=G.lat0,lo=G.lon0;
+  const med=kst.length>=20?qt(0.5):pal.fr?17:11,p90=kst.length>=20?qt(0.9):med*1.8,p98=kst.length>=20?qt(0.98):med*2.6,sub=med<8.5,euro=la>35&&la<62&&lo>-11&&lo<30;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of r.S){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])}
+  x0-=900;y0-=900;x1+=900;y1+=900;
+  const CS=Math.max(4,Math.sqrt((x1-x0)*(y1-y0)/3.5e6)),NX=Math.ceil((x1-x0)/CS),NY=Math.ceil((y1-y0)/CS);
+  const occ=new Uint8Array(NX*NY),lu=new Uint8Array(NX*NY); /* occ: 0 free, 1 street, 2 mapped building, 3 open land, 4 a stand-in; lu: 1 built up, 2 industrial, 3 shops and offices */
+  const cell=(x,y)=>{const i=Math.floor((x-x0)/CS),j=Math.floor((y-y0)/CS);return i<0||j<0||i>=NX||j>=NY?-1:j*NX+i};
+  const fillPoly=(P,A,v,keep)=>{let py0=1e9,py1=-1e9;for(const p of P){py0=Math.min(py0,p[1]);py1=Math.max(py1,p[1])}
+    const j0=Math.max(0,Math.floor((py0-y0)/CS)),j1=Math.min(NY-1,Math.floor((py1-y0)/CS));
+    for(let j=j0;j<=j1;j++){const y=y0+(j+0.5)*CS,xs=[];for(let i=0,k=P.length-1;i<P.length;k=i++){const a=P[i],b=P[k];if((a[1]>y)!==(b[1]>y))xs.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}xs.sort((a,b)=>a-b);
+      for(let m=0;m+1<xs.length;m+=2){const i0=Math.max(0,Math.ceil((xs[m]-x0)/CS-0.5)),i1=Math.min(NX-1,Math.floor((xs[m+1]-x0)/CS-0.5));for(let i=i0;i<=i1;i++){const c=j*NX+i;if(!keep||!A[c])A[c]=v}}}};
+  const OPEN=/^(railway|construction|brownfield|military|cemetery|quarry|landfill|greenhouse_horticulture|basin|reservoir|salt_pond|aquaculture|winter_sports)$/;
+  for(const e of data.elements){if(!e.g||e.g.length<3)continue;
+    if(e.k==='lu'){const P=e.g.map(toXY);if(OPEN.test(e.lu||''))fillPoly(P,occ,3,true);else fillPoly(P,lu,e.lu==='industrial'||e.lu==='port'||e.lu==='depot'?2:/^(commercial|retail)$/.test(e.lu||'')?3:1,false);
+      if(sub&&e.lu==='residential')out.lawn.push(P)}
+    else if(e.k==='green'||e.k==='wood'||e.k==='water'||e.k==='lot')fillPoly(e.g.map(toXY),occ,3,true)}
+  for(const L of(G.lots||[]).concat(G.sqs||[]))fillPoly(L.P,occ,3,true);
+  for(const e of data.elements)if((e.k==='b'||e.k==='part')&&e.g&&e.g.length>=3)fillPoly(e.g.map(toXY),occ,2,false);
+  const stamp=(P,rr,v)=>{for(let k=1;k<P.length;k++){const a=P[k-1],b=P[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(l/2));
+    for(let q=0;q<=n;q++){const x=a[0]+(b[0]-a[0])*q/n,y=a[1]+(b[1]-a[1])*q/n,ci=Math.floor((x-x0)/CS),cj=Math.floor((y-y0)/CS),R=Math.ceil(rr/CS);
+      for(let i=ci-R;i<=ci+R;i++)for(let j=cj-R;j<=cj+R;j++){if(i<0||j<0||i>=NX||j>=NY)continue;const dx=x0+(i+0.5)*CS-x,dy=y0+(j+0.5)*CS-y;if(dx*dx+dy*dy<=rr*rr){const c=j*NX+i;if(occ[c]!==2)occ[c]=v}}}}};
+  /* the streets: the street download's, and beyond its box those of the land download */
+  const have=new Set(G.E.map(e=>e&&e.way)),roads=G.E.filter(e=>e&&e.pts&&e.pts.length>1&&!e.tu&&!(e.ly<0));
+  for(const h of data.rd||[])if(!have.has(h.id)&&h.g&&h.g.length>1&&!h.tu&&!(h.ly<0)){have.add(h.id);roads.push({pts:h.g.map(toXY),w:h.w,cls:h.cls,br:h.br,ly:h.ly})}
+  for(const e of roads)stamp(e.pts,clamp(e.w||6,5,30)/2+(sub?2:3),1);
+  for(const h of data.hw||[])if(h.g&&!h.tu)stamp(h.g.map(toXY),clamp(h.w||10,6,30)/2+3,1);
+  stamp(r.S.concat([r.S[0]]),Math.max(...r.Wd)/2+14,3);
+  for(const e of data.elements)if(e.k==='b'&&e.g&&e.g.length>=3&&(e.n||e.wd||e.hi||e.tr||e.am==='place_of_worship'||/^(church|cathedral|chapel|basilica|mosque|temple|synagogue|shrine|triumphal_arch|monument|tower|castle|palace|stadium|government|civic|museum)$/.test(e.bt||''))){const P=e.g.map(toXY);stamp(P.concat([P[0]]),30,3)} /* (a landmark keeps its square or its forecourt: nothing stands within 30 m of it) */
+  /* how far each place is from the track, on a 20 m grid (a chamfer distance) */
+  const DC=20,DX=Math.ceil((x1-x0)/DC)+1,DY=Math.ceil((y1-y0)/DC)+1,dist=new Float32Array(DX*DY).fill(1e9);
+  for(const p of r.S){const i=Math.floor((p[0]-x0)/DC),j=Math.floor((p[1]-y0)/DC);if(i>=0&&j>=0&&i<DX&&j<DY)dist[j*DX+i]=0}
+  for(let pass=0;pass<2;pass++){const fw=pass===0,js=fw?0:DY-1,je=fw?DY:-1,st2=fw?1:-1;for(let j=js;j!==je;j+=st2)for(let i=fw?0:DX-1;i!==(fw?DX:-1);i+=st2){const c=j*DX+i;let d=dist[c];
+    for(const[di,dj,w]of[[-st2,0,1],[0,-st2,1],[-st2,-st2,1.414],[st2,-st2,1.414]]){const u=i+di,v=j+dj;if(u<0||v<0||u>=DX||v>=DY)continue;d=Math.min(d,dist[v*DX+u]+w)}dist[c]=d}}
+  const dAt=(x,y)=>{const i=clamp(Math.floor((x-x0)/DC),0,DX-1),j=clamp(Math.floor((y-y0)/DC),0,DY-1);return dist[j*DX+i]*DC};
+  let seed=((Math.round(x0)*73856093)^(Math.round(y0)*19349663)^r.N)>>>0;const rnd=()=>{seed=(seed+0x6D2B79F5)>>>0;let t=seed;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296},R=(a,b)=>a+(b-a)*rnd();
+  const fits=(cx,cy,ux,uy,a,w)=>{for(let s=-a+0.6;s<=a-0.6+1e-6;s+=Math.min(2,Math.max(0.5,a-0.6)))for(let t=-w+0.6;t<=w-0.6+1e-6;t+=Math.min(2,Math.max(0.5,w-0.6))){const c=cell(cx+ux*s-uy*t,cy+uy*s+ux*t);if(c<0||occ[c])return false}return true};
+  const mark=(cx,cy,ux,uy,a,w)=>{for(let s=-a;s<=a;s+=1.5)for(let t=-w;t<=w;t+=1.5){const c=cell(cx+ux*s-uy*t,cy+uy*s+ux*t);if(c>=0)occ[c]=4}};
+  const lonely=(x,y)=>{const ci=Math.floor((x-x0)/CS),cj=Math.floor((y-y0)/CS),Rr=Math.ceil(50/CS);for(let i=ci-Rr;i<=ci+Rr;i+=2)for(let j=cj-Rr;j<=cj+Rr;j+=2){if(i<0||j<0||i>=NX||j>=NY)continue;if(occ[j*NX+i]===2)return false}return true};
+  const MAJ=/^(trunk|primary|secondary)/;
+  const place=(cx,cy,ux,uy,a,w,kind,major)=>{const d=dAt(cx,cy);if(d>900)return false;const c=cell(cx,cy);if(c<0)return false;const L=lu[c];
+    if(d<200){if(!(L||lonely(cx,cy)))return false;if(d<60&&!L)return false}
+    if(!fits(cx,cy,ux,uy,a,w))return false;
+    const C=[[a,w],[-a,w],[-a,-w],[a,-w]].map(([s,t])=>[cx+ux*s-uy*t,cy+uy*s+ux*t]);if(!C.every(p=>clear(p[0],p[1],20))||!clear(cx,cy,20))return false;
+    let h,bt;if(kind===2){h=R(6,11);bt=rnd()<0.6?'industrial':'warehouse'}else if(kind===3){h=sub?R(4.5,9):med*R(0.6,1.1);bt=rnd()<0.5?'commercial':'retail'}
+    else if(sub){h=rnd()<0.6?R(3.6,5):R(6,7.5);bt='house'}
+    else{h=med*R(0.65,1.35)*(major?1.15:1);if(p90>28&&rnd()<0.07)h=p90*R(0.8,1.25);bt=h>30&&rnd()<0.5?'office':'apartments'}
+    h=clamp(h,3.5,Math.max(p98,9));mark(cx,cy,ux,uy,a,w);out.b.push({k:'b',id:-1-out.b.length,g:C.map(p=>ll(p[0],p[1])),h:h.toFixed(1),bt,syn:1,lo:d>450?1:0});return true};
+  /* along each street, near the track first, each side in turn: buildings fronting it, and in a city a second row behind */
+  const order=roads.map(e=>({e,d:dAt(e.pts[e.pts.length>>1][0],e.pts[e.pts.length>>1][1])})).filter(o=>o.d<=950&&!o.e.br).sort((a,b)=>a.d-b.d||(MAJ.test(b.e.cls||'')?1:0)-(MAJ.test(a.e.cls||'')?1:0));
+  const CAP=4500;
+  for(const{e}of order){if(out.b.length>=CAP)break;const hw=clamp(e.w||6,5,30)/2,major=MAJ.test(e.cls||'');
+    for(const sd of[1,-1])for(let k=1;k<e.pts.length;k++){const p=e.pts[k-1],q=e.pts[k],L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(L<8)continue;const ux=(q[0]-p[0])/L,uy=(q[1]-p[1])/L,nx=-uy*sd,ny=ux*sd;
+      for(let row=0;row<(sub?1:2);row++){let s=1;while(s<L-4&&out.b.length<CAP){const c=cell(p[0]+ux*s+nx*(hw+6),p[1]+uy*s+ny*(hw+6)),kind=c>=0&&lu[c]>1?lu[c]:0;
+          let a,w,gap,sb;if(kind===2){a=R(10,26);w=R(9,18);gap=R(5,12);sb=R(5,12)}else if(kind===3){a=R(7,18);w=R(7,13);gap=sub?R(4,10):R(0,2);sb=sub?R(8,16):R(3,4.5)}
+          else if(sub){a=R(4.5,7);w=R(4.5,6.5);gap=R(3,7);sb=R(5,9)}else{a=R(6,14);w=R(6,11);gap=euro?R(0,0.4):R(1,6);sb=euro?R(3.2,4):R(3.5,6)}
+          const off=hw+sb+(row?2*w+R(6,14)+8:0)+w;a=Math.min(a,(L-s-1)/2);if(a<3.5){s+=4;continue}
+          if(place(p[0]+ux*(s+a)+nx*off,p[1]+uy*(s+a)+ny*off,ux,uy,a,w,kind,major))s+=2*a+gap;else s+=3}}}}
+  /* the streets beyond those drawn in full (300 m from the track): plain asphalt, and on the quieter ones, trees along the pavement */
+  const C2=50,near=new Set();for(const q of r.S){const a=Math.floor(q[0]/C2),b=Math.floor(q[1]/C2);for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++)if(i*i+j*j<=37)near.add((a+i)*100003+b+j)}
+  const drawn=e=>e.pts.some(q=>near.has(Math.floor(q[0]/C2)*100003+Math.floor(q[1]/C2)));
+  let nt=0;for(const{e}of order){if(drawn(e)||e.ly>0)continue;const wd=clamp(e.w||6,5,30),hw=wd/2,P=e.pts;
+    for(let k=1;k<P.length;k++){const a=P[k-1],b=P[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<0.5)continue;const nx=-(b[1]-a[1])/l*hw,ny=(b[0]-a[0])/l*hw,ex=(b[0]-a[0])/l*hw*0.5,ey=(b[1]-a[1])/l*hw*0.5;
+      const A=[a[0]-ex+nx,a[1]-ey+ny],B=[b[0]+ex+nx,b[1]+ey+ny],Cc=[b[0]+ex-nx,b[1]+ey-ny],D=[a[0]-ex-nx,a[1]-ey-ny];out.road.push(A,B,Cc,A,Cc,D)}
+    if(MAJ.test(e.cls||'')&&!euro||nt>=1600||rnd()>(sub?0.75:0.4))continue;
+    for(let k=1;k<P.length;k++){const a=P[k-1],b=P[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<10)continue;const ux=(b[0]-a[0])/l,uy=(b[1]-a[1])/l;
+      for(let s=R(3,8);s<l-3;s+=R(9,14))for(const sd of[1,-1]){const x=a[0]+ux*s-uy*sd*(hw+1.4),y=a[1]+uy*s+ux*sd*(hw+1.4),c=cell(x,y);if(c<0||nt>=1600)continue;
+        const o2=cell(x-uy*sd*1.6,y+ux*sd*1.6);if(o2>=0&&(occ[o2]===1||occ[o2]===0||occ[o2]===4)&&dAt(x,y)>250){out.t.push([x,y,(x*131+y*71)|0]);nt++}}}}
+  /* gardens: a tree or two behind most houses */
+  if(sub)for(let x=x0+6;x<x1&&nt<2600;x+=12)for(let y=y0+6;y<y1&&nt<2600;y+=12){const jx=x+R(-5,5),jy=y+R(-5,5),c=cell(jx,jy);if(c<0||occ[c]||lu[c]!==1||rnd()>0.4||dAt(jx,jy)<220)continue;out.t.push([jx,jy,(jx*131+jy*71)|0]);nt++}
+  return out}
 async function loadBuildings(r){
   if(ob.bldFor===r)return;ob.bldFor=r;clearTimeout(ob.cityTimer);
   if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){console.warn(e)}}
@@ -4522,6 +4610,8 @@ async function loadBuildings(r){
     for(const t of ts){const[a,b,c]=t.map(q=>[v2[q].x,v2[q].y]);sub(a,b,c,0)}};
   const mesh=(pos,mat,uv,cols)=>{if(!pos.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));if(uv)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));if(cols)g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();const m=new T.Mesh(g,mat);ob.scene.add(m);ob.city.push(m);return m};
   (ob.city||[]).forEach(m=>ob.scene.remove(m));ob.city=[];ob.trees=[];
+  let SI={b:[],t:[],road:[],lawn:[]};if(data.lu||ob.luFail===r)try{SI=standIns(r,data,clear)}catch(e){console.warn(e)}
+  const els=SI.b.length?data.elements.concat(SI.b):data.elements;
   // parks, grass, woods and water
   const gp=[],wp=[],wdp=[],trees=[],ptrees=[];
   // planted parks and woods are filled with trees near the track first (within 300 m), where they're seen, not wherever the outline starts
@@ -4531,6 +4621,7 @@ async function loadBuildings(r){
     if(e.k!=='water'){let a=0,bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;P.forEach((p,i)=>{const q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1];bx0=Math.min(bx0,p[0]);by0=Math.min(by0,p[1]);bx1=Math.max(bx1,p[0]);by1=Math.max(by1,p[1])});
       const sp=e.k==='wood'?8:13,inside=(x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if(((P[i][1]>y)!==(P[j][1]>y))&&(x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))c=!c;return c};
       let h=e.id%97;for(let x=bx0+sp/2;x<bx1&&ptrees.length<9000;x+=sp)for(let y=by0+sp/2;y<by1;y+=sp){h=(h*1103515245+12345)&0x7fffffff;if(!permT&&!nearC.has(Math.floor(x/50)*100003+Math.floor(y/50)))continue;const jx=x+((h%100)/100-0.5)*sp*0.8,jy=y+(((h>>8)%100)/100-0.5)*sp*0.8;if(inside(jx,jy))ptrees.push([jx,jy,h,0,(h>>5)%100<(e.k==='wood'?55:22)?1:0])}}}
+  for(const P of SI.lawn)if(P.length>=3)tri(P,-0.215,gp,null,null,false); /* (house gardens: the residential land a suburb's houses stand in, lawn) */
   const permG=!!(st.G.real&&!st.G.real.street);ob.greens=[[mesh(gp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'park')})),uvXZ(gp,16)),'park grass'],[mesh(wdp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'wood')})),uvXZ(wdp,10)),'woodland'],[mesh(wp,cutMat(waterMat(night,false)),uvXZ(wp,14)),'water']].map(([m,nm])=>{if(m)m.name=nm;return m}).filter(Boolean);
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
@@ -4659,7 +4750,7 @@ async function loadBuildings(r){
      textures. So: of a pair the same, the taller is kept; a block outline mostly filled by the buildings mapped inside it gives way to them;
      a lower building inside a bigger one is hidden by it anyway and is left out; a taller one inside is set back 25 cm, so where its walls
      would lie on the bigger one's they are behind them */
-  const bDrop=new Set(),bSet=new Map();{const Q=[];for(const b of data.elements){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));
+  const bDrop=new Set(),bSet=new Map();{const Q=[];for(const b of els){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));
       let A=0,cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;v.forEach((p,i)=>{const q=v[(i+1)%v.length];A+=p.x*q.y-q.x*p.y;cx+=p.x;cy+=p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
       let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:med}Q.push({b,v,A:Math.abs(A)/2,cx:cx/v.length,cy:cy/v.length,bb:[x0,y0,x1,y1],h})}
     const cell=new Map(),CS=60;Q.forEach((q,k)=>{for(let x=Math.floor(q.bb[0]/CS);x<=Math.floor(q.bb[2]/CS);x++)for(let y=Math.floor(q.bb[1]/CS);y<=Math.floor(q.bb[3]/CS);y++){const kk=x*100003+y;let a=cell.get(kk);if(!a)cell.set(kk,a=[]);a.push(k)}});
@@ -4671,7 +4762,7 @@ async function loadBuildings(r){
       let cov=0,n=0;const[x0,y0,x1,y1]=o.bb,st=Math.max(1,Math.sqrt((x1-x0)*(y1-y0)/300));for(let x=x0+st/2;x<x1;x+=st)for(let y=y0+st/2;y<y1;y+=st){if(!inP(o.v,x,y))continue;n++;if(rest.some(k=>inP(Q[k].v,x,y)))cov++}
       if(rest.length>=2&&cov>0.5*n){bDrop.add(o.b.id);return} /* (a block outline: its own buildings drawn instead) */
       for(const k of rest){const q=Q[k];if(q.h<=o.h+0.3)bDrop.add(q.b.id);else bSet.set(q.b.id,0.25)}})}
-  for(const b of data.elements){if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b.id))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue; // every wall, not just its corners, stays off the track
+  for(const b of els){if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b.id))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue; // every wall, not just its corners, stays off the track
     let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:Math.max(4,med*(0.75+((b.id*2654435761)%1000)/1000*0.5))}
     const mon=lmkKind(b)==='civic',mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,marble:0xeeebe4,granite:0xb9b3aa,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:mon?0xe9e4d8:0); /* (a capitol, a palace, a ministry: pale stone unless the map says) */
     const lmk=plainT(b)||mon,tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
@@ -4766,7 +4857,7 @@ async function loadBuildings(r){
       if(sty==='classic'&&!house&&h>=9){const po=offP(v2,0.35,A2);if(po){band(po,v2,gb+Hw-0.55,gb+Hw,cr,1,1,0,1);if(g0){const ps=offP(v2,0.15,A2);if(ps)band(ps,v2,gb+g0-0.05,gb+g0+0.3,cr,1,1,0,1)}}}
       /* a parapet round the flat roof, and on it the stair and lift housing and the air-conditioning plant */
       if(pin){const ph=sty==='glass'?1.2:house?0.4:0.9;band(v2,pin,gb+Hw,gb+Hw+ph,cr,1,1,1,0);
-        if(A2>150&&!house){let cx=0,cy=0;for(const v of v2){cx+=v.x;cy+=v.y}cx/=v2.length;cy/=v2.length;let L=0,ux=1,uy=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length],l=p.distanceTo(q);if(l>L){L=l;ux=(q.x-p.x)/l;uy=(q.y-p.y)/l}}
+        if(A2>150&&!house&&!b.lo){let cx=0,cy=0;for(const v of v2){cx+=v.x;cy+=v.y}cx/=v2.length;cy/=v2.length;let L=0,ux=1,uy=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length],l=p.distanceTo(q);if(l>L){L=l;ux=(q.x-p.x)/l;uy=(q.y-p.y)/l}}
           const fits=(x,y,a,w)=>[[a,w],[-a,w],[-a,-w],[a,-w]].every(([s,t])=>inP(pin,x+ux*s-uy*t,y+uy*s+ux*t)),bx=(f,a,w,hh,col)=>{for(let k=0;k<6;k++){const v=v2[(k*3+(b.id>>>2))%v2.length],x=cx+(v.x-cx)*f*(1-k*0.08),y=cy+(v.y-cy)*f*(1-k*0.08);
             if(fits(x,y,a,w)){boxD(x,y,ux,uy,a,w,gb+Hw,gb+Hw+hh,col);return 1}}return 0};
           if(sty==='glass'&&h>45){const core=v2.map(v=>new T.Vector2(cx+(v.x-cx)*0.55,cy+(v.y-cy)*0.55));if(core.every(v=>inP(pin,v.x,v.y))){band(core,core,gb+Hw,gb+Hw+5,metal,0,1,0,0);
@@ -4784,6 +4875,7 @@ async function loadBuildings(r){
   {const[P,U,C]=WS.neo;if(P.length){const nt=neoTex();outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:nt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?nt.lit:null,emissiveIntensity:night?0.8:0}),U,C))}}
   if(gpos.length){const lt=lancetTex();outline(mesh(gpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:lt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?lt.lit:null,emissiveIntensity:night?0.85:0}),guv,gcol))}
   mesh(dpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,dcol);outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
+  if(SI.road.length){const pos=[];for(const p of SI.road)pos.push(p[0],tH(p[0],p[1])+0.03,-p[1]);const m=mesh(pos,new T.MeshLambertMaterial({color:night?0x1b1c1f:0x5c5d61,side:T.DoubleSide}));if(m){m.name='far streets';m.receiveShadow=false}}
   // trees: mapped street trees, tree rows and planted parks
   for(const e of data.elements){if(e.k==='tree'){const q=toXY(e.p);trees.push([q[0],q[1],(q[0]*131+q[1]*71)|0])}else if(e.k==='trow'){const P=e.g.map(toXY);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<l;d+=8)trees.push([a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l,(d*97+i*13)|0])}}}
   // round a permanent circuit, stands of trees and hedgerows in the open ground, as the land round most tracks is: clear of the track and its run-off
@@ -4797,7 +4889,7 @@ async function loadBuildings(r){
       const jx=x+(hs(x|0,y|0)-0.5)*sp*0.9,jy=y+(hs(y|0,x|0)-0.5)*sp*0.9;if(occ.has(Math.floor(jx/cs)*100003+Math.floor(jy/cs)))continue;cand.push([jx,jy,(hs(jx|0,jy|0)*1e6)|0,n])}
     const keep=Math.min(1,3600/Math.max(1,cand.length));for(const c of cand){if(wtrees.length>=3200)break;if(hs(c[2],7)<keep&&clear(c[0],c[1],25))wtrees.push([c[0],c[1],c[2],1])}
     for(let k=ptrees.length-1;k>=0;k--){const[x,y]=ptrees[k];if(x<bx0-900||x>bx1+900||y<by0-900||y>by1+900)ptrees.splice(k,1)}} // mapped woods beyond the haze add nothing
-  const tv=trees.concat(wtrees,ptrees).filter(t=>clear(t[0],t[1],3.2)).slice(0,st.G.real&&!st.G.real.street?5000:5000);
+  const tv=trees.concat(wtrees,ptrees).filter(t=>clear(t[0],t[1],3.2)).slice(0,5000).concat(SI.t);
   /* The trees: every tree as a plain crown (20 triangles, no trunk), in 800 m blocks, each drawn only when the camera looks its way and it is nearer
      than the haze; and close up, in 200 m squares, the full tree too (its rounder crown hides the plain one inside it), trunk and shadow included
      (treeCull, every frame). As one mesh the whole forest, thousands of trees, was drawn every frame, and again into the shadow map; as small
@@ -4824,6 +4916,12 @@ async function loadBuildings(r){
   /* every mapped part of the named landmarks, however far across them from the track: the city download only takes parts within 200 m of it,
      so a big building beside the track (a capitol, a palace) would lose its far side, its dome and its towers. Fetched once, after the
      landmarks further out are in */
+  /* the land out to 900 m: what it's used for (homes, shops, works, railway), its parks, woods, water and car parks: where stand-in buildings may go */
+  if(data.far&&!data.lu&&ob.luFor!==r){ob.luFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+    quiet(`[out:json][timeout:50];(way["landuse"](around:900,${P});relation["landuse"]["type"="multipolygon"](around:900,${P});way["leisure"~"^(park|garden|pitch|golf_course|playground|nature_reserve)$"](around:900,${P});relation["leisure"~"^(park|garden|golf_course|nature_reserve)$"](around:900,${P});way["natural"~"^(water|wood|scrub|grassland|wetland|heath)$"](around:900,${P});relation["natural"~"^(water|wood)$"](around:900,${P});way["waterway"="riverbank"](around:900,${P});way["amenity"="parking"](around:900,${P});way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"]["area"!="yes"](around:900,${P}););out geom qt;`)
+      .then(raw=>{const R0=raw.elements||[],rd=R0.filter(e=>e.tags&&e.tags.highway);data.rd=hwEls({elements:rd});
+        const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls({elements:R0.filter(e=>!(e.tags&&e.tags.highway))}).filter(e=>!ids.has(e.k+e.id)&&e.k!=='b'&&e.k!=='part');data.elements.push(...add);data.lu=1;idb.set(key,data);if(ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
+      .catch(()=>{ob.luFail=r;if(ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})}
   if(data.far&&!data.pt2&&ob.ptFor!==r){ob.ptFor=r;
     const L=data.elements.filter(e=>e.k==='b'&&e.n&&e.g.length>2).map(e=>{let s=90,w=180,n=-90,ea=-180;for(const[la,lo]of e.g){s=Math.min(s,la);n=Math.max(n,la);w=Math.min(w,lo);ea=Math.max(ea,lo)}return{s,w,n,ea,a:(n-s)*(ea-w)}}).sort((a,b)=>b.a-a.a).slice(0,40);
     const bb=b=>[b.s-2e-4,b.w-2e-4,b.n+2e-4,b.ea+2e-4].map(x=>x.toFixed(5)).join(',');
