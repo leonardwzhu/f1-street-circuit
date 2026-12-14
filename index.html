@@ -4404,6 +4404,45 @@ function neoTex(){if(neoTex.t)return neoTex.t;const w=128,h=192,win=(x,fill)=>{x
     lit=canvasTex(w,h,(x)=>{x.fillStyle='#000';x.fillRect(0,0,w,h);const g=x.createLinearGradient(0,52,0,160);g.addColorStop(0,'#ffd892');g.addColorStop(1,'#c9843f');win(x,g);
       x.strokeStyle='#000';x.lineWidth=3;x.beginPath();x.moveTo(64,52);x.lineTo(64,160);for(const y of[88,124]){x.moveTo(46,y);x.lineTo(82,y)}x.stroke()});
   for(const t of[day,lit]){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4}return neoTex.t={day,lit}}
+/* a house's walls, as the region builds them: clapboard siding with shutters by the windows in North America (brick for its row houses and a third of the rest, stucco in the South-West, Mexico and Florida); brick in Britain, Ireland, the Low
+   Countries, northern Germany, Australia and New Zealand; smooth render elsewhere. One tile is 4 bays (3 m each) by 3 floors: on the ground floor
+   a front door (panelled, a fanlight over it, a lamp beside it and a step under it) and three windows, upstairs four to a floor; each window in its frame
+   with a sill. White here, taking the house's colour. At night some rooms are lit, curtains drawn in some, and every porch lamp is on */
+function houseKind(){const G=st.G,la=G.lat0,lo=G.lon0,in_=(a,b,c,d)=>la>a&&la<b&&lo>c&&lo<d;
+  if(in_(15,72,-170,-50)&&!(la<37&&lo<-95)&&!(la<31.5))return'siding'; /* (not the stucco of the South-West, Mexico and Florida) */if(in_(49.8,61,-11,1.8)||in_(50,56,2.5,15)||in_(-48,-10,112,179))return'brick';return'render'}
+function houseCols(k){return k==='siding'?[0xf3f1ea,0xe8e4d8,0xd9dfe3,0xc7d2da,0xeadfc4,0xbfcabf,0xdccfb4,0xa9b9c6,0x8f9ea3,0xf0e6d0]
+  :k==='brick'?[0xa65a45,0x9b5541,0xb46d52,0x8c4b3b,0xbf7f62,0x9e6450,0xc9a27e,0xa0503e]:null}
+function houseTex(k0){const k=k0||houseKind();houseTex.c=houseTex.c||{};if(houseTex.c[k])return houseTex.c[k];
+  const W=512,H=384,rs=[];for(let i=0;i<12;i++)rs.push(Math.random());const DOORS=['#24384f','#5a2228','#243f2e','#1f2023','#6b4a2c'],door=DOORS[Math.floor(Math.random()*DOORS.length)];
+  const wins=[[0,0],[1,0],[2,0],[3,0],[0,1],[1,1],[2,1],[3,1],[0,2],[2,2],[3,2]]; /* (bay, floor: 0 the top floor, 1 the first, 2 the ground floor) */
+  const wb=(b,f)=>{const cx=b*128+64,top=f===2?278:26+f*128;return{x:cx-27,y:top,w:54,h:f===2?70:66}};
+  const draw=(x,mask)=>{x.fillStyle=mask?'#000':'#fff';x.fillRect(0,0,W,H);
+    if(!mask){if(k==='siding'){for(let y=0;y<H;y+=8){x.fillStyle='rgba(255,255,255,.55)';x.fillRect(0,y,W,1);x.fillStyle='rgba(0,0,0,.13)';x.fillRect(0,y+6,W,2)}}
+      else if(k==='brick'){for(let y=0;y<H;y+=6){const o=(y/6)%2?11:0;for(let X=-o;X<W;X+=22){x.fillStyle=`rgba(0,0,0,${(Math.random()*0.1).toFixed(3)})`;x.fillRect(X,y,21,5)}x.fillStyle='rgba(255,255,255,.4)';x.fillRect(0,y+5,W,1);for(let X=-o;X<W;X+=22)x.fillRect(X+21,y,1,5)}}
+      else{for(let q=0;q<9000;q++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.05)':'rgba(255,255,255,.08)';x.fillRect(Math.random()*W,Math.random()*H,2,2)}}
+      x.fillStyle='rgba(0,0,0,.2)';x.fillRect(0,H-9,W,9); /* (the plinth) */x.fillStyle='rgba(0,0,0,.08)';x.fillRect(0,128,W,3);x.fillRect(0,256,W,3)} /* (the lines between the floors) */
+    wins.forEach(([b,f],n)=>{const q=wb(b,f);
+      if(mask){const r=rs[n];if(r<0.38){const c=r<0.05?[150,175,255]:[255,(200+r*80)|0,(130+r*120)|0],g=x.createLinearGradient(0,q.y,0,q.y+q.h);g.addColorStop(0,`rgb(${c})`);g.addColorStop(1,`rgb(${c.map(v=>v*0.55|0)})`);x.fillStyle=g;x.fillRect(q.x+5,q.y+5,q.w-10,q.h-10);
+        if(r>0.2){x.fillStyle=`rgba(${c.map(v=>v*0.45|0)},.9)`;x.fillRect(q.x+5,q.y+5,q.w-10,q.h-10)}x.fillStyle='#000';x.fillRect(q.x+q.w/2-2,q.y,4,q.h);x.fillRect(q.x,q.y+q.h/2-2,q.w,4)}return}
+      if(k==='siding'){x.fillStyle='rgba(40,50,48,.85)';x.fillRect(q.x-20,q.y-2,16,q.h+4);x.fillRect(q.x+q.w+4,q.y-2,16,q.h+4);x.fillStyle='rgba(255,255,255,.12)';for(let y=q.y+2;y<q.y+q.h;y+=6){x.fillRect(q.x-18,y,12,2);x.fillRect(q.x+q.w+6,y,12,2)}} /* shutters */
+      if(k==='brick'){x.fillStyle='rgba(255,255,255,.35)';x.fillRect(q.x-4,q.y-8,q.w+8,7)} /* (a stone lintel) */
+      x.fillStyle='rgba(255,255,255,.95)';x.fillRect(q.x,q.y,q.w,q.h); /* the frame, painted white */
+      const g=x.createLinearGradient(0,q.y,0,q.y+q.h);g.addColorStop(0,'#8ea2b5');g.addColorStop(1,'#34404f');x.fillStyle=g;x.fillRect(q.x+5,q.y+5,q.w-10,q.h-10);
+      if(rs[n]>0.7){x.fillStyle='rgba(236,230,214,.9)';x.fillRect(q.x+5,q.y+5,q.w-10,(q.h-10)*0.45)} /* (a blind half down) */
+      x.fillStyle='rgba(255,255,255,.95)';x.fillRect(q.x+q.w/2-2,q.y,4,q.h);x.fillRect(q.x,q.y+q.h/2-2,q.w,4);x.fillStyle='rgba(255,255,255,.18)';x.fillRect(q.x+7,q.y+7,10,q.h/2-12);
+      x.fillStyle='rgba(255,255,255,.9)';x.fillRect(q.x-4,q.y+q.h,q.w+8,5);x.fillStyle='rgba(0,0,0,.22)';x.fillRect(q.x-4,q.y+q.h+5,q.w+8,3)}); /* the sill and its shadow */
+    /* the front door, in the second bay */
+    const dx=128+40,dw=48,dy=286;
+    if(mask){const g=x.createRadialGradient(dx+dw+14,dy+18,1,dx+dw+14,dy+18,16);g.addColorStop(0,'#ffe2a8');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(dx+dw-2,dy+2,32,32);
+      if(rs[11]<0.6){x.fillStyle='#d9a45e';x.fillRect(dx+4,dy-14,dw-8,10)}return}
+    x.fillStyle='rgba(255,255,255,.95)';x.fillRect(dx-5,dy-19,dw+10,H-dy+19); /* the surround */
+    x.fillStyle='#3a4655';x.fillRect(dx+4,dy-14,dw-8,10); /* the fanlight */
+    x.fillStyle=door;x.fillRect(dx,dy,dw,H-dy-6);x.fillStyle='rgba(255,255,255,.14)';for(const[a,bq]of[[dy+8,30],[dy+46,38]]){x.fillRect(dx+6,a,15,bq);x.fillRect(dx+dw-21,a,15,bq)}
+    x.fillStyle='#d8c27a';x.fillRect(dx+dw-10,dy+44,4,4); /* (the handle) */
+    x.fillStyle='rgba(120,120,118,1)';x.fillRect(dx-10,H-6,dw+20,6); /* the step */
+    x.fillStyle='#2a2a2a';x.fillRect(dx+dw+11,dy+10,7,12);x.fillStyle='#f4e7c0';x.fillRect(dx+dw+12,dy+12,5,7)}; /* the lamp */
+  const mk=m=>{const t=canvasTex(W,H,x=>draw(x,m));t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;t.repeat.set(0.25,1/3);return t};
+  return houseTex.c[k]={day:mk(false),lit:mk(true)}}
 function winTex(night){
   if(winCache[night])return winCache[night];
   const mk=(w,h,draw)=>{const t=canvasTex(w,h,draw);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t},R=n=>{const a=[];for(let i=0;i<n;i++)a.push(Math.random());return a},LC=['#ffd58a','#ffe7b8','#f6c27a','#fff1d0'];
@@ -4626,7 +4665,7 @@ async function loadBuildings(r){
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
-  const pal=cityPalette(),wpos=[],wuv=[],wcol=[],WS={classic:[wpos,wuv,wcol],modern:[[],[],[]],glass:[[],[],[]],neo:[[],[],[]]},dpos=[],dcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
+  const pal=cityPalette(),wpos=[],wuv=[],wcol=[],WS={classic:[wpos,wuv,wcol],modern:[[],[],[]],glass:[[],[],[]],neo:[[],[],[]],house:[[],[],[]],houseB:[[],[],[]]},HK=houseKind(),HC=houseCols(HK),HCB=houseCols('brick'),HSE=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm)$/,dpos=[],dcol=[],spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
   /* the details (cornices, parapets, mansards, dormers, chimneys, rooftop plant), flat-shaded and unlined */
   const NF=night?0.5:1,nightW=new T.Color(),zinc=new T.Color(),zinc2=new T.Color(),dorm=new T.Color(),chim=new T.Color(),coping=new T.Color(),house2=new T.Color(),
     metal=new T.Color(0x9aa1a8).multiplyScalar(NF),plant=new T.Color(0xa3a8ad).multiplyScalar(NF),glassD=new T.Color(0x2e3743).multiplyScalar(NF);
@@ -4766,7 +4805,7 @@ async function loadBuildings(r){
     let h=parseFloat(b.h);if(!(h>2&&h<400)){const l=parseFloat(b.l);h=l>0?l*3.3+1:Math.max(4,med*(0.75+((b.id*2654435761)%1000)/1000*0.5))}
     const mon=lmkKind(b)==='civic',mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,marble:0xeeebe4,granite:0xb9b3aa,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:mon?0xe9e4d8:0); /* (a capitol, a palace, a ministry: pale stone unless the map says) */
     const lmk=plainT(b)||mon,tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
-    if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else facade(c,b,h,mc,pal);c.multiplyScalar(tone);if(night)c.multiplyScalar(0.62); /* (the share of its daytime colour a facade keeps at night, in the city's light) */
+    if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else{facade(c,b,h,mc,pal);if(HC&&HSE.test(b.bt||'')&&h<=11.5&&!okCol(b.c)&&!mc){const hb=HK==='siding'&&(b.bt==='terrace'||b.m==='brick'||((b.id*2654435761)>>>0)%3===0),P=hb?HCB:HC;c.set(P[((b.id*40503)>>>0)%P.length])}} /* (a house in the colours of its siding or its brick) */c.multiplyScalar(tone);if(night)c.multiplyScalar(0.62); /* (the share of its daytime colour a facade keeps at night, in the city's light) */
     rc.set(pal.roof);if(night)rc.multiplyScalar(0.45);if(okCol(b.rc))try{rc.set(b.rc);if(night)rc.multiplyScalar(0.45)}catch(e){}
     let v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
     if(bSet.has(b.id)){let a=0;v2.forEach((p,i)=>{const q=v2[(i+1)%v2.length];a+=p.x*q.y-q.x*p.y});const sv=offP(v2,-bSet.get(b.id),Math.abs(a)/2);if(sv)v2=sv}
@@ -4822,7 +4861,7 @@ async function loadBuildings(r){
        European ones); everything else the classic punched windows. Houses keep their gabled roofs; the rest get a cornice, a parapet and plant */
     const hr=((b.id*2654435761)>>>0)/4294967296,house=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|garage|garages|shed|hut)$/.test(b.bt||''),
       modBT=/^(office|commercial|retail|industrial|warehouse|supermarket|civic|government|hospital|school|university|college|train_station|transportation|parking|hotel|public|sports_centre|stadium)$/.test(b.bt||''),
-      civ=lk==='civic'&&!b.rs&&h<60,sty=civ?'neo':b.m==='glass'||(h>45&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
+      civ=lk==='civic'&&!b.rs&&h<60,sty=civ?'neo':HSE.test(b.bt||'')&&h<=11.5&&b.m!=='glass'?(HK==='siding'&&(b.bt==='terrace'||b.m==='brick'||((b.id*2654435761)>>>0)%3===0)?'houseB':'house'):b.m==='glass'||(h>45&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
     if(sty==='glass'&&!okCol(b.c))c.lerp(nightW.setScalar(night?0.5:1),0.55);
     let A2=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length];A2+=p.x*q.y-q.x*p.y}A2=Math.abs(A2)/2;
     /* a Paris roof: in France a block of 4 to 9 floors with no mapped roof gets the zinc mansard, its dormers and chimney stacks */
@@ -4834,8 +4873,8 @@ async function loadBuildings(r){
     else for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+Hw,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
     const nx0=extra.length;if(!mans&&!civ)roofOf(b,v2,gb+Hw,Hw,rc,extra);const pitched=civ||extra.length>nx0;
     if(b.n)marks.push({n:b.n,v2,top:gb+top,ic:b.tr==='attraction'?12:lk==='civic'?8:b.wd?4:0});bl.push({id:b.id,v2,gb,h:top});
-    const neo=sty==='neo',FH=neo?clamp(Hw/Math.max(1,parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.round(Hw/6)),3.6,9):3.3,SU=neo?4.2:3.4, /* (a monument's floors are tall: as the map counts them, or about 6 m) */
-      g0=h>7&&!neo?4.2:0,vo=sty==='classic'?(h<10?2:0):neo?0:((b.id>>>3)%4);let u=sty==='classic'||neo?0:(b.id%7);const[WP,WU,WC]=WS[sty],ao=y=>0.8+0.2*Math.min(1,Math.max(0,y-gb)/10);
+    const neo=sty==='neo',hs=sty==='house'||sty==='houseB',FH=neo?clamp(Hw/Math.max(1,parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.round(Hw/6)),3.6,9):hs?clamp(Hw/Math.max(1,Math.round(Hw/2.9)),2.5,3.6):3.3,SU=neo?4.2:hs?3:3.4, /* (a house: a whole number of floors to its eaves, so a bungalow shows one, not one and a cut-off half) */ /* (a monument's floors are tall: as the map counts them, or about 6 m) */
+      g0=h>7&&!neo&&!hs?4.2:0,vo=sty==='classic'?(h<10?2:0):neo||hs?0:((b.id>>>3)%4);let u=sty==='classic'||neo?0:hs?(b.id%4):(b.id%7);const[WP,WU,WC]=WS[sty],ao=y=>0.8+0.2*Math.min(1,Math.max(0,y-gb)/10);
     for(let i=0;i<v2.length;i++){const a=v2[i],bb=v2[(i+1)%v2.length],l=a.distanceTo(bb),u1=u+l/SU,sh=0.97+((i*7+b.id)%3)*0.015;
       const wall=(arr,uv,col,ya,yb,va,vb)=>{arr.push(a.x,ya,-a.y,bb.x,ya,-bb.y,bb.x,yb,-bb.y,a.x,ya,-a.y,bb.x,yb,-bb.y,a.x,yb,-a.y);uv.push(u,va,u1,va,u1,vb,u,va,u1,vb,u,vb);const fa=sh*ao(ya),fb=sh*ao(yb);
         /* at night the street lights and the shop windows light the foot of every facade, warm, fading out a few floors up */
@@ -4872,6 +4911,7 @@ async function loadBuildings(r){
   try{landmarkLabels(marks)}catch(e){console.warn(e)}try{shopSigns(r,data,bl,toXY)}catch(e){console.warn(e)}
   const wt=winTex(night),wallMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.lit:null}),shopMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt.shop,emissive:night?0xffffff:0x000000,emissiveMap:night?wt.shopLit:null});
   outline(mesh(wpos,wallMat,wuv,wcol));for(const k of['modern','glass']){const[P,U,C]=WS[k];outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:wt[k].day,emissive:night?0xffffff:0x000000,emissiveMap:night?wt[k].lit:null}),U,C))}
+  for(const[k,hk]of[['house',null],['houseB','brick']]){const[P,U,C]=WS[k];if(P.length){const t=houseTex(hk);outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:t.day,emissive:night?0xffffff:0x000000,emissiveMap:night?t.lit:null,emissiveIntensity:night?0.85:0}),U,C))}}
   {const[P,U,C]=WS.neo;if(P.length){const nt=neoTex();outline(mesh(P,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:nt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?nt.lit:null,emissiveIntensity:night?0.8:0}),U,C))}}
   if(gpos.length){const lt=lancetTex();outline(mesh(gpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:lt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?lt.lit:null,emissiveIntensity:night?0.85:0}),guv,gcol))}
   mesh(dpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,dcol);outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
