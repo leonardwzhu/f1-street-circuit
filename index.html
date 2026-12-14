@@ -602,13 +602,19 @@ async function fetchOne(url,q,signal,onHeaders){
   const host=new URL(url).hostname;
   const res=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal});
   if(res.status===500||res.status===502)throw new Error('broken (HTTP '+res.status+')');
-  if(!res.ok)throw new Error(res.status===429?'busy (too many queries)':res.status===504||res.status===503?'busy (HTTP '+res.status+')':'HTTP '+res.status);onHeaders();
-  const rd=res.body.getReader(),parts=[];let got=0;
-  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;netSay(`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`)}
+  if(!res.ok)throw new Error(res.status===429?'busy (too many queries)':res.status===504||res.status===503?'busy (HTTP '+res.status+')':'HTTP '+res.status);
+  /* Overpass answers "200 OK" and sends the first few hundred bytes (its header: version, copyright) before it has run the query at all; a query that then
+     fails (rate limit, time-out, memory) ends with a "remark" in place of the streets. So the server counts as answering only once real data is coming
+     (16 KB), and until then the others can still be asked */
+  const rd=res.body.getReader(),parts=[];let got=0,said=false;
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;if(!said&&got>16384){said=true;onHeaders()}
+    netSay(got>16384?`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`:`Waiting for ${host} to find the streets…`)}
   const txt=await new Blob(parts).text();
   if(txt.trimStart()[0]!=='{')throw new Error(/runtime error: open64|No such file|osm3s_osm_base|Internal Server Error/i.test(txt)?'broken (server error)':/rate_limited|too many/i.test(txt)?'busy (too many queries)':'busy');
   const data=JSON.parse(txt);
-  if(data.remark&&/runtime error|timed out|out of memory/i.test(data.remark)&&!(data.elements||[]).length)throw new Error('server overloaded');
+  /* (any runtime error means the answer is cut short: some streets missing. Never used, even when it carries some) */
+  if(data.remark&&/runtime error|timed out|out of memory|rate_limited|timeout/i.test(data.remark)){const m=data.remark;
+    throw new Error(/rate_limited|request_read_and_idx|too many/i.test(m)?'busy (too many queries)':/open64|No such file|osm3s/i.test(m)?'broken (server error)':/memory/i.test(m)?'busy (out of memory)':'busy (query timed out)')}
   return data;
 }
 /* The free Overpass servers give each visitor a couple of query slots, and a query keeps its slot until the server has finished it, even after the browser

@@ -372,6 +372,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - The servers are tried in order of how they've been doing, remembered between visits: one that answered recently and quickly comes first.
   - If no answer has come for 7 s, another server is asked too, but never more than three at once. A refusal moves on to the next straight away.
   - A server that just refused is left alone for a while. One that is broken (it answers at once with a server error, as when its database is missing) is skipped for half an hour.
+  - Overpass replies "200 OK" and sends a short header before it has run the query. If the query then fails (rate limit, time-out, out of memory), the reply ends with an error note instead of the streets. So a server only counts as answering once real data is arriving (16 KB); until then the others can still be asked. A reply that ends with an error is never used, even if it carries some streets, because some would be missing.
   - The extra query for the roads round the car parks is optional, so it gets 25 s at most and never holds up the track.
   - Between attempts it reads the servers' status pages to see when a slot is free, and waits at least that long, a little longer each round. It keeps trying for about 3 minutes, with a countdown. Drawing another box stops the wait.
   - If every server is still busy, it uses streets saved from an earlier visit to a box that covers this one, cut down to your box, even from an older version of the app.
