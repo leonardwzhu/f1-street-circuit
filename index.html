@@ -563,22 +563,30 @@ function lotRings(rel){const segs=(rel.members||[]).filter(m=>m.type==='way'&&m.
   while(segs.length){let r=segs.shift();for(let k=0;k<200&&!same(r[0],r[r.length-1]);k++){const i=segs.findIndex(sg=>same(sg[0],r[r.length-1])||same(sg[sg.length-1],r[r.length-1]));if(i<0)break;let sg=segs.splice(i,1)[0];if(!same(sg[0],r[r.length-1]))sg=sg.slice().reverse();r=r.concat(sg.slice(1))}
     if(r.length>=4&&same(r[0],r[r.length-1]))rings.push(r)}
   return rings}
+/* the other open paved spaces a lap can be laid across, as Overpass filters: town squares that aren't gardens, and marketplaces. Each is kept as a
+   paved square (highway=pedestrian, area=yes), as the pedestrian plazas are */
+const OPEN=['["place"="square"]["leisure"!~"^(park|garden|playground)$"]["surface"!~"^(grass|gravel|fine_gravel|dirt|ground|sand|wood)$"]','["amenity"="marketplace"]["building"!~"."]["covered"!="yes"]'];
+const greenT=t=>!!t&&(/^(park|garden|pitch|playground|nature_reserve)$/.test(t.leisure||'')||/^(water|wood|scrub|grassland|wetland)$/.test(t.natural||'')||/^(grass|forest|meadow|recreation_ground|cemetery)$/.test(t.landuse||''));
+const openSq=t=>!!t&&!greenT(t)&&t.amenity!=='parking'&&(t.place==='square'||t.amenity==='marketplace'||(t.area==='yes'&&/^(pedestrian|service|unclassified|residential|living_street)$/.test(t.highway||'')));
 function slim(data){ // keep only what the app uses: smaller to store, faster to parse
-  const rel=[];for(const e of data.elements||[])if(e.type==='relation'&&e.tags&&e.tags.amenity==='parking')lotRings(e).forEach((g,k)=>rel.push({type:'way',id:'r'+e.id+'_'+k,nodes:[],tags:{amenity:'parking',parking:e.tags.parking,name:e.tags.name},geometry:g}));
+  const rel=[];for(const e of data.elements||[])if(e.type==='relation'&&e.tags&&(e.tags.amenity==='parking'||openSq(e.tags)))lotRings(e).forEach((g,k)=>rel.push({type:'way',id:'r'+e.id+'_'+k,nodes:[],tags:e.tags.amenity==='parking'?{amenity:'parking',parking:e.tags.parking,name:e.tags.name}:{highway:'pedestrian',area:'yes',name:e.tags.name},geometry:g}));
   return{elements:(data.elements||[]).filter(e=>e.type==='node'||(e.type==='way'&&e.nodes)).concat(rel).map(e=>{if(e.type==='node')return{type:'node',id:e.id,lat:e.lat,lon:e.lon};
-    const t=e.tags||{},o={};for(const k of['highway','name','ref','lanes','width','oneway','junction','bridge','tunnel','covered','layer','amenity','parking','area'])if(t[k]!=null)o[k]=t[k];
+    const t0=e.tags||{},t=e.type==='way'&&!t0.highway&&!t0.amenity&&greenT(t0)?{green:'1'}:e.type==='way'&&openSq(t0)?{highway:'pedestrian',area:'yes',name:t0.name}:t0,o={};for(const k of['highway','name','ref','lanes','width','oneway','junction','bridge','tunnel','covered','layer','amenity','parking','area','green'])if(t[k]!=null)o[k]=t[k];
     const w={type:'way',id:e.id,nodes:e.nodes,tags:o};if(e.geometry)w.geometry=e.geometry.map(g=>g?{lat:g.lat,lon:g.lon}:null);return w})};
 }
 /* in a big box only the main roads come down (and service roads never), but a stadium's or a mall's car park is usually ringed by its own minor and service roads (SoFi's Stadium,
    Touchdown and District Drives): those are fetched too, around the biggest car parks, so the lap can turn off into them */
 async function lotRoads(data,fails){
-  const lots=[];for(const e of data.elements){if(e.type!=='way'||!e.geometry||!e.tags||e.tags.amenity!=='parking')continue;const g=e.geometry.filter(Boolean);if(g.length<4)continue;
+  const lots=[],gLots=[];for(const e of data.elements){if(e.type!=='way'||!e.geometry||!e.tags||!(e.tags.amenity==='parking'||e.tags.highway==='pedestrian'&&e.tags.area==='yes'))continue;const g=e.geometry.filter(Boolean);if(g.length<4)continue;
     const la=g[0].lat,kx=111320*Math.cos(la*Math.PI/180);let a=0,s=90,w=180,n=-90,ea=-180;
     for(let i=0;i<g.length-1;i++){a+=(g[i].lon*kx)*(g[i+1].lat*110540)-(g[i+1].lon*kx)*(g[i].lat*110540);s=Math.min(s,g[i].lat);n=Math.max(n,g[i].lat);w=Math.min(w,g[i].lon);ea=Math.max(ea,g[i].lon)}
-    if(Math.abs(a/2)>=15000)lots.push({A:Math.abs(a/2),bb:[s-0.0006,w-0.0007,n+0.0006,ea+0.0007]})}
-  if(!lots.length)return data;
+    const L={A:Math.abs(a/2),bb:[s-0.0006,w-0.0007,n+0.0006,ea+0.0007]};if(L.A>=3500)gLots.push(L);if(L.A>=15000)lots.push(L)}
+  if(!gLots.length)return data;
   const bbs=lots.sort((x,y)=>y.A-x.A).slice(0,40).map(L=>L.bb.map(x=>x.toFixed(4)).join(','));
-  const q=`[out:json][timeout:40];(${bbs.map(bb=>`way["highway"~"^(unclassified|residential|service)$"]["area"!="yes"]["access"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through|alley|emergency_access)$"](${bb});`).join('')});out geom qt;`;
+  /* and the parks, gardens, water, woods and grass round them: some lots are mapped over the park beside them (one outline round the lot and the
+     green, or a lot drawn round a pond), and a section must never be laid across those */
+  const gbb=gLots.sort((x,y)=>y.A-x.A).slice(0,60).map(L=>L.bb.map(x=>x.toFixed(4)).join(','));
+  const q=`[out:json][timeout:40];(${bbs.map(bb=>`way["highway"~"^(unclassified|residential|service)$"]["area"!="yes"]["access"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through|alley|emergency_access)$"](${bb});`).join('')}${gbb.map(bb=>`way["leisure"~"^(park|garden|pitch|playground|nature_reserve)$"](${bb});way["natural"~"^(water|wood|scrub|grassland|wetland)$"](${bb});way["landuse"~"^(grass|forest|meadow|recreation_ground|cemetery)$"](${bb});`).join('')});out geom qt;`;
   try{busy('Asking for the roads round the car parks…');const extra=slim(await hedged(q,fails)),have=new Set(data.elements.map(e=>e.type+e.id));
     return{elements:data.elements.concat(extra.elements.filter(e=>!have.has(e.type+e.id)))}}catch(e){return data}
 }
@@ -605,12 +613,13 @@ function hedged(q,fails){ // ask one server; if it hasn't answered in 6 s, ask t
     next()});
 }
 async function fetchStreets(b){
-  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v6:'+(big?'main:':'all:')+bb;
+  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v7:'+(big?'main:':'all:')+bb;
   if(cache.has(key))return cache.get(key);
   const saved=await idb.get(key);if(saved&&saved.v){cache.set(key,saved.v);busy('Using streets saved from an earlier visit…');return saved.v}
   const cls=big?'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link':'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential';
-  /* and the open spaces a temporary circuit can be laid through: surface car parks and pedestrian squares */
-  const q=`[out:json][timeout:40];(way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});way["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"](${bb});relation["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"](${bb});way["highway"="pedestrian"]["area"="yes"](${bb}););out geom qt;`;
+  /* and the open spaces a temporary circuit can be laid through: surface car parks, pedestrian squares and plazas, town squares (not the garden
+     squares, which are parks), marketplaces, and roads mapped as paved areas (bus stations, service yards, wide forecourts) */
+  const q=`[out:json][timeout:40];(way["highway"~"^(${cls})$"]["area"!="yes"]["access"!~"^(no|private)$"](${bb});way["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"]["building"!~"."]["name"!~"garage|parkhaus|parking structure|parking deck|parkade|parking ramp",i](${bb});relation["amenity"="parking"]["parking"!~"^(multi-storey|underground|rooftop|street_side|lane|layby)$"]["building"!~"."]["name"!~"garage|parkhaus|parking structure|parking deck|parkade|parking ramp",i](${bb});way["highway"~"^(pedestrian|service|unclassified|residential|living_street)$"]["area"="yes"](${bb});${OPEN.map(f=>`way${f}(${bb});relation${f}(${bb});`).join('')});out geom qt;`;
   const fails=[];
   for(let round=0;round<3;round++){
     if(round){for(let w=round*5;w>0;w--){busy(`Street servers are busy. Retrying in ${w} s…`);await new Promise(r=>setTimeout(r,1000))}}
@@ -629,7 +638,7 @@ function isRoad(t){t=t||{};return!!t.highway&&t.area!=='yes'&&t.amenity!=='parki
    back out, some with a chicane on the way back. Laid only where all of it, 12 m wide, stays 9 m inside the open space. The street is split where
    the section leaves and rejoins it, so the generator can choose it or not */
 const LOTFLOW=new Set(['Miami esses','Miami triple apex','Madring Monumental','Miami lot straight','Motodrom sweep','sweeping cut-through','straight across the lot','esses across the lot']); // car-park sections that flow rather than stop
-function tempRoads(V,E,lots){
+function tempRoads(V,E,lots,greens=[]){
   const inPoly=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
   const dSeg=(x,y,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1,t=clamp(((x-a[0])*dx+(y-a[1])*dy)/l,0,1);return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)};
   const dB=(P,x,y)=>{let m=1e9;for(let i=0;i<P.length-1;i++)m=Math.min(m,dSeg(x,y,P[i],P[i+1]));return m};
@@ -644,10 +653,10 @@ function tempRoads(V,E,lots){
       for(let j=0;j<=n;j++){const x=a[0]+(b[0]-a[0])*j/n,y=a[1]+(b[1]-a[1])*j/n,c=sk(x,y);let l=sg.get(c);if(!l)sg.set(c,l=[]);l.push(x,y)}}}
   const clear=(x,y)=>{const cx=Math.floor(x/20),cy=Math.floor(y/20);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const l=sg.get((cx+dx)*100003+cy+dy);if(l)for(let k=0;k<l.length;k+=2)if(Math.hypot(l[k]-x,l[k+1]-y)<18)return false}return true};
   const lotsB=lots.map(L=>({...L,A:areaOf(L.P)})).filter(L=>L.A>=3500).sort((a,b)=>b.A-a.A).slice(0,60);let made=0;
-  for(const L of lotsB){if(made>=120)break;const P=L.P,ok=(x,y)=>inPoly(P,x,y)&&dB(P,x,y)>=9;let bx0=1e9,bx1=-1e9,by0=1e9,by1=-1e9;for(const q of P){bx0=Math.min(bx0,q[0]);bx1=Math.max(bx1,q[0]);by0=Math.min(by0,q[1]);by1=Math.max(by1,q[1])}
+  for(const L of lotsB){if(made>=120)break;let bx0g=1e9,bx1g=-1e9,by0g=1e9,by1g=-1e9;for(const q of L.P){bx0g=Math.min(bx0g,q[0]);bx1g=Math.max(bx1g,q[0]);by0g=Math.min(by0g,q[1]);by1g=Math.max(by1g,q[1])}const P=L.P,GR=greens.filter(g=>g.some(q=>q[0]>bx0g-40&&q[0]<bx1g+40&&q[1]>by0g-40&&q[1]<by1g+40)),ok=(x,y)=>inPoly(P,x,y)&&dB(P,x,y)>=7.5&&!GR.some(g=>inPoly(g,x,y)||dB(g,x,y)<6); /* (the road's half-width, 6 m, and the concrete blocks at its edge: a temporary circuit runs right up to the edge of the space) */let bx0=1e9,bx1=-1e9,by0=1e9,by1=-1e9;for(const q of P){bx0=Math.min(bx0,q[0]);bx1=Math.max(bx1,q[0]);by0=Math.min(by0,q[1]);by1=Math.max(by1,q[1])}
     const runs=[];const nE=E.length;
     for(let ei=0;ei<nE;ei++){const e=E[ei];if(e.tmp||e.tu||e.ly<0||e.br||e.len<50)continue;if(!e.pts.some(q=>q[0]>bx0-25&&q[0]<bx1+25&&q[1]>by0-25&&q[1]<by1+25))continue;
-      let r0=-1;for(let sd=0;sd<=e.len;sd+=4){const q=at(e,sd).p,near=dB(P,q[0],q[1])<=18&&!ok(q[0],q[1]);if(near&&r0<0)r0=sd;if((!near||sd+4>e.len)&&r0>=0){const r1=near?sd:sd-4;if(r1-r0>=44)runs.push({ei,r0,r1});r0=-1}}}
+      let r0=-1;for(let sd=0;sd<=e.len;sd+=4){const q=at(e,sd).p,near=dB(P,q[0],q[1])<=18&&!(inPoly(P,q[0],q[1])&&dB(P,q[0],q[1])>=9); /* (the street beside it: judged with the 9 m margin, so a street crossing a square isn't taken for its open middle) */if(near&&r0<0)r0=sd;if((!near||sd+4>e.len)&&r0>=0){const r1=near?sd:sd-4;if(r1-r0>=44)runs.push({ei,r0,r1});r0=-1}}}
     let sites=0;const usedE=new Set();
     for(const R of runs.sort((a,b)=>(b.r1-b.r0)-(a.r1-a.r0))){if(sites>=2||usedE.has(R.ei))continue;const e=E[R.ei],len=R.r1-R.r0;
       for(const wd of[240,180,120,60,44]){if(len<wd)continue;const s1=R.r0+(len-wd)/2,s2=s1+wd,A=at(e,s1).p,B=at(e,s2).p,ux=(B[0]-A[0])/wd,uy=(B[1]-A[1])/wd;
@@ -725,7 +734,7 @@ function tempRoads(V,E,lots){
     let cuts=0;const free=runs.filter(R=>!usedE.has(R.ei));
     for(let i=0;i<free.length&&cuts<2;i++)for(let j=0;j<free.length&&cuts<2;j++){const R1=free[i],R2=free[j];if(R1.ei===R2.ei||usedE.has(R1.ei)||usedE.has(R2.ei))continue;
       const e1=E[R1.ei],e2=E[R2.ei];let best=null;
-      for(const f1 of[0.2,0.5,0.8])for(const f2 of[0.2,0.5,0.8]){const s1=R1.r0+(R1.r1-R1.r0)*f1,s2=R2.r0+(R2.r1-R2.r0)*f2,P1=at(e1,s1).p,P2=at(e2,s2).p,gap=Math.hypot(P2[0]-P1[0],P2[1]-P1[1]);if(gap<110||gap>520)continue;
+      for(const f1 of[0.2,0.5,0.8])for(const f2 of[0.2,0.5,0.8]){const s1=R1.r0+(R1.r1-R1.r0)*f1,s2=R2.r0+(R2.r1-R2.r0)*f2,P1=at(e1,s1).p,P2=at(e2,s2).p,gap=Math.hypot(P2[0]-P1[0],P2[1]-P1[1]);if(gap<55||gap>520)continue; /* (from a short diagonal across a corner car park or square, where two streets meet, to a long run between two far sides) */
         const t1=tanAt(e1,s1),t2=tanAt(e2,s2),n1=inward(P1,t1),n2=inward(P2,t2);if(!n1||!n2)continue;
         const g1=Math.sign((P2[0]-P1[0])*t1[0]+(P2[1]-P1[1])*t1[1])||1,g2=Math.sign((P2[0]-P1[0])*t2[0]+(P2[1]-P1[1])*t2[1])||1;
         const d1=nrm([n1[0]+t1[0]*g1,n1[1]+t1[1]*g1]),d2=nrm([-n2[0]+t2[0]*g2,-n2[1]+t2[1]*g2]),q1=legIn(P1,d1),q2=legIn(P2,[-d2[0],-d2[1]]);if(!q1||!q2)continue;
@@ -778,9 +787,9 @@ function buildGraph(data,b){
         if(len>0.5)E.push({a:vert(seg[0]),b:vert(seg[seg.length-1]),pts,len,cls:t.highway,w:wayWidth(t),name:t.name||t.ref||'',way:w.id,ln:parseInt(t.lanes)||0,ow:t.oneway==='yes'||t.oneway==='1'||t.oneway==='-1'||t.junction==='roundabout',br:!!t.bridge&&t.bridge!=='no',tu:(!!t.tunnel&&t.tunnel!=='no')||t.covered==='yes',ly:parseInt(t.layer)||0})}
       seg=[ids[i]]}}
   }
-  const lots=[];{for(const el of data.elements){if(el.type!=='way'||!el.geometry||isRoad(el.tags))continue;const t=el.tags||{};if(!(t.amenity==='parking'||t.highway==='pedestrian'))continue;
-      const P=el.geometry.filter(q=>q&&q.lat!=null).map(q=>[(q.lon-lon0)*kx,(q.lat-lat0)*ky]);if(P.length>=4)lots.push({P,name:t.name||'',sq:t.highway==='pedestrian'})}
-    tempRoads(V,E,lots);medianTurns(V,E)}
+  const lots=[],greens=[];{for(const el of data.elements){if(el.type!=='way'||!el.geometry||isRoad(el.tags))continue;const t=el.tags||{};if(!(t.amenity==='parking'||t.highway==='pedestrian'||t.green))continue;
+      const P=el.geometry.filter(q=>q&&q.lat!=null).map(q=>[(q.lon-lon0)*kx,(q.lat-lat0)*ky]);if(P.length<4)continue;if(t.green)greens.push(P);else lots.push({P,name:t.name||'',sq:t.highway==='pedestrian'})}
+    tempRoads(V,E,lots,greens);medianTurns(V,E)}
   const adj=V.map(()=>[]);E.forEach((e,i)=>{adj[e.a].push(i);adj[e.b].push(i)});
   // keep the largest connected component
   const comp=new Int32Array(V.length).fill(-1);let best=-1,bestN=0,c=0;
