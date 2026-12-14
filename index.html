@@ -594,38 +594,43 @@ async function lotRoads(data,fails){
      green, or a lot drawn round a pond), and a section must never be laid across those */
   const gbb=gLots.sort((x,y)=>y.A-x.A).slice(0,60).map(L=>L.bb.map(x=>x.toFixed(4)).join(','));
   const q=`[out:json][timeout:40];(${bbs.map(bb=>`way["highway"~"^(unclassified|residential|service)$"]["area"!="yes"]["access"!~"^(no|private)$"]["service"!~"^(parking_aisle|driveway|drive-through|alley|emergency_access)$"](${bb});`).join('')}${gbb.map(bb=>`way["leisure"~"^(park|garden|pitch|playground|nature_reserve)$"](${bb});way["natural"~"^(water|wood|scrub|grassland|wetland)$"](${bb});way["landuse"~"^(grass|forest|meadow|recreation_ground|cemetery)$"](${bb});`).join('')});out geom qt;`;
-  try{busy('Asking for the roads round the car parks…');const extra=slim(await hedged(q,fails)),have=new Set(data.elements.map(e=>e.type+e.id));
+  try{busy('Asking for the roads round the car parks…');const extra=slim(await hedged(q,[],{kill:25000})),have=new Set(data.elements.map(e=>e.type+e.id));
     return{elements:data.elements.concat(extra.elements.filter(e=>!have.has(e.type+e.id)))}}catch(e){return data}
 }
 let netSay=t=>busy(t);
 async function fetchOne(url,q,signal,onHeaders){
   const host=new URL(url).hostname;
   const res=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal});
+  if(res.status===500||res.status===502)throw new Error('broken (HTTP '+res.status+')');
   if(!res.ok)throw new Error(res.status===429?'busy (too many queries)':res.status===504||res.status===503?'busy (HTTP '+res.status+')':'HTTP '+res.status);onHeaders();
   const rd=res.body.getReader(),parts=[];let got=0;
   for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;netSay(`Downloading streets from ${host}… ${(got/1048576).toFixed(1)} MB`)}
   const txt=await new Blob(parts).text();
-  if(txt.trimStart()[0]!=='{')throw new Error('busy');
+  if(txt.trimStart()[0]!=='{')throw new Error(/runtime error: open64|No such file|osm3s_osm_base|Internal Server Error/i.test(txt)?'broken (server error)':/rate_limited|too many/i.test(txt)?'busy (too many queries)':'busy');
   const data=JSON.parse(txt);
   if(data.remark&&/runtime error|timed out|out of memory/i.test(data.remark)&&!(data.elements||[]).length)throw new Error('server overloaded');
   return data;
 }
 /* The free Overpass servers give each visitor a couple of query slots, and a query keeps its slot until the server has finished it, even after the browser
-   has given up on it. So asking several servers at once, or asking again straight away, only uses up slots and makes "busy" more likely. Instead: the server
-   that answered last time is asked first; the next is asked only if the first refuses, or has said nothing for 25 s; a server that just refused is left
-   alone for a while; and between rounds the servers' own status pages say when a slot is free */
-const ovp={cool:new Map(),last:(()=>{try{return localStorage.getItem('ovpLast')||''}catch(e){return''}})()};
-const ovpOrder=()=>{const now=Date.now(),a=ENDPOINTS.slice().sort((x,y)=>(y===ovp.last)-(x===ovp.last)),ok=a.filter(u=>(ovp.cool.get(u)||0)<=now);return ok.length?ok:a};
+   has given up on it. And some days a server is simply broken (its database missing: it answers at once with an error), or hangs. So: the servers are tried
+   in order of how they have been doing (remembered between visits): one that answered lately first, one that has just failed last and, if it failed by being
+   broken rather than busy, skipped for half an hour. Another server is asked each 7 s the others have said nothing, never more than three at once; a refusal
+   moves on to the next at once; and between rounds the servers' own status pages say when a slot is free */
+const ovp={cool:new Map(),hp:(()=>{try{return JSON.parse(localStorage.getItem('ovpHealth')||'{}')}catch(e){return{}}})()};
+const ovpSave=()=>{try{localStorage.setItem('ovpHealth',JSON.stringify(ovp.hp))}catch(e){}};
+const ovpNote=(url,ok,ms,broken)=>{const h=ovp.hp[url]=ovp.hp[url]||{};if(ok){h.ok=Date.now();h.ms=h.ms?h.ms*0.6+ms*0.4:ms;h.bad=0;h.brk=0}else{h.bad=(h.bad||0)+1;h.fail=Date.now();if(broken)h.brk=Date.now()}ovpSave()};
+const ovpOrder=()=>{const now=Date.now(),sc=u=>{const h=ovp.hp[u]||{};return(h.ok&&now-h.ok<864e5?-2:0)+(h.ms?h.ms/20000:0.5)+Math.min(h.bad||0,4)*(h.fail&&now-h.fail<6e5?1:0.25)};
+  const a=ENDPOINTS.slice().sort((x,y)=>sc(x)-sc(y)),ok=a.filter(u=>(ovp.cool.get(u)||0)<=now&&!((ovp.hp[u]||{}).brk&&now-ovp.hp[u].brk<18e5));return ok.length?ok:a};
 async function ovpSlot(url){ // seconds until this server has a slot for us (0: one is free now), or null if it won't say
   try{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),6000),res=await fetch(url.replace(/interpreter$/,'status'),{signal:ctl.signal});clearTimeout(t);if(!res.ok)return null;
     const s=await res.text();if(/\b[1-9]\d* slots? available now/i.test(s))return 0;const m=[...s.matchAll(/in (-?\d+) seconds/gi)].map(x=>+x[1]);return m.length?Math.max(0,Math.min(...m)):null}catch(e){return null}}
-function hedged(q,fails){
-  return new Promise((resolve,reject)=>{let started=0,settled=0,done=false;const ctls=[],list=ovpOrder();
-    const next=()=>{if(done||started>=list.length)return;const url=list[started++],ctl=new AbortController(),host=new URL(url).hostname;ctls.push(ctl);
-      netSay(`Asking ${host} for streets…`);const hedge=setTimeout(next,25000),kill=setTimeout(()=>ctl.abort(),55000);
-      fetchOne(url,q,ctl.signal,()=>clearTimeout(hedge)).then(d=>{clearTimeout(hedge);clearTimeout(kill);if(done)return;done=true;ovp.last=url;try{localStorage.setItem('ovpLast',url)}catch(e){}ctls.forEach(c=>c!==ctl&&c.abort());resolve(d)})
-        .catch(err=>{clearTimeout(hedge);clearTimeout(kill);settled++;if(done)return;const msg=err.name==='AbortError'?'timed out':err.message;fails.push(host+': '+msg);
-          ovp.cool.set(url,Date.now()+(/429|busy|overloaded/.test(msg)?45000:20000));
+function hedged(q,fails,opt={}){const killMs=opt.kill||55000;
+  return new Promise((resolve,reject)=>{let started=0,settled=0,live=0,done=false;const ctls=[],list=ovpOrder();
+    const next=()=>{if(done||started>=list.length||live>=3)return;const url=list[started++],ctl=new AbortController(),host=new URL(url).hostname,t0=performance.now();ctls.push(ctl);live++;
+      netSay(`Asking ${host} for streets…`);let hedge=setTimeout(next,7000);const kill=setTimeout(()=>ctl.abort(),killMs);
+      fetchOne(url,q,ctl.signal,()=>{clearTimeout(hedge);hedge=null}).then(d=>{clearTimeout(hedge);clearTimeout(kill);live--;ovpNote(url,true,performance.now()-t0);if(done)return;done=true;ctls.forEach(c=>c!==ctl&&c.abort());resolve(d)})
+        .catch(err=>{clearTimeout(hedge);clearTimeout(kill);live--;settled++;if(done)return;const msg=err.name==='AbortError'?'timed out':err.message,brk=/broken/.test(msg);fails.push(host+': '+msg);
+          ovpNote(url,false,0,brk);ovp.cool.set(url,Date.now()+(brk?18e5:/429|busy|overloaded/.test(msg)?45000:20000));
           if(started<list.length)next();else if(settled>=started){done=true;reject(new Error('all busy'))}})};
     next()});
 }
@@ -649,7 +654,7 @@ async function fetchStreets(b,alive=()=>true){
   for(let round=0;round<7;round++){
     if(round){ /* wait for a free slot: as long as the quickest server's status page says (2 s to spare), and longer each round all the same; about 4 minutes in all */
       busy('Street servers are busy. Checking when one is free…');const ws=(await Promise.all(ENDPOINTS.map(ovpSlot))).filter(x=>x!=null);
-      let w=Math.min(90,Math.max(ws.length?Math.min(...ws)+2:0,[0,10,20,30,40,50,60][round]));
+      let w=Math.min(90,Math.max(ws.length?Math.min(...ws)+2:0,[0,5,10,20,30,45,60][round]));
       if(ws.length&&Math.min(...ws)===0)ovp.cool.clear(); /* (a slot is free somewhere: every server may be asked again) */
       for(;w>0;w--){if(!alive())throw new Error('cancelled');busy(`Street servers are busy. Asking again in ${w} s… (${Math.round((Date.now()-t0)/1000)} s so far)`);await new Promise(r=>setTimeout(r,1000))}}
     if(!alive())throw new Error('cancelled');

@@ -369,8 +369,10 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - The racing line is worked out inside the real road width, so tight junctions are slow corners as they would be on a real street circuit.
 - Lap times, widths and race outcomes come from a simplified model. They're a fun estimate, not an FIA homologation.
 - The free Overpass servers can be busy. Each visitor gets only a couple of query slots per server, and a query holds its slot until the server finishes it, even after the browser gives up. So the app is careful not to use up its own slots:
-  - It asks one server at a time, starting with the one that answered last time. The next server is asked only if that one refuses or has said nothing for 25 s.
-  - A server that just refused is left alone for a while.
-  - Between attempts it reads the servers' status pages to see when a slot is free, and waits at least that long, a little longer each round. It keeps trying for about 4 minutes, with a countdown. Drawing another box stops the wait.
+  - The servers are tried in order of how they've been doing, remembered between visits: one that answered recently and quickly comes first.
+  - If no answer has come for 7 s, another server is asked too, but never more than three at once. A refusal moves on to the next straight away.
+  - A server that just refused is left alone for a while. One that is broken (it answers at once with a server error, as when its database is missing) is skipped for half an hour.
+  - The extra query for the roads round the car parks is optional, so it gets 25 s at most and never holds up the track.
+  - Between attempts it reads the servers' status pages to see when a slot is free, and waits at least that long, a little longer each round. It keeps trying for about 3 minutes, with a countdown. Drawing another box stops the wait.
   - If every server is still busy, it uses streets saved from an earlier visit to a box that covers this one, cut down to your box, even from an older version of the app.
   - Areas you've already loaded come straight from the browser's saved copy. When the saved copies hit their limit, the box saved longest ago is dropped first.
