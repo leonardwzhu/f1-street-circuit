@@ -1040,7 +1040,9 @@ function analyze(G,raw,eid,full){
   const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc,kh:KH};
   /* FIA safety, roughly, before the lap is driven: a slow corner after 150 m or more of straight is a hard stop, and needs its run straight on */
   if(!G.real&&G.E){const L2=[];C.forEach((c,k)=>{const pv=C[(k-1+C.length)%C.length];if(c.v<190/3.6&&pv.after>=150)L2.push({c,want:clamp(15+(Math.min(330,c.v*3.6+pv.after*0.35)-c.v*3.6)*0.3,20,50)})});
-    const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;C.forEach(c=>c.esc=null)}
+    const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;
+    /* a car park or a square has no excuse: there is open ground all round, so a hard stop laid in one without its run straight on is laid wrong. Such a lap seldom wins */
+    for(const c of ro.miss){let t=0;for(let i=c.i0;i<=c.i1;i++){const e=G.E[E[((i%N)+N)%N]];if(e&&e.tmp===1)t=1}if(t)r.score-=60}C.forEach(c=>c.esc=null)}
   if(full)finish(G,r);
   return r;
 }
@@ -1143,8 +1145,18 @@ function finish(G,r){
   Object.assign(r,{P,E,S,R,C,v,T,rl,Wd,lap,s1,s2,drs,vmax,avg:r.L/lap,run,grid:(s0-a.i0+N)%N<=(a.i1-a.i0+N)%N?0:((s0-a.i1+N)%N)*DS,startW,minW});
   pitKeepOff(r); // the racing line kept clear of the pit entry and exit
   if(!G.real&&G.E){const wrap=k=>((k%N)+N)%N,L2=[];for(const c of r.C){let b=c.ap,k=0;while(k<200&&r.v[wrap(b-1)]>r.v[wrap(b)]+1e-3){b=wrap(b-1);k++}const dv=(r.v[b]-r.v[c.ap])*3.6;c.esc=null;if(dv>=60)L2.push({c,want:clamp(15+dv*0.3,20,50)})}
-    r.ro=runOffCheck(G,r,r.Wd,L2)}
+    r.ro=runOffCheck(G,r,r.Wd,L2);r.secs=secCheck(G,r)}
 }
+/* each section laid in a car park or a square, as driven on this lap. FIA-legal and safe: every corner where the speed drops 60 km/h or more has its run
+   straight on, and no corner is tighter than 12 m on the centre line (Monaco's Grand Hotel hairpin, about the tightest an F1 car is asked to take). And worth
+   building: a braking zone of 40 km/h or more (somewhere to pass), or three corners or more one after another (a sequence, like Miami's esses).
+   A flat-out kink across a car park is neither, and earns the lap nothing */
+function secCheck(G,r){const N=r.N,wrap=k=>((k%N)+N)%N,out=[],miss=new Set(r.ro?r.ro.miss:[]);
+  for(const k of new Set(r.E)){const e=G.E[k];if(!e||e.tmp!==1)continue;let len=0,minR=1e9;for(let i=0;i<N;i++)if(r.E[i]===k){len++;minR=Math.min(minR,Math.abs(r.R[i]||1e9))}
+    const cs=r.C.filter(c=>{for(let i=c.i0;i<=c.i0+wrap(c.i1-c.i0);i++)if(r.E[wrap(i)]===k)return true;return false});let dv=0,bad=0;
+    for(const c of cs){let b=c.ap,q=0;while(q<200&&r.v[wrap(b-1)]>r.v[wrap(b)]+1e-3){b=wrap(b-1);q++}dv=Math.max(dv,(r.v[b]-r.v[c.ap])*3.6);if(miss.has(c))bad++}
+    const safe=!bad&&minR>=12,fun=dv>=40||cs.length>=3;out.push({k,sty:e.sty,name:e.name,len:len*r.L/N,n:cs.length,dv,minR,bad,safe,fun,ok:safe&&fun})}
+  return out}
 /* FIA: a car that misses its braking point must have somewhere to go. At each corner where the speed drops by 60 km/h or more, there has to be a clear
    run straight on from the turn-in, as long as the speed asks for (20-50 m, as at Baku's Turn 1, Singapore or Monaco's Ste Devote): down a side street
    that carries straight on (closed for the race, with an impact barrier at its end), or out across an open car park. The run may bend up to 20 degrees
@@ -1287,8 +1299,8 @@ function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=c.nt/c.km;
 /* every layout found for the area (st.candAll) is checked at the road width asked for; the ones that can't be built at it (widened to 12 m, a road
    runs into another part of the lap) are left out of the list (st.cands) until the width goes back */
 async function rankCands(tok=st.btok){const cur=st.cands[st.idx],cands=st.candAll||st.cands,G=st.G;busy('Checking each layout against the FIA rules…');
-  for(const c of cands){await new Promise(z=>setTimeout(z,0));if(tok!==st.btok)return -1;const r=analyze(G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[]}
-  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp(c.ot||0,0,80))/12+((c.tmp||[]).includes(1)?0.15:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
+  for(const c of cands){await new Promise(z=>setTimeout(z,0));if(tok!==st.btok)return -1;const r=analyze(G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[];c.secs=r&&r.secs||[]}
+  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp(c.ot||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
   await raceOTs(cands,(d,n)=>tok===st.btok&&busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of cands){c.ok=!!c.r;c.r=null}if(tok!==st.btok)return -1;
   cands.sort((a,b)=>(rk(b)-rk(a))||(b.score-a.score)); /* the rules met, then what the lap is like to drive and watch: the width rules count only by how near the lap comes to them (wide roads are the straight ones, and no real street circuit is 12 m wide all round), the others in full. Missing the lap length or crossing itself never pays */busy(false);st.cands=cands.filter(c=>c.ok);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow,tok){if(tok==null)tok=st.btok=(st.btok||0)+1;
@@ -1427,7 +1439,7 @@ function panel(r){
     ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow: try a bigger box':'')]]:[])
   ];
   {const sec=$('#layssec');sec.hidden=!!RL||!st.cands.length||!st.cands[0].fia;if(!sec.hidden)$('#lays').innerHTML=st.cands.map((c,k)=>{const f=c.fia,cl=f.pass===f.total?'ok':f.pass>=f.total-1?'warn':'bad';
-    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns${c.ot>=0?` · about ${Math.round(c.ot)} passes a race`:''}${c.sty&&c.sty.length?' · car park: '+esc(c.sty.join(', ')):''}${(c.tmp||[]).includes(2)?' · hairpin across a boulevard':''}<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
+    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns${c.ot>=0?` · about ${Math.round(c.ot)} passes a race`:''}${c.secs&&c.secs.length?' · car park: '+esc([...new Set(c.secs.map(x=>x.sty+(x.safe?'':' (no run-off)')))].join(', ')):c.sty&&c.sty.length?' · car park: '+esc(c.sty.join(', ')):''}${(c.tmp||[]).includes(2)?' · hairpin across a boulevard':''}<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
   $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
   $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.real?'':st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
   if(RL){$('#streets').innerHTML=`<li class="empty">${RL.street?'A street circuit':'A permanent circuit'}: the real ${esc(RL.name)} outline (from bacinger/f1-circuits, MIT), ${Math.round(RL.w)} m wide in the model.</li>`;drawOutline();drawTrace();return}
