@@ -627,10 +627,23 @@ const ovpSave=()=>{try{localStorage.setItem('ovpHealth',JSON.stringify(ovp.hp))}
 const ovpNote=(url,ok,ms,broken)=>{const h=ovp.hp[url]=ovp.hp[url]||{};if(ok){h.ok=Date.now();h.ms=h.ms?h.ms*0.6+ms*0.4:ms;h.bad=0;h.brk=0}else{h.bad=(h.bad||0)+1;h.fail=Date.now();if(broken)h.brk=Date.now()}ovpSave()};
 const ovpOrder=()=>{const now=Date.now(),sc=u=>{const h=ovp.hp[u]||{};return(h.ok&&now-h.ok<864e5?-2:0)+(h.ms?h.ms/20000:0.5)+Math.min(h.bad||0,4)*(h.fail&&now-h.fail<6e5?1:0.25)};
   const a=ENDPOINTS.slice().sort((x,y)=>sc(x)-sc(y)),ok=a.filter(u=>(ovp.cool.get(u)||0)<=now&&!((ovp.hp[u]||{}).brk&&now-ovp.hp[u].brk<18e5));return ok.length?ok:a};
+/* the lap's outline for an Overpass "around" query. The server takes the points as one line and fetches everything within the radius of it, so points on a
+   straight add nothing but work: the outline is thinned (Douglas-Peucker) to within tol metres of the track, a few percent of the radius. A query that
+   took a hundred points (each clause repeating them) now takes a few dozen, and the server answers it sooner */
+function ovPoly(pts,tol){const la0=pts[0][0],kx=111320*Math.cos(la0*Math.PI/180),ky=110540,Q=pts.map(p=>[p[1]*kx,p[0]*ky]),keep=new Uint8Array(Q.length);keep[0]=keep[Q.length-1]=1;
+  const st=[[0,Q.length-1]];while(st.length){const[a,b]=st.pop();let m=-1,dm=tol;const A=Q[a],B=Q[b],dx=B[0]-A[0],dy=B[1]-A[1],l=dx*dx+dy*dy||1;
+    for(let i=a+1;i<b;i++){const t=clamp(((Q[i][0]-A[0])*dx+(Q[i][1]-A[1])*dy)/l,0,1),d=Math.hypot(Q[i][0]-A[0]-dx*t,Q[i][1]-A[1]-dy*t);if(d>dm){dm=d;m=i}}
+    if(m>=0){keep[m]=1;st.push([a,m],[m,b])}}
+  return pts.filter((p,i)=>keep[i]).map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',')}
 async function ovpSlot(url){ // seconds until this server has a slot for us (0: one is free now), or null if it won't say
   try{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),6000),res=await fetch(url.replace(/interpreter$/,'status'),{signal:ctl.signal});clearTimeout(t);if(!res.ok)return null;
     const s=await res.text();if(/\b[1-9]\d* slots? available now/i.test(s))return 0;const m=[...s.matchAll(/in (-?\d+) seconds/gi)].map(x=>+x[1]);return m.length?Math.max(0,Math.min(...m)):null}catch(e){return null}}
-function hedged(q,fails,opt={}){const killMs=opt.kill||55000;
+/* never more than two queries out at once (each server gives a visitor about two slots): the rest wait their turn, the track's own streets first and the
+   scenery round it after, rather than all going at once and being turned away */
+const ovq={live:0,wait:[]};
+function hedged(q,fails,opt={}){return new Promise((res,rej)=>{const go=()=>{ovq.live++;hedged1(q,fails,opt).then(res,rej).finally(()=>{ovq.live--;const n=ovq.wait.findIndex(w=>!w.bg),w=ovq.wait.splice(n>=0?n:0,1)[0];if(w)w.go()})};
+  if(ovq.live<2)go();else ovq.wait.push({go,bg:!!opt.bg})})}
+function hedged1(q,fails,opt={}){const killMs=opt.kill||55000;
   return new Promise((resolve,reject)=>{let started=0,settled=0,live=0,done=false;const ctls=[],list=ovpOrder();
     const next=()=>{if(done||started>=list.length||live>=3)return;const url=list[started++],ctl=new AbortController(),host=new URL(url).hostname,t0=performance.now();ctls.push(ctl);live++;
       netSay(`Asking ${host} for streets…`);let hedge=setTimeout(next,7000);const kill=setTimeout(()=>ctl.abort(),killMs);
@@ -1342,8 +1355,13 @@ function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=c.nt/c.km;
    runs into another part of the lap) are left out of the list (st.cands) until the width goes back */
 async function rankCands(tok=st.btok){const cur=st.cands[st.idx],cands=st.candAll||st.cands,G=st.G;busy('Checking each layout against the FIA rules…');
   for(const c of cands){await new Promise(z=>setTimeout(z,0));if(tok!==st.btok)return -1;const r=analyze(G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[];c.secs=r&&r.secs||[]}
-  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp(c.ot||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
-  await raceOTs(cands,(d,n)=>tok===st.btok&&busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of cands){c.ok=!!c.r;c.r=null}if(tok!==st.btok)return -1;
+  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp((c.ot!=null&&c.ot>=0?c.ot:c.otG)||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
+  /* racing a layout only tells how many passes it gives, worth 0.75 at most in its rank: a layout already further than that behind the best can't
+     reach the top, so it isn't raced, and ranks among the others with the middle count of those that were (guessed, so not shown in the list) */
+  {const base=c=>{const o=c.ot,g=c.otG;c.ot=null;c.otG=0;const v=rk(c);c.ot=o;c.otG=g;return v},ok=cands.filter(c=>c.r),top=Math.max(...ok.map(base));
+    const race=ok.filter(c=>base(c)+0.75>=top);await raceOTs(race,(d,n)=>tok===st.btok&&busy(`Racing the leading layouts to see how they race… ${d} of ${n}`));
+    const got=race.map(c=>c.ot).filter(x=>x!=null&&x>=0).sort((a,b)=>a-b),med=got.length?got[got.length>>1]:0;for(const c of ok)c.otG=c.ot!=null&&c.ot>=0?c.ot:med}
+  await raceOTs([],(d,n)=>tok===st.btok&&busy(`Racing each layout to see how it races… ${d} of ${n}`));for(const c of cands){c.ok=!!c.r;c.r=null}if(tok!==st.btok)return -1;
   cands.sort((a,b)=>(rk(b)-rk(a))||(b.score-a.score)); /* the rules met, then what the lap is like to drive and watch: the width rules count only by how near the lap comes to them (wide roads are the straight ones, and no real street circuit is 12 m wide all round), the others in full. Missing the lap length or crossing itself never pays */busy(false);st.cands=cands.filter(c=>c.ok);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow,tok){if(tok==null)tok=st.btok=(st.btok||0)+1;
   busy('Testing layouts…');
@@ -1614,7 +1632,7 @@ function passQ(r){const n=r.C.length,N=r.N;return r.C.map((c,k)=>{const pv=r.C[(
 /* how well each layout races: two quick races on each (the same simulation as the Race tab, on background threads), counting the passes after the
    first lap. No formula for it held up against the races themselves: passing comes from how the cars close up as much as from the corners */
 async function raceOTs(cands,onProg){let done=0;const jobs=[],got=new Map(),fk=st.fia; /* (this run's own counts: a run started again before this one ends keeps its own) */
-  for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch()||matchTrack(c.r)); /* (the first time an area is built no layout is shown yet, so there's no field from it: each is matched on its own) */got.set(c,[]);for(const sd of[st.seed*31+1,st.seed*31+2])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
+  for(const c of cands){if(!c.r||(c.otK===st.fia&&c.ot!=null))continue;try{const S=raceSetup(c.r),{rr,MM,SS}=raceMsg(c.r,S,getMatch()||matchTrack(c.r)); /* (the first time an area is built no layout is shown yet, so there's no field from it: each is matched on its own) */got.set(c,[]);for(const sd of[st.seed*31+1])jobs.push({c,m:{r:rr,S:SS,M:MM,seeds:[sd]}})}catch(e){}}
   const total=jobs.length;if(!total)return;
   try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4);
     await Promise.all(Array.from({length:nw},()=>new Promise(res=>{const w=new Worker(url);let job=null;const next=()=>{job=jobs.shift();if(!job){w.terminate();res();return}w.postMessage(job.m)};
@@ -4426,7 +4444,7 @@ function cityRetry(r){ // the city servers were busy: count down and try again, 
 let quietN=0,loudSay=null;
 async function quiet(q){ // a background download that leaves the status line alone
   if(!quietN++){loudSay=netSay;netSay=()=>{}}
-  try{return await hedged(q,[])}finally{if(!--quietN)netSay=loudSay}}
+  try{return await hedged(q,[],{bg:1})}finally{if(!--quietN)netSay=loudSay}}
 function driveLeft(){const G=st.G,la=G.lat0,lo=G.lon0,in_=(a,b,c,d)=>la>a&&la<b&&lo>c&&lo<d;
   return in_(49.8,61,-11,1.8)||in_(24,46,122,146)||in_(-44,-10,112,154)||in_(-48,-34,166,179)||in_(6,36,68,90)||in_(-1.5,7.5,99,120)||in_(22.1,22.6,113.8,114.5)||in_(-35,-22,16,33)||in_(5.5,20.5,97.3,105.7)}
 function cityPalette(){ // facade colours that fit the region, for buildings the map gives no colour
@@ -4693,7 +4711,7 @@ async function loadBuildings(r){
   const key='v5:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
   if(!data){obMsg('Loading the city around the track…');
-    const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+    const P=ovPoly(pts,20);
     const q=`[out:json][timeout:60];(way["building"](around:200,${P});way["building:part"](around:200,${P});relation["building"](around:200,${P});relation["building:part"](around:200,${P});node["natural"="tree"](around:170,${P});way["natural"="tree_row"](around:170,${P});way["leisure"~"^(park|garden|pitch|playground|dog_park)$"](around:230,${P});way["landuse"~"^(grass|recreation_ground|village_green|forest|meadow|cemetery|flowerbed)$"](around:230,${P});way["natural"~"^(water|wood|scrub|grassland)$"](around:230,${P});way["waterway"="riverbank"](around:230,${P});relation["natural"="water"](around:230,${P});relation["leisure"="park"](around:230,${P});relation["landuse"~"^(grass|forest)$"](around:230,${P});node["name"]["shop"](around:70,${P});node["name"]["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|fuel|cinema|theatre|ice_cream|nightclub)$"](around:70,${P});node["name"]["tourism"~"^(hotel|museum)$"](around:70,${P}););out geom qt;`;
     const prev=netSay;netSay=t=>obMsg(t.replace('streets','the city'));
     try{const raw=await hedged(q,[]);
@@ -5014,7 +5032,7 @@ async function loadBuildings(r){
       if(hi){im(crown,mC,br,'trees');im(cone,mC,cf,'conifers');im(trunk,mT,list,'tree trunks',true)}else{im(crownLo,mC,br,'trees far');im(coneLo,mC,cf,'conifers far')}
       let mx=0,my=0,mz=0;for(const t of list){mx+=t[0];my+=PO.get(t).y;mz-=t[1]}C.c.set(mx/list.length,my/list.length,mz/list.length);for(const[x,y]of list)C.r=Math.max(C.r,Math.hypot(x-C.c.x,-y-C.c.z));C.r+=12;ob.trees.push(C)};
     for(const L of cellsOf(800))block(L,false);for(const L of cellsOf(200))block(L,true)}
-  if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+  if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=ovPoly(pts,50);
     quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|basilica|mosque|temple|synagogue|stadium|castle|palace)$"](around:500,${P});way["building"]["amenity"="place_of_worship"](around:500,${P});way["building"]["wikidata"](around:500,${P});way["building"]["man_made"="tower"]["height"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P});relation["building"]["wikidata"](around:500,${P}););out geom qt;`)
       .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
       .catch(()=>{})}
@@ -5022,7 +5040,7 @@ async function loadBuildings(r){
      so a big building beside the track (a capitol, a palace) would lose its far side, its dome and its towers. Fetched once, after the
      landmarks further out are in */
   /* the land out to 900 m: what it's used for (homes, shops, works, railway), its parks, woods, water and car parks: where stand-in buildings may go */
-  if(data.far&&!data.lu&&ob.luFor!==r){ob.luFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+  if(data.far&&!data.lu&&ob.luFor!==r){ob.luFor=r;const P=ovPoly(pts,90);
     quiet(`[out:json][timeout:50];(way["landuse"](around:900,${P});relation["landuse"]["type"="multipolygon"](around:900,${P});way["leisure"~"^(park|garden|pitch|golf_course|playground|nature_reserve)$"](around:900,${P});relation["leisure"~"^(park|garden|golf_course|nature_reserve)$"](around:900,${P});way["natural"~"^(water|wood|scrub|grassland|wetland|heath)$"](around:900,${P});relation["natural"~"^(water|wood)$"](around:900,${P});way["waterway"="riverbank"](around:900,${P});way["amenity"="parking"](around:900,${P});way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"]["area"!="yes"](around:900,${P}););out geom qt;`)
       .then(raw=>{const R0=raw.elements||[],rd=R0.filter(e=>e.tags&&e.tags.highway);data.rd=hwEls({elements:rd});
         const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls({elements:R0.filter(e=>!(e.tags&&e.tags.highway))}).filter(e=>!ids.has(e.k+e.id)&&e.k!=='b'&&e.k!=='part');data.elements.push(...add);data.lu=1;idb.set(key,data);if(ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
@@ -5038,17 +5056,17 @@ async function loadBuildings(r){
      fetched once in the background and kept with the city; the streets are drawn again with them, decks, parapets and piers */
   const hwRedraw=()=>{if(ob.hwDrawn===r||ob.builtFor!==r||ob.streetsFor!==r)return;ob.hwDrawn=r;(ob.flat||[]).forEach(m=>{ob.scene.remove(m);if(m.geometry)m.geometry.dispose()});ob.flat=[];try{drawStreets(r,data.hw,true)}catch(e){console.warn(e)}};
   if(data.hw)hwRedraw();
-  else if(ob.hwFor!==r){ob.hwFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+  else if(ob.hwFor!==r){ob.hwFor=r;const P=ovPoly(pts,35);
     quiet(`[out:json][timeout:40];(way["highway"~"^(motorway|motorway_link|trunk|trunk_link)$"](around:350,${P});way["highway"]["bridge"]["bridge"!="no"](around:350,${P});way["highway"]["layer"~"^[1-9]"](around:350,${P}););out geom qt;`)
       .then(raw=>{data.hw=hwEls(raw);idb.set(key,data);hwRedraw()}).catch(()=>{})}
   // the real traffic lights and road signs, fetched once in the background and kept with the city
   if(data.furn&&!(st.G.real&&!st.G.real.street)){try{streetFurniture(r,data.furn,clear)}catch(e){console.warn(e)}}
-  else if(ob.furnFor!==r){ob.furnFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+  else if(ob.furnFor!==r){ob.furnFor=r;const P=ovPoly(pts,16);
     quiet(`[out:json][timeout:30];(node["highway"~"^(traffic_signals|stop|give_way)$"](around:160,${P});node["traffic_sign"](around:160,${P});node["crossing"="traffic_signals"](around:160,${P}););out qt;`)
       .then(raw=>{data.furn=furnEls(raw);idb.set(key,data);if(ob.builtFor===r&&ob.bldFor===r)try{streetFurniture(r,data.furn,clear)}catch(e){console.warn(e)}}).catch(()=>{})}
   // the land round it: coast and sea, beaches, park paths, windmills and lighthouses, place names; fetched once in the background and kept with the city
   if(data.land){try{landLayer(r,data,{toXY,clear,night,tri})}catch(e){console.warn(e)}}
-  else if(ob.landFor!==r){ob.landFor=r;const P=pts.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
+  else if(ob.landFor!==r){ob.landFor=r;const P=ovPoly(pts,90);
     quiet(landQuery(P)).then(raw=>{data.land=landEls(raw);idb.set(key,data);if(ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}}).catch(()=>{})}
   obMsg(n||tv.length?'':'Nothing is mapped around this track beyond the streets.');if(!n&&!tv.length)setTimeout(()=>obMsg(''),4000);
 }
