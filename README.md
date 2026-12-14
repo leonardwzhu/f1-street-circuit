@@ -368,6 +368,13 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - Teams don't publish car telemetry, so "which car suits the track" is inferred from results, not measured.
 - The racing line is worked out inside the real road width, so tight junctions are slow corners as they would be on a real street circuit.
 - Lap times, widths and race outcomes come from a simplified model. They're a fun estimate, not an FIA homologation.
+- **The 3D city comes from map tiles**: buildings, with their mapped heights and colours; parks, woods, water and land use out to 900 m; the roads round the track, freeways and bridges; and the shops and cafés beside it. These come from [OpenFreeMap](https://openfreemap.org)'s vector tiles (OpenStreetMap data in the OpenMapTiles layers), served from a CDN with no queue, no limits and no key. A track needs 6–10 tiles at zoom 14, a second or two to fetch, and decoding them takes under a second.
+  - Each tile is decoded in the browser and cut exactly to its own square. A building or road the tile edge cut in two is joined back together: buildings by cancelling the matching cut edges (each side's cut points are first added to the other, since each tile is simplified separately), roads by joining their ends.
+  - Roads already in the street download are left to it. Tiles carry no OpenStreetMap ids, so a tile road running along a street the app already has is dropped there.
+  - A tile gives 5 m to a building with no mapped height, so 5 m is treated as unknown, and the 3D view works out a height as it does for any unmapped building.
+  - What tiles don't carry still comes from the street servers, in the background and small: the landmarks (named and tagged buildings, now including named historic, civic and tall ones within 200 m), their parts, traffic lights and signs, and the coast and beaches. A landmark replaces the plain tile blocks under it.
+  - The individually mapped trees aren't in tiles. The 3D view's own street and park trees are drawn as before.
+  - If the tile server can't be reached, the city comes from the street servers as before.
 - The free Overpass servers can be busy. Each visitor gets only a couple of query slots per server, and a query holds its slot until the server finishes it, even after the browser gives up. So the app is careful not to use up its own slots:
   - The servers are tried in order of how they've been doing, remembered between visits: one that answered recently and quickly comes first.
   - If no answer has come for 7 s, another server is asked too, but never more than three at once. A refusal moves on to the next straight away.

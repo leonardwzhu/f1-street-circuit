@@ -458,7 +458,7 @@ body:has(.obopen){overflow:hidden}
         <section><h2>Drivers who like this kind of track</h2><p class="note">2026 poles, wins and fastest laps at <span id="mref"></span>, weighted by match.</p><div id="mdrv"></div></section>
         <p class="note">Data: 2026 pole, fastest lap and winner for rounds 1–21 and the Qatar winner, plus standings after Qatar, from <a href="https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship">the 2026 season page</a>, <a href="https://www.formula1.com/en/results/2026/races">formula1.com results</a> and <a href="https://www.racefans.net/2026/11/29/2026-qatar-grand-prix-race-result-and-championship-points/">RaceFans</a>. Circuit figures and pole-lap speeds are approximate public figures. Teams don't publish car telemetry, so suitability is inferred from results, not measured. Team colours are approximate.</p>
       </div>
-      <p class="note">Street data © OpenStreetMap contributors (ODbL), via Overpass. Map tiles © Esri. No API keys needed. Widths come from OSM lane and width tags or road class, and lap times from a simplified F1 car model: a fun estimate, not an FIA homologation.</p>
+      <p class="note">Street data © OpenStreetMap contributors (ODbL), via Overpass. The 3D city from OpenFreeMap vector tiles (© OpenMapTiles, data © OpenStreetMap contributors). Map tiles © Esri. No API keys needed. Widths come from OSM lane and width tags or road class, and lap times from a simplified F1 car model: a fun estimate, not an FIA homologation.</p>
     </aside>
   </div>
   <nav class="mbar" aria-label="Sections">
@@ -4415,6 +4415,123 @@ const ringsOf=rel=>{ // stitch a multipolygon's outer members into closed rings
   while(segs.length){let ring=segs.shift();let grew=true;while(!eq(ring[0],ring[ring.length-1])&&grew){grew=false;for(let k=0;k<segs.length;k++){const s=segs[k],e=ring[ring.length-1];
       if(eq(s[0],e)){ring=ring.concat(s.slice(1));segs.splice(k,1);grew=true;break}if(eq(s[s.length-1],e)){ring=ring.concat(s.slice(0,-1).reverse());segs.splice(k,1);grew=true;break}}}
     if(ring.length>3)out.push(ring)}return out};
+/* ---- the city round the track from map tiles: OpenFreeMap's vector tiles (OpenStreetMap data, the OpenMapTiles layers), served from a CDN with no
+   queue and no limit, in place of the street servers' slow, often busy queries. A tile is cut from the map at zoom 14 (about 2.4 km across at the
+   equator) and carries every building with its height and colour, the parks, woods, water and land use, the roads with their class, bridges and
+   tunnels, and the shops and cafes. Each is decoded here and turned into the same elements a street-server answer gives, so the 3D view draws it
+   unchanged. What tiles don't carry (the landmarks' names and parts, traffic lights, the coast and its beaches) still comes from the street servers,
+   in the background ---- */
+const OFM={url:null,z:14,E:4096,
+  tj:'https://tiles.openfreemap.org/planet'};
+async function ofmUrl(){if(OFM.url)return OFM.url;const res=await fetch(OFM.tj);if(!res.ok)throw new Error('tiles '+res.status);const j=await res.json();if(!j.tiles||!j.tiles[0])throw new Error('tiles');return OFM.url=j.tiles[0]}
+/* a Mapbox vector tile: protocol buffers, read by hand (layers, then features with their tags and drawing commands) */
+function mvtDecode(buf){const b=new Uint8Array(buf),dv=new DataView(b.buffer,b.byteOffset,b.byteLength),td=new TextDecoder();let p=0;
+  const vi=()=>{let r=0,s=0,c;do{c=b[p++];r+=(c&0x7f)*2**s;s+=7}while(c&0x80);return r},zz=n=>n%2?-(n+1)/2:n/2,skip=w=>{if(w===0)vi();else if(w===1)p+=8;else if(w===2){const l=vi();p+=l}else if(w===5)p+=4};
+  const packed=()=>{const l=vi(),e=p+l,o=[];while(p<e)o.push(vi());return o};
+  const L={};while(p<b.length){const k=vi();if(k>>3!==3){skip(k&7);continue}const end=p+vi();let name='',ext=4096;const keys=[],vals=[],fs=[];
+    while(p<end){const k2=vi(),f=k2>>3,w=k2&7;
+      if(f===1&&w===2){const l=vi();name=td.decode(b.subarray(p,p+l));p+=l}
+      else if(f===3&&w===2){const l=vi();keys.push(td.decode(b.subarray(p,p+l)));p+=l}
+      else if(f===4&&w===2){const e2=p+vi();let v=null;while(p<e2){const k3=vi(),f3=k3>>3;if(f3===1){const l=vi();v=td.decode(b.subarray(p,p+l));p+=l}else if(f3===2){v=dv.getFloat32(p,true);p+=4}else if(f3===3){v=dv.getFloat64(p,true);p+=8}else if(f3===4||f3===5)v=vi();else if(f3===6)v=zz(vi());else if(f3===7)v=!!vi();else skip(k3&7)}vals.push(v)}
+      else if(f===5&&w===0)ext=vi();
+      else if(f===2&&w===2){const e2=p+vi(),F={id:0,type:0,tags:null,geom:null};while(p<e2){const k3=vi(),f3=k3>>3;if(f3===1)F.id=vi();else if(f3===2)F.tags=packed();else if(f3===3)F.type=vi();else if(f3===4)F.geom=packed();else skip(k3&7)}fs.push(F)}
+      else skip(w)}
+    const sc=4096/ext;L[name]=fs.map(F=>{const pr={};if(F.tags)for(let i=0;i+1<F.tags.length;i+=2)pr[keys[F.tags[i]]]=vals[F.tags[i+1]];
+      const parts=[];let x=0,y=0,cur=null;const G=F.geom||[];for(let i=0;i<G.length;){const c=G[i++],cmd=c&7,n=c>>3;
+        if(cmd===1){for(let j=0;j<n;j++){x+=zz(G[i++]);y+=zz(G[i++]);cur=[[x*sc,y*sc]];parts.push(cur)}}
+        else if(cmd===2){for(let j=0;j<n;j++){x+=zz(G[i++]);y+=zz(G[i++]);if(cur)cur.push([x*sc,y*sc])}}}
+      return{id:F.id,type:F.type,pr,parts}})}
+  return L}
+const ringArea=R=>{let a=0;for(let i=0,j=R.length-1;i<R.length;j=i++)a+=R[j][0]*R[i][1]-R[i][0]*R[j][1];return a/2};
+/* a polygon cut to the tile's own square, exactly (Sutherland-Hodgman): the next tile has the rest, cut on the same line */
+function clipRing(R,E){let o=R;for(const[ax,lo]of[[0,0],[0,1],[1,0],[1,1]]){const inn=q=>lo?q[ax]>=0:q[ax]<=E,bd=lo?0:E,src=o;o=[];if(!src.length)break;
+    for(let i=0;i<src.length;i++){const P=src[i],Q=src[(i+1)%src.length],pi=inn(P),qi=inn(Q);if(pi)o.push(P);if(pi!==qi){const t=(bd-P[ax])/(Q[ax]-P[ax]),X=[P[0]+(Q[0]-P[0])*t,P[1]+(Q[1]-P[1])*t];X[ax]=bd;o.push(X)}}}
+  const d=[];for(const q of o){const l=d[d.length-1];if(!l||l[0]!==q[0]||l[1]!==q[1])d.push(q)}if(d.length>1&&d[0][0]===d[d.length-1][0]&&d[0][1]===d[d.length-1][1])d.pop();return d.length>=3&&Math.abs(ringArea(d))>2?d:null} /* (a building whose wall stands on the tile's edge leaves the next tile a sliver of no area along it: dropped) */
+function clipLine(L,E){const out=[];let cur=null;const ins=q=>q[0]>=0&&q[0]<=E&&q[1]>=0&&q[1]<=E;
+  for(let i=1;i<L.length;i++){let P=L[i-1],Q=L[i],t0=0,t1=1;const dx=Q[0]-P[0],dy=Q[1]-P[1];let ok=true;
+    for(const[pp,qq]of[[-dx,P[0]],[dx,E-P[0]],[-dy,P[1]],[dy,E-P[1]]]){if(pp===0){if(qq<0){ok=false;break}continue}const t=qq/pp;if(pp<0){if(t>t1){ok=false;break}if(t>t0)t0=t}else{if(t<t0){ok=false;break}if(t<t1)t1=t}}
+    if(!ok){cur=null;continue}const A=t0>0?[P[0]+dx*t0,P[1]+dy*t0]:P,B=t1<1?[P[0]+dx*t1,P[1]+dy*t1]:Q;
+    for(const X of[A,B])for(const a of[0,1]){if(Math.abs(X[a])<1e-9)X[a]=0;if(Math.abs(X[a]-E)<1e-9)X[a]=E}
+    if(!cur||t0>0||cur[cur.length-1][0]!==A[0]||cur[cur.length-1][1]!==A[1]){cur=[A];out.push(cur)}cur.push(B);if(t1<1)cur=null}
+  return out.filter(l=>l.length>1)}
+/* a building the tile edge cut in two comes back whole: the pieces either side share the cut, edge for edge (both were cut on the same line from the
+   same outline), so those edges cancel and what's left is walked round as one outline. Where they don't match, the pieces stay as they are */
+function seamMerge(pcs,E){const onS=q=>q[0]%E===0||q[1]%E===0,K=(a,b,k)=>k+'|'+a[0]+','+a[1]+'|'+b[0]+','+b[1],own=new Map(),par=pcs.map((_,i)=>i),fd=i=>{while(par[i]!==i)i=par[i]=par[par[i]];return i};
+  /* (each tile simplifies its outlines on its own, so one side's cut can have a corner the other's lacks: every point either side has on a cut line is
+     put into both, so the cut edges match one for one) */
+  {const lineOf=(a,b)=>a[0]===b[0]&&a[0]%E===0?'x'+a[0]:a[1]===b[1]&&a[1]%E===0?'y'+a[1]:null,pts=new Map();
+    for(const P of pcs){const R=P.ring;for(let j=0;j<R.length;j++){const a=R[j],b=R[(j+1)%R.length],ln=lineOf(a,b);if(!ln)continue;const k=P.key+ln;let L=pts.get(k);if(!L)pts.set(k,L=new Set());const ax=ln[0]==='x'?1:0;L.add(a[ax]);L.add(b[ax])}}
+    const srt=new Map();for(const[k,L]of pts)srt.set(k,[...L].sort((u,v)=>u-v));
+    for(const P of pcs){const R=P.ring,O=[];let ch=false;for(let j=0;j<R.length;j++){const a=R[j],b=R[(j+1)%R.length];O.push(a);const ln=lineOf(a,b);if(!ln)continue;const L=srt.get(P.key+ln),ax=ln[0]==='x'?1:0,lo=Math.min(a[ax],b[ax]),hi=Math.max(a[ax],b[ax]);
+        const mid=L.filter(v=>v>lo&&v<hi);if(!mid.length)continue;if(b[ax]<a[ax])mid.reverse();for(const v of mid){const q=a.slice();q[ax]=v;O.push(q)}ch=true}
+      if(ch)P.ring=O}}
+  pcs.forEach((P,i)=>{const R=P.ring;for(let j=0;j<R.length;j++){const a=R[j],b=R[(j+1)%R.length];if(onS(a)&&onS(b)&&(a[0]===b[0]||a[1]===b[1]))own.set(K(a,b,P.key),i)}});
+  pcs.forEach((P,i)=>{const R=P.ring;for(let j=0;j<R.length;j++){const a=R[j],b=R[(j+1)%R.length],o=own.get(K(b,a,P.key));if(o!=null&&o!==i)par[fd(i)]=fd(o)}});
+  const grp=new Map();pcs.forEach((P,i)=>{const g=fd(i);if(!grp.has(g))grp.set(g,[]);grp.get(g).push(i)});const out=[];
+  for(const ids of grp.values()){if(ids.length===1){out.push(pcs[ids[0]]);continue}
+    /* (only the cut edges cancel: two buildings of one height sharing a wall stay two buildings) */
+    const isS=(a,b)=>(a[0]===b[0]&&a[0]%E===0)||(a[1]===b[1]&&a[1]%E===0),ed=new Map();let ne=0;
+    for(const i of ids){const R=pcs[i].ring;for(let j=0;j<R.length;j++){const a=R[j],b=R[(j+1)%R.length],k=a+'>'+b,rk=b+'>'+a;if(isS(a,b)&&ed.has(rk)&&ed.get(rk).length){ed.get(rk).pop();continue}if(!ed.has(k))ed.set(k,[]);ed.get(k).push([a,b])}}
+    const nx=new Map();for(const L of ed.values())for(const[a,b]of L){const k=a+'';if(!nx.has(k))nx.set(k,[]);nx.get(k).push([a,b]);ne++}
+    let bad=false;const rings=[];{let used=0;for(const k0 of nx.keys()){while((nx.get(k0)||[]).length){const R=[];let k=k0,g=0;for(;;){const L=nx.get(k);if(!L||!L.length){bad=true;break}const e=L.pop();used++;R.push(e[0]);k=e[1]+'';if(k===k0||g++>1e5)break}if(bad||k!==k0){bad=true;break}rings.push(R)}if(bad)break}if(used!==ne)bad=true}
+    if(bad)ids.forEach(i=>out.push(pcs[i]));else for(const R of rings)if(ringArea(R)>0)out.push({...pcs[ids[0]],ring:R})}
+  return out}
+async function tileCity(r,onP){const G=st.G,z=OFM.z,E=OFM.E,url=await ofmUrl(),n=2**z,NE=n*E;
+  const toLL=(gx,gy)=>[Math.atan(Math.sinh(Math.PI*(1-2*gy/NE)))*180/Math.PI,gx/NE*360-180],toXY=(la,lo)=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky];
+  /* how far each 30 m cell is from the track, out to 950 m */
+  const CS=30,dist=new Map(),ck=(x,y)=>Math.floor(x/CS)*100003+Math.floor(y/CS),RM=950,rc=Math.ceil(RM/CS);
+  for(let i=0;i<r.N;i+=4){const q=r.S[i],cx=Math.floor(q[0]/CS),cy=Math.floor(q[1]/CS);for(let a=-rc;a<=rc;a++)for(let c=-rc;c<=rc;c++){const d=Math.hypot(a*CS,c*CS);if(d>RM)continue;const k=(cx+a)*100003+cy+c,o=dist.get(k);if(o==null||d<o)dist.set(k,d)}}
+  const dAt=(x,y)=>{const d=dist.get(ck(x,y));return d==null?1e9:d};
+  let la0=90,la1=-90,lo0=180,lo1=-180;for(const q of r.S){const[la,lo]=G.toLL(q);la0=Math.min(la0,la);la1=Math.max(la1,la);lo0=Math.min(lo0,lo);lo1=Math.max(lo1,lo)}
+  const mla=960/110540,mlo=960/G.kx;la0-=mla;la1+=mla;lo0-=mlo;lo1+=mlo;
+  const tx=lo=>Math.floor((lo+180)/360*n),ty=la=>Math.floor((1-Math.asinh(Math.tan(la*Math.PI/180))/Math.PI)/2*n),T=[];
+  for(let x=tx(lo0);x<=tx(lo1);x++)for(let y=ty(la1);y<=ty(la0);y++)T.push([x,y]);if(T.length>36)throw new Error('area too big for tiles');
+  let got=0;const tiles=[],q=T.slice();
+  await Promise.all(Array.from({length:6},async()=>{while(q.length){const[x,y]=q.shift(),res=await fetch(url.replace('{z}',z).replace('{x}',x).replace('{y}',y));if(!res.ok)throw new Error('tile '+res.status);
+    tiles.push({x,y,L:mvtDecode(await res.arrayBuffer())});onP&&onP(++got,T.length)}}));
+  let nid=0;const id=()=>-(1e9+(++nid)),geo=R=>R.map(([gx,gy])=>{const[la,lo]=toLL(gx,gy);return{lat:la,lon:lo}}),xyG=([gx,gy])=>{const[la,lo]=toLL(gx,gy);return toXY(la,lo)};
+  const near=(R,m)=>R.some(p=>{const[x,y]=xyG(p);return dAt(x,y)<=m});
+  const els=[],bp=[],lines=[],hwL=[];
+  for(const{x,y,L}of tiles){const gx0=x*E,gy0=y*E,G2=p=>[p[0]+gx0,p[1]+gy0];
+    const polys=(F,fn)=>{if(F.type!==3)return;for(const R of F.parts){if(R.length<3||ringArea(R)<=0)continue;const C=clipRing(R,E);if(C)fn(C.map(G2))}};
+    /* buildings within 200 m of the track (as the street servers were asked), with their height where it's mapped: a tile gives 5 m for one with
+       none, so 5 m is taken as not known and the 3D view works out a height as it does for any unmapped one. An outline whose parts are drawn instead
+       (a landmark built of towers and wings) is left to its parts */
+    for(const F of L.building||[]){const pr=F.pr;if(pr.hide_3d)continue;const h=+pr.render_height||0,mh=+pr.render_min_height||0;
+      polys(F,R=>bp.push({ring:R,key:h+'/'+mh+'/'+(pr.colour||''),h,mh,c:pr.colour}))}
+    for(const F of L.landcover||[]){const c=F.pr.class,t=c==='wood'?{natural:'wood'}:c==='grass'?{landuse:'grass'}:c==='farmland'?{landuse:'farmland'}:c==='wetland'?{natural:'wetland'}:null;if(t)polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:t,geometry:geo(R.concat([R[0]]))}))}
+    for(const F of L.park||[])polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:{leisure:'park'},geometry:geo(R.concat([R[0]]))}));
+    for(const F of L.water||[]){if(F.pr.class==='ocean')continue;polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:{natural:'water'},geometry:geo(R.concat([R[0]]))}))}
+    for(const F of L.landuse||[]){const c=F.pr.class;if(/^(suburb|quarter|neighbourhood)$/.test(c))continue;const t=/^(pitch|playground|track)$/.test(c)?{leisure:c}:/^(stadium|theme_park|zoo)$/.test(c)?{landuse:'recreation_ground'}:{landuse:c};
+      polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:t,geometry:geo(R.concat([R[0]]))}))}
+    /* shops, cafes and restaurants with a name, within 70 m: the signs and awnings along the track */
+    const AM=/^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|fuel|cinema|theatre|ice_cream|nightclub)$/;
+    for(const F of L.poi||[]){const pr=F.pr;if(!pr.name||F.type!==1)continue;const c=pr.class,sh=/^(shop|grocery|clothing_store|bakery|butcher|alcohol_shop|books|gift|jewelry|mobile_phone|music|shoes|toys|hardware|furniture|florist|optician|hairdresser|laundry|bicycle|car|deli|ice_cream|wine)$/.test(c||'');
+      if(!sh&&!AM.test(c||'')&&!AM.test(pr.subclass||''))continue;for(const P0 of F.parts)for(const p of P0){if(p[0]<0||p[0]>E||p[1]<0||p[1]>E)continue;const g=G2(p),[xx,yy]=xyG(g);if(dAt(xx,yy)>70)continue;const[la,lo]=toLL(g[0],g[1]);
+        els.push({type:'node',id:id(),lat:la,lon:lo,tags:AM.test(c||'')?{name:pr.name,amenity:c}:AM.test(pr.subclass||'')?{name:pr.name,amenity:pr.subclass}:{name:pr.name,shop:pr.subclass||c}})}}
+    /* roads: cut to the tile, then joined up again across the edges */
+    for(const F of L.transportation||[]){if(F.type!==2)continue;const pr=F.pr,c=pr.class;if(!/^(motorway|trunk|primary|secondary|tertiary|minor|service)$/.test(c||''))continue;
+      const hw=(c==='minor'?'residential':c)+(pr.ramp&&/^(motorway|trunk|primary|secondary|tertiary)$/.test(c)?'_link':''),t={highway:hw};if(pr.brunnel==='bridge')t.bridge='yes';if(pr.brunnel==='tunnel')t.tunnel='yes';if(pr.layer)t.layer=String(pr.layer);if(pr.oneway===1)t.oneway='yes';else if(pr.oneway===-1)t.oneway='-1';
+      const key=JSON.stringify(t);for(const P0 of F.parts)for(const l of clipLine(P0,E))lines.push({key,t,pts:l.map(G2)})}}
+  /* join road pieces end to end where a tile edge cut them */
+  {const byS=new Map(),K=(p,k)=>k+'|'+p[0]+','+p[1];lines.forEach((l,i)=>{const k=K(l.pts[0],l.key);if(!byS.has(k))byS.set(k,[]);byS.get(k).push(i)});const used=new Uint8Array(lines.length);
+    const hasPrev=new Set(lines.map(l=>K(l.pts[l.pts.length-1],l.key)));
+    for(let i=0;i<lines.length;i++){if(used[i])continue;const l=lines[i],e0=l.pts[0];if(hasPrev.has(K(e0,l.key))&&(e0[0]%E===0||e0[1]%E===0)){const prev=lines.findIndex((m,j)=>!used[j]&&j!==i&&m.key===l.key&&K(m.pts[m.pts.length-1],m.key)===K(e0,l.key));if(prev>=0)continue}
+      used[i]=1;let pts=l.pts.slice();for(let g=0;g<200;g++){const e=pts[pts.length-1];if(!(e[0]%E===0||e[1]%E===0))break;const c=(byS.get(K(e,l.key))||[]).find(j=>!used[j]);if(c==null)break;used[c]=1;pts=pts.concat(lines[c].pts.slice(1))}
+      hwL.push({t:l.t,pts})}
+    for(let i=0;i<lines.length;i++)if(!used[i])hwL.push({t:lines[i].t,pts:lines[i].pts})}
+  /* and the roads already in the street download are left to it: a road that runs along one of its streets is dropped there (the street servers' road
+     ids would have matched; tiles have none) */
+  const gg=new Map(),gk=(x,y)=>Math.floor(x/8)*100003+Math.floor(y/8);for(const e of G.E){if(!e||!e.pts)continue;for(let k=1;k<e.pts.length;k++){const a=e.pts[k-1],b=e.pts[k],m=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));
+    for(let j=0;j<=m;j++){const x=a[0]+(b[0]-a[0])*j/m,y=a[1]+(b[1]-a[1])*j/m,kk=gk(x,y);let L2=gg.get(kk);if(!L2)gg.set(kk,L2=[]);L2.push(x,y)}}}
+  const onG=(x,y)=>{const cx=Math.floor(x/8),cy=Math.floor(y/8);for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){const L2=gg.get((cx+a)*100003+cy+c);if(L2)for(let k=0;k<L2.length;k+=2)if(Math.hypot(L2[k]-x,L2[k+1]-y)<6)return true}return false};
+  const rd=[],hw=[];
+  for(const l of hwL){const XY=l.pts.map(xyG),D=[];for(let k=0;k<XY.length;k++){if(k){const a=XY[k-1],b=XY[k],m=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/5));for(let j=1;j<m;j++)D.push([a[0]+(b[0]-a[0])*j/m,a[1]+(b[1]-a[1])*j/m])}D.push(XY[k])}
+    let run=[];const flush=()=>{let len=0;for(let k=1;k<run.length;k++)len+=Math.hypot(run[k][0]-run[k-1][0],run[k][1]-run[k-1][1]);if(len>=15){const g=run.map(([x,y])=>({lat:G.lat0+y/G.ky,lon:G.lon0+x/G.kx})),w={type:'way',id:id(),tags:l.t,geometry:g},md=Math.min(...run.map(([x,y])=>dAt(x,y)));
+        if(md<=350&&(/^(motorway|trunk)/.test(l.t.highway)||l.t.bridge||+(l.t.layer||0)>0))hw.push(w);if(md<=900&&!/^service/.test(l.t.highway)&&!l.t.tunnel)rd.push(w)}run=[]};
+    for(const q of D){if(onG(q[0],q[1])){flush()}else run.push(q)}flush()}
+  for(const P of seamMerge(bp,E))if(near(P.ring,200)){const t={building:'yes'};if(P.h&&P.h!==5)t.height=String(P.h);if(P.mh)t.min_height=String(P.mh);if(P.c)t['building:colour']=P.c;els.push({type:'way',id:id(),tags:t,geometry:geo(P.ring.concat([P.ring[0]]))})}
+  return{els,hw,rd,n:T.length}}
 function cityEls(raw){ // the parts of a city download that the 3D view uses, kept small for the cache
   const el=[],R=a=>a.map(p=>[+(+p.lat).toFixed(6),+(+p.lon).toFixed(6)]);
   for(const e of raw.elements||[]){const t=e.tags||{};
@@ -4710,6 +4827,9 @@ async function loadBuildings(r){
   const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
   const key='v5:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
+  /* from the map tiles first: in a second or two, whatever the street servers are doing */
+  if(!data){obMsg('Loading the city around the track…');try{const TC=await tileCity(r,(d,n)=>obMsg(`Loading the city around the track… ${d} of ${n} map tiles`));if(ob.bldFor!==r)return;
+      data={elements:cityEls({elements:TC.els}),lu:1,src:'tiles',hw:hwEls({elements:TC.hw}),rd:hwEls({elements:TC.rd})};idb.set(key,data)}catch(e){console.warn('tiles',e);data=null}}
   if(!data){obMsg('Loading the city around the track…');
     const P=ovPoly(pts,20);
     const q=`[out:json][timeout:60];(way["building"](around:200,${P});way["building:part"](around:200,${P});relation["building"](around:200,${P});relation["building:part"](around:200,${P});node["natural"="tree"](around:170,${P});way["natural"="tree_row"](around:170,${P});way["leisure"~"^(park|garden|pitch|playground|dog_park)$"](around:230,${P});way["landuse"~"^(grass|recreation_ground|village_green|forest|meadow|cemetery|flowerbed)$"](around:230,${P});way["natural"~"^(water|wood|scrub|grassland)$"](around:230,${P});way["waterway"="riverbank"](around:230,${P});relation["natural"="water"](around:230,${P});relation["leisure"="park"](around:230,${P});relation["landuse"~"^(grass|forest)$"](around:230,${P});node["name"]["shop"](around:70,${P});node["name"]["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|fuel|cinema|theatre|ice_cream|nightclub)$"](around:70,${P});node["name"]["tourism"~"^(hotel|museum)$"](around:70,${P}););out geom qt;`;
@@ -5033,8 +5153,8 @@ async function loadBuildings(r){
       let mx=0,my=0,mz=0;for(const t of list){mx+=t[0];my+=PO.get(t).y;mz-=t[1]}C.c.set(mx/list.length,my/list.length,mz/list.length);for(const[x,y]of list)C.r=Math.max(C.r,Math.hypot(x-C.c.x,-y-C.c.z));C.r+=12;ob.trees.push(C)};
     for(const L of cellsOf(800))block(L,false);for(const L of cellsOf(200))block(L,true)}
   if(!data.far&&ob.farFor!==r){ob.farFor=r;const P=ovPoly(pts,50);
-    quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|basilica|mosque|temple|synagogue|stadium|castle|palace)$"](around:500,${P});way["building"]["amenity"="place_of_worship"](around:500,${P});way["building"]["wikidata"](around:500,${P});way["building"]["man_made"="tower"]["height"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P});relation["building"]["wikidata"](around:500,${P}););out geom qt;`)
-      .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
+    quiet(`[out:json][timeout:40];(way["building"]["tourism"="attraction"](around:500,${P});way["building"~"^(church|cathedral|basilica|mosque|temple|synagogue|stadium|castle|palace)$"](around:500,${P});way["building"]["amenity"="place_of_worship"](around:500,${P});way["building"]["wikidata"](around:500,${P});way["building"]["man_made"="tower"]["height"](around:500,${P});relation["building"]["tourism"="attraction"](around:500,${P});relation["building"]["wikidata"](around:500,${P});${data.src==='tiles'?`way["building"]["name"]["historic"](around:200,${P});way["building"]["name"]["amenity"~"^(townhall|theatre|museum|university|library|arts_centre)$"](around:200,${P});way["building"]["name"]["height"~"^([6-9][0-9]|[1-9][0-9][0-9])"](around:200,${P});`:''});out geom qt;`)
+      .then(raw=>{const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls(raw).filter(e=>!ids.has(e.k+e.id));if(data.src==='tiles')tileUnder(data,add);data.elements.push(...add);data.far=1;idb.set(key,data);if(add.length&&ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
       .catch(()=>{})}
   /* every mapped part of the named landmarks, however far across them from the track: the city download only takes parts within 200 m of it,
      so a big building beside the track (a capitol, a palace) would lose its far side, its dome and its towers. Fetched once, after the
@@ -5045,6 +5165,11 @@ async function loadBuildings(r){
       .then(raw=>{const R0=raw.elements||[],rd=R0.filter(e=>e.tags&&e.tags.highway);data.rd=hwEls({elements:rd});
         const ids=new Set(data.elements.map(e=>e.k+e.id)),add=cityEls({elements:R0.filter(e=>!(e.tags&&e.tags.highway))}).filter(e=>!ids.has(e.k+e.id)&&e.k!=='b'&&e.k!=='part');data.elements.push(...add);data.lu=1;idb.set(key,data);if(ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})
       .catch(()=>{ob.luFail=r;if(ob.builtFor===r&&ob.bldFor===r){ob.bldFor=null;loadBuildings(r)}})}
+  /* (with the city from tiles: a mapped landmark takes the place of the plain blocks the tiles drew where it stands) */
+  function tileUnder(data,add){const L=add.filter(e=>e.k==='b'&&e.g&&e.g.length>2).map(e=>{let s=90,w=180,n=-90,ea=-180;for(const[la,lo]of e.g){s=Math.min(s,la);n=Math.max(n,la);w=Math.min(w,lo);ea=Math.max(ea,lo)}return{g:e.g,s,w,n,ea}});if(!L.length)return;
+    const inP=(g,la,lo)=>{let c=false;for(let i=0,j=g.length-1;i<g.length;j=i++){const a=g[i],b=g[j];if((a[0]>la)!==(b[0]>la)&&lo<(b[1]-a[1])*(la-a[0])/(b[0]-a[0])+a[1])c=!c}return c};
+    data.elements=data.elements.filter(e=>{if(!(e.id<0)||(e.k!=='b'&&e.k!=='part')||!e.g||!e.g.length)return true;let la=0,lo=0;for(const q of e.g){la+=q[0];lo+=q[1]}la/=e.g.length;lo/=e.g.length;
+      return!L.some(B=>la>B.s&&la<B.n&&lo>B.w&&lo<B.ea&&inP(B.g,la,lo))})}
   if(data.far&&!data.pt2&&ob.ptFor!==r){ob.ptFor=r;
     const L=data.elements.filter(e=>e.k==='b'&&e.n&&e.g.length>2).map(e=>{let s=90,w=180,n=-90,ea=-180;for(const[la,lo]of e.g){s=Math.min(s,la);n=Math.max(n,la);w=Math.min(w,lo);ea=Math.max(ea,lo)}return{s,w,n,ea,a:(n-s)*(ea-w)}}).sort((a,b)=>b.a-a.a).slice(0,40);
     const bb=b=>[b.s-2e-4,b.w-2e-4,b.n+2e-4,b.ea+2e-4].map(x=>x.toFixed(5)).join(',');
