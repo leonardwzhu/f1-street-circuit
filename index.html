@@ -3241,7 +3241,7 @@ function buildScene(r){
   const T=THREE,N=r.N,night=obNight(),L=r.rl,city=(st.city||'Street').toUpperCase();
   if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
   const wk=Math.min(1,WXG.w*1.6), /* how overcast: rain comes from a low grey sky, the light flat and the distance lost in the murk */
-    sky=new T.Color(night?0x0b1222:0xc9dae8).lerp(new T.Color(night?0x10141c:0x8d959e),wk).getHex(),sc=ob.scene=new T.Scene();sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160*(1-0.45*wk),(night?700:1100)*(1-0.5*wk));
+    sky=new T.Color(night?0x0b1222:0xc9dae8).lerp(new T.Color(night?0x10141c:0x8d959e),wk).getHex(),sc=ob.scene=new T.Scene();ob.crewP=null;ob.gcP=null; /* (the crews belong to the scene they were put in) */sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160*(1-0.45*wk),(night?700:1100)*(1-0.5*wk));
   // afternoon sun with soft shadows that follow the camera's car; a sky dome with a bright haze around the sun
   const sunDir=ob.sunDir=new T.Vector3(0.52,0.6,0.6).normalize();
   sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x7d766a,(night?0.5:0.68)+0.25*wk)); /* (by day more of the sky's light, and the light thrown back off the street, into the shade: a wall away from the sun is in shadow, not black) */
@@ -5051,12 +5051,12 @@ function obFrame(ts){
     {const Hs=ob.hs,onT=H.mode!=='pit'&&(Hs.ph==='fly'||Hs.ph==='out'||Hs.ph==='in');let me=null; // the onboard car, where it's on the track, for the others to keep clear of
       if(Hs.e)me={fi:Hs.e.fi,lat:Hs.e.lat,v:Hs.e.v,act:Hs.e};
       else if(onT){const q=obPos(r,fi,0),ii=Math.floor(fi)%N,o=(H.p.x-q.x)*q.dz-(H.p.z-q.z)*q.dx;me={fi:((fi%N)+N)%N,lat:o-(r.rl.off[ii]+(r.rl.off[(ii+1)%N]-r.rl.off[ii])*(fi-Math.floor(fi))),v}}
-      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,dt*Math.max(ob.speed,1));if(ob.play)reactStep(r,me,dt*ob.speed,ts);
+      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,dt*Math.max(ob.speed,1));garCrew(r);if(ob.play)reactStep(r,me,dt*ob.speed,ts);
       gestDraw(car,ob.play?dt*ob.speed:0,Math.abs(car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0)<0.05&&ob.hs.ph!=='esc')}
   }else{
     const res=st.race.res;if(ob.play){rp.t=Math.min(rp.end,rp.t+dt*ob.speed);if(rp.t>=rp.end){ob.play=false;$('#obplay').textContent='Play'}}sbUI(false);
     if(ob.cap&&(rp.t>=ob.cap.t0+ob.cap.dur||rp.t<ob.cap.t0-1)){if(ob.reel)reelNext();else showCap(null)}
-    paint(false);raceCrew(r,res,rp.t);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;if(ob.garAtt2)ob.garAtt2.visible=false;(ob.tfM||[]).forEach(m=>m.visible=false);
+    paint(false);raceCrew(r,res,rp.t);(ob.gcP||[]).forEach(C=>C.G.visible=false);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;if(ob.garAtt2)ob.garAtt2.visible=false;(ob.tfM||[]).forEach(m=>m.visible=false);
     const LL=res.S.Lr,list=[],ds2=Math.max(dt*ob.speed,1e-4);
     res.cars.forEach(c=>{const m=ob.cars[c.id];if(!m)return;const s=carAt(c,rp.t);if(c.id===ob.follow)me={s,c};
       if(s.fi==null){m.visible=false;return}
@@ -5526,7 +5526,7 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
         /* the release light: the crew hold the car while one is coming down to the pit exit (half a minute at most) */
         if(ob.tf&&!exitClear(r,L,tfOn())&&(H.hw=(H.hw||0)+q)<30){if(!H.holding){H.holding=true;H.relN=(H.relN||0)+1}continue}
         if(H.holding){H.holding=false;H.relGo=H.relN}H.hw=0;H.ot=0;H.go=false;H.run=(H.run||0)+1;H.runMo=[];H.ph='out';H.e=null;H.legs=L.out;H.li=0;H.s=0;H.v=0;H.n=0;H.auto=false;hotBtn()}continue}
-    if(H.ph==='box'){if((H.w+=q)>2.2){H.ph='push';H.legs=[L.push];H.li=0;H.s=0;H.v=0;hotBtn()}continue}
+    if(H.ph==='box'){if(!H.gp){H.gp=L.push.at(L.push.len);H.gpL=L.push.len}if((H.w+=q)>3){H.ph='push';H.legs=[L.push];H.li=0;H.s=0;H.v=0;hotBtn()}continue} /* (3 s: the crew come out, the jack goes in, the rear goes up) */
     if(H.e){const e=H.e,prev=H.ef;H.ef=e.fi;H.v=e.v;
       // heading in: it slows in time for the approach to the pit entry, as fast as that bend and the lane line ahead allow
       // (worked out from where the car is across the road, and aimed a little under)
@@ -5593,7 +5593,7 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
       if(H.li>=H.legs.length){H.s=0;
         if(H.ph==='out'){const f=PL.i1;if(H.ot)outTime(L,H.ot);drive(f+over/DS,H.v,L.exitLat(f),'cool')} // off the exit road: the out lap, on the pit side to begin with
         else if(H.ph==='in'){H.ph='box';H.w=0;H.v=0;H.box=false}
-        else if(H.ph==='push'){H.ph='parked';H.v=0;hotBtn()}
+        else if(H.ph==='push'){H.ph='parked';H.v=0;H.gp=null;hotBtn()}
         hotBtn()}}}
   if(H.e){const e=H.e,p=rlPos(r,e.fi,e.lat);return{p,fi:e.fi,fs:(H.odo=(H.odo||0)+e.v*h/DS),v:e.v,lapT:0,mode:'',drs:false,fx:1,lv:e.lv}}
   if(H.ph==='esc'){const X=H.ex,L=X.st==='in'||X.st==='stop'?X.L1:X.st==='go'?X.L3:X.L2,s=X.st==='look'?X.L2.len:X.s,P=legPose(L,s);
@@ -5776,7 +5776,7 @@ function tfPit(r,e,q,TR,me){ // a car off the track: in its garage, on a pit-lan
       /* and the release light: held while a car is coming (never for more than half a minute) */
       if(!exitClear(r,L,me?[...TR,me]:TR)&&(e.hw=(e.hw||0)+0.5)<30){e.w=0.5;return}
       e.hw=0;e.st='out';e.legs=L.out;e.li=0;e.s=0;e.v=0;e.ot=0}return} // (from where it was parked in the garage)
-  if(e.st==='box'){if((e.w+=q)>2.6){e.st='push';e.legs=[L.push];e.li=0;e.s=0;e.v=0}return}
+  if(e.st==='box'){if(!e.gp){e.gp=L.push.at(L.push.len);e.gpL=L.push.len}if((e.w+=q)>3.2){e.st='push';e.legs=[L.push];e.li=0;e.s=0;e.v=0}return}
   const leg=e.legs[e.li],v0=e.v;
   if(leg.a==null){if(!leg.pv)legProf(r,e.legs,e.st==='in'?0:L.cAt(PL.i1));const[vl,k]=legAt(leg,e.s);e.v=Math.max(0,Math.min(Math.max(vl,e.v-dec(e.v,e.v*e.v*k)*q),e.v+acc(e.v,e.v*e.v*k)*q))}
   else e.v=Math.max(0,Math.min(leg.vmax(e.s),e.v+leg.a*q));
@@ -5785,7 +5785,7 @@ function tfPit(r,e,q,TR,me){ // a car off the track: in its garage, on a pit-lan
   if(e.st==='out'){e.ot=(e.ot||0)+q;if(e.li===e.legs.length-1)e.v=mergeV(r,PL,leg.len-e.s,e.v,me?[...TR,me]:TR,v0,q)}
   if(e.st==='in'||e.st==='out')e.v=pitCap(r,e,leg,e.s,e.v,e.st==='out'&&e.li===0);
   e.s+=e.v*q;e.a=0;
-  if(e.st==='push'&&e.s>leg.len-0.05){e.st='gar';e.w=120+Math.random()*180;e.v=0;return} // back in its bay
+  if(e.st==='push'&&e.s>leg.len-0.05){e.gp=null;e.st='gar';e.w=120+Math.random()*180;e.v=0;return} // back in its bay
   if(e.s>=leg.len-0.03||e.v<0.02&&leg.vmax(e.s)<0.05&&e.s>leg.len-0.6){const over=Math.max(0,e.s-leg.len);e.li++;e.s=over;
     if(e.li>=e.legs.length){
       if(e.st==='out'){const f=PL.i1;outTime(L,e.ot||0);Object.assign(e,{st:'run',fi:wr(f+over/DS),lat:L.exitLat(f),lv:0,ph:'cool',n:0,inLap:false,cs:Math.sign(L.exitLat(f))||1,side:0,park:false,hold:0,legs:null,capF:null})}
@@ -6522,6 +6522,37 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
       else if(u<t1){kn=p.kn&&u-t0>0.25?1:0} /* (the car stopped: at it) */
       else{const q=u-t1,dl=p.out===-C.side?1.4:0.2,f=clamp((q-dl)/3,0,1);if(p.jf&&q<1)x=p.x+C.side*2.2*clamp(q/0.35,0,1);else x=p.x+(C.side*7-p.x)*f+(p.jf?C.side*2.2*(1-f):0);if(f>0)ry=Math.atan2(C.side,0);if(f>=1)vis=false}
       m.geometry=kn?gk.kn:gk.st;m.position.set(x,0,z);m.rotation.y=ry;m.visible=vis})})}
+/* ---------- the crew that brings a car in from the box after a run ----------
+   In practice and qualifying a car that comes in stops in its box and the crew put it away: six of them in team kit come out of the garage as it
+   stops, one slides the rear jack (a long yellow lever on castors) under the gearbox and lifts the rear wheels clear, two push at the rear tyres,
+   two at the sidepods, and one at the nose steers it by the front wheel. So the car is wheeled back into the garage on the jack's castors and its
+   front wheels, pivoting round much tighter than it could drive, as real ones are */
+function garCrew(r){const T=THREE;if(!ob.scene)return;const act=[];
+  const H=ob.hs;if(H&&(H.ph==='box'||H.ph==='push')&&H.gp&&ob.hot)act.push({key:'me',m:ob.hot,ti:ob.gTeam,ph:H.ph,tb:H.ph==='box'?H.w:9,f:H.ph==='push'?H.s/Math.max(H.gpL||1,0.1):0,gp:H.gp});
+  for(const e of ob.tf||[])if((e.st==='box'||e.st==='push')&&e.gp)act.push({key:e.id,m:e.m,ti:e.m.userData.ti,ph:e.st,tb:e.st==='box'?e.w:9,f:e.st==='push'?e.s/Math.max(e.gpL||1,0.1):0,gp:e.gp});
+  const cam=ob.cam.position,A=act.filter(a=>a.m.visible&&a.m.position.distanceToSquared(cam)<220*220).slice(0,3),P=ob.gcP||(ob.gcP=[]);
+  while(P.length<A.length){const G=new T.Group();G.name='garage crew';const ms=[];for(let k=0;k<6;k++){const m=new T.Mesh(undefined,crewMat());m.castShadow=true;G.add(m);ms.push(m)}
+    const jk=new T.Group(),jm=new T.MeshLambertMaterial({color:0xf2c200}),dk=new T.MeshLambertMaterial({color:0x26282c});
+    const bar=new T.Mesh(new T.BoxGeometry(0.09,0.09,1.35),jm);bar.position.set(0,0.55,0.62);bar.rotation.x=-0.5;jk.add(bar);
+    const hd=new T.Mesh(new T.BoxGeometry(0.55,0.06,0.06),dk);hd.position.set(0,0.86,1.22);jk.add(hd);
+    const fr=new T.Mesh(new T.BoxGeometry(0.42,0.08,0.32),jm);fr.position.set(0,0.12,0);jk.add(fr);
+    for(const sx of[-0.17,0.17]){const w=new T.Mesh(new T.CylinderGeometry(0.06,0.06,0.05,10),dk);w.rotation.z=Math.PI/2;w.position.set(sx,0.06,0.1);jk.add(w)}
+    const pad=new T.Mesh(new T.BoxGeometry(0.3,0.1,0.12),dk);pad.position.set(0,0.24,-0.12);jk.add(pad);G.add(jk);ob.scene.add(G);P.push({G,ms,jk})}
+  P.forEach((C,k)=>{const a=A[k];C.G.visible=!!a;if(!a)return;const m=a.m,u=m.userData,t=TEAMS[a.ti]||TEAMS[0],gk=crewGeo(t);
+    const W=u.spin?u.spin.map(q=>q.parent.position):[{x:-0.85,z:-1.8},{x:0.85,z:-1.8},{x:-0.85,z:1.8},{x:0.85,z:1.8}],zF=Math.min(...W.map(v=>v.z)),zR=Math.max(...W.map(v=>v.z));
+    const yaw=m.rotation.y,cy=Math.cos(yaw),sy=Math.sin(yaw);C.G.position.set(m.position.x,m.position.y-0.0,m.position.z);C.G.rotation.y=yaw;
+    // the garage, in the car's own frame (x across it, z back along it): the side they come out from
+    const gx=a.gp.x-m.position.x,gz=a.gp.z-m.position.z,lx=gx*cy-gz*sy,side=lx>=0?1:-1;
+    const face=(x,z,tx,tz)=>Math.atan2(tx-x,tz-z);
+    const S=[[0,zR+2.05,0,zR],[1.18,zR+0.15,0,zR+0.15],[-1.18,zR+0.15,0,zR+0.15],[1.2,zF+1.5,0,zF+1.5],[-1.2,zF+1.5,0,zF+1.5],[side*0.85,zF-0.55,0,zF-0.2]];
+    const walk=clamp(a.tb/1.3,0,1),wk=walk*walk*(3-2*walk);
+    S.forEach(([x,z,tx,tz],j)=>{const mm=C.ms[j],x0=side*6.5+(j%2?0.6:-0.6),z0=z*0.6;mm.geometry=gk.st;
+      mm.position.set(x0+(x-x0)*wk,0,z0+(z-z0)*wk);mm.rotation.y=wk<1?Math.atan2(x-x0,z-z0):face(x,z,tx,tz);
+      if(a.ph==='push'){mm.position.x+=Math.sin(performance.now()/260+j)*0.02} /* (their steps as they push) */});
+    // the jack: carried out by its man, slid under the gearbox, the rear lifted on it; on castors with the car into the garage
+    const jt=clamp((a.tb-1.3)/0.5,0,1),lift=a.ph==='push'?1:clamp((a.tb-1.8)/0.4,0,1);
+    C.jk.position.set(C.ms[0].position.x*(1-jt),0,(zR+0.45)+(C.ms[0].position.z-0.6-(zR+0.45))*(1-jt));C.jk.rotation.x=-0.12*lift;
+    if(lift>0){m.position.y+=0.045*lift;m.rotation.x-=Math.atan(0.09*lift/3.6)}})}
 /* ---------- Explore: a free camera over the circuit and the landmarks along it ----------
    A camera of your own, not tied to a car: it turns round a point on the ground (drag), moves over the ground (right-drag, Shift-drag, two
    fingers or the arrow keys) and comes in or goes up (scroll or pinch). Whole track frames the circuit from above; Fly the lap follows the
