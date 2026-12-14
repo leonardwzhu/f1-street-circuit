@@ -736,8 +736,13 @@ function tempRoads(V,E,lots,greens=[]){
       let r0=-1;for(let sd=0;sd<=e.len;sd+=4){const q=at(e,sd).p,near=dB(P,q[0],q[1])<=18&&!(inPoly(P,q[0],q[1])&&dB(P,q[0],q[1])>=9); /* (the street beside it: judged with the 9 m margin, so a street crossing a square isn't taken for its open middle) */if(near&&r0<0)r0=sd;if((!near||sd+4>e.len)&&r0>=0){const r1=near?sd:sd-4;if(r1-r0>=44)runs.push({ei,r0,r1});r0=-1}}}
     let sites=0;const usedE=new Set();
     for(const R of runs.sort((a,b)=>(b.r1-b.r0)-(a.r1-a.r0))){if(sites>=2||usedE.has(R.ei))continue;const e=E[R.ei],len=R.r1-R.r0;
-      for(const wd of[240,180,120,60,44]){if(len<wd)continue;const s1=R.r0+(len-wd)/2,s2=s1+wd,A=at(e,s1).p,B=at(e,s2).p,ux=(B[0]-A[0])/wd,uy=(B[1]-A[1])/wd;
-        let nx=-uy,ny=ux;const mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2;if(!inPoly(P,mx+nx*25,my+ny*25)){nx=-nx;ny=-ny;if(!inPoly(P,mx+nx*25,my+ny*25))continue}
+      /* tried in the middle of the stretch, then towards each end of it, and square to the street, then slanted either way (a car park set at an angle
+         to the street, or deeper at one end): the first that fits is kept */
+      let hit=false;
+      for(const wd of[240,180,120,60,44]){if(len<wd||hit)continue;for(const f of len-wd>=40?[0.5,0.12,0.88]:[0.5])for(const shr of[0,-0.5,0.5]){if(hit)break;
+        const s1=R.r0+(len-wd)*f,s2=s1+wd,A=at(e,s1).p,B=at(e,s2).p,ux=(B[0]-A[0])/wd,uy=(B[1]-A[1])/wd;
+        let px=-uy,py=ux;const mx=(A[0]+B[0])/2,my=(A[1]+B[1])/2;if(!inPoly(P,mx+(px+ux*shr)*25,my+(py+uy*shr)*25)){px=-px;py=-py;if(!inPoly(P,mx+(px+ux*shr)*25,my+(py+uy*shr)*25))continue}
+        const nx=px+ux*shr,ny=py+uy*shr; /* (in from the street: square to it, or slanted; a step of 1 is 1 m further from the street either way) */
         const pt=(Q,t)=>[Q[0]+nx*t,Q[1]+ny*t];let tE=-1;for(let t=0;t<=30;t++){const a=pt(A,t),b=pt(B,t);if(ok(a[0],a[1])&&ok(b[0],b[1])){tE=t;break}}if(tE<0)continue;
         let D=-1;for(let d=tE+30;d<=220;d+=5){let good=true;for(let t=Math.max(tE,d-5);t<=d&&good;t+=2.5){const a=pt(A,t),b=pt(B,t);good=ok(a[0],a[1])&&ok(b[0],b[1])}
           for(let k=0;k<=wd&&good;k+=4){const c=pt([A[0]+ux*k,A[1]+uy*k],d);good=ok(c[0],c[1])}if(!good)break;D=d}
@@ -752,7 +757,7 @@ function tempRoads(V,E,lots,greens=[]){
         const arc=(cu,cv,ru,rv,a0,a1,n=10)=>{const o=[];for(let k=0;k<=n;k++){const a=a0+(a1-a0)*k/n;o.push([cu+ru*Math.cos(a),cv+rv*Math.sin(a)])}return o};
         const fits=pts=>{const S=[],sd=[];let acc=0;for(let k=1;k<pts.length;k++){const a=pts[k-1],c=pts[k],l=Math.hypot(c[0]-a[0],c[1]-a[1]),m=Math.max(1,Math.ceil(l/4));
             for(let j=k===1?0:1;j<=m;j++){S.push([a[0]+(c[0]-a[0])*j/m,a[1]+(c[1]-a[1])*j/m]);sd.push(acc+l*j/m)}acc+=l}
-          const dp=q=>(q[0]-A[0])*nx+(q[1]-A[1])*ny;
+          const dp=q=>(q[0]-A[0])*px+(q[1]-A[1])*py;
           for(let i=0;i<S.length;i++){const q=S[i],d=dp(q);if(d>=tE&&!ok(q[0],q[1]))return 0;if(sd[i]>34&&acc-sd[i]>34&&(d<18||!clear(q[0],q[1])))return 0}
           for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++)if(sd[j]-sd[i]>75&&Math.hypot(S[i][0]-S[j][0],S[i][1]-S[j][1])<28)return 0;return acc};
         const TPL=[
@@ -780,6 +785,9 @@ function tempRoads(V,E,lots,greens=[]){
           ['Madring Monumental',160,100,[[0,0],[0,0.35],...arc(0.5,0.35,0.5,0.65,Math.PI,0,20).slice(1),[1,0]]],
           /* Miami's Turns 16-17: a long straight through the lot, a fast kink part way, into a hard stop at the far end */
           ['Miami lot straight',100,130,crs([[0,0],[0,0.25],[0.04,0.6],[0.08,0.97],[0.2,1],[0.55,0.9],[0.9,0.82],[1,0.6],[1,0.3],[1,0]])]];
+        /* and each shape that isn't the same both ways round, the other way round too: the Las Vegas hairpin and diagonal with its hairpin at the far end
+           of the section, Miami's lot straight running back the other way */
+        for(const t of TPL.slice()){const m=t[3].map(([u,v])=>[1-u,v]).reverse();if(JSON.stringify(m.map(q=>q.map(x=>+x.toFixed(3))))!==JSON.stringify(t[3].map(q=>q.map(x=>+x.toFixed(3)))))TPL.push([t[0],t[1],t[2],m])}
         /* and it turns off the street at 45 degrees and back on the same way where the street runs on long enough, so the lap flows in and out of it
            rather than stopping for a right angle at each end */
         const Lx=Math.min(35,(len-wd)/2),A2=[A[0]-ux*Lx,A[1]-uy*Lx],B2=[B[0]+ux*Lx,B[1]+uy*Lx];
@@ -794,7 +802,8 @@ function tempRoads(V,E,lots,greens=[]){
         const vb=split(R.ei,ang?s2+Lx:s2),va=split(R.ei,ang?s1-Lx:s1);usedE.add(R.ei);
         for(const[pts,sty]of shapes){let l=0;for(let k=1;k<pts.length;k++)l+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);
           E.push({a:va,b:vb,pts,len:l,cls:'temp',w:12,name:L.name||(L.sq?'The square':'The car park'),sty,way:0,ln:0,ow:false,br:false,tu:false,ly:0,tmp:1});made++}
-        sites++;break}}
+        hit=true}}
+      if(hit)sites++}
     /* a cut-through: in off one street and out onto another, across the lot, as Miami and Las Vegas carry the lap from road to road through their car
        parks. It leaves each street at 45 degrees, towards the other, and sweeps between them, some with a chicane in the middle */
     const tanAt=(e,sd)=>{const a=at(e,Math.max(0,sd-3)).p,b=at(e,Math.min(e.len,sd+3)).p,l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[(b[0]-a[0])/l,(b[1]-a[1])/l]};
@@ -1379,9 +1388,54 @@ function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=c.nt/c.km;
   return Math.min(per,4)/4*0.3+Math.min(f.cornerPct||0,25)/25*0.3+Math.min((c.med||0)+(c.fast||0),6)/6*0.25+Math.min(f.linked||0,6)/6*0.2+(f.tech?0.1:0)-Math.max(0,(f.fill||0)-0.6)*0.75-Math.max(0,(f.straightPct||0)-70)/100}
 /* every layout found for the area (st.candAll) is checked at the road width asked for; the ones that can't be built at it (widened to 12 m, a road
    runs into another part of the lap) are left out of the list (st.cands) until the width goes back */
+/* the street laps that come out best but have no car-park or square section of their own: where a lap passes both ends of a section (the two points
+   where it leaves the street and rejoins it, on one street or two), the stretch of lap between them is swapped for the section, one way round the loop
+   or the other. The lap has to stay 3.5-7 km, the section has to pass its own checks (run-off at each hard stop, no corner under 12 m, a braking zone
+   or a run of corners), and the lap has to rank higher with it than without. The best one for each lap is kept as a layout of its own, beside the plain
+   one, for up to 6 laps and 4 upgrades in all */
+function lotUpgrades(G,cands,rk,fill){
+  if(!G.lotE){G.lotE=[];G.E.forEach((e,i)=>{if(e.tmp===1&&G.alive[i])G.lotE.push(i)})}
+  if(!G.lotE.length)return[];
+  const base=c=>{const o=c.ot,g=c.otG;c.ot=null;c.otG=0;const v=rk(c);c.ot=o;c.otG=g;return v};
+  const pool=cands.filter(c=>c.r&&c.eid&&!(c.secs||[]).length).sort((a,b)=>base(b)-base(a)).slice(0,6),out=[];
+  for(const c of pool){if(out.length>=4)break;
+    const ES=[];for(const k of c.eid)if(ES[ES.length-1]!==k)ES.push(k);while(ES.length>2&&ES[0]===ES[ES.length-1])ES.pop();const n=ES.length;if(n<3)continue;
+    const e0=G.E[ES[0]],e1=G.E[ES[1]],v0=e0.a===e1.a||e0.a===e1.b?e0.b:e0.a,VS=[v0];let cur=v0;
+    for(const k of ES){const e=G.E[k];if(e.a!==cur&&e.b!==cur){cur=-1;break}cur=e.a===cur?e.b:e.a;VS.push(cur)}if(cur!==v0)continue;
+    const pos=new Map();for(let i=0;i<n;i++){const v=VS[i];pos.set(v,pos.has(v)?-1:i)}
+    const sum=a=>a.reduce((t,k)=>t+G.elen[k],0),onLap=new Set(VS),lapE=new Set(ES);let best=null,tries=[];
+    /* the streets from each end of a section to the lap (600 m at most, not through a tunnel or another section), stopping at the first lap
+       junctions reached: the lap leaves at one, runs to the section, through it, on to the other and rejoins there */
+    const reach=src=>{const d=new Map([[src,0]]),pv=new Map(),done=new Set(),hit=[];
+      for(;;){let u=-1,du=1e9;for(const[v,x]of d)if(!done.has(v)&&x<du){du=x;u=v}if(u<0)break;done.add(u);
+        if(onLap.has(u)){if(pos.get(u)>=0)hit.push(u);if(hit.length>=3)break;continue} /* (a junction the lap passes twice isn't one to leave it at) */
+        for(let q=G.cs[u];q<G.cs[u+1];q++){const v=G.ct[q],k=G.ce[q],e=G.E[k];if(!G.alive[k]||e.tmp||e.tu||e.ly<0||lapE.has(k))continue;const nd=du+G.elen[k];if(nd>600)continue;
+          if(!d.has(v)||nd<d.get(v)){d.set(v,nd);pv.set(v,[u,k])}}}
+      return hit.map(v=>{const es=[],vs=[v];let x=v;while(x!==src){const[u,k]=pv.get(x);es.push(k);vs.push(u);x=u}return{v,es,vs}})}; /* (each path from the lap to the section's end) */
+    for(const k of G.lotE){const s=G.E[k];if(s.a===s.b)continue;const RA=reach(s.a),RB=reach(s.b);
+      for(const[R1,R2,x1,x2]of[[RA,RB,s.a,s.b],[RB,RA,s.b,s.a]])for(const P of R1)for(const Q of R2){
+        if(P.v===Q.v)continue;const i=pos.get(P.v),j=pos.get(Q.v),vs1=new Set(P.vs);if(Q.vs.some(v=>vs1.has(v)))continue;
+        /* kept: the lap from Q round to P; then out from P to the section, through it, and from its other end back to Q */
+        const kept=[];for(let t=j;t!==i;t=(t+1)%n)kept.push(ES[t]);
+        const es=kept.concat(P.es,[k],Q.es.slice().reverse()),len=sum(es);if(len<3500||len>7000)continue;
+        tries.push({es,sv:VS[j],len})}}
+    /* the likeliest first (least of the lap given up), at most 24 for each lap */
+    tries.sort((x,y)=>Math.abs(x.len-c.len)-Math.abs(y.len-c.len));
+    for(const{es,sv,len}of tries.slice(0,24)){
+      const{pts,eid}=loopPoints(G,es,sv),q=analyze(G,pts,eid,false);if(!q)continue;q.raw=pts;q.eid=eid;q.set=new Set(es);q.len=len;
+      fill(q,analyze(G,pts,eid,true));if(!q.r||!q.secs.length||!q.secs.every(x=>x.ok))continue;
+      const v=base(q);if(v>base(c)&&(!best||v>best.v))best={q,v}}
+    if(!best)continue;const q=best.q;
+    /* (not if it's the same as a layout already found through that car park) */
+    if(cands.concat(out).some(o=>o.set&&o.secs&&o.secs.length&&[...q.set].reduce((t,k)=>t+(o.set.has(k)?G.elen[k]:0),0)>0.85*Math.min(q.len,o.len||q.len)))continue;
+    q.from=c;out.push(q)}
+  return out}
 async function rankCands(tok=st.btok){const cur=st.cands[st.idx],cands=st.candAll||st.cands,G=st.G;busy('Checking each layout against the FIA rules…');
-  for(const c of cands){await new Promise(z=>setTimeout(z,0));if(tok!==st.btok)return -1;const r=analyze(G,c.raw,c.eid,true);c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[];c.secs=r&&r.secs||[]}
+  const fill=(c,r)=>{c.fia=r?fiaOf(r):{pass:0,total:6,score:0,w12:0,miss:['could not be analysed']};c.km=r?r.L/1000:0;c.nt=r?r.C.length:0;c.r=r;c.tmp=r?[...new Set(r.E)].filter(k=>st.G.E[k]&&st.G.E[k].tmp).map(k=>st.G.E[k].tmp):[];c.sty=r?[...new Set([...new Set(r.E)].map(k=>st.G.E[k]).filter(e=>e&&e.tmp===1).map(e=>e.sty))]:[];c.secs=r&&r.secs||[]};
+  for(const c of cands){await new Promise(z=>setTimeout(z,0));if(tok!==st.btok)return -1;fill(c,analyze(G,c.raw,c.eid,true))}
   const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp((c.ot!=null&&c.ot>=0?c.ot:c.otG)||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
+  /* a dull lap that passes a car park or square: the same lap with a section through it, where one makes it better */
+  if(!G.real&&!cands.some(c=>c.from)){busy('Trying car-park sections in the best layouts…');await tick();if(tok!==st.btok)return -1;for(const u of lotUpgrades(G,cands,rk,fill))cands.push(u)}
   /* racing a layout only tells how many passes it gives, worth 0.75 at most in its rank: a layout already further than that behind the best can't
      reach the top, so it isn't raced, and ranks among the others with the middle count of those that were (guessed, so not shown in the list) */
   {const base=c=>{const o=c.ot,g=c.otG;c.ot=null;c.otG=0;const v=rk(c);c.ot=o;c.otG=g;return v},ok=cands.filter(c=>c.r),top=Math.max(...ok.map(base));
@@ -1525,7 +1579,7 @@ function panel(r){
     ...(!RL&&st.turns?[[Math.abs(r.C.length-st.turns)<=2?'ok':'warn','Turns asked for',`${r.C.length} turns for ${st.turns} asked`+(Math.abs(r.C.length-st.turns)>2?' · the nearest these streets allow: try a bigger box':'')]]:[])
   ];
   {const sec=$('#layssec');sec.hidden=!!RL||!st.cands.length||!st.cands[0].fia;if(!sec.hidden)$('#lays').innerHTML=st.cands.map((c,k)=>{const f=c.fia,cl=f.pass===f.total?'ok':f.pass>=f.total-1?'warn':'bad';
-    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns${c.ot>=0?` · about ${Math.round(c.ot)} passes a race`:''}${c.secs&&c.secs.length?' · car park: '+esc([...new Set(c.secs.map(x=>x.sty+(x.safe?'':' (no run-off)')))].join(', ')):c.sty&&c.sty.length?' · car park: '+esc(c.sty.join(', ')):''}${(c.tmp||[]).includes(2)?' · hairpin across a boulevard':''}<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
+    return`<li class="${k===st.idx?'on':''}"><button data-k="${k}"${k===st.idx?' aria-current="true"':''}><b>${String.fromCharCode(65+k)}</b><span>${c.km.toFixed(2)} km · ${c.nt} turns${c.ot>=0?` · about ${Math.round(c.ot)} passes a race`:''}${c.secs&&c.secs.length?' · car park: '+esc([...new Set(c.secs.map(x=>x.sty+(x.safe?'':' (no run-off)')))].join(', ')):c.sty&&c.sty.length?' · car park: '+esc(c.sty.join(', ')):''}${(c.tmp||[]).includes(2)?' · hairpin across a boulevard':''}${c.from&&st.cands.includes(c.from)?` · layout ${String.fromCharCode(65+st.cands.indexOf(c.from))} with this section added`:''}<small>${f.miss.length?'Misses: '+esc(f.miss.join(', ')):'Meets every rule'}</small></span><em class="${cl}">${f.pass}/${f.total}</em></button></li>`}).join('')}
   $('#checks').innerHTML=chk.map(([s,t,d])=>`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i><span>${esc(t)}<small>${esc(d)}</small></span></li>`).join('');
   $('#turns').innerHTML=r.C.map((c,k)=>`<tr><td>T${k+1}</td><td>${c.ang>0?'L':'R'}</td><td class="n">${Math.abs(Math.round(c.ang))}°</td><td class="n">${kmh(c.va)} km/h</td><td>${esc(st.G.real?'':st.G.E[r.E[c.ap]].name||'Unnamed')}</td></tr>`).join('');
   if(RL){$('#streets').innerHTML=`<li class="empty">${RL.street?'A street circuit':'A permanent circuit'}: the real ${esc(RL.name)} outline (from bacinger/f1-circuits, MIT), ${Math.round(RL.w)} m wide in the model.</li>`;drawOutline();drawTrace();return}
