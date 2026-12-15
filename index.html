@@ -700,7 +700,7 @@ async function fetchStreets(b,alive=()=>true){
   const old=await savedCover(b,big);
   if(old&&(r.t||!old.old)){gone=true;status('Street servers slow: using streets saved from an earlier visit to a box round this one.');return old.data}
   const tl=r.t||(r.e&&await tp);
-  if(tl){gone=true;st.srcNote='The street servers were slow, so these streets come from the map tiles: road widths are estimated from each road\'s type, and there are no car-park or square sections this time. The full street data is still downloading and is saved for the next time you build here.';return tl}
+  if(tl){gone=true;st.srcNote='The street servers were slow, so these streets come from the map tiles: road widths are estimated from each road\'s type, and the car parks are worked out from the open ground round each one\'s point on the map (squares come as mapped). The full street data is still downloading and is saved for the next time you build here.';return tl}
   if(old){status('Street servers busy: using streets saved from an earlier visit (from before car parks and squares were fetched, so none here).');return old.data}
   throw new Error(`The free OpenStreetMap street servers are still busy after ${Math.max(1,Math.round((Date.now()-t0)/60000))} min of trying (${fails.slice(-ENDPOINTS.length).join('; ')}). Try again in a few minutes, or draw a smaller box. Boxes you have built before load instantly from this browser's saved copy.`);
 }
@@ -4704,8 +4704,7 @@ function tileLines(tiles,pick){const E=OFM.E,lines=[];
     out.push({t:lines[h].t,pts})}
   return out}
 /* the streets of a box from map tiles, as a street-server answer: when the street servers are slow, the circuit is built from these. Road classes, names,
-   one-way, bridges, tunnels and layers come with them; lane counts and widths don't (each road's width comes from its class), nor do the car parks and
-   squares. Tiles drop the corner where a side road meets a straight one (it's in line), so the roads are joined up again: wherever two cross on the same
+   one-way, bridges, tunnels and layers come with them; lane counts and widths don't (each road's width comes from its class). Squares come as outlines, car parks only as points (tileLots). Tiles drop the corner where a side road meets a straight one (it's in line), so the roads are joined up again: wherever two cross on the same
    level, or one ends on another, both get a corner there, and roads with a corner in the same place meet there */
 async function tileStreets(b,big,onP){const E=OFM.E,z=OFM.z,NE=2**z*E,m=0.004;
   const tiles=await tileGet(b.s-m,b.n+m,b.w-m*1.4,b.e+m*1.4,48,onP),CL=big?/^(trunk|primary|secondary|tertiary)$/:/^(trunk|primary|secondary|tertiary|minor)$/;
@@ -4733,7 +4732,44 @@ async function tileStreets(b,big,onP){const E=OFM.E,z=OFM.z,NE=2**z*E,m=0.004;
     const D=[];for(const p of P){const lp=D[D.length-1];if(!lp||Math.hypot(lp[0]-p[0],lp[1]-p[1])>0.05)D.push(p)}if(D.length<2)return;
     const g=D.map(p=>toLL(p[0],p[1]));if(!g.some(inB))return;const t={...l.t},n0=nameAt(D[D.length>>1])||nameAt(D[0]);if(n0)t.name=n0;
     els.push({type:'way',id:-(3e9+(++wid)),nodes:D.map(nodeId),geometry:g,tags:t})});
+  tileLots(tiles,b,toLL,NE).forEach((g,k)=>els.push({type:'way',id:-(4e9+k),geometry:g.g,tags:g.t}));
   return{elements:els,tiles:1}}
+/* the open spaces a temporary section can be laid through, from the map tiles, which have no car-park outlines: only a point for each car park.
+   Squares and plazas the tiles do have as outlines (paved pedestrian areas). For a car park, the open ground round its point is found: a rectangle,
+   square to the nearest street, grown out on each side while it stays clear of buildings, streets (with their pavements), parks, pitches and water.
+   A point inside a building is a multi-storey or underground car park, and is left out, as are small lots and any already inside another */
+function tileLots(tiles,b,toLL,NE){const E=OFM.E,mpu=40075016.7*Math.cos((b.s+b.n)/2*Math.PI/180)/NE,out=[];
+  const C=12,grid=new Map(),gk=(x,y)=>Math.floor(x/C)*1000003+Math.floor(y/C),addP=(x,y,rr)=>{const k=gk(x,y);let A=grid.get(k);if(!A)grid.set(k,A=[]);A.push(x,y,rr)};
+  const seg=(a,c,rr)=>{const n=Math.max(1,Math.ceil(Math.hypot(c[0]-a[0],c[1]-a[1])/2));for(let j=0;j<=n;j++)addP(a[0]+(c[0]-a[0])*j/n,a[1]+(c[1]-a[1])*j/n,rr)};
+  const blds=[],pts=[],rds=[],sq=[];
+  const RW={motorway:7,trunk:9,primary:8,secondary:7,tertiary:6,minor:5,service:4,track:3,raceway:8,busway:5};
+  for(const{x,y,L}of tiles){const m=p=>[(p[0]+x*E)*mpu,(p[1]+y*E)*mpu];
+    for(const F of L.building||[])if(F.type===3)for(const R of F.parts){const P=R.map(m);blds.push(P);for(let k=1;k<P.length;k++)seg(P[k-1],P[k],0.5)}
+    for(const k of['landcover','park','water','landuse'])for(const F of L[k]||[]){if(F.type!==3)continue;const c=F.pr.class||'';if(k==='landuse'&&!/^(pitch|playground|school|cemetery|hospital|railway)$/.test(c))continue;
+      for(const R of F.parts){const P=R.map(m);for(let j=1;j<P.length;j++)seg(P[j-1],P[j],0.5);if(k!=='landuse')blds.push(P)}}
+    for(const F of L.transportation||[]){const c=F.pr.class||'';
+      if(F.type===3&&c==='path'&&F.pr.subclass==='pedestrian'){for(const R of F.parts)sq.push(R.map(p=>[p[0]+x*E,p[1]+y*E]));continue}
+      if(F.type!==2||!(c in RW)||F.pr.brunnel==='tunnel'||c==='service'&&/^(parking_aisle|driveway)$/.test(F.pr.service||''))continue;
+      for(const P0 of F.parts){const P=P0.map(m);rds.push(P);for(let k=1;k<P.length;k++)seg(P[k-1],P[k],RW[c]+2)}} /* (half the road, and its pavement) */
+    for(const F of L.poi||[])if(F.type===1&&F.pr.class==='parking'&&F.pr.subclass!=='bicycle_parking')for(const R of F.parts)for(const p of R)pts.push(m(p))}
+  const inPoly=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],q=P[j];if((a[1]>y)!==(q[1]>y)&&x<(q[0]-a[0])*(y-a[1])/(q[1]-a[1])+a[0])c=!c}return c};
+  const back=(X,Y)=>{const[la,lo]=[X/mpu,Y/mpu];return toLL(la,lo)},made=[];
+  const blocked=(cx,cy,ux,uy,u0,u1,v0,v1)=>{ /* anything inside the rectangle, each thing grown by its own clearance */
+    const xs=[u0,u1],ys=[v0,v1],cs=[];for(const u of xs)for(const v of ys)cs.push([cx+ux*u-uy*v,cy+uy*u+ux*v]);
+    const x0=Math.min(...cs.map(c=>c[0]))-12,x1=Math.max(...cs.map(c=>c[0]))+12,y0=Math.min(...cs.map(c=>c[1]))-12,y1=Math.max(...cs.map(c=>c[1]))+12;
+    for(let gx=Math.floor(x0/C);gx<=Math.floor(x1/C);gx++)for(let gy=Math.floor(y0/C);gy<=Math.floor(y1/C);gy++){const A=grid.get(gx*1000003+gy);if(!A)continue;
+      for(let k=0;k<A.length;k+=3){const dx=A[k]-cx,dy=A[k+1]-cy,u=dx*ux+dy*uy,v=-dx*uy+dy*ux,rr=A[k+2];if(u>u0-rr&&u<u1+rr&&v>v0-rr&&v<v1+rr)return true}}return false};
+  for(const[px,py]of pts.slice(0,1500)){if(blds.some(P=>inPoly(P,px,py)))continue;if(made.some(M=>inPoly(M,px,py)))continue;
+    let bd=80,ux=1,uy=0;for(const P of rds)for(let k=1;k<P.length;k++){const a=P[k-1],c=P[k],dx=c[0]-a[0],dy=c[1]-a[1],l=Math.hypot(dx,dy)||1,t=clamp(((px-a[0])*dx+(py-a[1])*dy)/(l*l),0,1),d=Math.hypot(px-a[0]-dx*t,py-a[1]-dy*t);if(d<bd){bd=d;ux=dx/l;uy=dy/l}}
+    let u0=-4,u1=4,v0=-4,v1=4;if(blocked(px,py,ux,uy,u0,u1,v0,v1))continue;
+    for(let it=0;it<200;it++){let grew=false;
+      if(u1<130&&!blocked(px,py,ux,uy,u1,u1+3,v0,v1)){u1+=3;grew=true}if(u0>-130&&!blocked(px,py,ux,uy,u0-3,u0,v0,v1)){u0-=3;grew=true}
+      if(v1<130&&!blocked(px,py,ux,uy,u0,u1,v1,v1+3)){v1+=3;grew=true}if(v0>-130&&!blocked(px,py,ux,uy,u0,u1,v0-3,v0)){v0-=3;grew=true}if(!grew)break}
+    if((u1-u0)*(v1-v0)<3500||Math.min(u1-u0,v1-v0)<40)continue;
+    const R=[[u0,v0],[u1,v0],[u1,v1],[u0,v1],[u0,v0]].map(([u,v])=>[px+ux*u-uy*v,py+uy*u+ux*v]);made.push(R);
+    const g=R.map(([X,Y])=>back(X,Y));if(g.some(q=>q.lat>=b.s&&q.lat<=b.n&&q.lon>=b.w&&q.lon<=b.e))out.push({g,t:{amenity:'parking',parking:'surface'}})}
+  for(const P of sq){const g=P.map(([gx,gy])=>toLL(gx,gy));if(g.length>3&&g.some(q=>q.lat>=b.s&&q.lat<=b.n&&q.lon>=b.w&&q.lon<=b.e))out.push({g,t:{highway:'pedestrian',area:'yes'}})}
+  return out}
 async function tileCity(r,onP){const G=st.G,z=OFM.z,E=OFM.E,url=await ofmUrl(),n=2**z,NE=n*E;
   const toLL=(gx,gy)=>[Math.atan(Math.sinh(Math.PI*(1-2*gy/NE)))*180/Math.PI,gx/NE*360-180],toXY=(la,lo)=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky];
   /* how far each 30 m cell is from the track, out to 950 m */
