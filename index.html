@@ -1676,7 +1676,7 @@ const CAL=[
  {gp:'Las Vegas GP',c:'Las Vegas',len:6.201,t:17,ls:1.9,v:240,st:1,r:['VER','LAW','VER']},
  {gp:'Qatar GP',c:'Lusail',len:5.419,t:16,ls:1.07,v:246,st:0,r:[null,null,'ANT']},
  {gp:'Abu Dhabi GP',c:'Yas Marina',len:5.281,t:16,ls:1.2,v:231,st:0,r:null}];
-const TY={S:{off:-.0055,deg:.0007,life:16,col:'#e10600',name:'Soft'},M:{off:0,deg:.00045,life:28,col:'#f5c400',name:'Medium'},H:{off:.0045,deg:.00025,life:42,col:'#e4e4ea',name:'Hard'},
+const TY={S:{off:-.0055,deg:.0012,life:16,col:'#e10600',name:'Soft'},M:{off:0,deg:.0006,life:28,col:'#f5c400',name:'Medium'},H:{off:.0045,deg:.0003,life:42,col:'#e4e4ea',name:'Hard'},
   I:{off:0,deg:.0003,life:34,col:'#2fae4e',name:'Intermediate',wet:1},W:{off:0,deg:.0002,life:45,col:'#1f6fd6',name:'Wet',wet:1}}; /* (the wet tyres: their grip is in the weather's, so no pace offset of their own; a cool, wet road is gentle on them) */
 const wxTY=()=>WXG.t==='inter'?'I':WXG.t==='wet'?'W':'S'; // what a qualifying run goes out on
 const PTS=[25,18,15,12,10,8,6,4,2,1];
@@ -1879,8 +1879,21 @@ function simRace(r,S,M,seed,full){
   const sT1=n&&brk[0]<N/2?cum[brk[0]]:0,sT1x=sT1?Math.max(sT1,cum[r.C[0].i1]):0,sT1e=t1End(sT1x,brk,cum); // the run to the first braking point: the field starts two by two
   const ev=[],ot=[],scs=[],rec={t0:-T0,dt:REC,sc:[],mv:[]}; /* (rec.mv: each move of a battle as it is made: [time, attacker, defender, corner, kind, 1 won / 0 lost / -1 lining it up]) */
   let cars_=null;const log=(lap,t,txt,type,id,x)=>{if(full)ev.push({lap,t,txt,type,id,fi:id!=null&&cars_?cars_[id].i:null,...x})};
-  cars.forEach(c=>{const p=plans[Math.floor(rand()*plans.length)],tot=p.reduce((s,x)=>s+TY[x].life,0);let a=0;
-    c.plan=p.map((x,i)=>{if(i===p.length-1)return{c:x,end:laps};a+=Math.round(laps*TY[x].life/tot+gs()*2);return{c:x,end:clamp(a,4,laps-4)}});
+  /* strategy: every way of running the race on the dry tyres (one stop or two, at least two compounds), each with its stops put where the tyres'
+     wear and the track's own pit loss make it quickest, worked out for this track and this race distance. Each car takes the quickest that suits
+     it: from the front, track position, and a soft start for the launch; from the back, an offset start on the hard to run long in clean air while
+     the others stop. Team-mates are often split, and every car's stops move a lap or two with how its tyres are going */
+  const SEQ=wT?plans:(()=>{const K=['S','M','H'],o=[];for(const a of K)for(const b of K){if(a!==b)o.push([a,b]);for(const c3 of K)if(new Set([a,b,c3]).size>1)o.push([a,b,c3])}return o})();
+  const cuC={};for(const x of new Set(SEQ.flat())){const ty=TY[x],A=new Float64Array(laps+1);for(let n=1;n<=laps;n++)A[n]=A[n-1]+(ty.off+ty.deg*(n-1)+0.0035*Math.max(0,n-1-ty.life))*r.lap;cuC[x]=A}
+  const STR=SEQ.map(p=>{let best=null;const k=p.length,C=p.map(x=>cuC[x]);
+    if(k===1)best={T:C[0][laps],e:[]};else if(k===2){for(let e1=5;e1<=laps-5;e1++){const T=C[0][e1]+C[1][laps-e1];if(!best||T<best.T)best={T,e:[e1]}}}
+    else for(let e1=5;e1<=laps-10;e1++)for(let e2=e1+5;e2<=laps-5;e2++){const T=C[0][e1]+C[1][e2-e1]+C[2][laps-e2];if(!best||T<best.T)best={T,e:[e1,e2]}}
+    return best&&{p,e:best.e,T:best.T+(k-1)*(S.pitLoss+0.006*r.lap)}}).filter(Boolean).sort((a,b)=>a.T-b.T);
+  const tmP=new Map();
+  cars.forEach(c=>{let pk=STR[0],bs=1e9;for(const o of STR.slice(0,8)){const k=o.p.join(''),sc0=o.T+gs()*1.2+(c.grid>10&&o.p[0]==='H'?-3:0)+(c.grid<=6&&o.p[0]==='S'?-2:0)+(c.grid<=10&&o.p[0]==='H'?2:0)+(tmP.get(c.team)===k&&rand()<0.4?4:0);if(sc0<bs){bs=sc0;pk=o}}
+    tmP.set(c.team,pk.p.join(''));const p=pk.p;let prev=0;
+    c.plan=p.map((x,i)=>{if(i===p.length-1)return{c:x,end:laps};const e=clamp(Math.round(pk.e[i]+gs()*1.2),prev+4,laps-4);prev=e;return{c:x,end:e}});
+    c.strat=(p.length===1?'no stop':p.length===2?'one stop':'two stops')+' ('+p.join('-')+')';
     c.stint=0;c.tyre=p[0];c.age=0;c.stints=[{c:p[0],from:1,to:laps}];c.stops=0;c.out=null;c.E=[];c.lt=[];c.led=0;c.pits=new Map();c.pw=new Map();c.ti=Math.max(0,TEAMS.findIndex(tm=>tm.name===c.team));
     c.s=-(8*(c.grid-1)+6);c.v=0;c.st='run';c.incs=[];c.colm=(c.grid-1)%2;c.react=-T0+0.17+rand()*0.12*(1.5-c.cons*0.5);c.lq=rand()<0.06?0.72+0.1*rand():0.9+0.1*rand(); // launch: wheelspin, or now and then a bogged-down start
     c.X=new Float64Array(laps*ncp+1).fill(NaN);c.K=0;c.i=Math.floor(idxOfS(S,c.s));c.zk=-1;c.drsOn=false;c.drsI=[];c.att=null;c.dive=-1;c.yieldK=-1;c.back=-1;c.err=null;
@@ -2012,7 +2025,7 @@ function simRace(r,S,M,seed,full){
       if(c.out&&c.inc&&c.inc.stop!=null){c.v=0;continue}
       c.px=((c.s%Lr)+Lr)%Lr;
       if(c.st==='pit'){const w=c.w,tau=t+dt-w.tin,[sp,pv]=pitSp(w,tau);
-        c.s=w.s0+sp*w.k;c.v=pv;if(tau>=w.tout-w.tin){c.st='run';c.v=w.vx;c.rj=t}}
+        c.s=w.s0+sp*w.k;c.v=pv;if(tau>=w.tout-w.tin){c.st='run';c.v=w.vx;c.rj=t;for(const U of cars){if(!U.uc||U.uc.on!==c.id||U.out)continue;const L=lapOf(c);log(L,t,U.s>c.s?`The undercut works: ${U.name} is ahead of ${c.name} as ${c.name} comes out of the pits.`:`${c.name} comes out still ahead of ${U.name}: the undercut didn't work.`,'pit',U.id);U.uc=null}}} /* (how an undercut turned out, once both have stopped) */
       else if(c.inc&&c.inc.P){const I=c.inc,P=I.P,x=t+dt-I.t0;let q;
         if(I.R&&t+dt>=I.t2){const y=t+dt-I.t2;q=trAt(I.R,y);c.s=I.sR+q.s;c.v=Math.max(0,q.v);if(y>=I.R.T){c.v=I.R.vEnd;c.inc=null;c.rjS=t+dt}}
         else{q=trAt(P,x);c.s=I.s0+q.s;c.v=x<P.T?Math.max(0,q.v):0;if(x>=P.T){if(I.rec){c.v=P.vEnd;c.inc=null;c.rjS=t+dt}else if(I.stop==null&&c.out)I.stop=t+dt}}
@@ -2052,8 +2065,24 @@ function simRace(r,S,M,seed,full){
       if(sc&&t>=sc.on)c.neutLap=true;
       // pit stops: decide on the run to the pit entry, then the pit lane at 80 km/h and the stop in the box
       const toPe=(cum[pe]-x+Lr)%Lr,pl=c.plan[c.stint];
-      if(c.st==='run'&&toPe<450&&c.decided!==lap&&c.s>0){c.decided=lap;
-        if(c.stint<c.plan.length-1&&lap<laps&&(pl.end<=lap||(sc&&pl.end-lap<=7&&lap>2)||(c.age>TY[c.tyre].life+6&&laps-lap>6)))c.pitNow=true;
+      if(c.st==='run'&&toPe<450&&c.decided!==lap&&c.s>0){c.decided=lap;const can=c.stint<c.plan.length-1&&lap<laps,vA=Lr/r.lap,live=o=>o!==c&&!o.out&&!o.fin&&o.st==='run';
+        let why=null,tgt=null;
+        if(can&&sc&&pl.end-lap<=7&&lap>2)why='sc'; /* a cheap stop under the safety car */
+        else if(can&&c.age>TY[c.tyre].life+6&&laps-lap>6)why='worn';
+        /* the car behind has just stopped to undercut it: it covers, stopping next time by, or (on tyres with life left, now and then) stays out
+           for the overcut, a few laps in clean air on its old tyres while the other's are warming up */
+        else if(can&&!sc&&c.thr&&lap-c.thr.lap<=1&&pl.end-lap<=8){const B=cars[c.thr.by];c.thr=null;
+          if(c.age<TY[c.tyre].life-4&&rand()<0.35){pl.end=lap+2+Math.floor(rand()*3);log(lap,t,`${c.name} stays out to try the overcut on ${B.name}.`,'pit',c.id)}else{why='cover';tgt=B}}
+        /* the undercut: stuck within a couple of seconds of the car ahead near its own window, it stops first, if two laps on new tyres against the
+           other's old ones should win back more than the gap */
+        else if(can&&!sc&&pl.end-lap<=5&&pl.end>lap&&c.age>=6){let A=null,ag=1e9;for(const o of cars){if(!live(o))continue;const g=(o.s-c.s)/vA;if(g>0&&g<ag){ag=g;A=o}}
+          if(A&&ag<1.8&&A.stops===c.stops&&A.age>=c.age-2){const ty=TY[c.tyre],nf=TY[c.plan[c.stint+1].c];let gn=-0.006*r.lap;for(let j=1;j<=1;j++)gn+=(ty.off+ty.deg*(c.age+j)-(nf.off+nf.deg*j))*r.lap;
+            if(gn>ag+0.2&&rand()<0.4+0.3*c.aggr){why='undercut';tgt=A}}}
+        /* the planned stop, but not into traffic: coming out right behind a car on older tyres, it stays out a lap or two more if its own will last */
+        if(!why&&can&&pl.end<=lap){why='plan';
+          if(!sc&&lap-pl.end<2&&c.age<=TY[c.tyre].life+2&&laps-lap>3){const sr=c.s-S.pitLoss*vA;for(const o of cars){if(!live(o)||o.pitNow)continue;const d=((o.s-sr)%Lr+Lr)%Lr;
+              if(d<1.3*vA&&o.age>5){why=null;if(c.trf!==lap-1)log(lap,t,`${c.name} stays out another lap rather than come out behind ${o.name}.`,'pit',c.id);c.trf=lap;break}}}}
+        if(why){c.pitNow=true;c.why=why;c.whyT=tgt?tgt.id:null}
         else if(lap<laps-1&&c.age>TY[c.tyre].life-2){ // tyres going off: stop again when fresh ones win back more than the stop costs
           const rem=laps-lap,ty=TY[c.tyre],f=wT||(rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H'),nf=TY[f],
             cl=(()=>{let q=0;for(let j=0;j<rem;j++)q+=Math.max(0,c.age+j-ty.life);return q/rem})(),old=ty.off+ty.deg*(c.age+rem/2)+0.0035*cl,neu=nf.off+nf.deg*rem/2,gain=rem*(old-neu)*r.lap*c.pace;
@@ -2063,9 +2092,12 @@ function simRace(r,S,M,seed,full){
         const ov=((x-cum[pe])%Lr+Lr)%Lr,dd=Math.max(((x-c.px)%Lr+Lr)%Lr,ov,1e-3),vs=Math.max(0,2*dd/dt-c.v),vc=vs+(c.v-vs)*(1-ov/dd);
         const slow=rand()<0.04?3+rand()*6:0,stop=2.2+Math.abs(gs())*0.25+slow,P=pitPlan(S.pr[c.ti],vc);
         const s0=c.s-ov,sx=lap*Lr+cum[px],w={tin:t-2*ov/Math.max(vc+c.v,1),e:pe,stop,sd:pg.sd,lo:lap*ncp,s0,sx,k:(sx-s0)/Lp,ti:c.ti,...P};w.tout=w.tin+P.TI+stop+P.TO;
+        const why=c.why||'worn',on=c.whyT!=null?cars[c.whyT]:null;c.why=null;c.whyT=null;w.why=why;w.on=on?on.name:'';
         c.w=w;c.pw.set(w.lo,w);c.pits.set(w.lo,w.tout-w.tin);c.st='pit';c.att=null;c.drsOn=false;
         c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
-        log(lap,t,`${c.name} pits for ${TY[c.tyre].name.toLowerCase()}s${sc?' under the '+sc.mode:''}${slow?', slow stop ('+stop.toFixed(1)+' s)':''}.`,'pit',c.id,{lo:w.lo});continue}
+        if(why==='undercut'&&on){on.thr={by:c.id,lap};c.uc={on:on.id,lap}}
+        const tn=TY[c.tyre].name.toLowerCase()+'s',sl=slow?', slow stop ('+stop.toFixed(1)+' s)':'';
+        log(lap,t,why==='undercut'&&on?`${c.name} pits for ${tn}, ${on.name} just ahead: going for the undercut${sl}.`:why==='cover'&&on?`${c.name} pits for ${tn} to cover ${on.name}'s undercut${sl}.`:`${c.name} pits for ${tn}${sc?' under the '+sc.mode:''}${sl}.`,'pit',c.id,{lo:w.lo});continue}
       if(c.st!=='run')continue;
       // a car that has lost it goes at the apex: off into the barrier, or round in a spin
       /* (too much throttle at the apex spins it; braking too late, it reaches the turn-in too fast and with the fronts locked) */
@@ -2121,7 +2153,7 @@ function simRace(r,S,M,seed,full){
   let fl=null;cars.forEach(c=>c.lt.forEach(l=>{if(!l.neutral&&l.lap>1&&(!fl||l.t<fl.t))fl={c,t:l.t,lap:l.lap}}));
   if(full){cars.forEach(c=>{c.rs=Float64Array.from(c.rs);c.rv=Float32Array.from(c.rv)});rec.sc=Float64Array.from(rec.sc);
     if(fl)log(fl.lap,fl.c.E[fl.lap],`Fastest lap: ${fl.c.name}, ${fmtLap(fl.t)}.`,'fl',fl.c.id);log(laps,Tf,`${order[0].name} wins for ${order[0].team}.`,'win',order[0].id);ev.sort((a,b)=>a.t-b.t)}
-  return{laps,cars,order,ot,ev,pos,Tf,fl,scs,ncp,S,rec};
+  return{laps,cars,order,ot,ev,pos,Tf,fl,scs,ncp,S,rec,strat:STR.slice(0,3).map(o=>({p:o.p,e:o.e,T:o.T-STR[0].T}))};
 }
 // the hotspot average: 40 more races, on background threads so the page stays smooth (or here, a race at a time, if it can't)
 function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CDA=${CDA},CDA_DRS=${CDA_DRS},CLA_DRS=${CLA_DRS},PWHEEL=${PWHEEL},CRR=${CRR};`,
@@ -2198,7 +2230,8 @@ function renderRace(){
   $('#res').innerHTML=res.order.map(c=>{const gap=c.out?'DNF':c.pos===1?fmtRace(c.ft):c.done<res.laps?`+${res.laps-c.done} lap${res.laps-c.done>1?'s':''}`:'+'+(c.ft-res.Tf).toFixed(3);const d=c.grid-c.pos;
     return`<tr><td class="n">${c.pos}</td><td><span class="chip" style="--c:${c.col}"></span>${esc(c.name)} <small class="tm">${esc(c.team)}</small></td><td class="n">${c.grid}${c.out?'':` <small class="${d>0?'up':d<0?'dn':''}">${d>0?'▲'+d:d<0?'▼'+(-d):''}</small>`}</td><td class="n">${gap}</td><td class="n">${c.stops}</td><td class="n">${c.pts||''}</td></tr>`}).join('');
   // strategies
-  $('#strat').innerHTML=res.order.map(c=>`<div class="srow"><span>${c.code}</span><div class="sbar">${c.stints.map(s=>{const to=c.out?Math.min(s.to,c.out.lap):s.to;if(to<s.from)return'';return`<span style="--c:${TY[s.c].col};flex:${to-s.from+1}" title="${TY[s.c].name}, laps ${s.from}–${to}">${s.c}</span>`}).join('')}${c.out?`<span class="dnf" style="flex:${res.laps-c.out.lap}"></span>`:''}</div></div>`).join('');
+  const sNm=o=>(o.p.length===2?'One stop':o.p.length===3?'Two stops':'No stop')+', '+o.p.map(x=>TY[x].name.toLowerCase()).join(' → ')+(o.e.length?' (lap '+o.e.join(', ')+')':'');
+  $('#strat').innerHTML=(res.strat&&res.strat.length?`<p class="note">Quickest here: ${esc(sNm(res.strat[0]))}${res.strat[1]?`; then ${esc(sNm(res.strat[1]))}, ${res.strat[1].T.toFixed(1)} s slower`:''}. Pit loss ${res.S.pitLoss.toFixed(1)} s.</p>`:'')+res.order.map(c=>`<div class="srow" title="${esc('Planned: '+(c.strat||''))}"><span>${c.code}</span><div class="sbar">${c.stints.map(s=>{const to=c.out?Math.min(s.to,c.out.lap):s.to;if(to<s.from)return'';return`<span style="--c:${TY[s.c].col};flex:${to-s.from+1}" title="${TY[s.c].name}, laps ${s.from}–${to}">${s.c}</span>`}).join('')}${c.out?`<span class="dnf" style="flex:${res.laps-c.out.lap}"></span>`:''}</div></div>`).join('');
   drawLapChart();renderLog();
   // map: hotspots + cars
   raceLayer.clearLayers();hotLayer.clearLayers();hotLayer.addTo(raceLayer);
@@ -6714,6 +6747,9 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         say('f'+n,ob.flag==='SC'?rv('fsc',['Safety car, safety car. Stay above the delta, no overtaking.','Safety car deployed. Keep the delta positive, no overtaking.']):ob.flag==='VSC'?rv('fvsc',['VSC, VSC. Slow down, keep the delta positive.','Virtual safety car. Slow down, stay positive on the delta.']):was?rv('fgr',['Green, green, green. Go.','Green flag, green flag. Push now.','And it\'s green. Go, go.']):'',3)}}
       // the stop
       const w=[...c.pw.values()].find(w=>w.tin>rp.t&&w.tin-rp.t<35);if(w&&me.s.state==='run'){const nx=c.stints.find(x=>x.from>lap),tn=nx&&TY[nx.c]?TY[nx.c].name:'';
+        if(w.why==='undercut'&&w.on)say('box'+w.tin.toFixed(0),`Box, box. We're going for the undercut on ${w.on}. ${tn?tn+'s ready, ':''}push on the out lap.`,3);
+        else if(w.why==='cover'&&w.on)say('box'+w.tin.toFixed(0),`Box this lap, box this lap. ${w.on} has stopped, we're covering. ${tn?tn+'s.':''}`,3);
+        else if(w.why==='sc')say('box'+w.tin.toFixed(0),`Box, box under the ${ob.flag||'safety car'}. Cheap stop.${tn?' '+tn+'s ready.':''}`,3);else
         say('box'+w.tin.toFixed(0),rv('box',[`Box, box. Box this lap${tn?' for '+tn+'s':''}.`,`Box this lap, box this lap.${tn?' Going to '+tn+'s.':''}`,`Box, box, box.${tn?' '+tn+'s ready for you.':''}`]),3)}
       // your own moment: a spin, a touch, a car that's done; the driver says it and the engineer answers
       for(const E of res.ev){if(E.id!==c.id||E.t>rp.t||rp.t-E.t>4||!/^(spin|err|out)$/.test(E.type))continue;const k='inc'+E.t.toFixed(1);if(R.said[k])continue;R.incT=rp.t;

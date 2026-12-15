@@ -130,6 +130,13 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - An animated replay on the map with a live leaderboard.
 - The race and the overtaking hotspots are simulated on background threads, so the page never freezes while they run. The hotspots are each corner's passes per race after the first lap, averaged over 40 more simulated races.
 - Results with points, a lap chart, every driver's tyre strategy, and a race log you can filter.
+- **Race strategy**: before the start, every way of running the race on dry tyres (one stop or two, using at least two compounds) is worked out for this track: the stops go where tyre wear and the track's own pit-lane time loss make each plan quickest. Tyre wear follows real rates: a soft loses about 0.1 s a lap per lap, a medium about half that, a hard less again, and each falls away past its life. The results show the quickest plan for the track and how far behind the next one is.
+  - Each car picks the plan that suits it. The front-runners favour track position and a soft-tyre start; cars from the back of the grid often start on the hard and run long in clean air while the others stop. Team-mates are often split onto different plans, and every car's stops move a lap or two either way.
+  - **Undercut**: a car within about 1.8 s of the one ahead, near its own pit window, stops first if a lap on new tyres should win back more than the gap. The race log says so, and once both have stopped it says whether the undercut worked.
+  - **Cover or overcut**: the car being undercut usually stops next time round to cover it. Now and then, on tyres with life left, it stays out a few laps for the overcut instead.
+  - **Traffic**: a car due to stop that would come out right behind a car on older tyres stays out a lap or two more, if its own tyres will last.
+  - The safety car still brings cheap stops, and worn tyres still force an extra one. On your own onboard radio the engineer gives the reason: going for the undercut on a named car, covering a car that has stopped, or a cheap stop under the safety car.
+  - Over 8 simulated races each: Silverstone mixes one-stops (hard then medium) and two-stops; Singapore is all one-stops, mostly medium–hard or hard–medium; Monaco's 78 laps need two stops. Undercuts were tried 2 to 4 times a race on average and worked about half the time.
 
 ### Onboard view
 - **Lighting and map**: daylight fills shaded sides with brighter sky and ground bounce, so the sides of buildings away from the sun aren't near-black. The map refits the circuit when the window or phone is resized or rotated, unless you've moved or zoomed the map yourself.
