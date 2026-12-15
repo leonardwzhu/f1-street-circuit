@@ -4249,8 +4249,12 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
         // people: a path along each pavement, each one walking it at their own pace, turning back at its ends; a few stand about
         const mid=at(len/2,0),near=out(mid[0],mid[1])<150?2:1,per=busy*near/14;
         if(PED.length<30000)for(const sd of[1,-1]){const np=Math.round((hi-lo)*per*(0.6+hs(sd+9)*0.8));if(!np)continue;const path={pts,s,nm,lo,hi};
-          for(let m=0;m<np;m++){const u=hs(m*3.1+sd),v=hs(m*7.7+sd*2),o=sd*(w+0.55+v*(pw-1.1)),d0=lo+u*(hi-lo),q=at(d0,o);if(!fine(q,2.5))continue;
-            PED.push({P:path,d:d0,o,v:hs(m*5.3+sd*4)<0.15?0:(1.05+hs(m*2.9)*0.55)*(hs(m*1.7+sd)<0.5?1:-1),i:0,c:hs(m*9.1+sd*5)})}}}}
+          /* where along it they may walk: only the stretches of pavement drawn, clear of the track by 2.5 m (a street running into the track has no
+             pavement there, and nobody walks out onto the circuit), each walker turning back at the ends of its own stretch */
+          const okS=[];for(let d=lo;d<=hi;d+=2)okS.push(fine(at(d,sd*(w+pw/2)),2.5)&&fine(at(d,sd*(w+0.3)),2.5)&&fine(at(d,sd*(w+pw-0.3)),2.5));
+          for(let m=0;m<np;m++){const u=hs(m*3.1+sd),v=hs(m*7.7+sd*2),o=sd*(w+0.55+v*(pw-1.1)),d0=lo+u*(hi-lo),k0=Math.round((d0-lo)/2);if(!okS[k0])continue;
+            let ka=k0,kb=k0;while(ka>0&&okS[ka-1])ka--;while(kb<okS.length-1&&okS[kb+1])kb++;if(kb-ka<4)continue;
+            PED.push({P:path,lo:lo+ka*2,hi:lo+kb*2,d:clamp(d0,lo+ka*2,lo+kb*2),o,v:hs(m*5.3+sd*4)<0.15?0:(1.05+hs(m*2.9)*0.55)*(hs(m*1.7+sd)<0.5?1:-1),i:0,c:hs(m*9.1+sd*5)})}}}}
     /* parked cars along the kerb, clear of the junctions and crossings: both sides of a street 8.4 m wide or more, one side of a narrower one from
        6 m (a lane of nearly 4 m left beside them, as on most city side streets) */
     if(w>=2.9&&!LIFT&&!fw&&typeof k==='number'){const lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of w>=4.2?[1,-1]:[k%2?1:-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(k*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
@@ -4535,7 +4539,7 @@ function pedPose(p,k,Pd){ // a person on the pavement: where they are along thei
   let dx,dy;if(p.v){const g=Math.sign(p.v);dx=tx/tl*g;dy=ty/tl*g}else{const g=-Math.sign(p.o);dx=nx/l*g;dy=ny/l*g}
   p.x=x;p.y=y;const bob=p.v?Math.abs(Math.sin(p.d*3.4))*0.035:0;Pd.Q.setFromEuler(Pd.E.set(0,Math.atan2(dx,-dy),0));Pd.M.compose(Pd.V.set(x,tH(x,y)+0.15+bob,-y),Pd.Q,Pd.S);for(const m of Pd.m)m.setMatrixAt(k,Pd.M)}
 function pedTick(dt){const Pd=ob.peds;if(!Pd||!dt||!Pd.m[0].parent||!ob.cam)return;const cx=ob.cam.position.x,cz=ob.cam.position.z; // (only those within 400 m of the camera are moved on screen: further off, a step is less than a pixel)
-  for(let k=0;k<Pd.L.length;k++){const p=Pd.L[k];if(!p.v)continue;p.d+=p.v*dt;if(p.d>p.P.hi){p.d=p.P.hi;p.v=-p.v}else if(p.d<p.P.lo){p.d=p.P.lo;p.v=-p.v}if(Math.abs(p.x-cx)<400&&Math.abs(p.y+cz)<400)pedPose(p,k,Pd)}
+  for(let k=0;k<Pd.L.length;k++){const p=Pd.L[k];if(!p.v)continue;p.d+=p.v*dt;if(p.d>p.hi){p.d=p.hi;p.v=-p.v}else if(p.d<p.lo){p.d=p.lo;p.v=-p.v}if(Math.abs(p.x-cx)<400&&Math.abs(p.y+cz)<400)pedPose(p,k,Pd)}
   for(const m of Pd.m)m.instanceMatrix.needsUpdate=true}
 function terraces(data,toXY,night){ // café tables out on the pavement in front of the mapped cafés, restaurants, bars and pubs: a parasol over each
   const T=THREE,PAV=ob.pave;if(!PAV||!PAV.size)return;const out=[],taken=new Set();
@@ -5582,7 +5586,7 @@ function obFrame(ts){
         ml=e.m.userData.lat||0,al=A.m.userData.lat||0;
       const ue=e.m.userData;let sd;const M=e.mv&&e.mv.d===A.c.id?e.mv:null;
       /* a backmarker: it goes by on the side the blue-flagged car is leaving it (that car moves away from it, below), never waiting behind */
-      if(lpd){let sx=al>=ml?1:-1;const rA=x=>Math.max(0,(r.Wd[i]/2-1.05)-x*r.rl.off[i]);if(rA(sx)<2.2&&rA(-sx)>rA(sx))sx=-sx;sd=-sx;ue.atk={id:A.c.id,sd};
+      if(lpd){const bu=A.m.userData;let sx=bu.bsd&&bu.bsdBy===e.c.id?bu.bsd:0; /* (the side the blue car has picked, and keeps) */if(!sx){if(ue.atk&&ue.atk.id===A.c.id)sx=-ue.atk.sd;else{sx=al>=ml?1:-1;const rA=x=>Math.max(0,(r.Wd[i]/2-1.05)-x*r.rl.off[i]);if(rA(sx)<2.2&&rA(-sx)>rA(sx))sx=-sx}}sd=-sx;ue.atk={id:A.c.id,sd};
         const mine=Math.min(2.6,room(sd)),wa=clamp((34-(A.D-e.D))/10,0,1);e.want=e.want*(1-wa)+sd*mine*wa;return}
       if(M&&M.kind==='exit'){ue.atk=null;e.want=(A.want||0)*0.8;return} /* (setting up the exit: in its wake, a little back, to get on the power first) */
       if(M&&(M.kind==='in'||M.kind==='out')&&!(M.won===0&&rp.t-M.t>1.5)&&room(M.kind==='in'?ins(M.k):-ins(M.k))>=1.2){sd=M.kind==='in'?ins(M.k):-ins(M.k);ue.atk={id:A.c.id,sd}}
@@ -5597,7 +5601,8 @@ function obFrame(ts){
     {const BL=new Map(),run=list.filter(e=>e.s.state==='run'&&!e.s.launch&&e.s.cl==null);
       for(const X of run)for(const Y of run){if(X===Y)continue;const g=((X.D-Y.D)%LL+LL)%LL,yv=Y.s.v||0;if(g<0.5||g>Math.max(60,1.6*yv)||Y.s.sd-X.s.sd<LL*0.5)continue;const o=BL.get(X);if(!o||g<o.g)BL.set(X,{g,Y})}
       BL.forEach(({g,Y},X)=>{const i=Math.floor(X.s.fi)%N,room=sd=>Math.max(0,(r.Wd[i]/2-1.05)-sd*r.rl.off[i]),xl=X.m.userData.lat||0,yl=Y.m.userData.lat||0,yv=Math.max(Y.s.v||0,10);
-        let sd=xl>=yl?1:-1;if(room(sd)<2.2&&room(-sd)>room(sd))sd=-sd;const w=clamp((1.6*yv-g)/(0.8*yv),0,1);X.want=(X.want||0)*(1-w)+sd*Math.min(room(sd),2.8)*w});
+        const u=X.m.userData,kp=u.bsd&&u.bsdBy===Y.c.id;let sd=kp?u.bsd:xl>=yl?1:-1;if(kp?room(sd)<1&&room(-sd)>2.2:room(sd)<2.2&&room(-sd)>room(sd))sd=-sd;u.bsd=sd;u.bsdBy=Y.c.id; /* (the side it picks it keeps until the other car is by: no swapping sides as the road bends) */const w=clamp((1.6*yv-g)/(0.8*yv),0,1);X.want=(X.want||0)*(1-w)+sd*Math.min(room(sd),2.8)*w});
+      for(const X of run)if(!BL.has(X))X.m.userData.bsd=0;
       ob.blueFi=[...BL.keys()].map(X=>X.s.fi);ob.myBlue=!!(me&&[...BL.keys()].some(X=>X.c===me.c))}
     // the start: two by two, each car on its own column's side of the road, until the field has funnelled into single file
     list.forEach(e=>{const s=e.s;if(s.colW&&s.state==='run'&&!s.launch&&s.cl==null)e.want=e.want*(1-s.colW)+s.colS*1.6*s.colW});
@@ -6076,12 +6081,12 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
       {const vP=Math.max(1,Q0.v),la=flyLat(H,fa),la0=la-(H.dg||0),RM=rlRoom(r),vmx=Math.min(2.4,0.3+0.04*vP),fi0=Math.floor(fa)%N;let cap=1e9,dgT=null;
         /* or round it: a car it is catching, with room beside it from here to past it, is passed off the line (2.9 m across from it, on the side it has
            left open or the wider one), as long as the flying car can get over in good time. It keeps that line until the car is a few metres behind */
-        if(H.dgO){const o=H.dgO,gA=((o.fi-fa)%N+N)%N*DS,bh=gA>N*DS/2?N*DS-gA:-gA,nr=H.dgL<0?RM.rmL[fi0]>H.dgL+0.3:RM.rmR[fi0]<H.dgL-0.3;if(!tfOn().includes(o)||bh>8||-bh>150||nr&&bh<0)H.dgO=null;else dgT=H.dgL-la0} /* (the road closing before it's by after all: it drops back behind) */
+        if(H.dgO){const o=H.dgO,gA=((o.fi-fa)%N+N)%N*DS,bh=gA>N*DS/2?N*DS-gA:-gA,fN=-bh<12?fi0:Math.floor(o.fi)%N,nr=H.dgL<0?RM.rmL[fN]>H.dgL+0.3:RM.rmR[fN]<H.dgL-0.3; /* (where it will be alongside: until it's nearly there it eases over as far as the road here allows) */if(!tfOn().includes(o)||bh>8||-bh>150||nr&&bh<0)H.dgO=null;else dgT=H.dgL-la0} /* (the road closing before it's by after all: it drops back behind) */
         for(const o of tfOn()){const g=((o.fi-fa)%N+N)%N*DS;if(g<0.5||g>300||o.v>=vP)continue;
           if(o===H.dgO){if(g<10&&Math.abs(o.lat-la)<2.2)cap=Math.min(cap,o.v);continue} /* (still not over when it's nearly on it: it waits) */
-          if(!H.dgO&&g<90&&Math.abs(o.lat-la)<2.5){const mo=Math.floor(o.fi)%N,pr=o.side?[-o.side]:RM.rmR[mo]-o.lat>=o.lat-RM.rmL[mo]?[1,-1]:[-1,1];
-            for(const sd of pr){const tgt=o.lat+sd*2.9;let ok=Math.abs(tgt-la)/vmx<0.7*g/Math.max(0.5,vP-o.v);
-              const dP=vP*(g+14)/Math.max(0.5,vP-o.v)+10;if(dP>500)ok=false; /* (room all the way to where it's past: the distance it covers until the car is 8 m behind it) */for(const o2 of tfOn()){if(!ok)break;if(o2===o)continue;let g2=((o2.fi-fa)%N+N)%N*DS;if(g2>N*DS/2)g2-=N*DS;if(g2>-8&&g2<dP&&o2.v<vP+3&&Math.abs(o2.lat-tgt)<2.6)ok=false} /* (and nobody else on that side, where it will be) */for(let k=0;ok&&k<=Math.ceil(dP/DS);k++){const m=(fi0+k)%N;ok=sd>0?RM.rmR[m]>=tgt-0.05:RM.rmL[m]<=tgt+0.05}
+          if(!H.dgO&&g<Math.max(90,Math.min(230,((H.hv??vP)**2-o.v*o.v)/(2*0.9*dec(H.hv??vP))+60))&&Math.abs(o.lat-la)<2.5){ /* (it looks for a way round before it would have to brake, never after) */const mo=Math.floor(o.fi)%N,pr=o.side?[-o.side]:RM.rmR[mo]-o.lat>=o.lat-RM.rmL[mo]?[1,-1]:[-1,1];
+            for(const sd of pr){const tgt=o.lat+sd*2.9;let ok=Math.abs(tgt-la)/vmx<0.7*g/Math.max(0.5,vP-o.v)||o.side&&g>6; /* (a car already pulled over: it pulls out round it even late, waiting behind it if it must until it's out, rather than sit behind it) */
+              const dP=Math.min(vP*(g+14)/Math.max(0.5,vP-o.v)+10,Math.max(120,g+5*vP)); /* (room all the way to where it's past: the distance it covers until the car is 8 m behind it) */for(const o2 of tfOn()){if(!ok)break;if(o2===o)continue;let g2=((o2.fi-fa)%N+N)%N*DS;if(g2>N*DS/2)g2-=N*DS;if(g2>-8&&g2<dP&&o2.v<vP+3&&Math.abs(o2.lat-tgt)<2.6)ok=false} /* (and nobody else on that side, where it will be) */for(let k=Math.max(0,Math.floor((g-12)/DS));ok&&k<=Math.ceil(dP/DS);k++){const m=(fi0+k)%N;ok=sd>0?RM.rmR[m]>=tgt-0.05:RM.rmL[m]<=tgt+0.05}
               if(ok){H.dgO=o;H.dgL=tgt;dgT=tgt-la0;break}}
             /* too late to go round it in good time, and too fast to stop behind it (it cut in, slowed or stopped, seen late): a last-second swerve
                to the side with room and nobody on it, as hard as the tyres allow */
@@ -6092,7 +6097,7 @@ function hotStep(r,h){ // advance the run by h seconds; returns where the car is
                   if(ok){H.dgO=o;H.dgL=tgt;dgT=tgt-la0;H.em=0.6;break}}}}
             if(H.dgO===o)continue}const need=Math.max(0,(o.side?2.2:2.5)-Math.abs(o.lat-la)),away=o.side&&need/Math.min(2.4,0.3+0.04*o.v)<0.6*g/Math.max(0.5,vP-o.v); /* (moving over in good time: it will be clear before the flying car gets there) */
           if(away&&g>30||Math.min(Math.abs(o.lat-la),Math.abs(o.lat+(o.lv||0)*0.5-la))>=(o.side?2.2:2.5))continue; /* (and where it's heading: a car coming back across in front is braked for) */ /* (a car pulled over is passed closer, as the others pass it; one still moving over when you're nearly on it is braked for) */
-          cap=Math.min(cap,g<15?Math.max(0,o.v-(15-g)*0.6):Math.sqrt(o.v*o.v+2*0.8*dec(o.v)*Math.max(0,g-15)))} /* (following 15 m back, room to stop if it does; closer, a little slower than it, to drop back) */
+          cap=Math.min(cap,g<9?Math.max(0,o.v-(9-g)*0.6):Math.sqrt(o.v*o.v+2*0.95*dec((o.v+(H.hv??vP))/2)*Math.max(0,g-9)))} /* (on the brakes as late as it would brake for a corner, at the grip of the speed it's braking from, not the slower car's: never early) */ /* (following 15 m back, room to stop if it does; closer, a little slower than it, to drop back) */
         {const lo=Math.min(0,RM.rmL[fi0]-la0),hi=Math.max(0,RM.rmR[fi0]-la0),tg=clamp(dgT??0,lo,hi),em=H.em>0,ac=em?clamp(30*(tg-(H.dg||0))-11*(H.dgv||0),-18,18):clamp(9*(tg-(H.dg||0))-6*(H.dgv||0),-4.5,4.5),vm=em?Math.min(7,1.5+0.07*vP):Math.max(vmx,Math.abs(H.dgv||0)-4.5*q);if(em)H.em-=q; /* (a swerve: up to 7 m/s across, 1.8 g; after it, the sideways speed eases off rather than stops dead) */
           H.dgv=clamp((H.dgv||0)+ac*q,-vm,vm);H.dg=clamp((H.dg||0)+H.dgv*q,lo,hi);if(Math.abs(H.dg)<1e-3&&Math.abs(H.dgv)<1e-3&&dgT==null){H.dg=0;H.dgv=0}} /* (steered across, a couple of metres a second at most) */
         let hv=H.hv??vP;
@@ -6404,7 +6409,7 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
       let best=null,bg=1e9,psg=false;for(const o of all){if(o.e===e)continue;const g=gapOf(e.fi,o.fi);if(g>0.5&&g<200&&g<bg){bg=g;best=o}}
       if(best&&Math.abs(best.lat-e.lat)<(best.e&&best.e.park?2.5:2.6)&&(e.ph==='push'?Math.max(e.v,vt):e.v)>best.v-0.5){const yl=e.ph==='push'&&best.e&&best.e.ph&&best.e.ph!=='push', /* (a car on a flying lap going by one that isn't: round the side it has left. A car on a flying lap doesn't wait to be quicker than it is now, only to want to be: stuck behind at the slower car's speed it would never get by) */
           [pl,ph]=room(((best.fi-1)%N+N)%N,Math.ceil(15/DS)+1), /* (the room where it will be alongside, not just where it is now: it steers for it as the road opens) */sdp=yl?(()=>{const sep=x=>Math.abs(clamp(best.lat+x*2.9,pl,ph)-best.lat),pref=best.e.side?-best.e.side:(ph-best.lat>=best.lat-pl?1:-1);return sep(pref)>=2.35||sep(pref)>=sep(-pref)?pref:-pref})():best.lat>(pl+ph)/2?-1:1, /* (a car on a flying lap takes whichever side gets it by: the one the slow car has left if it can, otherwise the other, never waiting behind a car with room beside it) */tgt=clamp(best.lat+sdp*2.9,pl,ph);
-        if(Math.abs(tgt-best.lat)>=(yl?2.35:2.6)&&(e.ph==='push'?Math.max(e.v,vt)>best.v+2&&bg<(yl?150:60):e.v>best.v+2&&bg<60)){want=tgt;psg=e.ph==='push'}else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-(yl?7:12))))} /* (behind a slow car it sits closer, 7 m, ready to go by the moment there's room) */ // braking in time to sit 12 m behind it
+        if(Math.abs(tgt-best.lat)>=(yl?2.35:2.6)&&(e.ph==='push'?Math.max(e.v,vt)>best.v+2&&bg<(yl?Math.min(150,Math.max(50,(e.v*e.v-best.v*best.v)/(2*0.9*dec(e.v))+35)):60):e.v>best.v+2&&bg<60)){want=tgt;psg=e.ph==='push'}else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*(yl?0.95*dec((e.v+best.v)/2):0.6*dec(best.v))*Math.max(0,bg-(yl?7:12))))} /* (behind a slow car it sits closer, 7 m, ready to go by the moment there's room) */ // braking in time to sit 12 m behind it
       /* the last second: closing on a car in its path too fast to stop behind it now (it cut in, slowed suddenly, or was seen late), it swerves
          to the side with room, as hard as the tyres allow, rather than drive into it braking */
       if(best&&Math.abs(best.lat-e.lat)<2.1&&bg>1&&e.v-best.v>4){const cv=e.v-best.v,ttc=(bg-5.6)/cv,need=(e.v*e.v-best.v*best.v)/(2*Math.max(1,bg-6));
