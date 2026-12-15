@@ -371,6 +371,7 @@ body:has(.obopen){overflow:hidden}
       <button class="btn go" id="draw" aria-pressed="false">Draw area</button>
       <button class="btn" id="view">Use this view</button>
       <select id="real" aria-label="Load a real F1 circuit"><option value="">Real F1 circuits…</option></select>
+      <select id="saved" aria-label="Open a saved circuit"><option value="">Saved circuits…</option></select>
       <select id="preset" aria-label="Jump to a city">
         <option value="">Try a city…</option>
         <option value="48.858,2.287,48.878,2.33">Paris · Champs-Élysées</option>
@@ -434,6 +435,7 @@ body:has(.obopen){overflow:hidden}
       <section><h2>Corners</h2><div class="scroll"><table><thead><tr><th>Turn</th><th>Dir</th><th class="n">Angle</th><th class="n">Apex</th><th>Street</th></tr></thead><tbody id="turns"><tr><td colspan="5" class="empty">No circuit yet.</td></tr></tbody></table></div></section>
       <section><h2>Streets closed for race weekend</h2><ol class="streets" id="streets"><li class="empty">None yet.</li></ol></section>
       <div class="ctl">
+        <button class="btn go" id="save" disabled>Save circuit</button>
         <button class="btn" id="copy" disabled>Copy link</button>
         <button class="btn" id="geojson" disabled>GeoJSON</button>
         <button class="btn" id="gpx" disabled>GPX</button>
@@ -1452,6 +1454,7 @@ async function build(noShow,tok){if(tok==null)tok=st.btok=(st.btok||0)+1;
   if(!cands.length){if(!noShow)status(st.must?(st.G.mustD>600?`No street within 600 m of ${st.must.name}: set Must pass to Anywhere, or drop the pin nearer a road.`:`No loop of 3.5–7 km that passes ${st.must.name} fits these streets. Try a pin on a bigger road, or set Must pass to Anywhere.`):'No loop of 3.5–7 km fits these streets. Draw a bigger box, or try a denser part of town.',true);return}
   await rankCands(tok);if(tok!==st.btok||noShow)return;
   if(!st.cands.length){status('None of the layouts found here can be built at race-legal widths: widened to 12 m, their roads run into other parts of the lap. Set Road width to As mapped, or draw a box over wider streets.',true);return}
+  if(st.want){const W=st.want;st.want=null;const R=svSnap(W);if(R&&svShow(W,R))return;if(!wantFind(W)){openOutline(W,'The streets here, or the way layouts are built, have changed since this circuit was saved, so it is shown from its saved outline (the road widths are its saved ones).');return}}
   if(st.idx>=st.cands.length)st.idx=0;
   show();
 }
@@ -1461,9 +1464,9 @@ function show(){
   $('#real').value='';const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
   st.track=r;draw(r);panel(r);resetRace();
   const fz=c.fia,mv=st.moved?st.moved+' ':'',sn=st.srcNote?' '+st.srcNote:'';st.moved=null;st.srcNote=null;status(mv+`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from best to worst (the FIA rules met, then the character of the lap and how it races); press New layout for the next.':''}`+sn);
-  ['regen','prev','rev','copy','geojson','gpx','onboardBtn','exploreBtn'].forEach(id=>$('#'+id).disabled=false);
+  ['regen','prev','rev','copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(id=>$('#'+id).disabled=false);
   $('#prev').disabled=st.idx===0;
-  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':'')+(st.must?'&m='+st.must.lat.toFixed(5)+','+st.must.lon.toFixed(5)+','+encodeURIComponent(st.must.name):''))}catch(e){}
+  try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':'')+(st.must?'&m='+st.must.lat.toFixed(5)+','+st.must.lon.toFixed(5)+','+encodeURIComponent(st.must.name):''))}catch(e){}savedUI()
 }
 /* Real circuit outlines: github.com/bacinger/f1-circuits, MIT licence, Copyright (c) 2019-2025 Tomislav Bacinger.
    Coordinates in 1e-5 degrees, each point stored as the change from the one before. */
@@ -1496,8 +1499,8 @@ const F1C=[ // [id, circuit, grand prix, city, street circuit, width m, start li
 {const sel=$('#real'),og=(l,f)=>{const g=document.createElement('optgroup');g.label=l;F1C.filter(f).forEach(c=>g.append(new Option(c[2].replace(/ \(.*/,'')+' · '+c[1],c[0])));sel.append(g)};
   og('2026 calendar',c=>!['bh-2002','sa-2021'].includes(c[0]));og('Recent, not on the 2026 calendar',c=>['bh-2002','sa-2021'].includes(c[0]));
   sel.onchange=e=>{if(e.target.value)loadCircuit(e.target.value)}}
-function loadCircuit(id){ // a real circuit from its surveyed outline: one closed "street" all the way round
-  const c=F1C.find(x=>x[0]===id);if(!c)return;st.btok=(st.btok||0)+1;busy(false);const[cid,name,gp,city,street,w,start,pit,enc]=c;
+function loadCircuit(id,own){ // a real circuit from its surveyed outline: one closed "street" all the way round (own: a saved circuit's outline, in the same form)
+  const c=own||F1C.find(x=>x[0]===id);if(!c)return;st.btok=(st.btok||0)+1;busy(false);const[cid,name,gp,city,street,w,start,pit,enc]=c;
   const d=enc.split(',').map(Number),LL=[];for(let k=0;k<d.length;k+=2)LL.push(k?[LL[k/2-1][0]+d[k],LL[k/2-1][1]+d[k+1]]:[d[0],d[1]]);
   LL.forEach(q=>{q[0]/=1e5;q[1]/=1e5});
   const lat0=LL.reduce((s,q)=>s+q[0],0)/LL.length,lon0=LL.reduce((s,q)=>s+q[1],0)/LL.length,kx=111320*Math.cos(lat0*Math.PI/180),ky=110540;
@@ -1514,10 +1517,11 @@ function loadCircuit(id){ // a real circuit from its surveyed outline: one close
   {const[ps,pe,px]=(pit||'').split(':');r.pit=ps||'';r.pitM=pe?[+pe,+px]:null} // the side, and the real lane's metres before and after the line (from OpenStreetMap)
   st.G=G;st.city=city;st.bbox=null;st.cands=st.candAll=[];st.idx=0;st.rev=false;
   if(st.rect){map.removeLayer(st.rect);st.rect=null}
-  st.track=r;draw(r);panel(r);resetRace();$('#real').value=cid;
+  st.track=r;draw(r);panel(r);resetRace();$('#real').value=own?'':cid;
+  if(own){G.real.own=1;G.real.entry=own;status(own.note||`${name}, from its saved outline.`);['copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(k=>$('#'+k).disabled=false);['regen','prev','rev'].forEach(k=>$('#'+k).disabled=true);savedUI();return}
   status(`${name}, the real ${gp} layout. Pick another, or draw a box to build a street circuit.`);
-  ['copy','geojson','gpx','onboardBtn','exploreBtn'].forEach(k=>$('#'+k).disabled=false);['regen','prev','rev'].forEach(k=>$('#'+k).disabled=true);
-  try{history.replaceState(null,'','#c='+cid)}catch(e){}
+  ['copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(k=>$('#'+k).disabled=false);['regen','prev','rev'].forEach(k=>$('#'+k).disabled=true);
+  try{history.replaceState(null,'','#c='+cid)}catch(e){}savedUI()
 }
 function cityName(b){
   const la=((b.s+b.n)/2).toFixed(4),lo=((b.w+b.e)/2).toFixed(4),set=c=>{st.city=c||'';if(st.track)$('#name').textContent=trackName(st.track)};
@@ -1525,7 +1529,7 @@ function cityName(b){
     .catch(()=>fetch(`https://photon.komoot.io/reverse?lat=${la}&lon=${lo}`).then(r=>r.json()).then(j=>{const o=((j.features||[])[0]||{}).properties||{};set(o.city||o.district||o.county||o.state)}).catch(()=>{}));
 }
 function streetsOf(r){const m=new Map();r.E.forEach(e=>{const n=st.G.E[e].name||'Unnamed street';m.set(n,(m.get(n)||0)+DS)});return[...m].sort((x,y)=>y[1]-x[1])}
-function trackName(r){if(st.G&&st.G.real)return st.G.real.name;const top=streetsOf(r).find(s=>s[0]!=='Unnamed street');return st.city?st.city+' Street Circuit':top?'Circuit '+top[0]:'Street Circuit'}
+function trackName(r){if(st.svFor&&st.svFor===r)return st.svName;if(st.G&&st.G.real)return st.G.real.name;const top=streetsOf(r).find(s=>s[0]!=='Unnamed street');return st.city?st.city+' Street Circuit':top?'Circuit '+top[0]:'Street Circuit'}
 
 /* ---------- drawing ---------- */
 function draw(r){
@@ -1635,6 +1639,59 @@ $('#geojson').onclick=()=>{const r=st.track,ll=p=>{const q=st.G.toLL(p);return[+
   save(fname()+'.geojson',JSON.stringify(fc),'application/geo+json')};
 $('#gpx').onclick=()=>{const r=st.track;const pts=r.P.concat([r.P[0]]).map(p=>{const q=st.G.toLL(p);return`<trkpt lat="${q[0].toFixed(6)}" lon="${q[1].toFixed(6)}"/>`}).join('');
   save(fname()+'.gpx',`<?xml version="1.0"?><gpx version="1.1" creator="Street Circuit Builder" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(trackName(r))}</name><trkseg>${pts}</trkseg></trk></gpx>`,'application/gpx+xml')};
+/* ---------- saved circuits ----------
+   Saved in this browser (localStorage): the circuit's name, where it is and how it was built (the link: box, seed, layout, direction, settings),
+   and its own outline, the centre line every 10 m or so with the road's width. Opening one builds the area again and picks the layout that
+   matches the outline; if the streets or the builder have changed since, so that no layout matches, the circuit is laid from its outline, as
+   the real circuits are. Saved circuits can be exported to a file and imported again, on another browser or another computer */
+const SVK='scb.saved.v1',svAll=()=>{try{return JSON.parse(localStorage.getItem(SVK)||'[]')}catch(e){return[]}},svPut=L=>{try{localStorage.setItem(SVK,JSON.stringify(L));return true}catch(e){status('Could not save: this browser\'s storage is full or turned off.',true);return false}};
+function svOutline(r){const G=st.G,ll=[],ws=[];const step=Math.max(1,Math.round(10/DS));for(let i=0;i<r.N;i+=step){const q=r.S[i],[la,lo]=G.toLL?G.toLL(q):[q[1]/G.ky+G.lat0,q[0]/G.kx+G.lon0];ll.push([Math.round(la*1e5),Math.round(lo*1e5)]);ws.push(Math.round((r.Wd?r.Wd[i]:12)*10)/10)}
+  const d=[];ll.forEach((p,k)=>{if(!k)d.push(p[0],p[1]);else d.push(p[0]-ll[k-1][0],p[1]-ll[k-1][1])});return{enc:d.join(','),w:Math.round(ws.reduce((a,b)=>a+b,0)/ws.length*10)/10}}
+/* the layout's own path along the streets, as built (in the direction it's driven): each corner of it to a tenth of a metre, so it can be laid
+   back onto the same streets exactly, whatever the builder comes up with next time */
+function svRaw(){const c=st.cands&&st.cands[st.idx],G=st.G;if(!c||!c.raw||G.real)return null;let raw=c.raw;if(st.rev)raw=raw.slice().reverse();
+  const ll=raw.map(q=>{const[la,lo]=G.toLL(q);return[Math.round(la*1e6),Math.round(lo*1e6)]}),d=[];ll.forEach((p,k)=>{if(!k)d.push(p[0],p[1]);else d.push(p[0]-ll[k-1][0],p[1]-ll[k-1][1])});return d.join(',')}
+/* that path laid back on the streets just built: each piece of it found on the street it runs along (both its ends on that street, one after the
+   other). If any piece can't be found, the streets have changed */
+function svSnap(W){const G=st.G;if(!W.raw||!G||G.real)return null;const d=W.raw.split(',').map(Number),LL=[];for(let k=0;k<d.length;k+=2)LL.push(k?[LL[k/2-1][0]+d[k],LL[k/2-1][1]+d[k+1]]:[d[0],d[1]]);
+  const P=LL.map(([a,o])=>[(o/1e6-G.lon0)*G.kx,(a/1e6-G.lat0)*G.ky]),cell=new Map(),ck=(x,y)=>Math.floor(x)+','+Math.floor(y);
+  G.E.forEach((e,k)=>e.pts.forEach((q,j)=>{const key=ck(q[0],q[1]);let A=cell.get(key);if(!A)cell.set(key,A=[]);A.push([k,j,q])}));
+  const at=p=>{const o=[];for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const h of cell.get(ck(p[0]+dx,p[1]+dy))||[])if(Math.hypot(h[2][0]-p[0],h[2][1]-p[1])<0.35)o.push(h);return o};
+  const raw=[],eid=[];const H=P.map(at);for(let i=0;i<P.length;i++){const A=H[i],B=H[(i+1)%P.length];let k=-1;
+    for(const a of A){for(const b of B)if(a[0]===b[0]&&Math.abs(a[1]-b[1])===1){k=a[0];break}if(k>=0)break}
+    if(k<0)for(const a of A){for(const b of B)if(a[0]===b[0]){k=a[0];break}if(k>=0)break}
+    if(k<0||!A.length)return null;raw.push(A[0][2]);eid.push(k)}
+  return{raw,eid}}
+function svShow(W,R){const r=analyze(st.G,R.raw,R.eid,true);if(!r)return false;st.svFor=r;st.svName=W.name;$('#real').value='';st.track=r;draw(r);panel(r);resetRace();
+  ['regen','prev','rev','copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(id=>$('#'+id).disabled=false);
+  try{history.replaceState(null,'',W.hash)}catch(e){}status(`${W.name}, as saved. New layout shows the other layouts for this area.`);savedUI();return true}
+function svCurrent(){const L=svAll(),h=location.hash;return L.find(x=>x.hash===h)||(st.G&&st.G.real&&st.G.real.own&&L.find(x=>x.id===st.G.real.sid))||null}
+function savedUI(){const sel=$('#saved'),L=svAll();sel.innerHTML=`<option value="">Saved circuits${L.length?' ('+L.length+')':''}…</option>`+L.map(x=>`<option value="${x.id}">${esc(x.name)} · ${(x.len/1000).toFixed(2)} km</option>`).join('')+'<option value="exp">Export saved circuits to a file…</option><option value="imp">Import saved circuits from a file…</option>';
+  const cur=st.track&&svCurrent();$('#save').textContent=cur?'Saved ✓ (remove)':'Save circuit';$('#save').title=cur?'Remove “'+cur.name+'” from your saved circuits':'Save this circuit in this browser, to open again later'}
+$('#save').onclick=()=>{const r=st.track;if(!r)return;const L=svAll(),cur=svCurrent();
+  if(cur){if(!confirm(`Remove “${cur.name}” from your saved circuits?`))return;svPut(L.filter(x=>x!==cur&&x.id!==cur.id));savedUI();status(`“${cur.name}” removed from your saved circuits.`);return}
+  const nm=prompt('Name this circuit:',trackName(r));if(nm==null)return;const o=svOutline(r),rw=svRaw(),rec={...(rw?{raw:rw}:{}),id:'s'+Date.now().toString(36),name:(nm.trim()||trackName(r)).slice(0,80),hash:location.hash,saved:new Date().toISOString(),len:Math.round(r.L),turns:r.C?r.C.length:0,city:st.city||'',rev:!!st.rev,...o};
+  if(svPut([rec,...L])){st.svFor=r;st.svName=rec.name;if($('#name'))$('#name').textContent=rec.name;savedUI();status(`Saved as “${rec.name}”. Open it again from Saved circuits, at the top.`)}};
+/* picks, among the layouts just built, the one that runs along the saved outline (a mean of 20 m or less from it, both ways) */
+function wantFind(W){const G=st.G,P=svPts(W).map(([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky]);let best=-1,bd=1e9;
+  const sg=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1,t=clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l,0,1);return Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t)};
+  const md=(A,B)=>{let s=0,n=0;const ka=Math.max(1,Math.floor(A.length/200));for(let i=0;i<A.length;i+=ka){let m=1e18;for(let j=0;j<B.length;j++){const d=sg(A[i],B[j],B[(j+1)%B.length]);if(d<m)m=d}s+=m;n++}return s/Math.max(1,n)}; /* (from each point to the nearest piece of the other line, not its nearest corner) */
+  st.cands.forEach((c,k)=>{const R=c.raw;if(!R||R.length<3)return;const d=Math.max(md(P,R),md(R,P));if(d<bd){bd=d;best=k}});
+  if(best<0||bd>20)return false;st.idx=best;st.rev=!!W.rev;show();return true}
+function svPts(W){const d=W.enc.split(',').map(Number),LL=[];for(let k=0;k<d.length;k+=2)LL.push(k?[LL[k/2-1][0]+d[k],LL[k/2-1][1]+d[k+1]]:[d[0],d[1]]);return LL.map(q=>[q[0]/1e5,q[1]/1e5])}
+function openOutline(W,note){const own=['saved',W.name,'',W.city||'',1,W.w||12,null,'',W.enc];own.note=note||`${W.name}, from its saved outline.`;loadCircuit('saved',own);if(st.G&&st.G.real){st.G.real.sid=W.id}savedUI()}
+function openSaved(id){const W=svAll().find(x=>x.id===id);if(!W)return;
+  if(/^#c=/.test(W.hash)){loadCircuit(W.hash.slice(3));return}
+  const h=new URLSearchParams((W.hash||'').slice(1));if(!h.get('b')){openOutline(W);return}
+  const[s,w,n,e]=h.get('b').split(',').map(Number);st.seed=+h.get('s')||1;st.idx=+h.get('i')||0;st.rev=h.get('r')==='1';st.fia=h.get('f')==='1';$('#fiaw').value=st.fia?'1':'0';st.turns=clamp(+h.get('t')||0,0,24);if(st.turns&&st.turns<8)st.turns=0;$('#nturn').value=st.turns||7;$('#nval').textContent=st.turns?st.turns+' turns':'Any';
+  if(h.get('m')){const[a,o,...nm]=h.get('m').split(',');st.must={lat:+a,lon:+o,name:decodeURIComponent(nm.join(','))||'the pin'};st.place={...st.must}}else st.must=null;
+  st.want=W;start({s,w,n,e},true)}
+$('#saved').onchange=e=>{const v=e.target.value;e.target.value='';if(!v)return;
+  if(v==='exp'){const L=svAll();if(!L.length){status('No saved circuits to export yet.');return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'street-circuit-builder',v:1,circuits:L},null,1)],{type:'application/json'}));a.download='saved-circuits.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return}
+  if(v==='imp'){const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{try{const j=JSON.parse(await f.files[0].text()),inc=(j.circuits||[]).filter(x=>x&&x.id&&x.enc&&x.name),L=svAll(),have=new Set(L.map(x=>x.id)),add=inc.filter(x=>!have.has(x.id)).map(x=>({id:String(x.id),name:String(x.name).slice(0,80),hash:String(x.hash||''),saved:String(x.saved||''),len:+x.len||0,turns:+x.turns||0,city:String(x.city||''),rev:!!x.rev,enc:String(x.enc),w:+x.w||12}));
+      if(svPut([...add,...L])){savedUI();status(`Imported ${add.length} circuit${add.length===1?'':'s'}${inc.length>add.length?` (${inc.length-add.length} already saved)`:''}.`)}}catch(err){status('That file is not a saved-circuits file.',true)}};f.click();return}
+  openSaved(v)};
+savedUI();
 $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$('#copy').textContent='Copied'}catch(e){$('#copy').textContent='Copy failed'}setTimeout(()=>$('#copy').textContent='Copy link',1500)};
 
 /* ---------- 2026 grid & calendar (published results; see note in the Track match tab) ---------- */
@@ -7057,7 +7114,7 @@ $('#obspd').onchange=e=>ob.speed=+e.target.value;
 const wxTyreTxt=()=>({slick:'slicks',inter:'intermediates',wet:'full wets'})[WXG.t];
 function wxUI(){$('#wx').value=WXG.k;$('#obwx').value=WXG.k;$('#wxD').textContent=WXG.w?wxTyreTxt():''}
 function wxChange(k){try{localStorage.setItem('wx',k)}catch(e){}wxSet(k);wxUI();if(!st.track)return;const reopen=ob.open&&ob.mode==='hot';
-  if(st.G&&st.G.real)loadCircuit(st.G.real.id);else if(st.cands&&st.cands.length)show();
+  if(st.G&&st.G.real){const sid=st.G.real.sid;loadCircuit(st.G.real.id,st.G.real.entry);if(sid&&st.G.real)st.G.real.sid=sid}else if(st.cands&&st.cands.length)show();
   if(reopen&&!$('#onboardBtn').disabled)setTimeout(()=>$('#onboardBtn').click(),0)}
 $('#wx').onchange=e=>wxChange(e.target.value);$('#obwx').onchange=e=>wxChange(e.target.value);wxUI();
 $('#obtime').onchange=e=>{localStorage.setItem('obtime',e.target.value);if(!ob.open||!st.track||!ob.scene)return;
