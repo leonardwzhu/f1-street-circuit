@@ -4165,7 +4165,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
       corners.push([[K.x,K.y],[K.x+nAl[0]*A.pw,K.y+nAl[1]*A.pw],[Ko.x,Ko.y],[K.x+nBr[0]*Bn.pw,K.y+nBr[1]*Bn.pw]])}}
   // side +1 at end a is the edge's own left; at end b its right
   const tr=(k,end,sdEdge)=>trim.get(key(k,end,end==='a'?sdEdge:-sdEdge))||0,isJ=(k,end)=>{const e=EE(k),v=e[end];return !onTrack.has(v)&&(inc.get(v)||[]).length>=2&&(G.cs?G.cs[v+1]-G.cs[v]:3)>=3};
-  const parked=[],RD=0.02,PV=0.15;
+  const parked=[],RD=0.02,PV=0.15,LA=[],BIN=[],BEN=[],BUS=[],PED=[],stT=[],PAV=new Map();
   for(const k of used){const e=EE(k),fw=fwy(e),w=HW(e),pts=dens(e),n=pts.length;if(n<2)continue;const bl=e.br?bridgeLift(e):null;
     const s=[0];for(let i=1;i<n;i++)s.push(s[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));const len=s[n-1];
     // its height along it: the bridge's own deck, the ramps from either end, held to the track's level where it meets the track
@@ -4207,6 +4207,29 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     // zebra crossings just short of each junction
     if(w>=2.5&&!fw)for(const end of['a','b']){if(!(end==='a'?jA:jB))continue;const tj=end==='a'?Math.max(cl[1],cl[-1]):len-Math.min(ce[1],ce[-1]),d0=end==='a'?tj+0.6:len-tj-0.6-3;if(d0<0||d0+3>len)continue;
       const c=at(d0+1.5,0);if(out(c[0],c[1])<2)continue;for(let o=-w+0.4;o<w-0.5;o+=1.1)qd('paint',P(...at(d0,o),RD+0.012),P(...at(d0,o+0.55),RD+0.012),P(...at(d0+3,o),RD+0.012),P(...at(d0+3,o+0.55),RD+0.012))}
+    /* the life of the pavement: lamps at the kerb, sides alternating; on the wider streets trees in pits along the kerb (most of them, not all, as
+       real streets go), bins, benches where the pavement is wide, a bus shelter midway along a main road; and people walking up and down it, more of
+       them on the main roads, and twice as many within 150 m of the track on race day. On a residential street the trees stand in the front gardens,
+       behind the pavement (dropped later if a building stands there) */
+    if(!LIFT&&!fw){const lo=(jA?Math.max(cl[1],cl[-1]):0)+3,hi=(jB?Math.min(ce[1],ce[-1]):len)-3,cls=e.cls||'',kk=typeof k==='number'?k:(e.way|0)%100000,
+        busy=/^(primary|secondary|trunk)/.test(cls)?1:/^tertiary/.test(cls)?0.6:/^(residential|living_street|unclassified)$/.test(cls)?0.3:0.12,
+        hs=v=>{const x=Math.sin(v*12.9898+kk*78.233)*43758.5453;return x-Math.floor(x)},
+        fine=(q,m)=>out(q[0],q[1])>m&&!(ob.inPit&&ob.inPit(q[0],q[1]))&&!(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2)&&!(ob.zones||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]),
+        put=(L,d,o,m)=>{const q=at(d,o),c=at(d,0);if(!fine(q,m))return null;const a=Math.atan2(q[1]-c[1],q[0]-c[0]);L.push([q[0],q[1],a,Y(q[0],q[1],PV)]);return q},used2=[];
+      if(hi-lo>8&&pw>0){
+        for(let d=lo+4,j=0;d<hi;d+=28,j++){const sd=(j+kk)%2?1:-1;if(put(LA,d,sd*(w+0.4),3))used2.push([d,sd])}
+        if(busy>=0.3)for(let d=lo+16,j=0;d<hi;d+=busy>=0.6?45:70,j++){const sd=(j+kk)%2?-1:1;if(put(BIN,d,sd*(w+0.35),3))used2.push([d,sd])}
+        const free=(d,sd,g)=>!used2.some(u=>u[1]===sd&&Math.abs(u[0]-d)<g);
+        if(w>=4&&hs(1)<0.8){const sp=8+hs(2)*3;for(const sd of[1,-1])for(let d=lo+6+hs(sd+3)*4;d<hi-3;d+=sp)if(free(d,sd,2.5)){const q=at(d,sd*(w+0.85));if(fine(q,4))stT.push([q[0],q[1],(kk*131+d*7)|0])}}
+        else if(w<4&&busy===0.3&&hs(4)<0.55){for(const sd of[1,-1])for(let d=lo+5+hs(sd+5)*6;d<hi-3;d+=10+hs(d)*8){if(hs(d*3+sd)<0.35)continue;const q=at(d,sd*(w+pw+2.2));if(fine(q,5))stT.push([q[0],q[1],(kk*131+d*7)|0])}}
+        if(pw>=3.5)for(let d=lo+30,j=0;d<hi-4;d+=60,j++){const sd=(j+kk)%2?1:-1;if(free(d,sd,3))if(put(BEN,d,sd*(w+pw-0.55),4))used2.push([d,sd])}
+        if(busy>=0.6&&hi-lo>110&&hs(6)<0.7){const d=(lo+hi)/2,sd=hs(7)<0.5?1:-1;if(free(d,sd,4))put(BUS,d,sd*(w+pw-(pw>=3.5?0.85:0.7)),5)}
+        for(let d=lo+2;d<hi-2;d+=4)for(const sd of[1,-1]){const q=at(d,sd*(w+pw-0.7)),c=at(d,0),kc=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let L=PAV.get(kc);if(!L)PAV.set(kc,L=[]);L.push([q[0],q[1],Math.atan2(q[1]-c[1],q[0]-c[0]),Y(q[0],q[1],PV),pw])} // spots at the back of the pavement, for café tables
+        // people: a path along each pavement, each one walking it at their own pace, turning back at its ends; a few stand about
+        const mid=at(len/2,0),near=out(mid[0],mid[1])<150?2:1,per=busy*near/14;
+        if(PED.length<30000)for(const sd of[1,-1]){const np=Math.round((hi-lo)*per*(0.6+hs(sd+9)*0.8));if(!np)continue;const path={pts,s,nm,lo,hi};
+          for(let m=0;m<np;m++){const u=hs(m*3.1+sd),v=hs(m*7.7+sd*2),o=sd*(w+0.55+v*(pw-1.1)),d0=lo+u*(hi-lo),q=at(d0,o);if(!fine(q,2.5))continue;
+            PED.push({P:path,d:d0,o,v:hs(m*5.3+sd*4)<0.15?0:(1.05+hs(m*2.9)*0.55)*(hs(m*1.7+sd)<0.5?1:-1),i:0,c:hs(m*9.1+sd*5)})}}}}
     /* parked cars along the kerb, clear of the junctions and crossings: both sides of a street 8.4 m wide or more, one side of a narrower one from
        6 m (a lane of nearly 4 m left beside them, as on most city side streets) */
     if(w>=2.9&&!LIFT&&!fw&&typeof k==='number'){const lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of w>=4.2?[1,-1]:[k%2?1:-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(k*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
@@ -4246,9 +4269,31 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   // parked cars: a body and a glasshouse, in everyday colours
   if(parked.length){const pk=parked.slice(0,3500),body=new T.BoxGeometry(4.3,0.85,1.78);body.translate(0,0.62,0);const cab=new T.BoxGeometry(2.3,0.62,1.6);cab.translate(-0.2,1.35,0);
     const cols=['#e8e8e8','#1d1f24','#8a8d93','#b9bcc2','#7a1f22','#1f3d6b','#2f4a36','#c9b99a','#f2f2f2','#3a3c42'],M=new T.Matrix4(),Q=new T.Color();
-    const bi=new T.InstancedMesh(body,new T.MeshLambertMaterial({color:0xffffff}),pk.length),ci=new T.InstancedMesh(cab,new T.MeshLambertMaterial({color:night?0x15181d:0x2a3038}),pk.length);
-    pk.forEach(([x,y,a,h],k)=>{M.makeRotationY(a);M.setPosition(x,tH(x,y),-y);bi.setMatrixAt(k,M);ci.setMatrixAt(k,M);bi.setColorAt(k,Q.set(cols[Math.floor(h*97)%cols.length]))});
-    if(bi.instanceColor)bi.instanceColor.needsUpdate=true;ob.scene.add(bi,ci);ob.flat.push(bi,ci)}
+    const bi=new T.InstancedMesh(body,new T.MeshLambertMaterial({color:0xffffff}),pk.length),ci=new T.InstancedMesh(cab,new T.MeshLambertMaterial({color:night?0x15181d:0x2a3038}),pk.length),
+      wi=new T.InstancedMesh(mergeG([[1.35,0.8],[1.35,-0.8],[-1.35,0.8],[-1.35,-0.8]].map(([x,z])=>new T.CylinderGeometry(0.33,0.33,0.22,12).rotateX(Math.PI/2).translate(x,0.33,z))),new T.MeshLambertMaterial({color:0x151515}),pk.length);
+    pk.forEach(([x,y,a,h],k)=>{M.makeRotationY(a);M.setPosition(x,tH(x,y),-y);bi.setMatrixAt(k,M);ci.setMatrixAt(k,M);wi.setMatrixAt(k,M);bi.setColorAt(k,Q.set(cols[Math.floor(h*97)%cols.length]))});
+    if(bi.instanceColor)bi.instanceColor.needsUpdate=true;wi.name='parked car wheels';ob.scene.add(bi,ci,wi);ob.flat.push(bi,ci,wi)}
+  // the life of the pavement: lamps, bins, benches, bus shelters and the people walking by
+  /* (each kind thinned evenly over the whole city when there are too many, not cut off after the first streets drawn) */
+  const thin=(L,n)=>{if(L.length<=n)return L;const K=L.filter((_,k)=>Math.floor(k*n/L.length)!==Math.floor((k-1)*n/L.length));L.length=0;L.push(...K);return L};
+  {const M=new T.Matrix4(),add=(g,mat,L,nm)=>{if(!L.length)return null;const im=new T.InstancedMesh(g,mat,L.length);im.name=nm;L.forEach(([x,y,a,h],k)=>{M.makeRotationY(a);M.setPosition(x,h,-y);im.setMatrixAt(k,M)});ob.scene.add(im);ob.flat.push(im);return im},
+      bx=(w,h,d,x,y,z)=>new T.BoxGeometry(w,h,d).translate(x,y,z),dark=new T.MeshLambertMaterial({color:night?0x26282c:0x3a3d42});
+    const la=thin(LA,2500),pole=new T.CylinderGeometry(0.07,0.1,7,6).translate(0,3.5,0);
+    add(mergeG([pole,bx(1.5,0.08,0.08,-0.72,6.92,0)]),dark,la,'side-street lamps');add(bx(0.55,0.14,0.28,-1.32,6.84,0),new T.MeshBasicMaterial({color:night?0xfff4d8:0xd8d8d8}),la,'side-street lamp heads');
+    if(night&&la.length){const gl=canvasTex(64,64,(x,w,h)=>{const g=x.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);g.addColorStop(0,'rgba(255,240,210,1)');g.addColorStop(0.25,'rgba(255,225,170,.5)');g.addColorStop(1,'rgba(255,220,160,0)');x.fillStyle=g;x.fillRect(0,0,w,h)});
+      const pos=[];la.forEach(([x,y,a,h])=>pos.push(x-1.32*Math.cos(a),h+6.6,-(y-1.32*Math.sin(a))));const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      const pt=new T.Points(g,new T.PointsMaterial({map:gl,size:6,sizeAttenuation:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:true}));pt.userData.noCast=1;pt.renderOrder=5;pt.name='side-street lamp glow';ob.scene.add(pt);ob.flat.push(pt)}
+    add(new T.CylinderGeometry(0.26,0.22,0.9,8).translate(0,0.45,0),new T.MeshLambertMaterial({color:night?0x1d2a22:0x2f4a3a}),thin(BIN,1500),'litter bins');
+    add(mergeG([bx(0.45,0.07,1.8,0,0.45,0),bx(0.06,0.42,1.8,0.21,0.74,0),bx(0.4,0.45,0.08,0,0.22,0.78),bx(0.4,0.45,0.08,0,0.22,-0.78)]),new T.MeshLambertMaterial({color:night?0x3d2c1c:0x6e4c2f}),thin(BEN,800),'benches');
+    const bs=BUS.slice(0,200);add(mergeG([bx(1.5,0.1,4.3,0,2.5,0),bx(0.08,2.5,0.08,0.62,1.25,2.05),bx(0.08,2.5,0.08,0.62,1.25,-2.05),bx(0.08,2.5,0.08,-0.62,1.25,2.05),bx(0.08,2.5,0.08,-0.62,1.25,-2.05),bx(0.4,0.06,2.4,0.38,0.48,0)]),dark,bs,'bus shelters');
+    const gm=add(mergeG([bx(0.04,2.1,4.1,0.62,1.3,0),bx(1.2,2.1,0.04,0.02,1.3,2.05),bx(1.2,2.1,0.04,0.02,1.3,-2.05)]),new T.MeshLambertMaterial({color:0xa9cbe0,transparent:true,opacity:0.32,depthWrite:false}),bs,'bus shelter glass');if(gm)gm.userData.noCast=1;
+    ob.peds=null;thin(PED,6000);
+    if(PED.length){const legs=new T.BoxGeometry(0.32,0.84,0.22).translate(0,0.42,0),body=new T.BoxGeometry(0.44,0.6,0.26).translate(0,1.14,0),head=new T.IcosahedronGeometry(0.12,1).translate(0,1.58,0);
+      const SH=['#2d3e5c','#7a1f2b','#e8e4da','#1c1e22','#4f6b4a','#c88a3a','#8c8f96','#b33a3a','#264d73','#d9c7a3','#5a3d5c','#f2f2f2'],LG=['#22324a','#1b1d22','#3e4a5e','#6b5d48','#2a2c30','#8a8f96','#4a3b2e'],SK=['#f1c7a5','#d9a37c','#b37a52','#7a4e32','#e8b48f','#5a3a26'];
+      const NF=night?0.55:1,cc=new T.Color(),ms=[[legs,LG],[body,SH],[head,SK]].map(([g,P],j)=>{const im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:0xffffff}),PED.length);im.name=['pedestrian legs','pedestrians','pedestrian heads'][j];im.userData.noShadow=1;
+        PED.forEach((p,k)=>im.setColorAt(k,cc.set(P[Math.floor(((p.c*(j+1)*7.31)%1)*P.length)]).multiplyScalar(NF)));if(im.instanceColor)im.instanceColor.needsUpdate=true;im.instanceMatrix.setUsage(T.DynamicDrawUsage);ob.scene.add(im);ob.flat.push(im);return im});
+      ob.peds={L:PED,m:ms,M:new T.Matrix4(),Q:new T.Quaternion(),E:new T.Euler(),V:new T.Vector3(),S:new T.Vector3(1,1,1)};PED.forEach((p,k)=>pedPose(p,k,ob.peds));ms.forEach(m=>m.instanceMatrix.needsUpdate=true)}}
+  ob.stTrees=thin(stT,4000);ob.pave=PAV;
   if(again)return;
   streetSigns(r,inTrack);
   // street lamps behind the fence, both sides
@@ -4462,11 +4507,38 @@ function landmarkLabels(marks){ // names floating over the mapped landmarks, so 
 /* spectators along the barriers, standing behind the catch fence on the pavements and verges, as a street race draws them: thickest in the braking
    zones into the slow corners, where the passing is (up to three deep there), a thin line along the straights. Never in the pits, a grandstand, an
    escape road, on a bridge or flyover, or inside a building. Each a body, legs and a head, in everyday colours and the teams' */
-function crowdLayer(r,B,night){const T=THREE,N=r.N,W=r.Wd;if(!ob.RO||st.G.real&&!st.G.real.street)return;
+function pedPose(p,k,Pd){ // a person on the pavement: where they are along their street, facing the way they walk (or, standing, the road)
+  const P=p.P,s=P.s,pts=P.pts,nm=P.nm,n=pts.length;let i=Math.min(p.i,n-2);while(i<n-2&&s[i+1]<p.d)i++;while(i>0&&s[i]>p.d)i--;p.i=i;
+  const f=clamp((p.d-s[i])/((s[i+1]-s[i])||1),0,1),nx=nm[i][0]+(nm[i+1][0]-nm[i][0])*f,ny=nm[i][1]+(nm[i+1][1]-nm[i][1])*f,l=Math.hypot(nx,ny)||1,
+    x=pts[i][0]+(pts[i+1][0]-pts[i][0])*f+nx/l*p.o,y=pts[i][1]+(pts[i+1][1]-pts[i][1])*f+ny/l*p.o,tx=pts[i+1][0]-pts[i][0],ty=pts[i+1][1]-pts[i][1],tl=Math.hypot(tx,ty)||1;
+  let dx,dy;if(p.v){const g=Math.sign(p.v);dx=tx/tl*g;dy=ty/tl*g}else{const g=-Math.sign(p.o);dx=nx/l*g;dy=ny/l*g}
+  p.x=x;p.y=y;const bob=p.v?Math.abs(Math.sin(p.d*3.4))*0.035:0;Pd.Q.setFromEuler(Pd.E.set(0,Math.atan2(dx,-dy),0));Pd.M.compose(Pd.V.set(x,tH(x,y)+0.15+bob,-y),Pd.Q,Pd.S);for(const m of Pd.m)m.setMatrixAt(k,Pd.M)}
+function pedTick(dt){const Pd=ob.peds;if(!Pd||!dt||!Pd.m[0].parent||!ob.cam)return;const cx=ob.cam.position.x,cz=ob.cam.position.z; // (only those within 400 m of the camera are moved on screen: further off, a step is less than a pixel)
+  for(let k=0;k<Pd.L.length;k++){const p=Pd.L[k];if(!p.v)continue;p.d+=p.v*dt;if(p.d>p.P.hi){p.d=p.P.hi;p.v=-p.v}else if(p.d<p.P.lo){p.d=p.P.lo;p.v=-p.v}if(Math.abs(p.x-cx)<400&&Math.abs(p.y+cz)<400)pedPose(p,k,Pd)}
+  for(const m of Pd.m)m.instanceMatrix.needsUpdate=true}
+function terraces(data,toXY,night){ // café tables out on the pavement in front of the mapped cafés, restaurants, bars and pubs: a parasol over each
+  const T=THREE,PAV=ob.pave;if(!PAV||!PAV.size)return;const out=[],taken=new Set();
+  for(const e of data.elements){if(e.k!=='poi'||!/^(cafe|restaurant|bar|pub|ice_cream|biergarten)$/.test(e.t)||out.length>=900)continue;const q=toXY(e.p),cx=Math.floor(q[0]/20),cy=Math.floor(q[1]/20);let best=null,bd=14;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of PAV.get((cx+i)*100003+cy+j)||[]){const d=Math.hypot(p[0]-q[0],p[1]-q[1]);if(d<bd){bd=d;best=p}}
+    if(!best)continue;const key=Math.round(best[0]/6)+','+Math.round(best[1]/6);if(taken.has(key))continue;taken.add(key);
+    const a=best[2],ux=-Math.sin(a),uy=Math.cos(a),n=best[4]>=3.5?3:2,h=(e.n||'').length;
+    for(let m=0;m<n;m++){const o=(m-(n-1)/2)*2.3;out.push([best[0]+ux*o,best[1]+uy*o,a,best[3],(h*7+m*3)%5])}}
+  if(!out.length)return;const bx=(w,hh,d,x,y,z)=>new T.BoxGeometry(w,hh,d).translate(x,y,z),M=new T.Matrix4(),cc=new T.Color();
+  const parts=[[mergeG([new T.CylinderGeometry(0.36,0.36,0.04,12).translate(0,0.74,0),new T.CylinderGeometry(0.03,0.03,0.74,6).translate(0,0.37,0),
+      bx(0.4,0.05,0.4,0,0.45,0.62),bx(0.4,0.45,0.05,0,0.7,0.82),bx(0.4,0.05,0.4,0,0.45,-0.62),bx(0.4,0.45,0.05,0,0.7,-0.82),bx(0.04,0.45,0.04,0.17,0.22,0.62),bx(0.04,0.45,0.04,-0.17,0.22,-0.62),
+      new T.CylinderGeometry(0.025,0.025,1.6,6).translate(0,1.5,0)]),0x2b2b2b,'café tables'],
+    [new T.ConeGeometry(1.25,0.45,8,1,true).translate(0,2.35,0),null,'café parasols']];
+  const PC=['#f2efe6','#a8262b','#1f4a6e','#2f5d3a','#e0c36a'];
+  for(const[g,c,nm]of parts){const im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:c??0xffffff,side:T.DoubleSide}),out.length);im.name=nm;im.userData.noShadow=1;
+    out.forEach(([x,y,a,hy,k],j)=>{M.makeRotationY(a);M.setPosition(x,hy,-y);im.setMatrixAt(j,M);if(c==null)im.setColorAt(j,cc.set(PC[k]).multiplyScalar(night?0.5:1))});
+    if(im.instanceColor)im.instanceColor.needsUpdate=true;ob.scene.add(im);ob.city.push(im)}}
+function bldGrid(B){ // is a point inside one of the building footprints B (each [[x,y],...])
   const C=20,bc=new Map();B.forEach((P,k)=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of P){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
     if(x1-x0>600||y1-y0>600)return;for(let i=Math.floor(x0/C);i<=Math.floor(x1/C);i++)for(let j=Math.floor(y0/C);j<=Math.floor(y1/C);j++){const kk=i*100003+j;let a=bc.get(kk);if(!a)bc.set(kk,a=[]);a.push(k)}});
   const inPl=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
-  const inB=(x,y)=>(bc.get(Math.floor(x/C)*100003+Math.floor(y/C))||[]).some(k=>inPl(B[k],x,y));
+  return(x,y)=>(bc.get(Math.floor(x/C)*100003+Math.floor(y/C))||[]).some(k=>inPl(B[k],x,y))}
+function crowdLayer(r,B,night){const T=THREE,N=r.N,W=r.Wd;if(!ob.RO||st.G.real&&!st.G.real.street)return;
+  const inB=bldGrid(B);
   const tc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=tc.get(k);if(!a)tc.set(k,a=[]);a.push(i)});
   const roSide=(i,x,y)=>{const a=r.S[(i-1+N)%N],b=r.S[(i+1)%N],c=(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);return ob.RO[c>0?0:1][i]};
   const out=(x,y)=>{let m=99;const a=Math.floor(x/30),b=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of tc.get((a+dx)*100003+b+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-1.4-(roSide(i,x,y)-1));return m};
@@ -5297,9 +5369,14 @@ async function loadBuildings(r){
   if(gpos.length){const lt=lancetTex();outline(mesh(gpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:lt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?lt.lit:null,emissiveIntensity:night?0.85:0}),guv,gcol))}
   mesh(dpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,dcol);outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
   if(SI.road.length){const pos=[];for(const p of SI.road)pos.push(p[0],tH(p[0],p[1])+0.03,-p[1]);const m=mesh(pos,new T.MeshLambertMaterial({color:night?0x1b1c1f:0x5c5d61,side:T.DoubleSide}));if(m){m.name='far streets';m.receiveShadow=false}}
-  try{crowdLayer(r,els.filter(e=>e.k==='b'&&e.g).map(e=>poly(e.g)).filter(P=>P.length>=3),night)}catch(e){console.warn('crowd',e)}
+  const BP=els.filter(e=>e.k==='b'&&e.g).map(e=>poly(e.g)).filter(P=>P.length>=3);try{crowdLayer(r,BP,night)}catch(e){console.warn('crowd',e)}try{terraces(data,toXY,night)}catch(e){console.warn('terraces',e)}
   // trees: mapped street trees, tree rows and planted parks
   for(const e of data.elements){if(e.k==='tree'){const q=toXY(e.p);trees.push([q[0],q[1],(q[0]*131+q[1]*71)|0])}else if(e.k==='trow'){const P=e.g.map(toXY);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<l;d+=8)trees.push([a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l,(d*97+i*13)|0])}}}
+  /* and street trees where the map has none: along the wider streets, and in the front gardens of the residential ones (drawStreets chose the
+     spots), each dropped if a mapped tree stands within 6 m or a building stands on it */
+  if(ob.stTrees&&ob.stTrees.length){const inB=bldGrid(BP),mt=new Set(trees.map(t=>Math.floor(t[0]/6)*100003+Math.floor(t[1]/6)));
+    for(const t of ob.stTrees){const c=Math.floor(t[0]/6),d=Math.floor(t[1]/6);let nr=false;for(let i=-1;i<=1&&!nr;i++)for(let j=-1;j<=1;j++)if(mt.has((c+i)*100003+d+j)){nr=true;break}
+      if(!nr&&!inB(t[0],t[1]))trees.push([t[0],t[1],t[2]])}}
   // round a permanent circuit, stands of trees and hedgerows in the open ground, as the land round most tracks is: clear of the track and its run-off
   // by 25 m, and off the mapped buildings and water
   const wtrees=[];if(st.G.real&&!st.G.real.street){const occ=new Set(),cs=10;for(const b of data.elements){if(b.k!=='b'&&b.k!=='water')continue;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of poly(b.g)){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
@@ -5424,7 +5501,7 @@ function treeCull(car){if(!ob.trees||!ob.trees.length)return;const T=THREE,F=ob.
     for(const o of C.m)o.visible=on}}
 function obFrame(ts){
   if(!ob.open)return;ob.raf=requestAnimationFrame(obFrame);
-  const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;sigTick(ts);
+  const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;sigTick(ts);pedTick(dt);
   {const tw=ts/1000;if(ob.waveN){ob.waveN.offset.set(tw*0.018,tw*0.011)}if(ob.surfU)ob.surfU.tm.value=tw;if(ob.mills)for(const m of ob.mills)m.rotation.z-=dt*0.5}
   let fi,v,lapT,me=null,car=ob.hot,idle=false,myP=null;ob.me=null;ob.flag='';
   if(ob.mode==='hot'){

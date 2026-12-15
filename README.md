@@ -383,6 +383,14 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - **Parked cars** line the kerb of side streets from 6 m wide (one side) and on both sides from 8.4 m, not only on streets 9.6 m wide or more. Most mapped side streets have no width and count as 6 m, so before almost none had cars. Up to 3,500 are drawn.
   - **Spectators** stand along the barriers, behind the catch fence on the pavements and verges. They're thickest, up to three deep, in the braking zones into slow corners, where the passing is, and a thin line along the straights. Never in the pits, a grandstand, an escape road, on a bridge or flyover, or inside a building. Each is a body, legs and head, in everyday and team colours; about 7,000 for a 5 km lap.
   - **Grass** isn't one flat green: brighter and darker patches tens of metres across, and drier yellower ones, laid over the mown stripes. The base green is a little less saturated. Parks are edged with **bushes and shrubs**, 2 m in from the edge and roughly every 6 m, near the track.
+  - **Street life** on the side streets within 300 m of the track:
+    - **street lamps** at the kerb about every 28 m, alternating sides, lit at night;
+    - **litter bins** on busier streets; **benches** where the pavement is 3.5 m wide or more; a glass **bus shelter** midway along longer main roads;
+    - **street trees** where the map has none: in pits along the kerb of most streets 8 m wide or more, about every 8–11 m, and in the front gardens of some residential streets. Each is dropped if a mapped tree stands within 6 m or a building stands on the spot;
+    - **people walking** up and down the pavements at their own pace, turning back at the end of the street, with a few standing about. There are more on main roads than residential ones, and twice as many within 150 m of the track on race day: up to 6,000, thinned evenly over the city. Only those within 400 m of the camera are moved;
+    - **café terraces**: two or three tables with chairs and a parasol on the pavement in front of each mapped café, restaurant, bar or pub;
+    - parked cars now have **wheels**.
+    Nothing is placed on the track side of the barriers, in the pits, on an escape road or in a fan zone.
   - If the tile server can't be reached, the city comes from the street servers as before.
 - The free Overpass servers can be busy. Each visitor gets only a couple of query slots per server, and a query holds its slot until the server finishes it, even after the browser gives up. So the app is careful not to use up its own slots:
   - The servers are tried in order of how they've been doing, remembered between visits: one that answered recently and quickly comes first.
