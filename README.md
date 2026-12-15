@@ -136,6 +136,13 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - **Cover or overcut**: the car being undercut usually stops next time round to cover it. Now and then, on tyres with life left, it stays out a few laps for the overcut instead.
   - **Traffic**: a car due to stop that would come out right behind a car on older tyres stays out a lap or two more, if its own tyres will last.
   - The safety car still brings cheap stops, and worn tyres still force an extra one. On your own onboard radio the engineer gives the reason: going for the undercut on a named car, covering a car that has stopped, or a cheap stop under the safety car.
+  - **Driver highlights**: next to *Watch highlights* on the Race tab, pick a driver for a reel of their race alone. It shows:
+    - the start, with their grid slot and the plan they start on (for example "starts P16 on hards, planning one stop (Hard, Medium)");
+    - each stop, numbered ("Stop 1 of 2") and labelled with the reason: an undercut, covering one, or a cheap stop under the safety car;
+    - the calls to stay out (for the overcut, or to avoid traffic), undercuts tried on them, and how each turned out;
+    - places won or lost by strategy rather than on the road: staying out while the cars around them stop, stopping while they don't, and retirements, with who it was;
+    - every pass they make and every place they lose, their closest battles (attacking and defending), their mistakes and incidents, and the safety car;
+    - the flag: where they finished against where they started, and the stops and tyres they used, with the original plan if it changed.
   - Over 8 simulated races each: Silverstone mixes one-stops (hard then medium) and two-stops; Singapore is all one-stops, mostly medium–hard or hard–medium; Monaco's 78 laps need two stops. Undercuts were tried 2 to 4 times a race on average and worked about half the time.
 
 ### Onboard view

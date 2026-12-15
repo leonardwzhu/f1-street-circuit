@@ -195,6 +195,7 @@ h2{font-size:18px;margin:0 0 8px;font-weight:700}
 #trace{height:170px}
 svg text{font:600 13px "Titillium Web",sans-serif;fill:var(--ink)}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#rhlw{min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:inherit;padding:0 10px;font-size:15px;max-width:220px}
 .ctl .btn{flex:1 1 auto}
 .lens{display:grid;gap:14px}
 .len{display:grid;grid-template-columns:84px minmax(0,1fr) 72px;gap:10px;align-items:center;font-size:15px}
@@ -441,7 +442,7 @@ body:has(.obopen){overflow:hidden}
       <div class="tab" id="tab-race" hidden>
         <div><h2 class="big" id="rtitle">Race</h2><p class="sub" id="rsub"></p></div>
         <div class="rp"><button class="btn go" id="rplay">Play</button><select id="rspeed" aria-label="Replay speed"><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="150">150×</option></select><input type="range" id="rlap" min="1" max="50" value="1" aria-label="Jump to lap"><output id="rlapv">Lap 1</output></div>
-        <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rhl">Watch highlights</button><button class="btn" id="rnew">Run another race</button></div>
+        <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rhl">Watch highlights</button><select id="rhlw" aria-label="Whose highlights"><option value="">Whole race</option></select><button class="btn" id="rnew">Run another race</button></div>
         <div class="stats" id="rstats"></div>
         <section><h2>Where the overtakes happen</h2><p class="sub" id="hotsub"></p><div id="hot"></div></section>
         <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
@@ -2219,7 +2220,7 @@ function runRace(fresh){
 }
 function renderRace(){
   const{res,S}=st.race,r=st.track,w=res.order[0],city=st.city||'Street';
-  try{const L=reelList(),m=Math.max(1,Math.round(L.reduce((x,c)=>x+c.dur,0)/60));$('#rhl').textContent=`Watch highlights (${L.length} moments, ${m} min)`}catch(e){$('#rhl').textContent='Watch highlights'}
+  {const sel=$('#rhlw'),v=sel.value;sel.innerHTML='<option value="">Whole race</option>'+res.order.map(c=>`<option value="${c.id}">${c.out?'DNF':'P'+c.pos} · ${esc(c.name)}</option>`).join('');sel.value=res.cars[+v]&&v!==''?v:'';rhlLabel()}
   $('#rtitle').textContent=`${w.name} wins the ${st.G.real?st.G.real.gp.replace(/ GP.*/,''):city} Grand Prix`;
   $('#rsub').textContent=`${res.laps} laps · ${(res.laps*r.L/1000).toFixed(1)} km · ${fmtRace(res.Tf)} · simulated with the 2026 grid`;
   const nOT=res.ot.length,nDRS=res.ot.filter(o=>o.drs).length,stops=res.cars.reduce((s,c)=>s+c.stops,0),outs=res.cars.filter(c=>c.out).length;
@@ -7335,7 +7336,8 @@ function clipFor(e){ // what to show for a log entry: start time, length, whose 
     case'out':{const mech=/mechanical/.test(e.txt);return{t0:mech?e.t-2:e.t-4,dur:mech?12:10,follow:e.id,cap:mech?'Retirement':/collide/.test(e.txt)?'Collision':'Crash',e,view:'chase'}}
     case'spin':return{t0:e.t-4,dur:10,follow:e.id,cap:/touch/.test(e.txt)?'Contact':'Spin',e,view:'chase'};
     case'err':return{t0:e.t-4,dur:8,follow:e.id,cap:'Lock-up',e,view:'chase'};
-    case'pit':{const w=pitWin(c,e.lo);if(!w||isNaN(w.tin))return null;return{t0:w.tin-2,dur:Math.min(32,w.tout-w.tin+4),follow:e.id,cap:'Pit stop',e}}
+    case'pit':{if(e.lo==null)return{t0:e.t-3,dur:10,follow:e.id,cap:/undercut works/.test(e.txt)?'Strategy · undercut works':/didn't work/.test(e.txt)?'Strategy · undercut fails':/overcut/.test(e.txt)?'Strategy · overcut':'Strategy · staying out',e}; /* (a call that isn't a stop: staying out, and how an undercut turned out) */
+      const w=pitWin(c,e.lo);if(!w||isNaN(w.tin))return null;return{t0:w.tin-2,dur:Math.min(32,w.tout-w.tin+4),follow:e.id,cap:/undercut/.test(e.txt)?'Pit stop · undercut':/to cover/.test(e.txt)?'Pit stop · covering':/ under the /.test(e.txt)?'Pit stop · under the safety car':'Pit stop',e}}
     case'sc':return e.end?{t0:e.t-6,dur:10,follow:leaderAt(e.t).id,cap:e.sc==='SC'?'Restart':'Green flag',e}:{t0:e.t+(e.sc==='SC'?16:0),dur:9,follow:leaderAt(e.t+16).id,cap:e.sc==='SC'?'Safety car':'Virtual safety car',e};
     case'fl':{const te=res.fl?c.E[res.fl.lap]:e.t;return{t0:te-7,dur:9,follow:e.id,cap:'Fastest lap',e}}
     case'win':return{t0:res.Tf-7,dur:11,follow:e.id,cap:'Chequered flag',e};
@@ -7393,6 +7395,49 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
     if(!done)for(const e of ev.filter(e=>e.type==='pit'&&inP(e)).sort((x,y)=>posOf(x.id,x.lap)-posOf(y.id,y.lap))){const c=clipFor(e);if(c){c.dur=Math.min(c.dur,20);if(add(e,c))break}}}
   return out.sort((a,b)=>a.t0-b.t0);
 }
+/* one driver's race as a highlights package: the start, with where they line up and the plan they start on; every pass they make and every
+   place they lose; every stop with the reason for it (the planned stop, an undercut, covering one, a cheap stop under the safety car), the calls
+   to stay out, and how an undercut by them or on them turned out; their battles, mistakes and incidents; the safety car; and the flag, with
+   where they finished and how the plan went */
+function reelFor(id){const res=st.race.res,ev=res.ev,c=res.cars[id],out=[],laps=res.laps,fits=k=>out.every(o=>k.t0>=o.t0+o.dur+0.3||k.t0+k.dur<=o.t0-0.3);
+  const add=(e,o)=>{const k=o||clipFor(e);if(k&&fits(k)){out.push(k);return k}return null};
+  const posOf=(i,lap)=>{const P=res.pos[Math.max(0,lap-1)]||[];const k=P.indexOf(i);return k<0?22:k+1};
+  const nm=i=>res.cars[i].name.split(' ').pop(),tyr=x=>TY[x]?TY[x].name.toLowerCase()+'s':x;
+  const plan=c.stints.map(x=>x.c),plan0=c.strat||'';
+  const s0=ev.find(e=>e.type==='start');if(s0)add(null,{t0:PRE,dur:18,follow:id,cap:`Lights out · P${c.grid} on the grid`,e:{...s0,id,txt:`${c.name} starts P${c.grid} on ${tyr(plan[0])}${plan0?', planning '+plan0.replace(/\(([^)]*)\)/,(m,p)=>'('+p.split('-').map(x=>TY[x]?TY[x].name:x).join(', ')+')'):''}.`}});
+  const mine=e=>e.id===id||e.d===id;
+  // the stops and the strategy calls: theirs, and the ones made against them (an undercut on them, a car covering theirs)
+  for(const e of ev.filter(e=>e.type==='pit')){if(e.id===id){const k=clipFor(e);if(k){if(e.lo!=null){const n=c.stints.filter(x=>x.from<=e.lap+1).length-1;k.cap=k.cap.replace('Pit stop',`Stop ${Math.max(1,n)} of ${c.stops}`)}add(e,k)}}
+    else if(e.txt.includes(c.name)){const k=clipFor(e);if(k)add(e,{...k,follow:id,dur:Math.min(k.dur,14),cap:k.cap.replace('Pit stop','Rival stops')})}}
+  // incidents and mistakes
+  ev.filter(e=>/^(out|spin|err)$/.test(e.type)&&mine(e)).forEach(e=>add(e));
+  ev.filter(e=>e.type==='sc'&&!e.end).slice(0,3).forEach(e=>{const k=clipFor(e);if(k)add(e,{...k,follow:id})});
+  // the passes, made and lost: the ones for the best places first, then the rest that fit
+  ev.filter(e=>e.type==='ot'&&mine(e)).sort((a,b)=>posOf(a.d,a.lap)-posOf(b.d,b.lap)).slice(0,14).forEach(e=>{const k=clipFor(e);if(k){if(e.d===id)k.cap=`Place lost${e.drs?' · DRS':''}`;add(e,{...k,follow:id})}});
+  // their closest fights that didn't end in a pass: within half a second for three laps
+  {let n=0;for(let L=2;L<=laps-2&&n<3;L++){const P=res.pos[L]||[],q=P.indexOf(id);if(q<0)continue;for(const j of[q-1,q+1]){if(j<0||j>=P.length)continue;const A=res.cars[P[Math.min(q,j)]],B=res.cars[P[Math.max(q,j)]];let run=0;
+      for(let k=L;k<L+3&&k<=laps;k++){const a=A.E[k],b=B.E[k];if(a==null||b==null||b-a>0.5||b<a)break;run++}
+      if(run===3){const tt=B.E[L+1],e={lap:L+1,t:tt,type:'bat',id,d:A.id===id?B.id:A.id,txt:A.id===id?`${nm(B.id)} all over the back of ${nm(id)}, fighting for P${Math.min(q,j)+1}.`:`${nm(id)} right behind ${nm(A.id)}, fighting for P${Math.min(q,j)+1}.`};
+        if(add(null,{t0:tt-6,dur:12,follow:id,cap:A.id===id?'Defending':'Attacking',e})){n++;L+=4;break}}}}}
+  ev.filter(e=>e.type==='fl'&&e.id===id).forEach(e=>add(e));
+  /* places won and lost off the track: by being out on the road while the cars round them stop (or stopping while they don't), and by retirements.
+     A lap where that moves them two places or more, or into the points or the top three, gets a clip with who it was */
+  {const pitAt=new Map();for(const e of ev)if(e.type==='pit'&&e.lo!=null)pitAt.set(e.id+'_'+e.lap,1);const pitd=(i,L)=>pitAt.has(i+'_'+L)||pitAt.has(i+'_'+(L-1));
+    const G=[];for(let L=2;L<=laps;L++){const P0=res.pos[L-2]||[],P1=res.pos[L-1]||[],a=P0.indexOf(id),b=P1.indexOf(id);if(a<0||b<0||a===b)continue;
+      const me=pitd(id,L),won=b<a?P0.slice(0,a).filter(i=>P1.indexOf(i)<0||P1.indexOf(i)>b):P0.slice(a+1).filter(i=>P1.indexOf(i)>=0&&P1.indexOf(i)<b);
+      const why=won.map(i=>({i,p:pitd(i,L),o:res.cars[i].out&&res.cars[i].out.lap<=L}));const off=why.filter(w=>(b<a?w.p&&!me:me&&!w.p)||w.o);
+      if(!off.length)continue;const big=Math.abs(a-b)>=2||(b<a?(b<10&&a>=10||b<3&&a>=3):(a<10&&b>=10||a<3&&b>=3));if(!big)continue;
+      const ps=off.filter(w=>w.p).map(w=>nm(w.i)),os=off.filter(w=>w.o).map(w=>nm(w.i)),j=x=>x.length>2?x.slice(0,-1).join(', ')+' and '+x[x.length-1]:x.join(' and ');
+      const txt=b<a?`${nm(id)} up to P${b+1}${ps.length?`: ${j(ps)} ${ps.length>1?'stop':'stops'} while ${nm(id)} stays out on ${tyr(c.stints.find(x=>x.from<=L&&x.to>=L)?.c||'')}`:''}${os.length?`${ps.length?', and ':': '}${j(os)} out`:''}.`
+        :`${nm(id)} stops and drops to P${b+1}, behind ${j(ps.length?ps:off.map(w=>nm(w.i)))}.`;
+      const tt=c.E[L];if(tt!=null&&!isNaN(tt))G.push({g:Math.abs(a-b)+(b<3?3:b<10?1:0),k:{t0:tt-5,dur:10,follow:id,cap:b<a?'Strategy · places gained':'Strategy · places lost',e:{lap:L,t:tt,type:'pos',id,txt}}})}
+    G.sort((x,y)=>y.g-x.g).slice(0,3).forEach(x=>add(null,x.k))}
+  // the flag
+  {const tf=c.out?null:c.E[laps];const pl=c.stints.map(x=>x.c).join(' → ');const txt=c.out?`${c.name} is out on lap ${c.out.lap}.`:`${c.name} finishes P${c.pos}, from P${c.grid} on the grid${c.pos<c.grid?`: ${c.grid-c.pos} places gained`:c.pos>c.grid?`: ${c.pos-c.grid} places lost`:''}. ${c.stops} stop${c.stops===1?'':'s'}: ${c.stints.map(x=>TY[x.c]?TY[x.c].name:x.c).join(', ')}${plan0&&c.stops!==(plan0.startsWith('one')?1:plan0.startsWith('two')?2:0)?' (planned '+plan0+')':''}.`;
+    if(tf!=null&&!isNaN(tf))add(null,{t0:tf-7,dur:11,follow:id,cap:`Chequered flag · P${c.pos}`,e:{lap:laps,t:tf,type:'fin',id,txt}});
+    else if(c.out){const e=ev.find(e=>e.type==='out'&&e.id===id);if(e&&!out.some(o=>o.e===e)){const k=clipFor(e);if(k){k.e={...e,txt:e.txt+' '+txt};out.push(k)}}}}
+  return out.sort((a,b)=>a.t0-b.t0)}
+function rhlLabel(){try{const v=$('#rhlw').value,L=v===''?reelList():reelFor(+v),m=Math.max(1,Math.round(L.reduce((x,c)=>x+c.dur,0)/60));$('#rhl').textContent=`Watch highlights (${L.length} moments, ${m} min)`}catch(e){$('#rhl').textContent='Watch highlights'}}
 function showCap(c){const el=$('#obcap');if(!c){el.hidden=true;ob.cap=null;return}ob.cap=c;el.querySelector('small').textContent=`Lap ${Math.max(1,c.e.lap)} · ${c.cap}`;el.querySelector('span').textContent=c.e.txt;el.hidden=false}
 /* ---------- scrubbing through the race onboard ----------
    A timeline over the controls: drag it anywhere in the race; the laps of the car you're riding with are ticked on it, the safety-car periods
@@ -7441,10 +7486,10 @@ function sbMoment(d){const M=(ob.sb||{}).M||[];let m=null;if(d>0)m=M.find(x=>x.t
 function startClip(c){rp.t=c.t0;if(c.follow!==ob.follow)radCut();ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c)}
 function tvView(){if(!ob.viewSaved)ob.viewSaved=ob.view;ob.view='tv';$('#obcam').value='tv';$('#obtv').hidden=false;ob.tv=null}
 async function watchMoment(e){const c=clipFor(e);if(!c)return;ob.reel=null;$('#obskip').hidden=true;rp.t=c.t0;tvView();await openOnboard(c.follow);startClip(c);ob.play=true;$('#obplay').textContent='Pause'}
-async function watchReel(){if(!st.race)return;const list=reelList();if(!list.length)return;tvView();ob.reel={list,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';rp.t=list[0].t0;await openOnboard(list[0].follow);if(!ob.reel)return;startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause';$('#obskip').hidden=false}
+async function watchReel(){if(!st.race)return;const v=$('#rhlw').value,list=v===''?reelList():reelFor(+v);if(!list.length)return;tvView();ob.reel={list,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';rp.t=list[0].t0;await openOnboard(list[0].follow);if(!ob.reel)return;startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause';$('#obskip').hidden=false}
 function reelNext(){const R=ob.reel;if(!R)return;R.i++;if(R.i>=R.list.length){endReel(true);return}startClip(R.list[R.i]);ob.play=true}
 function endReel(done){const R=ob.reel;if(!R)return;ob.reel=null;$('#obskip').hidden=true;ob.speed=R.speed;$('#obspd').value=String(R.speed);if(done){ob.play=false;$('#obplay').textContent='Play';showCap(null);obMsg('That was the highlights. Press Play to carry on from here.');setTimeout(()=>obMsg(''),4000)}}
-$('#rhl').onclick=watchReel;$('#obskip').onclick=reelNext;
+$('#rhl').onclick=watchReel;$('#rhlw').onchange=rhlLabel;$('#obskip').onclick=reelNext;
 $('#log').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&st.race)watchMoment(st.race.res.ev[+li.dataset.i])});
 $('#log').addEventListener('keydown',e=>{const li=e.target.closest('li[data-i]');if(li&&(e.key==='Enter'||e.key===' ')){e.preventDefault();watchMoment(st.race.res.ev[+li.dataset.i])}});
 $('#lapchart').addEventListener('click',e=>{const d=e.target.closest('circle[data-i]');if(d&&st.race)watchMoment(st.race.res.ev[+d.dataset.i])});
