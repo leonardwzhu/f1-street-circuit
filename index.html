@@ -1936,7 +1936,12 @@ function simRace(r,S,M,seed,full){
       for(let q=0;q<no;q++){const o=on[(j0+q)%no];if(o===c)continue;
         // the two grid columns run side by side off the line and through the first corner, and funnel into single file after it
         let ex=0;if(t<60&&!yN&&o.colm!==c.colm&&c.s<sT1e&&o.s<sT1e){const w=clamp((c.s-(sT1x-50))/(sT1e-sT1x+50),0,1);if(w<=0)continue;ex=(CL+3+0.12*c.v)*(1-w)}
-        let d=(o.x-x+Lr)%Lr;if(d<=0){if(d===0&&o.grid<c.grid)d=0.01;else continue}if(!A){A=o;ad=d}if(o.id!==c.att||yN){ob=o;od=d+ex;break}if(c.dive<0&&!PS[i]&&!(c.won&&c.won.id===o.id&&c.won.t===c.attT)){ob=o;od=d<CL+1&&S.wd[i]>=8?d-1.5+CL+3+0.12*c.v:d;break}if(d>400)break} // the car it is attacking: past only where there's room to pass; elsewhere alongside if it already has an overlap (and the road is wide enough), never past until the move is won under braking
+        let d=(o.x-x+Lr)%Lr;if(d<=0){if(d===0&&o.grid<c.grid)d=0.01;else continue}if(!A){A=o;ad=d}
+        /* a car being lapped, shown blue, is no reason to wait: the faster car takes another line, inside or round the outside, through a corner
+           as on a straight, wherever the road has room for two (6.6 m: two cars and a margin), and the backmarker keeps out of its way. Only a
+           narrow street, or a yellow flag, holds it behind */
+        if(!yN&&o.id===c.att&&o.blue&&o.blueBy===c.id&&!o.inc&&S.wd[i]>=6.6&&S.wd[(i+3)%N]>=6.6)continue;
+        if(o.id!==c.att||yN){ob=o;od=d+ex;break}if(c.dive<0&&!PS[i]&&!(c.won&&c.won.id===o.id&&c.won.t===c.attT)){ob=o;od=d<CL+1&&S.wd[i]>=8?d-1.5+CL+3+0.12*c.v:d;break}if(d>400)break} // the car it is attacking: past only where there's room to pass; elsewhere alongside if it already has an overlap (and the road is wide enough), never past until the move is won under braking
       // giving way: the car that lost the move drops in behind the one that won it, even while still alongside
       if(c.yieldK>=0&&zone[i]===c.yieldK&&c.yBy!=null&&c.s>Lr){const a=cars[c.yBy],rel=a.s-c.s;if(a.dive===c.yieldK&&!a.out&&rel>-CL&&rel<od){ob=a;od=Math.max(rel,-3)}}
       if(scCar&&c===ld){const d=(((scCar.s%Lr)+Lr)%Lr-x+Lr)%Lr;if(d<od){od=d;ob={v:scCar.v,s:scCar.s,id:-1}}}
@@ -1963,7 +1968,10 @@ function simRace(r,S,M,seed,full){
       if(c.cov>=0&&zone[i]===c.cov)vt*=0.988;if(c.exS>=0&&zone[i]===c.exS)vt*=0.985;
       if(zone[i]<0){if(c.exB>c.s)vt*=1.015;if(c.exP>c.s)vt*=0.99}
       if(c.yieldK>=0&&zone[i]===c.yieldK)vt*=c.sw&&c.sw.k===c.yieldK&&((i-r.C[c.yieldK].ap+N)%N)<N/2?1:0.965; /* (a switchback: in later, but on the power from the apex) */if(c.back>=0&&zone[i]===c.back)vt*=0.975;
-      if(c.blue)vt*=0.97;
+      /* blue flagged: it lifts, and more with the faster car right behind it in a corner (it gives the line up, off it on the slower arc), so the
+         car lapping it loses next to nothing. The faster car, alongside it through a corner, is off the line itself: a little slower there */
+      if(c.blue){const Lp=cars[c.blueBy],g=Lp&&!Lp.out?(x-((Lp.s%Lr)+Lr)%Lr+Lr)%Lr:1e9;vt*=g<CL+30&&zone[i]>=0?0.93:0.97}
+      if(c.att!=null&&zone[i]>=0){const o=cars[c.att];if(o&&o.blue&&o.blueBy===c.id){const dd=(o.x-x+Lr)%Lr;if(dd<CL+3||dd>Lr-CL-3)vt*=0.985}}
       if(nt)vt=Math.min(vt,vA[i]/c.m*(sc.mode==='VSC'?0.6:0.8));
       if(yel<1)vt=Math.min(vt,vA[i]/c.m*yel); /* a waved yellow: slow down past it, ready to stop */
       if(c.fin)vt=Math.min(vt,vA[i]*0.55);
@@ -1990,7 +1998,7 @@ function simRace(r,S,M,seed,full){
       if(tB<330&&tB>25&&(tg<0.5||c.att===D.id)&&c.ad>CL+3){D.covDec=kD;const pc=clamp(0.2+0.5*(D.aggr-0.7)/0.6+(c.att===D.id?0.25:0)+(c.drsOn?0.1:0)-(tg>0.45?0.15:0),0,0.9);
         if(rand()<pc){D.cov=kD;if(full)rec.mv.push([t,c.id,D.id,kD,'cover',-1])}if(c.att===D.id)plan(c,D,kD)}}
     for(const c of on){if(t<c.react||c.fin)continue;const i=c.i,A=c.att!=null?cars[c.att]:null;
-      if(A){if(nt||c.inc||A.inc||A.out||A.st!=='run'||A.s-c.s>30||c.s-A.s>CL+3){if(A&&A.blue&&A.blueBy===c.id)A.blue=false;c.att=null}}
+      if(A){const lp=c.s-A.s>Lr/2,dm=lp?(A.x-c.x+Lr)%Lr:0; /* (lapping: how far up the road it is, round the lap) */if(nt||c.inc||A.inc||A.out||A.st!=='run'||(lp?dm>90&&dm<Lr-CL-3:A.s-c.s>30||c.s-A.s>CL+3)){if(A&&A.blue&&A.blueBy===c.id)A.blue=false;c.att=null}}
       if(c.att==null&&!c.inc&&c.ob&&c.ob.id>=0&&!nt&&!c.hold&&c.s>sT1){const o=c.ob,gapM=c.od-CL,lapped=c.s-o.s>Lr/2;
         const k=nextK[i],toBrk=k>=0?(cum[brk[k]]-cum[i]+Lr)%Lr:1e9;
         if(lapped&&gapM<Math.max(40,1.2*c.v)){c.att=o.id;c.attT=t;o.blue=true;o.blueBy=c.id} /* (blue flags from about a second behind: the lapped car lifts and lets it by) */
@@ -5555,10 +5563,14 @@ function obFrame(ts){
       if(M.kind==='in'&&M.won===1&&ra<0&&rx>-90){const w=clamp(-ra/25,0,1)*clamp((rx+90)/40,0,1);e.want=e.want*(1-w)-ins(M.k)*Math.min(room(-ins(M.k)),1.8)*w} /* (the dive: wide on the way out) */
       else if(M.kind==='sw'&&ra<25&&rx>-260){const w=clamp((25-ra)/30,0,1)*clamp((rx+260)/80,0,1);e.want=e.want*(1-w)+ins(M.k)*Math.min(room(ins(M.k)),2.4)*w;e.m.userData.atk={id:M.d,sd:ins(M.k)}} /* (the switchback: a late turn-in, then under it from the apex out) */
       else if(ra>-5)e.mv=M}); /* (the attacker's side for the corner coming, for the attack below) */    list.forEach((e,n)=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null)return;let q=n-1;while(q>=0&&(list[q].s.state!=='run'||list[q].s.cl!=null))q--;const A=q>=0?list[q]:null;
-      if(!A||A.D-e.D>=34||A.s.launch||!passOK(e,A.D-e.D)){e.m.userData.atk=null;return}if(A.D-e.D>=30&&!e.m.userData.atk)return;
+      const lpd=!!A&&e.s.sd-A.s.sd>LL*0.5&&r.Wd[Math.floor(e.s.fi)%N]>=6.6; /* (lapping it: by wherever there's room for two, corners included, as the race has it) */
+      if(!A||A.D-e.D>=34||A.s.launch||!(lpd||passOK(e,A.D-e.D))){e.m.userData.atk=null;return}if(A.D-e.D>=30&&!e.m.userData.atk)return;
       const RL=r.rl,i=Math.floor(s.fi)%N,room=sd=>Math.max(0,(r.Wd[i]/2-1.05)-sd*RL.off[i]), // to the road edge, less half a car
         ml=e.m.userData.lat||0,al=A.m.userData.lat||0;
       const ue=e.m.userData;let sd;const M=e.mv&&e.mv.d===A.c.id?e.mv:null;
+      /* a backmarker: it goes by on the side the blue-flagged car is leaving it (that car moves away from it, below), never waiting behind */
+      if(lpd){let sx=al>=ml?1:-1;const rA=x=>Math.max(0,(r.Wd[i]/2-1.05)-x*r.rl.off[i]);if(rA(sx)<2.2&&rA(-sx)>rA(sx))sx=-sx;sd=-sx;ue.atk={id:A.c.id,sd};
+        const mine=Math.min(2.6,room(sd)),wa=clamp((34-(A.D-e.D))/10,0,1);e.want=e.want*(1-wa)+sd*mine*wa;return}
       if(M&&M.kind==='exit'){ue.atk=null;e.want=(A.want||0)*0.8;return} /* (setting up the exit: in its wake, a little back, to get on the power first) */
       if(M&&(M.kind==='in'||M.kind==='out')&&!(M.won===0&&rp.t-M.t>1.5)&&room(M.kind==='in'?ins(M.k):-ins(M.k))>=1.2){sd=M.kind==='in'?ins(M.k):-ins(M.k);ue.atk={id:A.c.id,sd}}
       else if(ue.atk&&ue.atk.id===A.c.id&&room(ue.atk.sd)>=1.2)sd=ue.atk.sd; /* (it keeps to the side it chose while it's still there) */
@@ -6360,7 +6372,10 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
         /* with nowhere to go yet, it keeps to the edge at its own pace and pulls over at the first place with room. It doesn't race off up the road
            in front of the faster car, looking towed along by it: if that car still catches it, it has to lift and wait behind, and that's the
            impeding the drivers complain of (and report). A car on a flying lap of its own just keeps its pace */
-        else if(cool&&!e.side&&P.g<120)vt=Math.max(vt,Math.min(vl*0.93,vcp)); /* with nowhere to pull over before it, it gets a move on to where it can, as the drivers do, rather than hold the flying car up through it */
+        else if(cool&&!e.side&&P.g<120)vt=Math.max(vt,Math.min(vl*0.93,vcp));
+        /* moved over, but where the road's too narrow for the flying car to get by even so: it doesn't dawdle there in front of it, it goes at
+           close to racing speed until there's room */
+        else if(cool&&!e.park&&P.g<70&&Math.max(hi-e.lat,e.lat-lo)<2.35)vt=Math.max(vt,Math.min(vl*0.97,vcp)); /* with nowhere to pull over before it, it gets a move on to where it can, as the drivers do, rather than hold the flying car up through it */
         else if(cool&&!e.park&&(tc<6||P.g<80)&&Math.abs(e.lat-P.lat)>=2.4&&((e.side>0?farM.R:farM.L)||P.g<45))vt=Math.min(vt,vl*0.6)} // over, with room all the way, it lifts, and the flying car is by sooner
       if(e.noPark>0)e.noPark-=q;if(!P)e.ref=null;if(P)e.hold=2.5;else if(e.side&&(e.hold=(e.hold||0)-q)<=0){e.side=0;e.park=false} // back onto the line a couple of seconds after it has gone by
       // a car that isn't on a flying lap keeps off the racing line, on the slow lap's own line (tfCoolLine): no weaving from side to side
@@ -6375,8 +6390,8 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
       // catching the car ahead: alongside if there's room, otherwise sit behind it (a car parked to let it by is passed: it is off the line by as much as the cars ever are side by side)
       let best=null,bg=1e9,psg=false;for(const o of all){if(o.e===e)continue;const g=gapOf(e.fi,o.fi);if(g>0.5&&g<200&&g<bg){bg=g;best=o}}
       if(best&&Math.abs(best.lat-e.lat)<(best.e&&best.e.park?2.5:2.6)&&(e.ph==='push'?Math.max(e.v,vt):e.v)>best.v-0.5){const yl=e.ph==='push'&&best.e&&best.e.ph&&best.e.ph!=='push', /* (a car on a flying lap going by one that isn't: round the side it has left. A car on a flying lap doesn't wait to be quicker than it is now, only to want to be: stuck behind at the slower car's speed it would never get by) */
-          [pl,ph]=room(((best.fi-1)%N+N)%N,Math.ceil(15/DS)+1), /* (the room where it will be alongside, not just where it is now: it steers for it as the road opens) */sdp=yl&&best.e.side?-best.e.side:yl?(ph-best.lat>=best.lat-pl?1:-1):best.lat>(pl+ph)/2?-1:1,tgt=clamp(best.lat+sdp*2.9,pl,ph);
-        if(Math.abs(tgt-best.lat)>=(yl?2.35:2.6)&&(e.ph==='push'?Math.max(e.v,vt)>best.v+2&&bg<(yl?90:60):e.v>best.v+2&&bg<60)){want=tgt;psg=e.ph==='push'}else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-12)))} // braking in time to sit 12 m behind it
+          [pl,ph]=room(((best.fi-1)%N+N)%N,Math.ceil(15/DS)+1), /* (the room where it will be alongside, not just where it is now: it steers for it as the road opens) */sdp=yl?(()=>{const sep=x=>Math.abs(clamp(best.lat+x*2.9,pl,ph)-best.lat),pref=best.e.side?-best.e.side:(ph-best.lat>=best.lat-pl?1:-1);return sep(pref)>=2.35||sep(pref)>=sep(-pref)?pref:-pref})():best.lat>(pl+ph)/2?-1:1, /* (a car on a flying lap takes whichever side gets it by: the one the slow car has left if it can, otherwise the other, never waiting behind a car with room beside it) */tgt=clamp(best.lat+sdp*2.9,pl,ph);
+        if(Math.abs(tgt-best.lat)>=(yl?2.35:2.6)&&(e.ph==='push'?Math.max(e.v,vt)>best.v+2&&bg<(yl?150:60):e.v>best.v+2&&bg<60)){want=tgt;psg=e.ph==='push'}else vt=Math.min(vt,Math.sqrt(best.v*best.v+2*0.6*dec(best.v)*Math.max(0,bg-(yl?7:12))))} /* (behind a slow car it sits closer, 7 m, ready to go by the moment there's room) */ // braking in time to sit 12 m behind it
       /* the last second: closing on a car in its path too fast to stop behind it now (it cut in, slowed suddenly, or was seen late), it swerves
          to the side with room, as hard as the tyres allow, rather than drive into it braking */
       if(best&&Math.abs(best.lat-e.lat)<2.1&&bg>1&&e.v-best.v>4){const cv=e.v-best.v,ttc=(bg-5.6)/cv,need=(e.v*e.v-best.v*best.v)/(2*Math.max(1,bg-6));
