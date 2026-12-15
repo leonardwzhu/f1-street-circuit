@@ -4351,7 +4351,7 @@ function landQuery(P){return `[out:json][timeout:50];(way["natural"="coastline"]
 function grassTex(night,kind){ // mown parkland: stripes a mower leaves, 8 m wide; woodland floor: darker, leaf litter and moss
   const t=canvasTex(256,256,(x,w,h)=>{const R=(a,b)=>a+Math.random()*(b-a);
     if(kind==='wood'){x.fillStyle=night?'#17210f':'#3d5130';x.fillRect(0,0,w,h);for(let k=0;k<5000;k++){x.fillStyle=['rgba(90,70,40,.35)','rgba(20,30,10,.3)','rgba(120,140,60,.22)'][k%3];x.fillRect(R(0,w),R(0,h),R(1,4),R(1,3))}return}
-    x.fillStyle=night?'#22371c':'#5f9a45';x.fillRect(0,0,w,h);x.fillStyle=night?'rgba(255,255,255,.03)':'rgba(255,255,210,.10)';x.fillRect(0,0,w/2,h);
+    x.fillStyle=night?'#22371c':'#5d8f44';x.fillRect(0,0,w,h);x.fillStyle=night?'rgba(255,255,255,.03)':'rgba(255,255,210,.10)';x.fillRect(0,0,w/2,h);
     for(let k=0;k<9000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,40,0,.12)':'rgba(240,255,190,.10)';x.fillRect(R(0,w),R(0,h),1,R(2,5))}});
   t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
 function sandTex(night){const t=canvasTex(256,256,(x,w,h)=>{const R=(a,b)=>a+Math.random()*(b-a);x.fillStyle=night?'#5a5240':'#e3cf9f';x.fillRect(0,0,w,h);
@@ -4459,6 +4459,34 @@ function landmarkLabels(marks){ // names floating over the mapped landmarks, so 
   for(const m of marks){if(seen.has(m.n)||k>=40)continue;seen.add(m.n);k++;let cx=0,cy=0;m.v2.forEach(v=>{cx+=v.x;cy+=v.y});cx/=m.v2.length;cy/=m.v2.length;
     const{t,ar}=labelTex(m.n,{bar:'#f5c400'}),sp=new T.Sprite(new T.SpriteMaterial({map:t,fog:true,depthTest:true}));const hgt=3.2;sp.scale.set(hgt*ar,hgt,1);sp.position.set(cx,m.top+8,-cy);sp.userData.lmk=m.n;ob.scene.add(sp);ob.city.push(sp)}
   ob.marks=k;try{expMarks(marks)}catch(e){console.warn(e)}}
+/* spectators along the barriers, standing behind the catch fence on the pavements and verges, as a street race draws them: thickest in the braking
+   zones into the slow corners, where the passing is (up to three deep there), a thin line along the straights. Never in the pits, a grandstand, an
+   escape road, on a bridge or flyover, or inside a building. Each a body, legs and a head, in everyday colours and the teams' */
+function crowdLayer(r,B,night){const T=THREE,N=r.N,W=r.Wd;if(!ob.RO||st.G.real&&!st.G.real.street)return;
+  const C=20,bc=new Map();B.forEach((P,k)=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of P){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
+    if(x1-x0>600||y1-y0>600)return;for(let i=Math.floor(x0/C);i<=Math.floor(x1/C);i++)for(let j=Math.floor(y0/C);j<=Math.floor(y1/C);j++){const kk=i*100003+j;let a=bc.get(kk);if(!a)bc.set(kk,a=[]);a.push(k)}});
+  const inPl=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+  const inB=(x,y)=>(bc.get(Math.floor(x/C)*100003+Math.floor(y/C))||[]).some(k=>inPl(B[k],x,y));
+  const tc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=tc.get(k);if(!a)tc.set(k,a=[]);a.push(i)});
+  const roSide=(i,x,y)=>{const a=r.S[(i-1+N)%N],b=r.S[(i+1)%N],c=(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);return ob.RO[c>0?0:1][i]};
+  const out=(x,y)=>{let m=99;const a=Math.floor(x/30),b=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of tc.get((a+dx)*100003+b+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-1.4-(roSide(i,x,y)-1));return m};
+  /* how keen: 1 in the 150 m before a slow corner's apex and the 40 m after (less for a faster one), 0.18 elsewhere */
+  const keen=new Float32Array(N).fill(0.18);for(const c of r.C){const f=c.va<25?1:c.va<45?0.7:0.4;for(let d=-30;d<=8;d++){const i=((c.ap+d)%N+N)%N,w=d<0?1+d/34:1-d/10;keen[i]=Math.max(keen[i],f*clamp(w*1.4,0,1))}}
+  const xs=(ob.el&&ob.el.xs)||[],ppl=[];let h=1234567;const rnd=()=>{h=(h*1103515245+12345)&0x7fffffff;return h/0x7fffffff};
+  for(let i=0;i<N&&ppl.length<9000;i++){if(ob.EV&&ob.EV[i])continue;if(xs.some(x=>Math.hypot(r.S[x[0]][0]-r.S[i][0],r.S[x[0]][1]-r.S[i][1])<45))continue;
+    for(const sd of[1,-1]){const ro=ob.RO[sd>0?0:1][i];
+      for(let row=0;row<3;row++){const pr=keen[i]*[1,0.7,0.4][row];
+        for(let k=0;k<8;k++){if(rnd()>pr)continue;const f=(k+rnd()*0.6)/8,a=obPos(r,i,sd*(W[i]/2+ro+1.7+row*0.8+rnd()*0.35)),b=obPos(r,(i+1)%N,sd*(W[(i+1)%N]/2+ro+1.7+row*0.8));
+          const x=a.x+(b.x-a.x)*f,y=-(a.z+(b.z-a.z)*f);
+          if(out(x,y)<0.9||inB(x,y)||ob.zones.some(z=>Math.hypot(x-z[0],y-z[1])<z[2])||(ob.esc||[]).some(z=>Math.hypot(x-z[0],y-z[1])<z[2]+1.5)||ob.inPit&&ob.inPit(x,y))continue;
+          ppl.push([x,y,Math.atan2(sd*a.dx,sd*a.dz)+(rnd()-0.5)*0.9,rnd(),rnd()])}}}}
+  if(!ppl.length)return;
+  const legs=new T.BoxGeometry(0.34,0.84,0.22);legs.translate(0,0.42,0);const body=new T.BoxGeometry(0.46,0.6,0.27);body.translate(0,1.14,0);const head=new T.IcosahedronGeometry(0.12,1);head.translate(0,1.58,0);
+  const SH=['#d33a2c','#f08a24','#1f5fbf','#ffffff','#1c1e22','#e8d23a','#2c8a4b','#7a7f88','#0d2b5c','#c21f2f','#ff7a00','#00a3a0','#f2f2f2','#3b3f46'],LG=['#2b3a55','#1b1d22','#3e4a5e','#6b5d48','#2a2c30','#8a8f96'],SK=['#f1c7a5','#d9a37c','#b37a52','#7a4e32','#e8b48f','#5a3a26'];
+  const NF=night?0.6:1,M=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler(),V=new T.Vector3(),S=new T.Vector3(),cc=new T.Color();
+  [[legs,LG,'crowd legs'],[body,SH,'crowd'],[head,SK,'crowd heads']].forEach(([g,P,nm])=>{const im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:0xffffff}),ppl.length);im.name=nm;im.userData.noShadow=1;
+    ppl.forEach(([x,y,a,u,v],k)=>{const sc=0.92+u*0.16;Q.setFromEuler(E.set(0,a,0));M.compose(V.set(x,tH(x,y),-y),Q,S.set(sc,sc,sc));im.setMatrixAt(k,M);im.setColorAt(k,cc.set(P[Math.floor((nm==='crowd'?v:nm==='crowd heads'?u*0.7+v*0.3:u)*P.length*0.999)]).multiplyScalar(NF))});
+    if(im.instanceColor)im.instanceColor.needsUpdate=true;ob.scene.add(im);ob.city.push(im)})}
 function shopSigns(r,data,bl,toXY){ // the real shops and restaurants, their names over their own shopfronts
   const T=THREE,cell=new Map(),C=40;bl.forEach(b=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;b.v2.forEach(v=>{x0=Math.min(x0,v.x);y0=Math.min(y0,v.y);x1=Math.max(x1,v.x);y1=Math.max(y1,v.y)});b.bb=[x0,y0,x1,y1];
     for(let i=Math.floor(x0/C);i<=Math.floor(x1/C);i++)for(let j=Math.floor(y0/C);j<=Math.floor(y1/C);j++){const k=i*100003+j;let a=cell.get(k);if(!a)cell.set(k,a=[]);a.push(b)}});
@@ -4989,16 +5017,22 @@ async function loadBuildings(r){
   let SI={b:[],t:[],road:[],lawn:[]};if(data.lu||ob.luFail===r)try{SI=standIns(r,data,clear)}catch(e){console.warn(e)}
   const els=SI.b.length?data.elements.concat(SI.b):data.elements;
   // parks, grass, woods and water
-  const gp=[],wp=[],wdp=[],trees=[],ptrees=[];
+  const gp=[],wp=[],wdp=[],trees=[],ptrees=[],bush=[];
   // planted parks and woods are filled with trees near the track first (within 300 m), where they're seen, not wherever the outline starts
   const nearC=new Set();for(const q of r.S){const ci=Math.floor(q[0]/50),cj=Math.floor(q[1]/50);for(let a=-6;a<=6;a++)for(let b=-6;b<=6;b++)nearC.add((ci+a)*100003+cj+b)}
   const permT=!!(st.G.real&&!st.G.real.street);
   for(const e of data.elements){if(e.k!=='green'&&e.k!=='wood'&&e.k!=='water')continue;const P=poly(e.g);if(P.length<3)continue;tri(P,e.k==='water'?-0.18:e.k==='wood'?-0.19:-0.2,e.k==='water'?wp:e.k==='wood'?wdp:gp,null,null,e.k==='water');
     if(e.k!=='water'){let a=0,bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;P.forEach((p,i)=>{const q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1];bx0=Math.min(bx0,p[0]);by0=Math.min(by0,p[1]);bx1=Math.max(bx1,p[0]);by1=Math.max(by1,p[1])});
       const sp=e.k==='wood'?8:13,inside=(x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if(((P[i][1]>y)!==(P[j][1]>y))&&(x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))c=!c;return c};
-      let h=e.id%97;for(let x=bx0+sp/2;x<bx1&&ptrees.length<9000;x+=sp)for(let y=by0+sp/2;y<by1;y+=sp){h=(h*1103515245+12345)&0x7fffffff;if(!permT&&!nearC.has(Math.floor(x/50)*100003+Math.floor(y/50)))continue;const jx=x+((h%100)/100-0.5)*sp*0.8,jy=y+(((h>>8)%100)/100-0.5)*sp*0.8;if(inside(jx,jy))ptrees.push([jx,jy,h,0,(h>>5)%100<(e.k==='wood'?55:22)?1:0])}}}
+      let h=e.id%97;for(let x=bx0+sp/2;x<bx1&&ptrees.length<9000;x+=sp)for(let y=by0+sp/2;y<by1;y+=sp){h=(h*1103515245+12345)&0x7fffffff;if(!permT&&!nearC.has(Math.floor(x/50)*100003+Math.floor(y/50)))continue;const jx=x+((h%100)/100-0.5)*sp*0.8,jy=y+(((h>>8)%100)/100-0.5)*sp*0.8;if(inside(jx,jy))ptrees.push([jx,jy,h,0,(h>>5)%100<(e.k==='wood'?55:22)?1:0])} /* bushes and shrubs along a park's edge, 2 m in, every 6 m or so (the beds and hedges a park is planted with), near the track */
+      if(e.k==='green'&&bush.length<6000)for(let a=0;a<P.length;a++){const p0=P[a],p1=P[(a+1)%P.length],L=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]);if(L<3)continue;const nx=-(p1[1]-p0[1])/L,ny=(p1[0]-p0[0])/L;
+        for(let d=2;d<L-2;d+=6){h=(h*1103515245+12345)&0x7fffffff;if(h%100<40)continue;const bx=p0[0]+(p1[0]-p0[0])*d/L,by=p0[1]+(p1[1]-p0[1])*d/L;if(!permT&&!nearC.has(Math.floor(bx/50)*100003+Math.floor(by/50)))continue;
+          for(const sg of[1,-1]){const x=bx+nx*2*sg,y=by+ny*2*sg;if(inside(x,y)){bush.push([x,y,h]);break}}}}}}
   for(const P of SI.lawn)if(P.length>=3)tri(P,-0.215,gp,null,null,false); /* (house gardens: the residential land a suburb's houses stand in, lawn) */
-  const permG=!!(st.G.real&&!st.G.real.street);ob.greens=[[mesh(gp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'park')})),uvXZ(gp,16)),'park grass'],[mesh(wdp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'wood')})),uvXZ(wdp,10)),'woodland'],[mesh(wp,cutMat(waterMat(night,false)),uvXZ(wp,14)),'water']].map(([m,nm])=>{if(m)m.name=nm;return m}).filter(Boolean);
+  /* grass isn't one green: brighter and darker patches tens of metres across, and drier, yellower ones, so a lawn doesn't read as one painted sheet */
+  const mottle=pos=>{const c=[];for(let k=0;k<pos.length;k+=3){const x=pos[k],z=pos[k+2],n=Math.sin(x/37+Math.sin(z/53))*0.5+Math.sin(z/29-x/71)*0.3+Math.sin((x+z)/13)*0.2,d=Math.sin(x/91+1.3)*Math.sin(z/67+0.4);
+    const b=0.84+n*0.1,y=clamp(d,0,1)*0.12;c.push(b*(1+y*0.6),b*(1+y*0.25),b*(1-y))}return c};
+  const permG=!!(st.G.real&&!st.G.real.street);ob.greens=[[mesh(gp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'park'),vertexColors:true})),uvXZ(gp,16),mottle(gp)),'park grass'],[mesh(wdp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'wood')})),uvXZ(wdp,10)),'woodland'],[mesh(wp,cutMat(waterMat(night,false)),uvXZ(wp,14)),'water']].map(([m,nm])=>{if(m)m.name=nm;return m}).filter(Boolean);
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
@@ -5025,6 +5059,7 @@ async function loadBuildings(r){
   const prism=(v,ts,y0,y1,col,arrW,uvW,colW,plain,bottom,seed,su=3.4,sv=3.3)=>{let u=0;for(let i=0;i<v.length;i++){const a=v[i],bb=v[(i+1)%v.length],l=a.distanceTo(bb),u1=u+l/su,sh=0.86+((i*7+seed)%5)*0.035;
       const q=[a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y];if(plain){ppos.push(...q);for(let k=0;k<6;k++)pcol.push(col.r*sh,col.g*sh,col.b*sh)}else{arrW.push(...q);uvW.push(u,0,u1,0,u1,(y1-y0)/sv,u,0,u1,(y1-y0)/sv,u,(y1-y0)/sv);for(let k=0;k<6;k++)colW.push(col.r*sh,col.g*sh,col.b*sh)}u=u1}
     for(const t of ts){for(const q of t){ppos.push(v[q].x,y1,-v[q].y);pcol.push(col.r*0.92,col.g*0.92,col.b*0.92)}if(bottom)for(const q of t.slice().reverse()){ppos.push(v[q].x,y0,-v[q].y);pcol.push(col.r*0.55,col.g*0.55,col.b*0.55)}}};
+  const stoneC=new T.Color(night?0x4a4741:0x9a948a);
   const millIds=new Set(data.land?data.land.mill.filter(m=>m.w).map(m=>m.id):[]);
   /* ---- the important buildings, built from what they are. Few landmarks are mapped in 3D (a cathedral is usually just its outline, a name and
      perhaps a height), so drawn as they come they would be plain blocks. Each kind is built the way that kind is: a church with its steep roof,
@@ -5147,11 +5182,15 @@ async function loadBuildings(r){
     let v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
     if(bSet.has(b.id)){let a=0;v2.forEach((p,i)=>{const q=v2[(i+1)%v2.length];a+=p.x*q.y-q.x*p.y});const sv=offP(v2,-bSet.get(b.id),Math.abs(a)/2);if(sv)v2=sv}
     let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
-    /* on a slope a building stands on its highest corner, so none of it is buried in the hill (measured from its lowest, a 3 m slope took the
-       ground floor of a house), with a plinth of darker stone below it down to the ground on the low side, as buildings on a hillside have:
-       8 m of plinth at most (a long block on a steep street steps into the hill beyond that) */
-    let gb=1e9,gt=-1e9;for(const v of v2){const g=tH(v.x,v.y);gb=Math.min(gb,g);gt=Math.max(gt,g)}if(!ob.el){gb=0;gt=0}
-    {const g0=gb-0.4;gb=Math.min(gt,gb+8);if(gb-g0>0.7){const pc2=c.clone().multiplyScalar(0.7);prism(v2,[],g0,gb+0.05,pc2,wpos,wuv,wcol,true,false,b.id|0)}}
+    /* on a slope a building stands on the highest ground under its walls (sampled every 4 m along them, not only at the corners), so none of it is
+       buried in the hill, and its walls carry on down to the ground on the low side: under 1 m, the wall itself, a shade darker (its base course);
+       more, a plinth of stone set 12 cm out from the wall with a ledge on top, as buildings on a hillside have. 8 m at most: a long block on a
+       steep street steps into the hill beyond that. The base starts where the wall ends, never overlapping it (two faces in one place flicker) */
+    let gb=1e9,gt=-1e9;for(let i=0;i<v2.length;i++){const a=v2[i],q=v2[(i+1)%v2.length],m=Math.max(1,Math.ceil(a.distanceTo(q)/4));for(let j=0;j<m;j++){const g=tH(a.x+(q.x-a.x)*j/m,a.y+(q.y-a.y)*j/m);if(g<gb)gb=g;if(g>gt)gt=g}}
+    if(!ob.el){gb=0;gt=0}
+    {const lo=gb,g0=gb-0.6;gb=Math.min(gt,gb+8);
+      if(gb-lo>=1){const O=offP(v2,0.12,0);if(O){const k=stoneC.clone().multiplyScalar(0.94+((b.id*2654435761)>>>0)%1000/1000*0.1);band(O,v2,g0,gb,k,1,1,0,0)}}
+      else if(gb-lo>0.02)prism(v2,[],g0,gb,c.clone().multiplyScalar(0.82),wpos,wuv,wcol,true,false,b.id|0)}
     if(b.far){prism(v2,ts,gb,gb+h,c,wpos,wuv,wcol,false,false,b.id|0);n++;continue} /* (a building beyond 200 m: its walls and windows and a flat roof, nothing more) */
     // mapped building parts (arches, towers, spires, domes) replace the plain block
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;v2.forEach(v=>{bx0=Math.min(bx0,v.x);by0=Math.min(by0,v.y);bx1=Math.max(bx1,v.x);by1=Math.max(by1,v.y)});
@@ -5258,6 +5297,7 @@ async function loadBuildings(r){
   if(gpos.length){const lt=lancetTex();outline(mesh(gpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:lt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?lt.lit:null,emissiveIntensity:night?0.85:0}),guv,gcol))}
   mesh(dpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,dcol);outline(mesh(spos,shopMat,suv,scol));mesh(rpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),null,rcol);
   if(SI.road.length){const pos=[];for(const p of SI.road)pos.push(p[0],tH(p[0],p[1])+0.03,-p[1]);const m=mesh(pos,new T.MeshLambertMaterial({color:night?0x1b1c1f:0x5c5d61,side:T.DoubleSide}));if(m){m.name='far streets';m.receiveShadow=false}}
+  try{crowdLayer(r,els.filter(e=>e.k==='b'&&e.g).map(e=>poly(e.g)).filter(P=>P.length>=3),night)}catch(e){console.warn('crowd',e)}
   // trees: mapped street trees, tree rows and planted parks
   for(const e of data.elements){if(e.k==='tree'){const q=toXY(e.p);trees.push([q[0],q[1],(q[0]*131+q[1]*71)|0])}else if(e.k==='trow'){const P=e.g.map(toXY);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<l;d+=8)trees.push([a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l,(d*97+i*13)|0])}}}
   // round a permanent circuit, stands of trees and hedgerows in the open ground, as the land round most tracks is: clear of the track and its run-off
@@ -5272,6 +5312,10 @@ async function loadBuildings(r){
     const keep=Math.min(1,3600/Math.max(1,cand.length));for(const c of cand){if(wtrees.length>=3200)break;if(hs(c[2],7)<keep&&clear(c[0],c[1],25))wtrees.push([c[0],c[1],c[2],1])}
     for(let k=ptrees.length-1;k>=0;k--){const[x,y]=ptrees[k];if(x<bx0-900||x>bx1+900||y<by0-900||y>by1+900)ptrees.splice(k,1)}} // mapped woods beyond the haze add nothing
   const tv=trees.concat(wtrees,ptrees).filter(t=>clear(t[0],t[1],3.2)).slice(0,5000).concat(SI.t);
+  {const bs=bush.filter(t=>clear(t[0],t[1],2.6));if(bs.length){const g=new T.IcosahedronGeometry(1,1);g.translate(0,0.55,0);const im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:0xffffff,flatShading:true}),bs.length);im.name='bushes';im.userData.noShadow=1;
+    const M=new T.Matrix4(),Qb=new T.Quaternion(),Eb=new T.Euler(),V=new T.Vector3(),S=new T.Vector3(),cc=new T.Color(),BC=['#3f6b2f','#4c7a36','#355e2a','#5a7f3a','#46703a','#6d8a3e'];
+    bs.forEach(([x,y,hh],k)=>{const w=0.9+(hh%7)/7*1.1,ht=0.6+((hh>>3)%5)/5*0.7;Qb.setFromEuler(Eb.set(0,(hh%360)*Math.PI/180,0));M.compose(V.set(x,tH(x,y)-0.15,-y),Qb,S.set(w,ht,w*(0.8+((hh>>6)%4)/10)));im.setMatrixAt(k,M);im.setColorAt(k,cc.set(BC[(hh>>9)%BC.length]).multiplyScalar(night?0.45:1))});
+    if(im.instanceColor)im.instanceColor.needsUpdate=true;ob.scene.add(im);ob.city.push(im)}}
   /* The trees: every tree as a plain crown (20 triangles, no trunk), in 800 m blocks, each drawn only when the camera looks its way and it is nearer
      than the haze; and close up, in 200 m squares, the full tree too (its rounder crown hides the plain one inside it), trunk and shadow included
      (treeCull, every frame). As one mesh the whole forest, thousands of trees, was drawn every frame, and again into the shadow map; as small
