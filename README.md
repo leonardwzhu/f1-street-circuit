@@ -130,8 +130,9 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - An animated replay on the map with a live leaderboard.
 - The race and the overtaking hotspots are simulated on background threads, so the page never freezes while they run. The hotspots are each corner's passes per race after the first lap, averaged over 40 more simulated races.
 - **Saved circuits**: *Save circuit* (beside Copy link) keeps the circuit you're looking at in this browser, under a name you choose. *Saved circuits…* at the top opens one again.
-  - A saved circuit keeps how it was built (the area, settings and layout) and the exact path it takes along the streets. Opening it rebuilds the area and lays that path back onto the same streets, with their real widths, names and surroundings, even if the builder's list of layouts comes out differently next time.
-  - If the streets themselves have changed (the map was edited, or the street download differs), the circuit is laid from its saved outline instead, as the real F1 circuits are, with its saved road width, and the status line says so.
+  - A saved circuit keeps the area and settings, the exact path it takes along the streets, and every street it uses exactly as it was: name, road type (primary, secondary, residential and so on), lanes and width, bridges and tunnels.
+  - Opening it fetches the area's streets and lays the saved path straight back onto them. It does not test, rank or race the other layouts for the area first, so it opens in the time the streets take to load. *New layout* then builds the area's other layouts as usual.
+  - If the map has changed those streets since (renamed, reclassified, re-drawn), the saved version is put back: the circuit runs on the streets exactly as they were when it was saved, and the status line says so.
   - Real F1 circuits can be saved too. The button shows *Saved ✓ (remove)* on a saved circuit; press it to remove it.
   - *Export saved circuits to a file…* and *Import saved circuits from a file…* (in the same menu) move them to another browser or computer, or share them.
 - Results with points, a lap chart, every driver's tyre strategy, and a race log you can filter.

@@ -1351,6 +1351,8 @@ async function start(b,keep,hop=0){const tok=st.btok=(st.btok||0)+1; /* (a newer
   try{
     const data=await fetchStreets(b,()=>tok===st.btok);if(tok!==st.btok)return;busy('Building the street network…');await tick();if(tok!==st.btok)return;
     st.G=buildGraph(data,b);
+    /* a saved circuit: laid straight back on the streets, with no layouts built or raced (they're built only if New layout is pressed) */
+    if(st.want){const W=st.want,R=svSnap(W);if(R){st.want=null;busy(false);st.cands=st.candAll=[];st.idx=0;st.svOpen=true;if(svShow(W,R))return;st.svOpen=false}}
     const few=st.G.ce.length<80;
     if(!few){await build(false,tok);if(tok!==st.btok||st.cands.length||st.must)return}
     /* nothing to race on here (open country, water, a park, too few streets for a loop): move the box to the nearest place with streets and build there */
@@ -1464,7 +1466,7 @@ function show(){
   $('#real').value='';const r=analyze(st.G,raw,eid,true);if(!r){status('That layout could not be analysed. Try New layout.',true);return}
   st.track=r;draw(r);panel(r);resetRace();
   const fz=c.fia,mv=st.moved?st.moved+' ':'',sn=st.srcNote?' '+st.srcNote:'';st.moved=null;st.srcNote=null;status(mv+`Layout ${String.fromCharCode(65+st.idx)}, ${st.idx+1} of ${st.cands.length} for this area${fz?`: meets ${fz.pass} of ${fz.total} FIA rules`:''}. ${st.cands.length>1?'Layouts go from best to worst (the FIA rules met, then the character of the lap and how it races); press New layout for the next.':''}`+sn);
-  ['regen','prev','rev','copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(id=>$('#'+id).disabled=false);
+  ['regen','prev','rev','copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(id=>$('#'+id).disabled=false);st.svOpen=false;
   $('#prev').disabled=st.idx===0;
   try{history.replaceState(null,'','#b='+[st.bbox.s,st.bbox.w,st.bbox.n,st.bbox.e].map(x=>x.toFixed(5)).join(',')+'&s='+st.seed+'&i='+st.idx+'&r='+(st.rev?1:0)+(st.turns?'&t='+st.turns:'')+(st.fia?'&f=1':'')+(st.must?'&m='+st.must.lat.toFixed(5)+','+st.must.lon.toFixed(5)+','+encodeURIComponent(st.must.name):''))}catch(e){}savedUI()
 }
@@ -1623,7 +1625,7 @@ const ro=new ResizeObserver(()=>{drawOutline();drawTrace()});let mroT=0;const mr
   mc.addEventListener('click',e=>{if(e.target.closest('.leaflet-control-zoom'))moved()})}mro.observe($('.mapwrap'));mro.observe(map.getContainer());ro.observe($('#outline'));ro.observe($('#trace'));
 
 /* ---------- controls ---------- */
-$('#regen').onclick=async()=>{if(st.idx<st.cands.length-1){st.idx++;show()}else{st.seed++;st.idx=0;await build()}};
+$('#regen').onclick=async()=>{if(st.svOpen){st.svOpen=false;st.idx=0;st.rev=false;await build();return} /* (from a saved circuit: this area's layouts, built now) */if(st.idx<st.cands.length-1){st.idx++;show()}else{st.seed++;st.idx=0;await build()}};
 $('#prev').onclick=()=>{if(st.idx>0){st.idx--;show()}};
 $('#lays').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;const k=+b.dataset.k;if(k!==st.idx){st.idx=k;show()}};
 $('#rev').onclick=()=>{st.rev=!st.rev;show()};
@@ -1649,28 +1651,44 @@ function svOutline(r){const G=st.G,ll=[],ws=[];const step=Math.max(1,Math.round(
   const d=[];ll.forEach((p,k)=>{if(!k)d.push(p[0],p[1]);else d.push(p[0]-ll[k-1][0],p[1]-ll[k-1][1])});return{enc:d.join(','),w:Math.round(ws.reduce((a,b)=>a+b,0)/ws.length*10)/10}}
 /* the layout's own path along the streets, as built (in the direction it's driven): each corner of it to a tenth of a metre, so it can be laid
    back onto the same streets exactly, whatever the builder comes up with next time */
-function svRaw(){const c=st.cands&&st.cands[st.idx],G=st.G;if(!c||!c.raw||G.real)return null;let raw=c.raw;if(st.rev)raw=raw.slice().reverse();
-  const ll=raw.map(q=>{const[la,lo]=G.toLL(q);return[Math.round(la*1e6),Math.round(lo*1e6)]}),d=[];ll.forEach((p,k)=>{if(!k)d.push(p[0],p[1]);else d.push(p[0]-ll[k-1][0],p[1]-ll[k-1][1])});return d.join(',')}
+function svRaw(){const c=st.cands&&st.cands[st.idx],G=st.G;if(!c||!c.raw||G.real)return null;let raw=c.raw,eid=c.eid;
+  if(st.rev){raw=raw.slice().reverse();const n=eid.length;eid=raw.map((_,i)=>c.eid[(n-2-i+n)%n])} /* (as show() lays it, in the direction it's driven) */
+  const ll=raw.map(q=>{const[la,lo]=G.toLL(q);return[Math.round(la*1e6),Math.round(lo*1e6)]}),d=[];ll.forEach((p,k)=>{if(!k)d.push(p[0],p[1]);else d.push(p[0]-ll[k-1][0],p[1]-ll[k-1][1])});
+  /* and every street it runs on, as it is: type, width, lanes, name, one-way, bridge, tunnel and level, a car-park or square section's shape */
+  const at=e=>{const o={};for(const k in e){if(/^(a|b|pts|len)$/.test(k)||k[0]==='_')continue;const v=e[k];if(v==null||typeof v==='number'||typeof v==='string'||typeof v==='boolean')o[k]=v}return o};
+  const ix=new Map(),edges=[],ei=[];for(const k of eid){if(!ix.has(k)){ix.set(k,edges.length);edges.push(at(G.E[k]||{}))}ei.push(ix.get(k))}
+  const runs=[];for(let i=0;i<ei.length;){let j=i;while(j+1<ei.length&&ei[j+1]===ei[i])j++;runs.push(ei[i]+'*'+(j-i+1));i=j+1}
+  return{raw:d.join(','),ei:runs.join(','),edges}}
 /* that path laid back on the streets just built: each piece of it found on the street it runs along (both its ends on that street, one after the
    other). If any piece can't be found, the streets have changed */
 function svSnap(W){const G=st.G;if(!W.raw||!G||G.real)return null;const d=W.raw.split(',').map(Number),LL=[];for(let k=0;k<d.length;k+=2)LL.push(k?[LL[k/2-1][0]+d[k],LL[k/2-1][1]+d[k+1]]:[d[0],d[1]]);
   const P=LL.map(([a,o])=>[(o/1e6-G.lon0)*G.kx,(a/1e6-G.lat0)*G.ky]),cell=new Map(),ck=(x,y)=>Math.floor(x)+','+Math.floor(y);
+  const EI=[];if(W.ei)for(const r of W.ei.split(',')){const[a,n]=r.split('*').map(Number);for(let q=0;q<n;q++)EI.push(a)}const SE=W.edges||[],has=EI.length===P.length&&SE.length;
   G.E.forEach((e,k)=>e.pts.forEach((q,j)=>{const key=ck(q[0],q[1]);let A=cell.get(key);if(!A)cell.set(key,A=[]);A.push([k,j,q])}));
   const at=p=>{const o=[];for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const h of cell.get(ck(p[0]+dx,p[1]+dy))||[])if(Math.hypot(h[2][0]-p[0],h[2][1]-p[1])<0.35)o.push(h);return o};
-  const raw=[],eid=[];const H=P.map(at);for(let i=0;i<P.length;i++){const A=H[i],B=H[(i+1)%P.length];let k=-1;
+  let raw=[],eid=[],ok=true;const H=P.map(at);for(let i=0;i<P.length&&ok;i++){const A=H[i],B=H[(i+1)%P.length];let k=-1;
     for(const a of A){for(const b of B)if(a[0]===b[0]&&Math.abs(a[1]-b[1])===1){k=a[0];break}if(k>=0)break}
     if(k<0)for(const a of A){for(const b of B)if(a[0]===b[0]){k=a[0];break}if(k>=0)break}
-    if(k<0||!A.length)return null;raw.push(A[0][2]);eid.push(k)}
-  return{raw,eid}}
+    if(k<0||!A.length)ok=false;else{raw.push(A[0][2]);eid.push(k)}}
+  if(ok){ /* the same streets: each takes the type, width and the rest it had when saved, should the map have changed them since */
+    let ch=0;if(has)eid.forEach((k,i)=>{const sv=SE[EI[i]],e=G.E[k];for(const key in sv)if(e[key]!==sv[key]){e[key]=sv[key];ch++}});return{raw,eid,ch,how:'same'}}
+  if(!has)return null;
+  /* the streets it ran on aren't there any more (or not where they were): they are put back as saved, each run of the path on its own street,
+     alongside today's streets, so the circuit is exactly as it was, with the city round it as it is now */
+  raw=[];eid=[];const base=G.E.length;
+  for(let i=0;i<P.length;){let j=i;while(j+1<P.length&&EI[j+1]===EI[i])j++;const pts=P.slice(i,j+2>P.length?P.length:j+2);if(j+1>=P.length)pts.push(P[0]);
+    let len=0;for(let q=1;q<pts.length;q++)len+=Math.hypot(pts[q][0]-pts[q-1][0],pts[q][1]-pts[q-1][1]);
+    const k=G.E.length;G.E.push({...SE[EI[i]],a:-1-k,b:-2-k,pts,len:Math.max(0.5,len),saved:1});for(let q=i;q<=j;q++){raw.push(P[q]);eid.push(k)}i=j+1}
+  return{raw,eid,how:'rebuilt',n:G.E.length-base}}
 function svShow(W,R){const r=analyze(st.G,R.raw,R.eid,true);if(!r)return false;st.svFor=r;st.svName=W.name;$('#real').value='';st.track=r;draw(r);panel(r);resetRace();
-  ['regen','prev','rev','copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(id=>$('#'+id).disabled=false);
-  try{history.replaceState(null,'',W.hash)}catch(e){}status(`${W.name}, as saved. New layout shows the other layouts for this area.`);savedUI();return true}
+  ['regen','copy','geojson','gpx','onboardBtn','exploreBtn','save'].forEach(id=>$('#'+id).disabled=false);['prev','rev'].forEach(id=>$('#'+id).disabled=!st.cands.length);
+  try{history.replaceState(null,'',W.hash)}catch(e){}status(R.how==='rebuilt'?`${W.name}, as saved. The streets it runs on have changed on the map since, so they are put back as they were when it was saved.`:`${W.name}, as saved${R.ch?' (the map has changed some of its streets since: they are kept as they were)':''}. New layout shows the other layouts for this area.`);savedUI();return true}
 function svCurrent(){const L=svAll(),h=location.hash;return L.find(x=>x.hash===h)||(st.G&&st.G.real&&st.G.real.own&&L.find(x=>x.id===st.G.real.sid))||null}
 function savedUI(){const sel=$('#saved'),L=svAll();sel.innerHTML=`<option value="">Saved circuits${L.length?' ('+L.length+')':''}…</option>`+L.map(x=>`<option value="${x.id}">${esc(x.name)} · ${(x.len/1000).toFixed(2)} km</option>`).join('')+'<option value="exp">Export saved circuits to a file…</option><option value="imp">Import saved circuits from a file…</option>';
   const cur=st.track&&svCurrent();$('#save').textContent=cur?'Saved ✓ (remove)':'Save circuit';$('#save').title=cur?'Remove “'+cur.name+'” from your saved circuits':'Save this circuit in this browser, to open again later'}
 $('#save').onclick=()=>{const r=st.track;if(!r)return;const L=svAll(),cur=svCurrent();
   if(cur){if(!confirm(`Remove “${cur.name}” from your saved circuits?`))return;svPut(L.filter(x=>x!==cur&&x.id!==cur.id));savedUI();status(`“${cur.name}” removed from your saved circuits.`);return}
-  const nm=prompt('Name this circuit:',trackName(r));if(nm==null)return;const o=svOutline(r),rw=svRaw(),rec={...(rw?{raw:rw}:{}),id:'s'+Date.now().toString(36),name:(nm.trim()||trackName(r)).slice(0,80),hash:location.hash,saved:new Date().toISOString(),len:Math.round(r.L),turns:r.C?r.C.length:0,city:st.city||'',rev:!!st.rev,...o};
+  const nm=prompt('Name this circuit:',trackName(r));if(nm==null)return;const o=svOutline(r),rw=svRaw(),rec={...(rw||{}),id:'s'+Date.now().toString(36),name:(nm.trim()||trackName(r)).slice(0,80),hash:location.hash,saved:new Date().toISOString(),len:Math.round(r.L),turns:r.C?r.C.length:0,city:st.city||'',rev:!!st.rev,...o};
   if(svPut([rec,...L])){st.svFor=r;st.svName=rec.name;if($('#name'))$('#name').textContent=rec.name;savedUI();status(`Saved as “${rec.name}”. Open it again from Saved circuits, at the top.`)}};
 /* picks, among the layouts just built, the one that runs along the saved outline (a mean of 20 m or less from it, both ways) */
 function wantFind(W){const G=st.G,P=svPts(W).map(([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky]);let best=-1,bd=1e9;
