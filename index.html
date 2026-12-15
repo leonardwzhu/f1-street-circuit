@@ -581,7 +581,7 @@ function slim(data){ // keep only what the app uses: smaller to store, faster to
     const t0=e.tags||{},t=e.type==='way'&&!t0.highway&&!t0.amenity&&greenT(t0)?{green:'1'}:e.type==='way'&&openSq(t0)?{highway:'pedestrian',area:'yes',name:t0.name}:t0,o={};for(const k of['highway','name','ref','lanes','width','oneway','junction','bridge','tunnel','covered','layer','amenity','parking','area','green'])if(t[k]!=null)o[k]=t[k];
     const w={type:'way',id:e.id,nodes:e.nodes,tags:o};if(e.geometry)w.geometry=e.geometry.map(g=>g?{lat:g.lat,lon:g.lon}:null);return w})};
 }
-/* in a big box only the main roads come down (and service roads never), but a stadium's or a mall's car park is usually ringed by its own minor and service roads (SoFi's Stadium,
+/* every box drawn gets its residential and minor streets as well as its main roads (only a box far bigger than any the app draws would not); service roads never come down, but a stadium's or a mall's car park is usually ringed by its own minor and service roads (SoFi's Stadium,
    Touchdown and District Drives): those are fetched too, around the biggest car parks, so the lap can turn off into them */
 async function lotRoads(data,fails,say=busy){
   const lots=[],gLots=[];for(const e of data.elements){if(e.type!=='way'||!e.geometry||!e.tags||!(e.tags.amenity==='parking'||e.tags.highway==='pedestrian'&&e.tags.area==='yes'))continue;const g=e.geometry.filter(Boolean);if(g.length<4)continue;
@@ -663,7 +663,7 @@ async function savedCover(b,big){const keys=(await idb.keys()).filter(k=>typeof 
     return{old:h.v<7,data:{elements:sv.v.elements.filter(e=>e.type==='node'?inB(e):!e.geometry||e.geometry.some(inB))}}}
   return null}
 async function fetchStreets(b,alive=()=>true){
-  const big=areaKm2(b)>12,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v7:'+(big?'main:':'all:')+bb;
+  const big=areaKm2(b)>BOXA*1.5,bb=[b.s,b.w,b.n,b.e].map(x=>x.toFixed(4)).join(','),key='v7:'+(big?'main:':'all:')+bb;
   if(cache.has(key))return cache.get(key);
   const saved=await idb.get(key);if(saved&&saved.v){cache.set(key,saved.v);busy('Using streets saved from an earlier visit…');return saved.v}
   const cls=big?'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link':'motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential';
