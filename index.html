@@ -4131,7 +4131,11 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     const f=(x,y)=>{const t=clamp(((x-a[0])*dx+(y-a[1])*dy)/L2,0,1),g=tH(x,y),line=Math.max(g,ha+(hb-ha)*t);let up=line-g;
       if(over){const[d,i]=nearT(x,y);if(d<54){const need=hAt(i)+6.5-line;if(need>0){const u=clamp(1-(d-4)/50,0,1);up+=need*u*u*(3-2*u)}}}return up};f.over=over;return f};
   const tri=(bk,uvk,a,b,c,ua,ub,uc)=>{bk.push(...a,...b,...c);if(uvk&&ua)uvk.push(...ua,...ub,...uc)};
-  const qd=(k,A,Bq,Cq,D,uv)=>{const b=B[k];tri(b[0],b[1],A,Bq,Cq,uv&&uv[0],uv&&uv[1],uv&&uv[2]);tri(b[0],b[1],Bq,D,Cq,uv&&uv[1],uv&&uv[3],uv&&uv[2])};
+  /* nothing of the city's streets on the racing surface: any piece of road, pavement, kerb, paint, wall or bridge deck that would lie inside the
+     track's barriers less than 5 m above it is left out, wherever the map puts it (a ramp rising off the track, a side street a little proud of it at
+     a junction, a freeway running along it). Overhead, 5 m clear, it stays */
+  const onRace=v=>{const[d,i]=nearT(v[0],-v[2]);return d<-0.4&&v[1]<hAt(i)+5};ob.trackOut=out;
+  const qd=(k,A,Bq,Cq,D,uv)=>{if(onRace(A)||onRace(Bq)||onRace(Cq)||onRace(D))return;const b=B[k];tri(b[0],b[1],A,Bq,Cq,uv&&uv[0],uv&&uv[1],uv&&uv[2]);tri(b[0],b[1],Bq,D,Cq,uv&&uv[1],uv&&uv[3],uv&&uv[2])};
   const P=(x,y,h)=>[x,Y(x,y,h),-y];
   // the streets drawn, and at each junction the pavement corners between neighbouring streets
   const used=[],inc=new Map(),onTrack=new Set();r.E.forEach(k=>{const e=G.E[k];if(e){onTrack.add(e.a);onTrack.add(e.b)}});
@@ -4545,7 +4549,7 @@ function terraces(data,toXY,night){ // café tables out on the pavement in front
   const T=THREE,PAV=ob.pave;if(!PAV||!PAV.size)return;const out=[],taken=new Set();
   for(const e of data.elements){if(e.k!=='poi'||!/^(cafe|restaurant|bar|pub|ice_cream|biergarten)$/.test(e.t)||out.length>=900)continue;const q=toXY(e.p),cx=Math.floor(q[0]/20),cy=Math.floor(q[1]/20);let best=null,bd=14;
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of PAV.get((cx+i)*100003+cy+j)||[]){const d=Math.hypot(p[0]-q[0],p[1]-q[1]);if(d<bd){bd=d;best=p}}
-    if(!best)continue;const key=Math.round(best[0]/6)+','+Math.round(best[1]/6);if(taken.has(key))continue;taken.add(key);
+    if(!best||ob.trackOut&&ob.trackOut(best[0],best[1])<3)continue;const key=Math.round(best[0]/6)+','+Math.round(best[1]/6); /* (never out on the track's side of the barriers) */if(taken.has(key))continue;taken.add(key);
     const a=best[2],ux=-Math.sin(a),uy=Math.cos(a),n=best[4]>=3.5?3:2,h=(e.n||'').length;
     for(let m=0;m<n;m++){const o=(m-(n-1)/2)*2.3;out.push([best[0]+ux*o,best[1]+uy*o,a,best[3],(h*7+m*3)%5])}}
   if(!out.length)return;const bx=(w,hh,d,x,y,z)=>new T.BoxGeometry(w,hh,d).translate(x,y,z),M=new T.Matrix4(),cc=new T.Color();
