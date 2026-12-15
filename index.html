@@ -4745,12 +4745,12 @@ async function tileStreets(b,big,onP){const E=OFM.E,z=OFM.z,NE=2**z*E,m=0.004;
 function tileLots(tiles,b,toLL,NE){const E=OFM.E,mpu=40075016.7*Math.cos((b.s+b.n)/2*Math.PI/180)/NE,out=[];
   const C=12,grid=new Map(),gk=(x,y)=>Math.floor(x/C)*1000003+Math.floor(y/C),addP=(x,y,rr)=>{const k=gk(x,y);let A=grid.get(k);if(!A)grid.set(k,A=[]);A.push(x,y,rr)};
   const seg=(a,c,rr)=>{const n=Math.max(1,Math.ceil(Math.hypot(c[0]-a[0],c[1]-a[1])/2));for(let j=0;j<=n;j++)addP(a[0]+(c[0]-a[0])*j/n,a[1]+(c[1]-a[1])*j/n,rr)};
-  const blds=[],pts=[],rds=[],sq=[];
+  const blds=[],pts=[],rds=[],sq=[],gr=[];
   const RW={motorway:7,trunk:9,primary:8,secondary:7,tertiary:6,minor:5,service:4,track:3,raceway:8,busway:5};
   for(const{x,y,L}of tiles){const m=p=>[(p[0]+x*E)*mpu,(p[1]+y*E)*mpu];
     for(const F of L.building||[])if(F.type===3)for(const R of F.parts){const P=R.map(m);blds.push(P);for(let k=1;k<P.length;k++)seg(P[k-1],P[k],0.5)}
     for(const k of['landcover','park','water','landuse'])for(const F of L[k]||[]){if(F.type!==3)continue;const c=F.pr.class||'';if(k==='landuse'&&!/^(pitch|playground|school|cemetery|hospital|railway)$/.test(c))continue;
-      for(const R of F.parts){const P=R.map(m);for(let j=1;j<P.length;j++)seg(P[j-1],P[j],0.5);if(k!=='landuse')blds.push(P)}}
+      for(const R of F.parts){const P=R.map(m);for(let j=1;j<P.length;j++)seg(P[j-1],P[j],0.5);if(k!=='landuse'){blds.push(P);gr.push(P)}}}
     for(const F of L.transportation||[]){const c=F.pr.class||'';
       if(F.type===3&&c==='path'&&F.pr.subclass==='pedestrian'){for(const R of F.parts)sq.push(R.map(p=>[p[0]+x*E,p[1]+y*E]));continue}
       if(F.type!==2||!(c in RW)||F.pr.brunnel==='tunnel'||c==='service'&&/^(parking_aisle|driveway)$/.test(F.pr.service||''))continue;
@@ -4773,6 +4773,9 @@ function tileLots(tiles,b,toLL,NE){const E=OFM.E,mpu=40075016.7*Math.cos((b.s+b.
     const R=[[u0,v0],[u1,v0],[u1,v1],[u0,v1],[u0,v0]].map(([u,v])=>[px+ux*u-uy*v,py+uy*u+ux*v]);made.push(R);
     const g=R.map(([X,Y])=>back(X,Y));if(g.some(q=>q.lat>=b.s&&q.lat<=b.n&&q.lon>=b.w&&q.lon<=b.e))out.push({g,t:{amenity:'parking',parking:'surface'}})}
   for(const P of sq){const g=P.map(([gx,gy])=>toLL(gx,gy));if(g.length>3&&g.some(q=>q.lat>=b.s&&q.lat<=b.n&&q.lon>=b.w&&q.lon<=b.e))out.push({g,t:{highway:'pedestrian',area:'yes'}})}
+  /* and the lawns, flower beds, trees and water in and beside them, so no section is laid over the grass of a square or a park beside a lot */
+  const bb=[...made,...sq.map(P=>P.map(([gx,gy])=>[gx*mpu,gy*mpu]))].map(P=>{let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of P){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}return[x0-70,x1+70,y0-70,y1+70]});
+  for(const P of gr){if(P.length<4||!P.some(([x,y])=>bb.some(B=>x>B[0]&&x<B[1]&&y>B[2]&&y<B[3])))continue;out.push({g:P.map(([X,Y])=>back(X,Y)),t:{green:'1'}})}
   return out}
 async function tileCity(r,onP){const G=st.G,z=OFM.z,E=OFM.E,url=await ofmUrl(),n=2**z,NE=n*E;
   const toLL=(gx,gy)=>[Math.atan(Math.sinh(Math.PI*(1-2*gy/NE)))*180/Math.PI,gx/NE*360-180],toXY=(la,lo)=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky];
