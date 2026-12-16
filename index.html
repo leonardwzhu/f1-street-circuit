@@ -2846,7 +2846,7 @@ const tH=(x,y)=>ob.el?ob.el.gH(x,y):0; // ground height at map point (x east, y 
 // bridge, a street under a flyover) or well above it (a street bridge over the track) they still are.
 /* the ground, lawns and woods are cut away where the map has water, and the water where it has an island: a mask of the water painted over the
    ground (wetTex, over the box wetBox: x, y of its corner, its width and depth) */
-function wetMat(m,U,water){const f=m.onBeforeCompile,key=(f&&f!==THREE.Material.prototype.onBeforeCompile?f.toString():'')+(water?'W':'L');m.userData.wet=U;
+function wetMat(m,U,water){const f=m.onBeforeCompile,ck=m.customProgramCacheKey!==THREE.Material.prototype.customProgramCacheKey?m.customProgramCacheKey():'',key=ck+(f&&f!==THREE.Material.prototype.onBeforeCompile?f.toString():'')+(water?'W':'L');m.userData.wet=U;
   m.onBeforeCompile=(sh,rn)=>{if(f)f.call(m,sh,rn);Object.assign(sh.uniforms,U);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWetW;').replace('#include <project_vertex>','#include <project_vertex>\nvWetW=(modelMatrix*vec4(transformed,1.0)).xyz;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vWetW;uniform sampler2D wetTex;uniform vec4 wetBox;')
@@ -3579,7 +3579,12 @@ function buildScene(r){
   if(ob.el){const e=ob.el,pos=new Float32Array(e.nx*e.ny*3),idx=[];let mn=1e9;for(let j=0;j<e.ny;j++)for(let i=0;i<e.nx;i++){const k=j*e.nx+i,h=e.Hg[k];mn=Math.min(mn,h);pos[k*3]=e.x0+i*e.step;pos[k*3+1]=h-0.25;pos[k*3+2]=-(e.y0+j*e.step)}
     for(let j=0;j<e.ny-1;j++)for(let i=0;i<e.nx-1;i++){const a=j*e.nx+i;idx.push(a,a+1,a+e.nx,a+1,a+e.nx+1,a+e.nx)}
     const uv=new Float32Array(e.nx*e.ny*2);for(let k=0;k<e.nx*e.ny;k++){uv[k*2]=pos[k*3]/8;uv[k*2+1]=-pos[k*3+2]/8}const tG2=tG.clone();tG2.needsUpdate=true;tG2.repeat.set(1,1);
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();const tm=new T.Mesh(g,new T.MeshLambertMaterial({map:tG2,side:T.DoubleSide}));tm.userData.noCast=1;tm.name='terrain';sc.add(tm);ob.terr=tm;gnd.position.y=mn-2}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();const tmM=new T.MeshLambertMaterial({map:tG2,side:T.DoubleSide});
+    /* steep ground (a bluff over the sea, a cutting, an embankment) is bare rock and earth, not the paving the flat ground is drawn in */
+    tmM.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying float vNy;').replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nvNy=objectNormal.y;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vNy;').replace('#include <map_fragment>','#include <map_fragment>\n  {float rk=smoothstep(0.95,0.86,abs(vNy));float lu=dot(diffuseColor.rgb,vec3(0.3,0.59,0.11));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.62,0.53,0.42)*(0.55+0.6*lu)*'+(night?'0.5':'1.0')+',rk);}')};
+    tmM.customProgramCacheKey=()=>'rock'+(night?1:0);
+    const tm=new T.Mesh(g,tmM);tm.userData.noCast=1;tm.name='terrain';sc.add(tm);ob.terr=tm;gnd.position.y=mn-2}
   const W=ob.W=r.Wd,fn=v=>typeof v==='function'?v:()=>v,wrap=k=>((k%N)+N)%N,edge=(side,x)=>i=>side*(W[wrap(i)]/2+(typeof x==='function'?x(wrap(i)):x));
   const REAL=st.G.real,PERM=!!REAL&&!REAL.street; // a real circuit; a permanent one has grass and run-off, not streets
   // textures
@@ -4558,6 +4563,27 @@ function waveTex(){ // ripples on the water, as a normal map that drifts with ti
   x.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return ob.waveN=t}
 function waterMat(night,sea){return new THREE.MeshPhongMaterial({color:sea?(night?0x0c1d2c:0x2c6585):(night?0x10222a:0x3e7180),specular:night?0x1a2a3a:0xd8e8f2,shininess:sea?70:110,normalMap:waveTex(),normalScale:new THREE.Vector2(sea?0.55:0.25,sea?0.55:0.25)})}
 const uvXZ=(pos,sc)=>{const uv=[];for(let k=0;k<pos.length;k+=3)uv.push(pos[k]/sc,-pos[k+2]/sc);return uv};
+/* the sea round a track: which side of the coastline each point is on (the map draws it with the land on the left), and the sea's outline, cell
+   by cell of a 30 m grid out to 1.8 km past the track. Worked out once for a track and its coast */
+function seaField(r,L,toXY){if(L._sf&&L._sf.r===r)return L._sf.v;let v=null;
+  let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;for(const q of r.S){bx0=Math.min(bx0,q[0]);by0=Math.min(by0,q[1]);bx1=Math.max(bx1,q[0]);by1=Math.max(by1,q[1])}
+  // a coastline cut off at the edge of the download ends in mid-air: past that loose end it says nothing about which side is sea, so it counts as land
+  const ek=p=>p[0].toFixed(6)+','+p[1].toFixed(6),ends=new Map();L.coast.forEach(g=>{if(ek(g[0])===ek(g[g.length-1]))return;for(const p of[g[0],g[g.length-1]])ends.set(ek(p),(ends.get(ek(p))||0)+1)});
+  const segs=[];L.coast.forEach(g=>{const P=g.map(toXY),n=P.length,cl=ek(g[0])===ek(g[n-1]),lo=k=>!cl&&(k===0||k===n-1)&&ends.get(ek(g[k]))===1;
+    for(let i=1;i<n;i++)if(P[i][0]!==P[i-1][0]||P[i][1]!==P[i-1][1])segs.push([P[i-1],P[i],lo(i-1),lo(i)])});
+  if(segs.length){const HC=150,hs=new Map();segs.forEach((s,k)=>{for(let i=Math.floor(Math.min(s[0][0],s[1][0])/HC);i<=Math.floor(Math.max(s[0][0],s[1][0])/HC);i++)for(let j=Math.floor(Math.min(s[0][1],s[1][1])/HC);j<=Math.floor(Math.max(s[0][1],s[1][1])/HC);j++){const q=i*100003+j;let a=hs.get(q);if(!a)hs.set(q,a=[]);a.push(k)}});
+    const sd=(x,y)=>{const ci=Math.floor(x/HC),cj=Math.floor(y/HC);let best=1e9,sg=-1,bl=-1;
+      for(let rg=0;rg<30;rg++){if(best<(rg-1)*HC)break;for(let i=ci-rg;i<=ci+rg;i++)for(let j=cj-rg;j<=cj+rg;j++){if(Math.max(Math.abs(i-ci),Math.abs(j-cj))!==rg)continue;
+        for(const k of hs.get(i*100003+j)||[]){const[a,b,la,lb]=segs[k],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy,t=clamp(((x-a[0])*dx+(y-a[1])*dy)/l2,0,1),d=Math.hypot(a[0]+dx*t-x,a[1]+dy*t-y),cr=dx*(y-a[1])-dy*(x-a[0]),ld=Math.abs(cr)/Math.sqrt(l2);
+          if(d<best-1e-6||(d<best+1e-6&&ld>bl)){best=d;bl=ld;sg=(t<=0&&la)||(t>=1&&lb)?-1:cr<0?1:-1}}}}
+      return best>=1e9?-1e4:sg*best};
+    const pad=1800,C=30,x0=bx0-pad,y0=by0-pad,nx=Math.ceil((bx1-bx0+2*pad)/C)+1,ny=Math.ceil((by1-by0+2*pad)/C)+1,S=new Float32Array(nx*ny);
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)S[j*nx+i]=sd(x0+i*C,y0+j*C);
+    const PG=[];for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const cs=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([a,b])=>[x0+a*C,y0+b*C,S[b*nx+a]]);if(cs.every(c=>c[2]<=0))continue;
+      const pg=[];for(let k=0;k<4;k++){const p=cs[k],q=cs[(k+1)%4];if(p[2]>0)pg.push(p);if((p[2]>0)!==(q[2]>0)){const t=p[2]/(p[2]-q[2]);pg.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t])}}
+      PG.push(pg)}
+    v={sd,pg:PG}}
+  Object.defineProperty(L,'_sf',{value:{r,v},writable:true,configurable:true});return v}
 function landLayer(r,data,o){
   const T=THREE,L=data.land,{toXY,clear,night,tri}=o,add=m=>{ob.scene.add(m);ob.city.push(m);return m},meshOf=(pos,mat,uv)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));if(uv)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();return add(new T.Mesh(g,mat))};
   let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;for(const q of r.S){bx0=Math.min(bx0,q[0]);by0=Math.min(by0,q[1]);bx1=Math.max(bx1,q[0]);by1=Math.max(by1,q[1])}
@@ -4565,21 +4591,8 @@ function landLayer(r,data,o){
   const inPoly=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if(((P[i][1]>y)!==(P[j][1]>y))&&(x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))c=!c;return c};
   // the sea: which side of the coastline each point is on (the map draws it with the land on the left), traced into a smooth shore
   // a coastline cut off at the edge of the download ends in mid-air: past that loose end it says nothing about which side is sea, so it counts as land
-  const ek=p=>p[0].toFixed(6)+','+p[1].toFixed(6),ends=new Map();L.coast.forEach(g=>{if(ek(g[0])===ek(g[g.length-1]))return;for(const p of[g[0],g[g.length-1]])ends.set(ek(p),(ends.get(ek(p))||0)+1)});
-  const segs=[];L.coast.forEach(g=>{const P=g.map(toXY),n=P.length,cl=ek(g[0])===ek(g[n-1]),lo=k=>!cl&&(k===0||k===n-1)&&ends.get(ek(g[k]))===1;
-    for(let i=1;i<n;i++)if(P[i][0]!==P[i-1][0]||P[i][1]!==P[i-1][1])segs.push([P[i-1],P[i],lo(i-1),lo(i)])});
-  let seaAt=null;
-  if(segs.length){const HC=150,hs=new Map();segs.forEach((s,k)=>{for(let i=Math.floor(Math.min(s[0][0],s[1][0])/HC);i<=Math.floor(Math.max(s[0][0],s[1][0])/HC);i++)for(let j=Math.floor(Math.min(s[0][1],s[1][1])/HC);j<=Math.floor(Math.max(s[0][1],s[1][1])/HC);j++){const q=i*100003+j;let a=hs.get(q);if(!a)hs.set(q,a=[]);a.push(k)}});
-    const sd=(x,y)=>{const ci=Math.floor(x/HC),cj=Math.floor(y/HC);let best=1e9,sg=-1,bl=-1;
-      for(let rg=0;rg<30;rg++){if(best<(rg-1)*HC)break;for(let i=ci-rg;i<=ci+rg;i++)for(let j=cj-rg;j<=cj+rg;j++){if(Math.max(Math.abs(i-ci),Math.abs(j-cj))!==rg)continue;
-        for(const k of hs.get(i*100003+j)||[]){const[a,b,la,lb]=segs[k],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy,t=clamp(((x-a[0])*dx+(y-a[1])*dy)/l2,0,1),d=Math.hypot(a[0]+dx*t-x,a[1]+dy*t-y),cr=dx*(y-a[1])-dy*(x-a[0]),ld=Math.abs(cr)/Math.sqrt(l2);
-          if(d<best-1e-6||(d<best+1e-6&&ld>bl)){best=d;bl=ld;sg=(t<=0&&la)||(t>=1&&lb)?-1:cr<0?1:-1}}}}
-      return best>=1e9?-1e4:sg*best};
-    seaAt=sd;ob.seaSd=sd;ob.seaC=[cx,cy];const pad=1800,C=30,x0=bx0-pad,y0=by0-pad,nx=Math.ceil((bx1-bx0+2*pad)/C)+1,ny=Math.ceil((by1-by0+2*pad)/C)+1,S=new Float32Array(nx*ny);
-    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)S[j*nx+i]=sd(x0+i*C,y0+j*C);
-    const pos=[];for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const cs=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([a,b])=>[x0+a*C,y0+b*C,S[b*nx+a]]);if(cs.every(c=>c[2]<=0))continue;
-      const pg=[];for(let k=0;k<4;k++){const p=cs[k],q=cs[(k+1)%4];if(p[2]>0)pg.push(p);if((p[2]>0)!==(q[2]>0)){const t=p[2]/(p[2]-q[2]);pg.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t])}}
-      for(let k=1;k<pg.length-1;k++)for(const p of[pg[0],pg[k],pg[k+1]])pos.push(p[0],seaY,-p[1])}
+  let seaAt=null;const SF=seaField(r,L,toXY);
+  if(SF){const sd=SF.sd;seaAt=sd;ob.seaSd=sd;ob.seaC=[cx,cy];const pos=[];for(const pg of SF.pg)for(let k=1;k<pg.length-1;k++)for(const p of[pg[0],pg[k],pg[k+1]])pos.push(p[0],seaY,-p[1]);
     if(pos.length){const m=meshOf(pos,cutMat(waterMat(night,true)),uvXZ(pos,55));m.name='sea';m.userData.noCast=1;
       const gnd=ob.scene.children.find(c=>c.name==='ground');if(gnd&&gnd.position.y>seaY-1.5)gnd.position.y=seaY-1.5;
       if(ob.terr){const tp=ob.terr.geometry.attributes.position;for(let k=0;k<tp.count;k++){const d=sd(tp.getX(k),-tp.getZ(k));if(d>0)tp.setY(k,Math.min(tp.getY(k),seaY-0.4-Math.min(d,40)*0.05))}tp.needsUpdate=true;ob.terr.geometry.computeVertexNormals()}}
@@ -4603,7 +4616,9 @@ function landLayer(r,data,o){
     if(seaAt)for(let k=0;k<pos.length;k+=3){const d=seaAt(pos[k],-pos[k+2]);pos[k+1]=Math.min(pos[k+1],seaY-0.12+Math.max(0,-d)*0.05)}
     // and the ground under the beach goes down with it (the elevation data is too coarse to have the slope of a beach)
     if(seaAt&&ob.terr){const tp=ob.terr.geometry.attributes.position,SP=L.sand.map(g=>{const P=g.map(toXY);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});return{P,b:[x0-25,y0-25,x1+25,y1+25]}});
-      for(let k=0;k<tp.count;k++){const x=tp.getX(k),y=-tp.getZ(k);if(!SP.some(o=>x>o.b[0]&&x<o.b[2]&&y>o.b[1]&&y<o.b[3]&&inPoly(o.P,x,y)))continue;const d=seaAt(x,y);tp.setY(k,Math.min(tp.getY(k),seaY-0.3+Math.max(0,-d)*0.05))}
+      for(let k=0;k<tp.count;k++){const x=tp.getX(k),y=-tp.getZ(k),nb=SP.filter(o=>x>o.b[0]&&x<o.b[2]&&y>o.b[1]&&y<o.b[3]);if(!nb.length)continue;const d=seaAt(x,y);
+        if(nb.some(o=>inPoly(o.P,x,y)))tp.setY(k,Math.min(tp.getY(k),seaY-0.3+Math.max(0,-d)*0.05));
+        else if(d>-45)tp.setY(k,Math.min(tp.getY(k),seaY-0.3+Math.max(0,-d)*0.12))} /* (and the strip between a beach and the water's edge, which the map leaves as land: no cliff of coarse ground between the sand and the sea) */
       tp.needsUpdate=true;ob.terr.geometry.computeVertexNormals()}if(pos.length){const tx=sandTex(night),m=meshOf(pos,cutMat(new T.MeshLambertMaterial({map:tx})),uvXZ(pos,7));m.name='sand';m.userData.noCast=1}}
   // paths through the parks, and benches beside them
   if(L.path.length){const pd=[],pp=[],bn=[];L.path.forEach(({g,k,w},pi)=>{const P=g.map(toXY),arr=k==='dirt'?pd:pp;let run=0;
@@ -5284,31 +5299,39 @@ async function loadBuildings(r){
      line, and a park's lawn is drawn over its own pond. So the map's water (less its islands) is painted into a mask over the ground; the ground,
      the lawns and the woods are cut away wherever it lies, exactly along its banks. Each body of water (one lake or river, however many pieces the
      map gives it in) lies level at its lowest bank, and where the bank stands above it, a wall runs down to the water: a river's quay, a pond's edge */
-  const wat=data.elements.filter(e=>e.k==='water'&&e.g&&e.g.length>3),E0=ob.el;let wAt=()=>0,wLv=null,WU=null;
-  if(wat.length&&E0){const X0=E0.x0,Y0=E0.y0,Wd=(E0.nx-1)*E0.step,Hd=(E0.ny-1)*E0.step,res=Math.max(1.5,Math.max(Wd,Hd)/2048),cw=Math.ceil(Wd/res),ch=Math.ceil(Hd/res);
+  const wat=data.elements.filter(e=>e.k==='water'&&e.g&&e.g.length>3),E0=ob.el,SF=data.land&&data.land.coast&&data.land.coast.length?seaField(r,data.land,toXY):null;let wAt=()=>0,wAt2=()=>0,wLv=null,WU=null,WU2=null;
+  if((wat.length||SF)&&E0){const X0=E0.x0,Y0=E0.y0,Wd=(E0.nx-1)*E0.step,Hd=(E0.ny-1)*E0.step,res=Math.max(1.5,Math.max(Wd,Hd)/2048),cw=Math.ceil(Wd/res),ch=Math.ceil(Hd/res);
     const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const x=cv.getContext('2d');x.fillStyle='#fff';
     const path=P=>{x.beginPath();P.forEach((p,i)=>{const cx=(p[0]-X0)/res,cy=(Y0+Hd-p[1])/res;if(i)x.lineTo(cx,cy);else x.moveTo(cx,cy)});x.closePath();x.fill()};
     for(const e of wat)if(!e.hole)path(poly(e.g));x.globalCompositeOperation='destination-out';for(const e of wat)if(e.hole)path(poly(e.g));x.globalCompositeOperation='source-over';
+    /* and a second mask with the sea as well, for the lawns, woods and trees: a park or a nature reserve is often mapped out over the sea it
+       borders. (The ground itself goes down under the sea where the sea is drawn, so it isn't cut there) */
+    const cv2=document.createElement('canvas');cv2.width=cw;cv2.height=ch;const x2=cv2.getContext('2d');x2.drawImage(cv,0,0);
+    if(SF){x2.fillStyle='#fff';for(const pg of SF.pg){x2.beginPath();pg.forEach((p,i)=>{const cx=(p[0]-X0)/res,cy=(Y0+Hd-p[1])/res;if(i)x2.lineTo(cx,cy);else x2.moveTo(cx,cy)});x2.closePath();x2.fill()}}
+    const D2=x2.getImageData(0,0,cw,ch).data;
     const D=x.getImageData(0,0,cw,ch).data,pix=(px,py)=>{const c=Math.floor((px-X0)/res),r=Math.floor((Y0+Hd-py)/res);return c<0||r<0||c>=cw||r>=ch?-1:r*cw+c};
-    wAt=(px,py)=>{const k=pix(px,py);return k<0?0:D[k*4+3]/255};
+    wAt=(px,py)=>{const k=pix(px,py);return k<0?0:D[k*4+3]/255};wAt2=(px,py)=>{const k=pix(px,py);return k<0?0:D2[k*4+3]/255};
     /* each body of water: the pixels joined to each other, and the lowest ground along its banks */
     const lab=new Int32Array(cw*ch),lev=[0],stk=new Int32Array(cw*ch);
-    for(let k0=0;k0<cw*ch;k0++){if(lab[k0]||D[k0*4+3]<128)continue;const id=lev.length;let lo=1e9,n=0;lab[k0]=id;stk[n++]=k0;
-      while(n){const k=stk[--n],c=k%cw,r=(k-c)/cw;let bank=false;
+    /* a lake or a river lies at its lowest bank; a small pool, fountain or pond (under 3,000 m²: a garden's swimming pool on a hillside, a
+       basin in a square) is built level into the ground round it, at the bank's average height: dug in on the uphill side, on a raised rim downhill */
+    for(let k0=0;k0<cw*ch;k0++){if(lab[k0]||D[k0*4+3]<128)continue;const id=lev.length;let lo=1e9,n=0,sm=0,nb=0,np=0;lab[k0]=id;stk[n++]=k0;
+      while(n){const k=stk[--n],c=k%cw,r=(k-c)/cw;let bank=false;np++;
         for(const[dc,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){const c2=c+dc,r2=r+dr;if(c2<0||r2<0||c2>=cw||r2>=ch)continue;const k2=r2*cw+c2;if(D[k2*4+3]<128){bank=true;continue}if(!lab[k2]){lab[k2]=id;stk[n++]=k2}}
-        if(bank)lo=Math.min(lo,tH(X0+(c+0.5)*res,Y0+Hd-(r+0.5)*res))}
-      lev.push(lo)}
+        if(bank){const h=tH(X0+(c+0.5)*res,Y0+Hd-(r+0.5)*res);lo=Math.min(lo,h);sm+=h;nb++}}
+      lev.push(nb&&np*res*res<3000?sm/nb:lo)}
     wLv=C=>{for(const[px,py]of C){const k=pix(px,py);if(k>=0&&lab[k]&&lev[lab[k]]<1e9)return lev[lab[k]]}return null};
-    const tex=new T.CanvasTexture(cv);tex.minFilter=tex.magFilter=T.LinearFilter;tex.generateMipmaps=false;WU={wetTex:{value:tex},wetBox:{value:new T.Vector4(X0,Y0,Wd,Hd)}}}
+    const tx=c=>{const t=new T.CanvasTexture(c);t.minFilter=t.magFilter=T.LinearFilter;t.generateMipmaps=false;return t};
+    if(wat.length)WU={wetTex:{value:tx(cv)},wetBox:{value:new T.Vector4(X0,Y0,Wd,Hd)}};WU2={wetTex:{value:tx(cv2)},wetBox:{value:new T.Vector4(X0,Y0,Wd,Hd)}}}
   if(ob.terr){const m=ob.terr.material,U=m.userData.wet;if(U){U.wetTex.value=WU?WU.wetTex.value:null;U.wetBox.value.set(WU?WU.wetBox.value.x:1e9,WU?WU.wetBox.value.y:1e9,WU?WU.wetBox.value.z:1,WU?WU.wetBox.value.w:1)}else if(WU)wetMat(m,{wetTex:{value:WU.wetTex.value},wetBox:{value:WU.wetBox.value.clone()}},false)}
   for(const e of wat){if(e.hole)continue;const P=poly(e.g);if(P.length<3)continue;e._lv=null;tri(P,-0.18,wp,null,null,wLv?C=>(e._lv=wLv(C)):true)}
   for(const e of data.elements){if(e.k!=='green'&&e.k!=='wood')continue;const P=poly(e.g);if(P.length<3)continue;tri(P,e.k==='wood'?-0.19:-0.2,e.k==='wood'?wdp:gp,null,null,false);
     if(e.k!=='water'){let a=0,bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;P.forEach((p,i)=>{const q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1];bx0=Math.min(bx0,p[0]);by0=Math.min(by0,p[1]);bx1=Math.max(bx1,p[0]);by1=Math.max(by1,p[1])});
       const sp=e.k==='wood'?8:13,inside=(x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if(((P[i][1]>y)!==(P[j][1]>y))&&(x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))c=!c;return c};
-      let h=e.id%97;for(let x=bx0+sp/2;x<bx1&&ptrees.length<9000;x+=sp)for(let y=by0+sp/2;y<by1;y+=sp){h=(h*1103515245+12345)&0x7fffffff;if(!permT&&!nearC.has(Math.floor(x/50)*100003+Math.floor(y/50)))continue;const jx=x+((h%100)/100-0.5)*sp*0.8,jy=y+(((h>>8)%100)/100-0.5)*sp*0.8;if(inside(jx,jy)&&wAt(jx,jy)<0.3)ptrees.push([jx,jy,h,0,(h>>5)%100<(e.k==='wood'?55:22)?1:0])} /* bushes and shrubs along a park's edge, 2 m in, every 6 m or so (the beds and hedges a park is planted with), near the track */
+      let h=e.id%97;for(let x=bx0+sp/2;x<bx1&&ptrees.length<9000;x+=sp)for(let y=by0+sp/2;y<by1;y+=sp){h=(h*1103515245+12345)&0x7fffffff;if(!permT&&!nearC.has(Math.floor(x/50)*100003+Math.floor(y/50)))continue;const jx=x+((h%100)/100-0.5)*sp*0.8,jy=y+(((h>>8)%100)/100-0.5)*sp*0.8;if(inside(jx,jy)&&wAt2(jx,jy)<0.3)ptrees.push([jx,jy,h,0,(h>>5)%100<(e.k==='wood'?55:22)?1:0])} /* bushes and shrubs along a park's edge, 2 m in, every 6 m or so (the beds and hedges a park is planted with), near the track */
       if(e.k==='green'&&bush.length<6000)for(let a=0;a<P.length;a++){const p0=P[a],p1=P[(a+1)%P.length],L=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]);if(L<3)continue;const nx=-(p1[1]-p0[1])/L,ny=(p1[0]-p0[0])/L;
         for(let d=2;d<L-2;d+=6){h=(h*1103515245+12345)&0x7fffffff;if(h%100<40)continue;const bx=p0[0]+(p1[0]-p0[0])*d/L,by=p0[1]+(p1[1]-p0[1])*d/L;if(!permT&&!nearC.has(Math.floor(bx/50)*100003+Math.floor(by/50)))continue;
-          for(const sg of[1,-1]){const x=bx+nx*2*sg,y=by+ny*2*sg;if(inside(x,y)&&wAt(x,y)<0.3){bush.push([x,y,h]);break}}}}}}
+          for(const sg of[1,-1]){const x=bx+nx*2*sg,y=by+ny*2*sg;if(inside(x,y)&&wAt2(x,y)<0.3){bush.push([x,y,h]);break}}}}}}
   for(const P of SI.lawn)if(P.length>=3)tri(P,-0.215,gp,null,null,false); /* (house gardens: the residential land a suburb's houses stand in, lawn) */
   /* the banks: along each stretch of shore with water on one side and land on the other (not the seam between two pieces of one river), a wall
      from the ground's own surface down below the water, wherever the ground stands above it */
@@ -5318,14 +5341,16 @@ async function loadBuildings(r){
       if(w.hole){let best=null;for(const o of wat)if(!o.hole&&o._lv!=null){const Q=poly(o.g);let c=false;const[hx,hy]=P[0];for(let i=0,j=Q.length-1;i<Q.length;j=i++)if(((Q[i][1]>hy)!==(Q[j][1]>hy))&&(hx<(Q[j][0]-Q[i][0])*(hy-Q[i][1])/(Q[j][1]-Q[i][1])+Q[i][0]))c=!c;if(c){best=o._lv;break}}if(best==null)continue;lv=best}
       for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(L<0.3)continue;const nx=-(q[1]-p[1])/L,ny=(q[0]-p[0])/L,mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
         if((wAt(mx+nx*2.5,my+ny*2.5)>0.5)===(wAt(mx-nx*2.5,my-ny*2.5)>0.5))continue;
-        const n=Math.ceil(L/4),lo=lv-0.9;for(let k=0;k<n;k++){const a=[p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n],b=[p[0]+(q[0]-p[0])*(k+1)/n,p[1]+(q[1]-p[1])*(k+1)/n],ta=mh(a[0],a[1]),tb=mh(b[0],b[1]);if(Math.max(ta,tb)<lv-0.1)continue;
-          out.push(a[0],ta,-a[1],b[0],tb,-b[1],a[0],lo,-a[1],b[0],tb,-b[1],b[0],lo,-b[1],a[0],lo,-a[1])}}}
+        const n=Math.ceil(L/4),lo=lv-0.9;for(let k=0;k<n;k++){const a=[p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n],b=[p[0]+(q[0]-p[0])*(k+1)/n,p[1]+(q[1]-p[1])*(k+1)/n],ta=mh(a[0],a[1]),tb=mh(b[0],b[1]);
+          /* the ground above the water: a wall down into it; the ground below (the downhill side of a pool): a rim from just above the water down to the ground */
+          const ua=Math.max(ta,lv+0.12),ub=Math.max(tb,lv+0.12),da=Math.min(lo,ta-0.3),db=Math.min(lo,tb-0.3);if(Math.max(ua-da,ub-db)<0.9)continue;
+          out.push(a[0],ua,-a[1],b[0],ub,-b[1],a[0],da,-a[1],b[0],ub,-b[1],b[0],db,-b[1],a[0],da,-a[1])}}}
     return out};
   /* grass isn't one green: brighter and darker patches tens of metres across, and drier, yellower ones, so a lawn doesn't read as one painted sheet */
   const mottle=pos=>{const c=[];for(let k=0;k<pos.length;k+=3){const x=pos[k],z=pos[k+2],n=Math.sin(x/37+Math.sin(z/53))*0.5+Math.sin(z/29-x/71)*0.3+Math.sin((x+z)/13)*0.2,d=Math.sin(x/91+1.3)*Math.sin(z/67+0.4);
     const b=0.84+n*0.1,y=clamp(d,0,1)*0.12;c.push(b*(1+y*0.6),b*(1+y*0.25),b*(1-y))}return c};
   const permG=!!(st.G.real&&!st.G.real.street);ob.greens=[[mesh(gp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'park'),vertexColors:true})),uvXZ(gp,16),mottle(gp)),'park grass'],[mesh(wdp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'wood')})),uvXZ(wdp,10)),'woodland'],[mesh(wp,cutMat(waterMat(night,false)),uvXZ(wp,14)),'water'],[mesh(bankWalls(),cutMat(new T.MeshLambertMaterial({color:night?0x34322d:0x8a8478,side:T.DoubleSide}))),'banks']].map(([m,nm])=>{if(m)m.name=nm;return m}).filter(Boolean);
-  if(WU)for(const m of ob.greens)wetMat(m.material,WU,m.name==='water');
+  for(const m of ob.greens){const U=m.name==='water'?WU:m.name==='banks'?null:WU2;if(U)wetMat(m.material,U,m.name==='water')}
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
