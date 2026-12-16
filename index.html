@@ -362,8 +362,14 @@ body:has(.obopen){overflow:hidden}
 .mbar button{text-transform:uppercase;font-size:11px;letter-spacing:.04em}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Leave the centre of the picture clear and follow the real height of the controls. */
-#onboard .hud{bottom:calc(var(--controls,110px) + 10px);pointer-events:none;transition:bottom .22s ease}
-#onboard.idle .hud{bottom:calc(14px + env(safe-area-inset-bottom));transition-delay:.22s}
+#onboard.tvmode .obcap{left:auto;right:12px;transform:none;translate:none;max-width:min(420px,38vw);line-height:1.25}
+#onboard .obtvlt{left:12px}
+@media(max-width:680px){
+  #onboard.tvmode .obcap{max-width:calc(100% - 24px);font-size:13px}
+  #onboard:has(.obcap:not([hidden])) .obtvlt{display:none}
+}
+#onboard .hud,#onboard.tvmode .obcap,#onboard .obtvlt{bottom:calc(var(--controls,110px) + 10px);pointer-events:none;transition:bottom .22s ease}
+#onboard.idle .hud,#onboard.tvmode.idle .obcap,#onboard.idle .obtvlt{bottom:calc(14px + env(safe-area-inset-bottom));transition-delay:.22s}
 #onboard.hm-min:not(.tvob) .hud{
   left:auto;right:12px;transform:none;flex-wrap:nowrap;gap:10px;align-items:center;
   background:linear-gradient(115deg,rgba(8,12,23,.94),rgba(17,23,37,.83));
@@ -3479,6 +3485,7 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.64,-.69),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
   const W=ob.wheel,U=W.userData,ck=ob.ckpit;if(ob.wScene&&ob.scene)ob.wScene.environment=ob.scene.environment;W.visible=!!(on&&car);if(ck)ck.visible=W.visible;if(!W.visible)return;
   const ch=car.userData.ch;
+  if(st2.cut){U.padT.fill(0);U.press=null;U.lastDrs=st2.drs;U.lastPit=st2.pit}
   if(U.car!==car){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A).multiplyScalar(.72);U.suit.color.set(B).multiplyScalar(.68);U.strap.color.set(B).multiplyScalar(.70);U.knk.color.set(B).multiplyScalar(.7);wheelFace(U,new T.Color(A).getStyle());
     // the cockpit round the driver: the tub's sides rising either side, padded along the top, and the front edge of the opening
     if(!ob.ckpit){const g=new T.Group(),mB=new T.MeshStandardMaterial({color:0x222222,roughness:.4,metalness:.3}),mP=new T.MeshStandardMaterial({color:0x0e0e10,roughness:.95});
@@ -6059,19 +6066,25 @@ function treeCull(car){if(!ob.trees?.length&&!ob.spectators?.length)return;const
     if(C.hi){const shad=sh&&C.c.distanceTo(cx)-C.r<140;on=shad||d<hiD&&F.intersectsSphere(Sp)}else on=d<far&&F.intersectsSphere(Sp);
     for(const o of C.m)o.visible=on}}
 // Advance race traffic and compute the poses shared by the cameras and car meshes.
-function raceTraffic(r,res,dt){
+function raceTraffic(r,res,dt,time=rp.t){
     const N=r.N;
     let me=null;
-    const LL=res.S.Lr,list=[],elapsed=rp.t-ob.bkT;
+    const LL=res.S.Lr,list=[],elapsed=time-ob.bkT;
     // Use race time, including at pause. A seek starts a fresh trajectory.
-    const reset=ob.bkT==null||!(elapsed>=0&&elapsed<=0.500001)||Math.abs(elapsed-(ob.play?dt*ob.speed:0))>0.05;
+    const reset=ob.bkT==null||!(elapsed>=0&&elapsed<=0.500001)||Math.abs(elapsed-dt)>0.05;
     const ds2=reset?0:elapsed;
     if(reset){ob.bkO=new Map()}
-    ob.bkT=rp.t;
-    res.cars.forEach(c=>{const m=ob.cars[c.id];if(!m)return;const s=carAt(c,rp.t);if(c.id===ob.follow)me={s,c};
+    ob.bkT=time;
+    res.cars.forEach(c=>{const m=ob.cars[c.id];if(!m)return;const s=carAt(c,time);if(c.id===ob.follow)me={s,c};
       if(s.fi==null){m.visible=false;return}
       const u=m.userData;
-      if(reset){u.lat=u.pOff=u.atk=u.yawT=u.bP=u.bOff=null;u.back=u.lv=u.lvS=u.emT=u.bsd=0}
+      if(reset){
+        // A different moment has no steering, suspension or slip history in common.
+        u.lat=u.pOff=u.atk=u.yawT=u.bP=u.bOff=u.bsdBy=u.prevS=null;
+        u.back=u.lv=u.lvS=u.emT=u.bsd=u.yaw=u.slip=u.sN=u.pslip=0;
+        u.lg=u.og=u.kx=u.kp=u.wrot=0;u.flapA=-.6;
+        u.pP=u.lfi=u.yawP=u.sa=u.sp=u.sdir=u.sld=u.sdp=u.sdH=u.grT=null;
+      }
       const bk=s.state==='run'&&s.cl==null?m.userData.back||0:0;list.push({c,m,s,D:(((s.sd-bk)%LL)+LL)%LL})}); // where it is on the lap, not how far into the race: a car being lapped is still beside the one lapping it
       /* (and where it is drawn: a car held back behind another is the one behind, so it pulls out alongside to get by, as the race has it) */
     list.sort((a,b)=>b.D-a.D);
@@ -6087,7 +6100,7 @@ function raceTraffic(r,res,dt){
     /* where a car may pull out alongside the one ahead, as the race decides it: already overlapping it; on a stretch with room to pass (on the power,
        wide and near straight); or in the braking zone of a corner where a move can be made, close enough to make it. Anywhere else it stays in the
        wake and follows: no pulling out on a narrow street or through a corner where nobody could get by */
-    const RS0=res.S,passOK=(e,gap)=>{if(gap<6.6||rp.t<60&&gap<30)return true; /* (the first-lap scramble, two by two into the first corners, as the race has it) */if(!RS0||!RS0.PS)return gap<30;const i=Math.floor(e.s.fi)%N;if(RS0.PS[i])return gap<30;
+    const RS0=res.S,passOK=(e,gap)=>{if(gap<6.6||time<60&&gap<30)return true; /* (the first-lap scramble, two by two into the first corners, as the race has it) */if(!RS0||!RS0.PS)return gap<30;const i=Math.floor(e.s.fi)%N;if(RS0.PS[i])return gap<30;
       const k=RS0.zone[i];return k>=0&&RS0.Q[k]&&RS0.Q[k].pf>0&&gap<5.6-RS0.Q[k].rm};
     // racing each other: a car within a few lengths of the one ahead pulls out of its wake and alongside where it could pass, to the inside of the next turn
     // nobody drives exactly the same line: each driver drifts a little off it on the straights (less in the corners), and runs wide after a lock-up
@@ -6098,8 +6111,8 @@ function raceTraffic(r,res,dt){
        and holds it to the corner, never back; an attacker goes for the side it chose, inside or round the outside, or sits in the wake to set up a
        better exit; a car that dived up the inside runs wide on the way out, and a car passed that way cuts back under it (the switchback) */
     const MV=res.rec&&res.rec.mv,mvA=new Map(),mvC=new Map(),covA=new Map();
-    if(MV&&MV.length){let lo=0,hi=MV.length;while(lo<hi){const m=(lo+hi)>>1;if(MV[m][0]<=rp.t)lo=m+1;else hi=m}
-      for(let j=lo-1;j>=0&&rp.t-MV[j][0]<14;j--){const[,a,d,k,kind,won]=MV[j];if(kind==='cover'){if(!mvC.has(d))mvC.set(d,k)}else if(!mvA.has(a))mvA.set(a,{d,k,kind,won,t:MV[j][0]})}}
+    if(MV&&MV.length){let lo=0,hi=MV.length;while(lo<hi){const m=(lo+hi)>>1;if(MV[m][0]<=time)lo=m+1;else hi=m}
+      for(let j=lo-1;j>=0&&time-MV[j][0]<14;j--){const[,a,d,k,kind,won]=MV[j];if(kind==='cover'){if(!mvC.has(d))mvC.set(d,k)}else if(!mvA.has(a))mvA.set(a,{d,k,kind,won,t:MV[j][0]})}}
     const ins=k=>r.C[k]&&r.C[k].ang>0?1:-1,rel=(e,j)=>{let d=(j-Math.floor(e.s.fi)+N)%N;if(d>N/2)d-=N;return d*DS}; /* (where a point of the lap is against a car: >0 still ahead) */
     if(mvC.size||mvA.size)list.forEach(e=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null)return;const id=e.c.id,i=Math.floor(s.fi)%N,room=sd=>Math.max(0,(r.Wd[i]/2-1.05)-sd*r.rl.off[i]);
       const kc=mvC.get(id);if(kc!=null&&r.C[kc]){const ra=rel(e,r.C[kc].ap);if(ra>-5&&ra<300){const sd=ins(kc),w=clamp((300-ra)/80,0,1);e.want=e.want*(1-w)+sd*Math.min(Math.max(room(sd)-0.4,0),3.2)*w;e.cov=1;covA.set(id,kc)}}
@@ -6116,7 +6129,7 @@ function raceTraffic(r,res,dt){
       if(lpd){const bu=A.m.userData;let sx=bu.bsd&&bu.bsdBy===e.c.id?bu.bsd:0; /* (the side the blue car has picked, and keeps) */if(!sx){if(ue.atk&&ue.atk.id===A.c.id)sx=-ue.atk.sd;else{sx=al>=ml?1:-1;const rA=x=>Math.max(0,(r.Wd[i]/2-1.05)-x*r.rl.off[i]);if(rA(sx)<2.2&&rA(-sx)>rA(sx))sx=-sx}}sd=-sx;ue.atk={id:A.c.id,sd};
         const mine=Math.min(2.6,room(sd)),wa=clamp((34-(A.D-e.D))/10,0,1);e.want=e.want*(1-wa)+sd*mine*wa;return}
       if(M&&M.kind==='exit'){ue.atk=null;e.want=(A.want||0)*0.8;return} /* (setting up the exit: in its wake, a little back, to get on the power first) */
-      if(M&&(M.kind==='in'||M.kind==='out')&&!(M.won===0&&rp.t-M.t>1.5)&&room(M.kind==='in'?ins(M.k):-ins(M.k))>=1.2){sd=M.kind==='in'?ins(M.k):-ins(M.k);ue.atk={id:A.c.id,sd}}
+      if(M&&(M.kind==='in'||M.kind==='out')&&!(M.won===0&&time-M.t>1.5)&&room(M.kind==='in'?ins(M.k):-ins(M.k))>=1.2){sd=M.kind==='in'?ins(M.k):-ins(M.k);ue.atk={id:A.c.id,sd}}
       else if(ue.atk&&ue.atk.id===A.c.id&&room(ue.atk.sd)>=1.2)sd=ue.atk.sd; /* (it keeps to the side it chose while it's still there) */
       else if(covA.has(A.c.id)&&room(-ins(covA.get(A.c.id)))>=1.2){sd=-ins(covA.get(A.c.id));ue.atk={id:A.c.id,sd}} /* (the inside covered: it looks round the outside) */
       else{if(Math.abs(ml)>0.4)sd=Math.sign(ml);else if(Math.abs(al)>0.4)sd=-Math.sign(al);else{sd=1;for(const c of r.C){if(c.i0>=s.fi){sd=c.ang>0?1:-1;break}}if(r.C.length&&r.C[r.C.length-1].i0<s.fi)sd=r.C[0].ang>0?1:-1;if(room(sd)<2.4&&room(-sd)>room(sd))sd=-sd}ue.atk={id:A.c.id,sd}}
@@ -6177,7 +6190,7 @@ function raceTraffic(r,res,dt){
       const e=list[j],A=list[j-1],gap=A.D-e.D;
       if(gap>30||[A,e].some(x=>x.s.state!=='run'||x.s.launch||x.s.cl!=null))continue;
       const u=e.m.userData,a=A.m.userData;
-      const advance=x=>recAt(x.c,rp.t+0.65)[0]-x.s.sd;
+      const advance=x=>recAt(x.c,time+0.65)[0]-x.s.sd;
       const travel=advance(e),closing=travel-advance(A);
       if(gap>6.3&&gap-closing>5.8)continue;
       const diff=(u.lat??e.want)-(a.lat??A.want);
@@ -6196,7 +6209,7 @@ function raceTraffic(r,res,dt){
     // moving across the road is steering: a car eases over at a couple of metres a second at most, building up to it and settling out of it
     list.forEach(e=>{const u=e.m.userData,s=e.s;
       if(s.cl!=null){u.lat=0;u.lv=0;return} // a spin or a crash has its own path; it ends back on the line
-      if(s.state==='pit'){const i=Math.floor(s.fi)%N,tg=(s.lat||0)-r.rl.off[i];if(u.pOff==null)u.pOff=u.lat!=null&&ob.play?u.lat-tg:0;u.pOff*=ds2>0.5?0:Math.exp(-ds2/0.45);u.lat=tg+u.pOff;u.lv=0;return}
+      if(s.state==='pit'){const i=Math.floor(s.fi)%N,tg=(s.lat||0)-r.rl.off[i];if(u.pOff==null)u.pOff=u.lat!=null&&ds2>0?u.lat-tg:0;u.pOff*=ds2>0.5?0:Math.exp(-ds2/0.45);u.lat=tg+u.pOff;u.lv=0;return}
       u.pOff=null;
       if(u.lat==null||s.state==='grid'){u.lat=e.want;u.lv=0;return}
       if(!ds2)return;
@@ -6255,11 +6268,45 @@ function raceTraffic(r,res,dt){
     });
     return {list,me};
 }
+// Full replays, individual moments and both reels advance the same car models.
+// Reconstruct the lead-in after a cut without rendering it or moving the public clock.
+function racePlayback(r,res,dt){
+  const seek=ob.bkT==null||dt<0||Math.abs(rp.t-ob.bkT-dt)>1e-5;
+  if(seek){
+    ob.bkT=null;ob.f=ob.tv=ob.whI=null;
+    for(const pool of [FX.spark,FX.smoke])if(pool){
+      pool.A.fill(0);pool.live=0;pool.o.visible=false;
+    }
+  }
+  // During a timeline drag only preview the requested instant. Rebuild on release.
+  const duration=seek?(ob.sbDrag?0:Math.min(2,Math.max(0,rp.t-PRE))):dt;
+  const steps=Math.max(1,Math.ceil(duration*(seek?20:30)-1e-6)),h=duration/steps;
+  let traffic;
+  for(let k=seek&&duration>0?0:1;k<=steps;k++){
+    const time=rp.t-(steps-k)*h,step=k===0?0:h;
+    ob.flag=res.scs.find(x=>time>=x.t0&&time<x.t1)?.mode||'';
+    traffic=raceTraffic(r,res,step,time);
+    for(const e of traffic.list){
+      const {s,m,p,drawFi:fi}=e,u=m.userData;
+      if(k===steps){
+        const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1;
+        setTyre(m,(e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0]).c);
+        const cockpit=e.c.id===ob.follow&&ob.view==='cockpit';
+        haloLook(u,cockpit);u.helmet.visible=!cockpit;
+      }
+      if(!step&&!seek)continue;
+      const mode=s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'';
+      const speed=s.state==='pit'?s.pv:s.launch?s.lv:s.v;
+      carPose(m,p,fi,Math.max(0,speed||0),s.state==='run'&&!s.launch&&!!s.drs,step,mode);
+    }
+  }
+  return {...traffic,dt:seek?0:duration};
+}
 function obFrame(ts){
   if(!ob.open)return;ob.raf=requestAnimationFrame(obFrame);
   const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;sigTick(ts);pedTick(dt);
   {const tw=ts/1000;if(ob.waveN){ob.waveN.offset.set(tw*0.018,tw*0.011)}if(ob.surfU)ob.surfU.tm.value=tw;if(ob.mills)for(const m of ob.mills)m.rotation.z-=dt*0.5}
-  let fi,v,lapT,me=null,car=ob.hot,idle=false,myP=null;ob.me=null;ob.flag='';
+  let fi,v,lapT,me=null,car=ob.hot,idle=false,myP=null,raceDt=0;ob.me=null;ob.flag='';
   if(ob.mode==='hot'){
     if(!ob.hs)hotInit();const H=hotStep(r,ob.play?dt*ob.speed:0);ob.hsl=H.slide||0;
     // where the run hands the car from one path to another (pit road to track and back), the two can meet a little apart: the car is carried
@@ -6279,18 +6326,18 @@ function obFrame(ts){
       tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,dt*Math.max(ob.speed,1));garCrew(r);blueHot(r,me);flagPanels(r);if(ob.play)reactStep(r,me,dt*ob.speed,ts);
       gestDraw(car,ob.play?dt*ob.speed:0,Math.abs(car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0)<0.05&&ob.hs.ph!=='esc')}
   }else{
-    const res=st.race.res;if(ob.play){rp.t=Math.min(rp.end,rp.t+dt*ob.speed);if(rp.t>=rp.end){ob.play=false;$('#obplay').textContent='Play'}}sbUI(false);
-    if(ob.cap&&(rp.t>=ob.cap.t0+ob.cap.dur||rp.t<ob.cap.t0-1)){if(ob.reel)reelNext();else showCap(null)}
-    paint(false);raceCrew(r,res,rp.t);(ob.gcP||[]).forEach(C=>C.G.visible=false);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;if(ob.garAtt2)ob.garAtt2.visible=false;(ob.tfM||[]).forEach(m=>m.visible=false);
-    const traffic=raceTraffic(r,res,dt),list=traffic.list;
-    me=traffic.me;
-    list.forEach(e=>{
-      const {s,p,drawFi:fi}=e,u=e.m.userData;
-      const lap=Math.floor(Math.max(s.k,0)/res.ncp)+1,sn=e.c.stints.find(x=>lap>=x.from&&lap<=x.to)||e.c.stints[0];setTyre(e.m,sn.c);
-      carPose(e.m,p,fi,s.state==='pit'?s.pv:s.launch?s.lv||0.01:Math.max(s.v,0.01),s.state==='run'&&!s.launch&&!!s.drs,dt*Math.max(ob.speed,1),s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'');u.halo.visible=true;haloLook(u,e.c.id===ob.follow&&ob.view==='cockpit');u.helmet.visible=!(e.c.id===ob.follow&&ob.view==='cockpit')});
-    ob.list=list;
+    const res=st.race.res,previous=rp.t;
+    if(ob.play){
+      rp.t=Math.min(rp.end,rp.t+dt*ob.speed);
+      if(rp.t>=rp.end){ob.play=false;$('#obplay').textContent='Play'}
+    }
+    sbUI(false);
+    if(ob.cap&&(rp.t>=Math.min(rp.end,ob.cap.t0+ob.cap.dur)||rp.t<ob.cap.t0-1)){if(ob.reel){reelNext();ob.last=ts}else showCap(null)}
+    paint(false);(ob.gcP||[]).forEach(C=>C.G.visible=false);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;if(ob.garAtt2)ob.garAtt2.visible=false;(ob.tfM||[]).forEach(m=>m.visible=false);
+    const traffic=racePlayback(r,res,rp.t-previous),list=traffic.list;
+    me=traffic.me;raceDt=traffic.dt;ob.list=list;
     // sparks and smoke, in race time, for the cars near the camera (not when the replay races along)
-    {const fdt=ob.play&&ob.speed<=4?dt*ob.speed:0;if(fdt>0)list.forEach(e=>{const s=e.s,m=e.m,u=m.userData;if(m.position.distanceToSquared(ob.cam.position)>180*180)return;
+    {const fdt=ob.speed<=4?raceDt:0;if(fdt>0)list.forEach(e=>{const s=e.s,m=e.m,u=m.userData;if(m.position.distanceToSquared(ob.cam.position)>180*180)return;
       const I=e.c.incs.find(I=>rp.t>=I.t0&&rp.t<I.t0+40),imp=!!(I&&I.P&&I.P.imp.some(q=>rp.t-I.t0>=q.t&&rp.t-I.t0<q.t+0.1+0.02*q.vn)); /* sparks the moment the body hits the barrier */
       fxCar(m,s.state==='pit'||s.state==='grid'?0:s.launch?s.lv||0:s.v,s.a||0,s.fi,fdt,{lock:s.lock||(s.lockF?1:0),lockSide:(r.C.find(C=>C.i0>=s.fi)||r.C[0]||{ang:1}).ang>0?1:-1,slide:s.slide||0,
         spin:!!s.spin,dust:s.dust||0,wheelspin:s.launch&&s.state!=='grid'&&rp.t-e.c.react<1.4&&rp.t>e.c.react||s.inc==='spin'&&I&&I.t2!=null&&rp.t>I.t2&&rp.t<I.t2+0.8,impact:imp})});
@@ -6298,31 +6345,42 @@ function obFrame(ts){
     // start lights: one more every 0.9 s, all out at -T0
     const lit=rp.t<-T0?clamp(Math.floor((rp.t-PRE-0.6)/0.9)+1,0,5):0;ob.lights.forEach((l,k)=>l.material.color.setHex(k<lit?0xff1a1a:0x330000));
     // safety car: joins ahead of the leader, leads the train, pulls in before the restart
-    const scNow=res.scs.find(x=>rp.t>=x.t0&&rp.t<x.t1),lead=list.find(e=>e.s.state==='run'&&!e.s.launch);ob.flag=scNow?scNow.mode:'';flagPanels(r);
+    flagPanels(r);
     {const R=res.rec,u=Math.round((rp.t-R.t0)/R.dt),u0=Math.floor((rp.t-R.t0)/R.dt),a=R.sc[u0],b=R.sc[u0+1],ss=isNaN(a)?NaN:isNaN(b)?a:a+(b-a)*((rp.t-R.t0)/R.dt-u0);
       if(!isNaN(ss)){const sfi=idxOfS(res.S,ss),q=rlPos(r,sfi,0);ob.sc.visible=true;ob.sc.position.set(q.x,q.y,q.z);ob.sc.rotation.set(Math.atan((hAt(sfi+0.5)-hAt(sfi-0.5))/DS),Math.atan2(-q.dx,-q.dz),0,'YXZ');
         const on=(performance.now()/260|0)%2;ob.sc.userData.la.material.color.setHex(on?0xff9a00:0x553000);ob.sc.userData.lb.material.color.setHex(on?0x553000:0xff9a00)}else ob.sc.visible=false}
-    if(!me)return;car=ob.cars[me.c.id];fi=me.s.fi;const mine=list.find(e=>e.c===me.c);ob.me=mine||null;myP=mine?mine.p:null;if(mine)fi=mine.drawFi;
+    if(!me)return;car=ob.cars[me.c.id];fi=me.s.fi;const mine=list.find(e=>e.c===me.c);ob.me=mine||null;if(mine){
+      fi=mine.drawFi;
+      // Follow the final contact with the road, including wall clearance and kerbs.
+      myP={...mine.p,x:car.position.x,y:car.position.y,z:car.position.z};
+    }
     if(fi==null){fi=0;v=0}else if(me.s.state==='pit')v=me.s.pv;else if(me.s.launch)v=me.s.lv;else v=me.s.v||0;
     idle=me.s.state==='grid'||me.s.state==='pit'||me.s.launch;if(me.s.state==='grid')v=0; /* (stopped in the box for tyres, or on the line: the engine still running) */
     const ncp=res.ncp,k=Math.max(me.s.k,0),lapStart=me.c.X[Math.floor(k/ncp)*ncp];lapT=Math.max(0,rp.t-(isNaN(lapStart)?0:lapStart));
   }
   // vehicle dynamics for the camera, smoothed in simulated time
-  const p=myP||rlPos(r,fi,0),i=p.i,j=(i+1)%N,run=ob.play?ob.speed:0,dts=Math.max(dt*Math.max(run,1),1e-4),ease=tau=>1-Math.exp(-dts/tau);
-  let F=ob.f;const cut=!F||Math.hypot(p.x-F.x,p.z-F.z)>60;if(cut){F=ob.f={x:p.x,z:p.z,v,lat:0,lon:0,lx:p.dx,lz:p.dz,cx:p.x-p.dx*6.5,cz:p.z-p.dz*6.5,fov:null,gear:1,sh:0}}
+  const p=myP||rlPos(r,fi,0),i=p.i,j=(i+1)%N,run=ob.play?ob.speed:0,dts=ob.mode==='race'?raceDt:Math.max(dt*Math.max(run,1),1e-4),ease=tau=>1-Math.exp(-dts/tau);
+  let F=ob.f;const cut=!F||Math.hypot(p.x-F.x,p.z-F.z)>60;if(cut){F=ob.f={x:p.x,z:p.z,v,lat:car?.userData.lg||0,lon:car?.userData.og||0,lx:p.dx,lz:p.dz,cx:p.x-p.dx*6.5,cz:p.z-p.dz*6.5,fov:null,gear:1,sh:0}}
   F.x=p.x;F.z=p.z;F.v+=(v-F.v)*ease(0.1);v=F.v;
   const acc=!run?0:me&&me.s.launch?(me.s.lv>0?10:0):me&&me.s.state==='pit'?(me.s.parked?0:0.5):me&&me.s.a!=null?me.s.a:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]);
   F.lat+=(v*v*p.k/g-F.lat)*ease(0.12);F.lon+=(acc/g-F.lon)*ease(0.15);
   const ew=r.Wd[i]/2-1.1,kerb=v>8&&!p.pit&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2));
   // camera
-  const tvOb=ob.view==='tv'?tvTick(dt):null,cp=ob.view==='tv'&&ob.mode==='race'&&ob.cap,sh=cp&&ob.cap.shot,cam=cp&&ob.cap.view?ob.cap.view:sh&&rp.t<sh.t?'chase':tvOb&&!sh?tvOb:ob.view,vr=v/VMAX,t=ts/1000,shake=(0.001*vr*vr+(kerb?0.005:0))*(run?1:0);
+  const cameraDt=ob.mode==='race'?raceDt:dt;
+  const cp=ob.view==='tv'&&ob.mode==='race'?ob.cap:null;
+  const tvOb=ob.view==='tv'?tvTick(cameraDt):null;
+  let cam=cp?.view||(cp?.shot&&rp.t<cp.shot.t?'chase':tvOb||ob.view);
+  const vr=v/VMAX,t=ob.mode==='race'?rp.t:ts/1000,shake=(0.001*vr*vr+(kerb?0.005:0))*(run?1:0);
   const cameraFov=target=>{
     F.fov=F.cam!==cam?target:F.fov+(target-F.fov)*ease(.32);
     ob.cam.fov=F.fov;
   };
   const ah=p.off?{x:p.x+p.dx*(14+v*0.45),z:p.z+p.dz*(14+v*0.45)}:p.pit?obPos(r,fi+(14+v*0.45)/DS,p.o):rlPos(r,fi+(14+v*0.45)/DS,ob.me?ob.me.m.userData.lat||0:p.la||0);let lx=ah.x-p.x,lz=ah.z-p.z;const ll=Math.hypot(lx,lz)||1;lx=p.dx*0.62+lx/ll*0.38;lz=p.dz*0.62+lz/ll*0.38;
   F.lx+=(lx-F.lx)*ease(0.08);F.lz+=(lz-F.lz)*ease(0.08);
-  ob.cam.up.set(0,1,0);ob.cam.near=0.25;if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
+  ob.cam.up.set(0,1,0);ob.cam.near=0.25;
+  // Resolve the shot before placing the camera so an onboard cut takes effect this frame.
+  if(cam==='tv')cam=tvCam(r,p,fi,v,cameraDt)||'tv';
+  if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
   if((cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear')&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
     const T=THREE,ch=car.userData.ch;car.updateMatrixWorld(true);
     const [pos,tgt,fv,fw]={cockpit:[[0,.82,-.3],[0,.22,-30],62,3],tcam:[[0,1.42,.45],[0,.05,-16],65,3],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
@@ -6337,8 +6395,7 @@ function obFrame(ts){
     const n1=Math.sin(t*83.1)*0.5+Math.sin(t*127.3)*0.3+Math.sin(t*41.7)*0.2,n2=Math.sin(t*97.9)*0.5+Math.sin(t*151.1)*0.3+Math.sin(t*33.3)*0.2;
     ob.cam.rotateX(n1*amp);ob.cam.rotateZ(n2*amp*0.7);ob.cam.translateY(n2*amp*0.4);
     cameraFov(fv+fw*vr*vr);
-  }else if(cam==='tv')tvCam(r,p,fi,v,dt);
-  else{
+  }else if(cam!=='tv'){
     // Dampen the direction of the chase arm without lagging metres behind
     // the car on straights or swinging through the pack under braking.
     if(F.cam!=='chase'){F.ax=p.dx;F.az=p.dz;F.cy=null}
@@ -6347,20 +6404,24 @@ function obFrame(ts){
     const len=Math.hypot(F.ax,F.az)||1;
     F.cx=p.x-6.5*F.ax/len;F.cz=p.z-6.5*F.az/len;
     const cy=hAt(fi-6.5/DS);F.cy=F.cy==null?cy:F.cy+(cy-F.cy)*ease(.08);
-    ob.cam.position.set(F.cx,F.cy+2.6+shake*8*Math.sin(t*47),F.cz);
-    ob.cam.lookAt(p.x+F.lx*6,hAt(fi+6/DS)+.65,p.z+F.lz*6);
+    // Rise over the rear jack and frame the crew as the car enters its box.
+    const box=cp?.e?.type==='pit'&&p.pit?sm(1-Math.abs(me.s.sp-pitRoute(r,me.s.ti).db)/30):0;
+    const ahead=6-5*box;
+    ob.cam.position.set(F.cx,F.cy+2.6+2.8*box+shake*8*Math.sin(t*47),F.cz);
+    ob.cam.lookAt(p.x+F.lx*ahead,hAt(fi+ahead/DS)+.65,p.z+F.lz*ahead);
     ob.cam.rotateZ(clamp(F.lat*.003,-.02,.02));
     cameraFov(60+4*vr*vr);
   }
   F.cam=cam;
   if(ob.flood)ob.flood.position.set(p.x,p.y+13,p.z);if(ob.sun){const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;ob.sun.target.position.set(sx,p.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
   if(ob.view==='free'!==!!ob.exOn)expOn(ob.view==='free');if(ob.view==='free'){freeCam(r,dt);if(ob.flood)ob.flood.position.set(ob.cam.position.x,ob.cam.position.y+13,ob.cam.position.z)}
+  if(ob.mode==='race')raceCrew(r,st.race.res,rp.t);
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   obQual(ts);
   if(ob.mode==='hot'&&car&&car===ob.hot)grainStep(car,F.lat,v,ob.play?dt*ob.speed:0,ob.hsl||0,ts);
   else if(ob.mode==='race'&&me&&car&&car===ob.cars[ob.follow]&&car.visible){const res=st.race.res,lap=Math.floor(Math.max(me.s.k,0)/res.ncp)+1,si=Math.max(0,me.c.stints.findIndex(x=>lap>=x.from&&lap<=x.to)),sn=me.c.stints[si];
-    grainStep(car,F.lat,me.s.state==='run'?v:0,ob.play?dt*ob.speed:0,car.userData.slide||0,ts,{key:me.c.id+':'+si,age:Math.max(0,lap-sn.from),t:rp.t})} /* the race car's own tyres: each set fitted at the stop fresh off the blankets, warming, scrubbing and graining as in qualifying */
+    grainStep(car,F.lat,me.s.state==='run'?v:0,raceDt,car.userData.slide||0,ts,{key:me.c.id+':'+si,age:Math.max(0,lap-sn.from),t:rp.t})} /* the race car's own tyres: each set fitted at the stop fresh off the blankets, warming, scrubbing and graining as in qualifying */
   // gearbox, revs, sound
   const kv=v*3.6;let gr=F.gear;while(gr<8&&kv>TOPS[gr]*UPS)gr++;while(gr>1&&kv<TOPS[gr-1]*DNS&&(gr>2||kv<62))gr--;
   if((ob.mode==='race'?me&&me.s&&me.s.state==='pit':ob.mode==='hot'&&ob.hmode==='pit')&&kv>40&&kv<95)gr=3; /* on the pit-lane limiter: held in 3rd at 80 km/h, as the cars are, not screaming in 1st */
@@ -6384,7 +6445,7 @@ function obFrame(ts){
   sndSet(!ob.mute&&ob.play,rpm,thr,kerb,v,squeal,crowd,{eng:v>0.5||idle,inside:inC,chase:cam==='chase',cam:ob.cam,me:car&&car.visible?car.position:{x:p.x,y:p.y,z:p.z},
     others:(ob.list||[]).filter(e=>e!==ob.me&&e.m.visible&&e.s.state!=='out'&&e.s.state!=='grid').map(e=>({id:e.c.id,p:e.m.position,v:e.s.state==='pit'?e.s.pv||0:e.s.launch?e.s.lv||0:e.s.v||0,a:e.s.a||0}))});
   // HUD
-  const now=performance.now();if(now-ob.ui<70)return;ob.ui=now;
+  const now=performance.now();if(!cut&&now-ob.ui<70)return;ob.ui=now;
   $('#obv').textContent=Math.round(kv);$('#obg').textContent=kv<3?'N':gr;$('#obgf').textContent=Math.abs(F.lat).toFixed(1);
   $('#obthr').style.height=thr*100+'%';$('#obbrk').style.height=(v>1&&acc<-0.5?Math.min(100,-acc/45*100):0)+'%';
   const lit=Math.round(clamp((rpm-10300)/1700,0,1)*15),flash=rpm>11900&&(now/90|0)%2;[...$('#obled').children].forEach((e,k)=>e.className=flash?'b':k<lit?(k<5?'g':k<10?'r':'b'):'');
@@ -7508,7 +7569,7 @@ function losClear(a,b){ // nothing of the city (buildings, trees) between two po
 /* the catch fence (3.9 m tall, along the barrier on each side) between a TV camera and the car on the racing line at fi: the line of sight is followed
    to the nearest stretch of the lap, and where it crosses either fence (short of the last few metres to the car) it must pass over the top. Through a long lens a fence
    anywhere between fills the picture with its mesh and posts */
-function fenceClear(r,c,fi){const N=r.N,RO=ob.RO;if(!RO)return true;const k=Math.round(fi)%N,q=obPos(r,k,r.rl.off[k]),A={x:c.x,y:c.y,z:c.z},B={x:q.x,y:q.y+0.6,z:q.z};
+function fenceClear(r,c,fi){const N=r.N,RO=ob.RO;if(!RO)return true;const k=((Math.round(fi)%N)+N)%N,q=obPos(r,k,r.rl.off[k]),A={x:c.x,y:c.y,z:c.z},B={x:q.x,y:q.y+0.6,z:q.z};
   let span=((k-c.i+N)%N);if(span>N/2)span-=N;let prev=null;
   const D=Math.hypot(B.x-A.x,B.z-A.z),tEnd=1-12/Math.max(D,24);for(let s=1;s<=40;s++){const t=s/41*tEnd,x=A.x+(B.x-A.x)*t,z=A.z+(B.z-A.z)*t,y=A.y+(B.y-A.y)*t,j=(()=>{const j0=Math.round(c.i+span*t);let bj=0,bd=1e18;for(let q=-40;q<=40;q+=2){const jj=((j0+q)%N+N)%N,o=obPos(r,jj,0),dd=(o.x-x)**2+(o.z-z)**2;if(dd<bd){bd=dd;bj=jj}}for(let q=-2;q<=2;q++){const jj=((bj+q)%N+N)%N,o=obPos(r,jj,0),dd=(o.x-x)**2+(o.z-z)**2;if(dd<bd){bd=dd;bj=jj}}return bj})(),o=obPos(r,j,0),lat=(x-o.x)*-o.dz+(z-o.z)*o.dx,o1=obPos(r,j,1),sg=Math.sign((o1.x-o.x)*-o.dz+(o1.z-o.z)*o.dx)||1,L=lat*sg,
       side=L>0?0:1,fl=r.Wd[j]/2+RO[side][j],out=Math.abs(L)-fl;
@@ -7533,9 +7594,9 @@ function tvCam(r,p,fi,v,dt){
   const lbl=t=>{$('#obtv').textContent=t};
   const cap=(kind)=>{const el=$('#obtvlt');if(!el)return;const d=radDrv(),rc=ob.mode==='race'&&st.race&&st.race.res?st.race.res.cars[ob.follow]:null,tm=ob.gTeam!=null?TEAMS[ob.gTeam]:null;el.style.setProperty('--tc',rc?rc.col:tm?tm.col:'#e10600');
     el.innerHTML=`<b>${esc(d.code)}</b><span>${esc(d.name)}</span>${kind?`<i>${esc(kind)}</i>`:''}`;el.hidden=false;el.classList.remove('out');clearTimeout(ob.tvLt);ob.tvLt=setTimeout(()=>el.classList.add('out'),3800)};
-  const start=(mode,o={})=>{const was=S.mode;Object.assign(S,{mode,t0:S.clk,aim:null,aimV:null,hp:null,hy:null,ray:null,rayF:null,rayT:-9,...o});S.last=mode==='cam'?C[S.k].kind:mode;if(mode==='cam')S.sd=C[S.k].sd;
+  const start=(mode,o={})=>{const was=S.mode;Object.assign(S,{mode,t0:S.clk,aim:null,aimV:null,hp:null,hy:null,ray:null,rayF:null,rayT:-9,lost:0,...o});S.last=mode==='cam'?C[S.k].kind:mode;if(mode==='cam')S.sd=C[S.k].sd;
     if(mode==='ob'){lbl('Onboard · '+tvWho());cap('Onboard')}else if(was==='ob'||was===''||S.clk-(S.capT??-99)>25){S.capT=S.clk;cap('')}};
-  const cut=()=>{if(ob.mode==='race'&&ob.cap&&ob.cap.shot)return;
+  const cut=()=>{
     const cand=[],spare=[];C.forEach((c,k)=>{if(S.mode==='cam'&&k===S.k)return;const d=rel(c),rem=(c.fwd-d)/Math.max(v,12);if(!covers(c,d)){if(d>=-c.back&&d<=c.fwd&&see(c,d)&&rem>0.8)spare.push([rem-3,k]);return}if(rem<4.5){if(rem>0.8)spare.push([rem,k]);return}{let ok=true;for(let x=d+20,x1=Math.min(c.fwd,d+Math.max(v,12)*5);x<=x1;x+=20)if(!see(c,x)){ok=false;break}if(!ok){spare.push([rem-4,k]);return}} /* (in sight for the next 5 s, not just here: no shot cut short by a building half a second in) */
       cand.push([Math.min(rem,10)+(c.kind!==S.last?2.5:0)+(c.kind==='long'&&d<-120?1.5:0)+(S.sd&&c.sd===S.sd?3:0),k])});cand.sort((a,b)=>b[0]-a[0]); /* (the side of the road the last camera was on, as a director keeps to: the car crosses the screen the same way from shot to shot) */
     const close=others().filter(o=>o.ah<0&&o.dd<25).length>0,rnd=Math.random();
@@ -7549,36 +7610,77 @@ function tvCam(r,p,fi,v,dt){
     if((!cand.length||S.clk-S.lastHeli>70&&rnd<0.25)&&S.last!=='heli'){S.lastHeli=S.clk;start('heli',{dur:7+Math.random()*3,ha:Math.random()*Math.PI*2});return}
     if(cand.length){S.k=cand[0][1];start('cam');return}
     start('heli',{dur:5,ha:Math.random()*Math.PI*2})};
-  if(!S){S=ob.tv={clk:0,mode:'',lastOb:0,obGap:14+Math.random()*10,lastHeli:0,last:'',fov:20};cut()}
-  // a highlight: the trackside camera that looks at the place it happens, held for the whole shot
-  const sh=ob.cap&&ob.cap.shot;if(sh&&sh.k===undefined){const cand=[];C.forEach((c,k)=>{let rl=((c.i-sh.fi+N)%N)*DS;if(rl>L/2)rl-=L;if(rl<-150||rl>60)return;cand.push([Math.abs(rl+30),k])});cand.sort((a,b)=>a[0]-b[0]);
-    sh.k=null;for(const[,k]of cand)if(camSees(r,C[k],sh.fi)&&camSees(r,C[k],sh.fi-30/DS)&&fenceClear(r,C[k],sh.fi)&&fenceClear(r,C[k],((sh.fi-30/DS)%N+N)%N)){sh.k=k;break}if(sh.k==null)sh.t=1e12} // nowhere to see it from: stay behind the car
-  if(sh&&sh.k!=null){if(S.mode!=='cam'||S.k!==sh.k){S.k=sh.k;start('cam')}}
-  else if(S.mode==='end'||S.mode==='')cut();
+  if(!S)S=ob.tv={clk:0,mode:'',lastOb:0,obGap:14+Math.random()*10,lastHeli:0,last:'',fov:20};
+  const sh=ob.mode==='race'&&ob.cap?.shot;
+  if(sh){
+    // A pass can cover hundreds of metres. Require a clear line to both the
+    // approach and the event, then give up the platform once it loses the car.
+    // Keep the decision on this viewing, never on the reusable clip.
+    if(S.shot!==sh){
+      S.shot=sh;
+      const candidates=[];
+      C.forEach((c,k)=>{
+        const d=rel(c),event=((sh.fi-c.i+1.5*N)%N-.5*N)*DS;
+        if(d>=-c.back&&d<=c.fwd&&event>=-c.back&&event<=c.fwd)
+          candidates.push([Math.abs(event+65),k]);
+      });
+      candidates.sort((a,b)=>a[0]-b[0]);
+      const pick=candidates.find(([,k])=>{
+        const c=C[k];
+        return covers(c,rel(c))&&camSees(r,c,sh.fi)&&fenceClear(r,c,sh.fi);
+      });
+      if(!pick){S.mode='chase';return 'chase'}
+      start('cam',{k:pick[1]});
+    }
+    if(S.mode==='chase')return 'chase';
+    const c=C[S.k],d=rel(c);
+    if(S.clk-S.rayT>=.16){
+      S.rayT=S.clk;
+      S.ray=see(c,d)&&losClear(new T.Vector3(c.x,c.y,c.z),new T.Vector3(p.x,p.y+.65,p.z));
+    }
+    if(!S.ray||d>c.fwd||d< -c.back){S.mode='chase';return 'chase'}
+  }
+  else if(S.mode==='end'||S.mode===''||S.mode==='chase')cut();
   else if(S.mode==='heli'){if(S.clk-S.t0>S.dur)cut()}
   else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0,rs=S.clk-(S.rayT??-9)>0.16;if(rs){S.rayT=S.clk;const cp=new T.Vector3(c.x,c.y,c.z),la=v*0.6;S.ray=losClear(cp,new T.Vector3(p.x,p.y+0.6,p.z));S.rayF=losClear(cp,new T.Vector3(p.x+p.dx*la,p.y+0.6,p.z+p.dz*la))} /* (and rays to the car itself, a few times a second, where it is and where it will be in 0.6 s: the racing line in 20 m steps can pass a pillar the car is behind, and the cut is made before the car goes behind it, not after the picture is a wall) */
     const vis=d>=-c.back-50&&d<=c.fwd+40&&see(c,d)&&S.ray!==false;S.lost=vis?0:(S.lost||0)+dt; /* a shot holds 5 s at least (as a director holds it), cut short only when the camera has really lost the car for a moment */
     if(S.lost>0.3||S.rayF===false&&age>1.5||age>12||d>c.fwd+15||age>6&&!covers(c,d))cut()} /* (a car gone past the end of a camera's view, going away into the distance behind the fence, is a shot over: cut to the next) */
-  if(S.mode==='ob')return; // (the onboard camera is set up where the chassis cameras are)
-  const e=tau=>1-Math.exp(-Math.min(dt,0.05)/tau),ws=Math.min(dt,0.05);
-  const car=new T.Vector3(p.x+p.dx*v*0.06,p.y+0.55,p.z+p.dz*v*0.06); // led a little, as an operator does
-  // another car right with this one: framed together
-  let mid=car,span=0;{const o=others().filter(o=>o.dd<32).sort((a,b)=>a.dd-b.dd)[0];if(o){const q=o.m.position;mid=car.clone().lerp(new T.Vector3(q.x,q.y+0.55,q.z),0.45);span=o.dd}}
+  if(S.mode==='ob')return S.cam;
+  const e=tau=>1-Math.exp(-dt/tau);
+  // Track the actual car centre, including pit and incident motion. Only smooth
+  // the framing offset so braking and direction changes cannot outrun the lens.
+  const car=new T.Vector3(p.x,p.y+.55,p.z);
+  const event=ob.mode==='race'?ob.cap?.e:null;
+  const opponent=event&&(event.id===ob.follow?event.d:event.id);
+  const nearby=others().filter(o=>o.dd<32);
+  const other=nearby.find(o=>o.m===ob.cars?.[opponent])||nearby.sort((a,b)=>a.dd-b.dd)[0];
+  const lead=clamp(v*.026,0,2.2),offset=new T.Vector3(p.dx*lead,0,p.dz*lead);
+  let span=0;
+  if(other){
+    const weight=1-sm((other.dd-14)/18);
+    span=weight*other.dd;
+    const q=other.m.position;
+    offset.lerp(new T.Vector3(q.x-p.x,q.y-p.y,q.z-p.z),.42*weight);
+  }
+  const first=!S.aim;
+  if(first){S.aim=car.clone();S.offset=offset;S.span=span}
+  else{S.offset.lerp(offset,e(.25));S.span+=(span-S.span)*e(.32)}
+  span=S.span;
   let pos,frame;
   if(S.mode==='heli'){const a=S.ha+(S.clk-S.t0)*0.06,want=new T.Vector3(p.x-p.dx*45+Math.cos(a)*75,0,p.z-p.dz*45+Math.sin(a)*75);
     /* its height: from 60 m, climbing (in 30 m steps, checked once a second) until nothing stands between it and the car or over it */
     if(S.hy==null||S.clk-(S.hyT||-9)>1){S.hyT=S.clk;let y=Math.max(S.hy||0,p.y+60);for(let k=0;k<6;k++){const P=new T.Vector3(want.x,y,want.z);if(losClear(P,new T.Vector3(p.x,p.y+1,p.z))&&losClear(new T.Vector3(P.x,y+200,P.z),P))break;y+=30}S.hy=y}
     want.y=S.hy;if(!S.hp)S.hp=want.clone();S.hp.lerp(want,e(1.6));pos=S.hp;frame=34+span;lbl('Live · Aerial · '+tvWho())}
   else{const c=C[S.k];pos=new T.Vector3(c.x,c.y,c.z);frame=(c.kind==='long'?8.5:11)+span*0.9;lbl('Live · '+tvWho())} /* (the height of the picture, in metres where the car is: the car a third of its width or so, room to lead it) */
-  // the operator: a damped follow (a moment's lag, no overshoot to speak of), and the zoom eased
-  /* the operator. A camera following a car at 250 km/h on a long lens has to move with it, not after it: aimed where the car is going (led a
-     little), with only the small, slow wander of a hand on the pan bar. A follow that chased the car's position would trail it by tens of metres
-     at speed, and on a tight lens the car would be out of the picture */
-  if(!S.aim||S.clk-S.t0<0.05){S.aim=mid.clone();S.mw=mid.clone()}
-  S.mw.lerp(mid,e(0.35)); /* (another car joining or leaving the framing is eased in, not jumped to) */const mv=new T.Vector3(p.dx*v,0,p.dz*v);S.mw.addScaledVector(mv,ws*(1-e(0.35)));
-  {const tt=S.clk,hs=S.mode==='heli'?1.2:0.25;S.aim.copy(S.mw).add(new T.Vector3(Math.sin(tt*0.9+S.t0)*hs,Math.sin(tt*1.3+1)*hs*0.4,Math.cos(tt*0.7+S.t0)*hs))}
-  const dist=pos.distanceTo(S.aim),want=clamp(2*Math.atan(frame/2/dist)*180/Math.PI,0.9,50);
-  if(S.clk-S.t0<0.05)S.fov=want;else S.fov=Math.exp(Math.log(S.fov)+(Math.log(want)-Math.log(S.fov))*e(S.mode==='heli'?1.2:0.45));
+  const tt=S.clk,hs=S.mode==='heli' ? .65 : .12;
+  const drift=new T.Vector3(Math.sin(tt*.9+S.t0)*hs,Math.sin(tt*1.3+1)*hs*.4,Math.cos(tt*.7+S.t0)*hs);
+  const dist=pos.distanceTo(car),aspect=Math.min(1,ob.cam.aspect);
+  const want=clamp(2*Math.atan(frame/(2*dist*aspect))*180/Math.PI,.9,65);
+  const zoom=want>S.fov ? .12 : .32;
+  S.fov=first?want:Math.exp(Math.log(S.fov)+Math.log(want/S.fov)*e(zoom));
+  // Keep the subject inside the centre of the picture while the zoom catches up.
+  const radius=dist*Math.tan(S.fov*Math.PI/360)*aspect;
+  S.aim.copy(S.offset).add(drift).clampLength(0,radius*.66).add(car);
   ob.cam.position.copy(pos);ob.cam.lookAt(S.aim);ob.cam.fov=S.fov;
   // a long lens on a tripod (or a helicopter's gimbal) is never quite still
   const t=S.clk,amp=S.mode==='heli'?0.0012:(C[S.k].kind==='long'?0.00045:0.0003)*(1+Math.min(2,20/Math.max(S.fov,1))*0.15);
@@ -7866,12 +7968,15 @@ function clipFor(e){ // what to show for a log entry: start time, length, whose 
   const shot=(tCut)=>e.fi!=null?{t:tCut,fi:e.fi}:null;
   switch(e.type){
     case'start':return{t0:PRE,dur:15,follow:c.id,cap:'Lights out',e};
-    case'ot':{const t0=Math.min(e.t-4.5,(e.ta??e.t)-2);return{t0,dur:Math.min(14,e.t-t0+4),follow:e.id,cap:`Overtake${e.drs?' · DRS':''}`,e,shot:shot(Math.max(t0+2,e.t-2.2))}}
+    case'ot':{const t0=Math.max(PRE,e.t-10,Math.min(e.t-4.5,(e.ta??e.t)-2));return{t0,dur:e.t-t0+4,follow:e.id,cap:`Overtake${e.drs?' · DRS':''}`,e,shot:shot(Math.max(t0+2,e.t-2.2))}}
     case'out':{const mech=/mechanical/.test(e.txt);return{t0:mech?e.t-2:e.t-4,dur:mech?12:10,follow:e.id,cap:mech?'Retirement':/collide/.test(e.txt)?'Collision':'Crash',e,view:'chase'}}
     case'spin':return{t0:e.t-4,dur:10,follow:e.id,cap:/touch/.test(e.txt)?'Contact':'Spin',e,view:'chase'};
     case'err':return{t0:e.t-4,dur:8,follow:e.id,cap:'Lock-up',e,view:'chase'};
     case'pit':{if(e.lo==null)return{t0:e.t-3,dur:10,follow:e.id,cap:/undercut works/.test(e.txt)?'Strategy · undercut works':/didn't work/.test(e.txt)?'Strategy · undercut fails':/overcut/.test(e.txt)?'Strategy · overcut':'Strategy · staying out',e}; /* (a call that isn't a stop: staying out, and how an undercut turned out) */
-      const w=pitWin(c,e.lo);if(!w||isNaN(w.tin))return null;return{t0:w.tin-2,dur:Math.min(32,w.tout-w.tin+4),follow:e.id,cap:/undercut/.test(e.txt)?'Pit stop · undercut':/to cover/.test(e.txt)?'Pit stop · covering':/ under the /.test(e.txt)?'Pit stop · under the safety car':'Pit stop',e}}
+      const w=pitWin(c,e.lo);if(!w||isNaN(w.tin))return null;
+      // Even the shorter reel edits must include the stop itself and the release.
+      const t0=Math.max(w.tin-2,w.tin+w.TI-12);
+      return{t0,dur:Math.min(32,w.tout-t0+2),follow:e.id,view:'chase',cap:/undercut/.test(e.txt)?'Pit stop · undercut':/to cover/.test(e.txt)?'Pit stop · covering':/ under the /.test(e.txt)?'Pit stop · under the safety car':'Pit stop',e}}
     case'sc':return e.end?{t0:e.t-6,dur:10,follow:leaderAt(e.t).id,cap:e.sc==='SC'?'Restart':'Green flag',e}:{t0:e.t+(e.sc==='SC'?16:0),dur:9,follow:leaderAt(e.t+16).id,cap:e.sc==='SC'?'Safety car':'Virtual safety car',e};
     case'fl':{const te=res.fl?c.E[res.fl.lap]:e.t;return{t0:te-7,dur:9,follow:e.id,cap:'Fastest lap',e}}
     case'win':return{t0:res.Tf-7,dur:11,follow:e.id,cap:'Chequered flag',e};
@@ -7970,7 +8075,8 @@ function reelFor(id){const res=st.race.res,ev=res.ev,c=res.cars[id],out=[],laps=
   {const tf=c.out?null:c.E[laps];const pl=c.stints.map(x=>x.c).join(' → ');const txt=c.out?`${c.name} is out on lap ${c.out.lap}.`:`${c.name} finishes P${c.pos}, from P${c.grid} on the grid${c.pos<c.grid?`: ${c.grid-c.pos} places gained`:c.pos>c.grid?`: ${c.pos-c.grid} places lost`:''}. ${c.stops} stop${c.stops===1?'':'s'}: ${c.stints.map(x=>TY[x.c]?TY[x.c].name:x.c).join(', ')}${plan0&&c.stops!==(plan0.startsWith('one')?1:plan0.startsWith('two')?2:0)?' (planned '+plan0+')':''}.`;
     if(tf!=null&&!isNaN(tf))add(null,{t0:tf-7,dur:11,follow:id,cap:`Chequered flag · P${c.pos}`,e:{lap:laps,t:tf,type:'fin',id,txt}});
     else if(c.out){const e=ev.find(e=>e.type==='out'&&e.id===id);if(e&&!out.some(o=>o.e===e)){const k=clipFor(e);if(k){k.e={...e,txt:e.txt+' '+txt};out.push(k)}}}}
-  return out.sort((a,b)=>a.t0-b.t0)}
+  // Do not point the camera back at the start line after the car is removed.
+  return out.filter(k=>!c.out||k.t0<=c.out.t).sort((a,b)=>a.t0-b.t0)}
 function rhlLabel(){try{const v=$('#rhlw').value,L=v===''?reelList():reelFor(+v),m=Math.max(1,Math.round(L.reduce((x,c)=>x+c.dur,0)/60));$('#rhl').textContent=`Watch highlights (${L.length} moments, ${m} min)`}catch(e){$('#rhl').textContent='Watch highlights'}}
 function showCap(c){const el=$('#obcap');if(!c){el.hidden=true;ob.cap=null;return}ob.cap=c;el.querySelector('small').textContent=`Lap ${Math.max(1,c.e.lap)} · ${c.cap}`;el.querySelector('span').textContent=c.e.txt;el.hidden=false}
 /* ---------- scrubbing through the race onboard ----------
@@ -7998,7 +8104,7 @@ function sbUI(force){const on=ob.mode==='race'&&!!(st.race&&st.race.res),el=$('#
   if(!ob.sbDrag)$('#obt').value=rp.t;$('#obtlp').setAttribute('width',(clamp((rp.t-PRE)/(rp.end-PRE),0,1)*1000).toFixed(1));
   const L=sbLap(sbCar(),rp.t),narrow=matchMedia('(max-width:620px)').matches;
   $('#obtlv').textContent=rp.t<-T0?'Grid':narrow?`L${L}/${res.laps}`:`Lap ${L}/${res.laps} · ${sbClock(rp.t+T0)}`}
-function obSeek(t,clip){if(!st.race)return;rp.t=clamp(t,PRE,rp.end);ob.f=null;ob.tv=null;ob.rad=null;if(ob.reel)endReel(false);showCap(clip||null);sbUI(true)}
+function obSeek(t,clip){if(!st.race)return;rp.t=clamp(t,PRE,rp.end);ob.bkT=null;ob.f=null;ob.tv=null;ob.rad=null;if(ob.reel)endReel(false);showCap(clip||null);sbUI(true)}
 function sbLapJump(d){const S=(ob.sb||{}).st0||[PRE];let x=null;
   if(d<0){for(const a of S)if(a<rp.t-3)x=a}else x=S.find(a=>a>rp.t+0.5);if(x!=null)obSeek(x===PRE?PRE:x+0.05)} /* (back: to the start of this lap, or the one before if it has only just begun) */
 function sbMoment(d){const M=(ob.sb||{}).M||[];let m=null;if(d>0)m=M.find(x=>x.t>rp.t+0.5);else for(const x of M)if(x.t<rp.t-1.5)m=x;
@@ -8008,20 +8114,28 @@ function sbMoment(d){const M=(ob.sb||{}).M||[];let m=null;if(d>0)m=M.find(x=>x.t
   const near=x=>{if(!ob.sb)return null;const{b}=fr(x);let best=null,bd=9;for(const m of ob.sb.M){const d=Math.abs(b.left+3+(m.te-PRE)/(rp.end-PRE)*(b.width-6)-x);if(d<bd){bd=d;best=m}}return best};
   inp.addEventListener('pointerdown',e=>{down={x:e.clientX};ob.sbDrag=true});
   inp.addEventListener('input',()=>obSeek(+inp.value));
-  const up=e=>{if(!down)return;const tap=Math.abs(e.clientX-down.x)<5;down=null;ob.sbDrag=false;if(e.pointerType!=='mouse')tip.hidden=true;
+  const up=e=>{if(!down)return;const tap=Math.abs(e.clientX-down.x)<5;down=null;ob.sbDrag=false;ob.bkT=null;if(e.pointerType!=='mouse')tip.hidden=true;
     if(tap){const m=near(e.clientX);if(m)obSeek(m.t,m.c)}}; // a tap on a marker plays that moment
-  inp.addEventListener('pointerup',up);inp.addEventListener('pointercancel',()=>{down=null;ob.sbDrag=false;tip.hidden=true});
+  inp.addEventListener('pointerup',up);inp.addEventListener('pointercancel',()=>{down=null;ob.sbDrag=false;ob.bkT=null;tip.hidden=true});
   tl.addEventListener('pointermove',e=>{if(!st.race||!ob.sb)return;const{b,f}=fr(e.clientX),t=PRE+f*(rp.end-PRE),m=near(e.clientX);tip.hidden=false;
     tip.style.left=clamp(e.clientX-b.left,60,Math.max(60,b.width-60))+'px';tip.style.setProperty('--tc',m?sbCol(m.kind):'#e10600');
     tip.textContent=m?`Lap ${Math.max(1,m.e.lap)} · ${m.e.txt}`:t<-T0?'On the grid':`Lap ${sbLap(sbCar(),t)} · ${sbClock(t+T0)}`});
   tl.addEventListener('pointerleave',()=>{if(!down)tip.hidden=true});
   $('#obplap').onclick=()=>sbLapJump(-1);$('#obnlap').onclick=()=>sbLapJump(1);$('#obb10').onclick=()=>obSeek(rp.t-10);$('#obf10').onclick=()=>obSeek(rp.t+10);
   $('#obpev').onclick=()=>sbMoment(-1);$('#obnev').onclick=()=>sbMoment(1)}
-function startClip(c){rp.t=c.t0;if(c.follow!==ob.follow)radCut();ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c)}
+function startClip(c){
+  rp.t=clamp(c.t0,PRE,rp.end);ob.bkT=null;ob.last=0;rp.ui=-Infinity;
+  radCut();clearTimeout(ob.tvLt);$('#obtvlt').hidden=true;
+  ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c);sbUI(true);
+}
 function tvView(){if(!ob.viewSaved)ob.viewSaved=ob.view;ob.view='tv';$('#obcam').value='tv';$('#obtv').hidden=false;ob.tv=null}
 async function watchMoment(e){const c=clipFor(e);if(!c)return;ob.reel=null;$('#obskip').hidden=true;rp.t=c.t0;tvView();await openOnboard(c.follow);startClip(c);ob.play=true;$('#obplay').textContent='Pause'}
 async function watchReel(){if(!st.race)return;const v=$('#rhlw').value,list=v===''?reelList():reelFor(+v);if(!list.length)return;tvView();ob.reel={list,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';rp.t=list[0].t0;await openOnboard(list[0].follow);if(!ob.reel)return;startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause';$('#obskip').hidden=false}
-function reelNext(){const R=ob.reel;if(!R)return;R.i++;if(R.i>=R.list.length){endReel(true);return}startClip(R.list[R.i]);ob.play=true}
+function reelNext(){
+  const R=ob.reel;if(!R)return;
+  if(++R.i>=R.list.length){endReel(true);return}
+  startClip(R.list[R.i]);ob.play=true;$('#obplay').textContent='Pause';
+}
 function endReel(done){const R=ob.reel;if(!R)return;ob.reel=null;$('#obskip').hidden=true;ob.speed=R.speed;$('#obspd').value=String(R.speed);if(done){ob.play=false;$('#obplay').textContent='Play';showCap(null);obMsg('That was the highlights. Press Play to carry on from here.');setTimeout(()=>obMsg(''),4000)}}
 $('#rhl').onclick=watchReel;$('#rhlw').onchange=rhlLabel;$('#obskip').onclick=reelNext;
 $('#log').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&st.race)watchMoment(st.race.res.ev[+li.dataset.i])});

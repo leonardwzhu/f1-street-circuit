@@ -50,6 +50,68 @@ window.changeLight=()=>{
   $('#obtime').value='night';$('#obtime').onchange({target:$('#obtime')});
   return !!ob.scene.environment&&old!==ob.scene.environment;
 };
+// Exercise the same frame loop as normal playback. Skip GPU submission during
+// the comparisons, then draw the pit stop with the real renderer restored.
+window.checkHighlights=()=>{
+  const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
+  const clips=reelList(),pass=clips.find(c=>c.shot&&c.t0>60);
+  const pit=clips.find(c=>c.e.type==='pit'&&c.e.lo!=null);
+  check(pass&&pit,'Missing overtake or pit highlight');
+  const driver=reelFor(pass.follow).find(c=>c.shot);
+  check(driver,'Missing driver pass');
+  const tickFrame=()=>{obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf)};
+  const models=()=>ob.list.map(({c,m})=>{
+    const u=m.userData;
+    return [c.id,...m.position.toArray(),m.rotation.y,u.sa,u.lg,u.og,u.flapA,u.slip,u.back];
+  });
+  const frames=Math.ceil((pass.e.t+1-pass.t0)*30);
+  const original=ob.ren.render;
+  ob.ren.render=()=>{};
+  try{
+    ob.speed=1;ob.play=true;ob.follow=pass.follow;ob.view='chase';
+    obSeek(pass.t0);ob.last=0;tickFrame();
+    const baseline=[];
+    for(let j=0;j<frames;j++){tickFrame();baseline.push(models())}
+    tvView();
+    ob.reel={list:[driver,pass],i:0,speed:1};
+    startClip(driver);tickFrame();
+    FX.smoke.A[0]=1;
+    reelNext();tickFrame();
+    check(FX.smoke.A[0]===0,'Smoke from previous clip');
+    for(const poses of baseline){
+      tickFrame();
+      const centre=ob.me.m.position.clone();
+      centre.y+=.55;centre.project(ob.cam);
+      check(Math.abs(centre.x)<1&&Math.abs(centre.y)<1&&Math.abs(centre.z)<1,
+            'Featured car left the frame');
+      check(JSON.stringify(models())===JSON.stringify(poses),'Different physics in highlights');
+    }
+    // No trackside camera can see this pass. The fallback must work on the
+    // first frame, with the clip still usable for the next playback.
+    const cameras=ob.tvCams,shot=JSON.stringify(pass.shot);
+    try{
+      ob.tvCams=[];
+      rp.t=pass.shot.t;tickFrame();
+      check(ob.f.cam==='chase'&&JSON.stringify(pass.shot)===shot,'Invalid shot fallback');
+      ob.play=false;
+      const paused=JSON.stringify(models());
+      tickFrame();check(JSON.stringify(models())===paused,'Cars moved on pause');
+    }finally{ob.tvCams=cameras}
+    ob.play=true;rp.t=pass.t0+pass.dur;tickFrame();
+    check(!ob.play&&!ob.reel&&!ob.cap,'Reel did not finish');
+  }finally{ob.ren.render=original}
+  startClip(pit);
+  const w=pitWin(st.race.res.cars[pit.follow],pit.e.lo);
+  rp.t=w.tin+w.TI+w.stop/2;
+  tickFrame();
+  check(ob.me.s.parked&&ob.f.cam==='chase'&&ob.cam.position.y>ob.me.m.position.y+4,
+        'Pit stop missed the box');
+  check(ob.ren.info.render.triangles>0,'Empty highlight frame');
+  const caption=$('#obcap').getBoundingClientRect();
+  check(caption.left>innerWidth/2&&caption.bottom<=$('#obscrub').getBoundingClientRect().top,
+        'Caption covers the pit stop or timeline');
+  return {clips:clips.length,comparedFrames:frames,driver:pass.follow};
+};
 """
 
 def run():
@@ -100,6 +162,7 @@ def run():
         night = page.evaluate("frame('tcam')")
         print("Night", night, flush=True)
         assert night["groups"] == day["groups"] and night["time"] == chase["time"]
+        print("Highlights", page.evaluate("checkHighlights()"), flush=True)
         assert not errors, errors
         browser.close()
 
