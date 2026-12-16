@@ -1,0 +1,103 @@
+"""Run with python3 tests/race.py [path/to/leaflet/dist] using Playwright and Chromium.
+
+The optional directory should contain Leaflet 1.9.4's leaflet.js and leaflet.css
+for offline runs. No development server, map tiles or WebGL context are needed.
+"""
+from pathlib import Path
+from shutil import which
+import sys
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE = "http://localhost/index.html"
+LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/"
+
+# Expose the real worker and replay functions only in the test page.
+PROBE = """
+window.checkRace = async () => {
+  const r=st.track,S=raceSetup(r),res=await simRaceBg(r,S,getMatch(),42);
+  function check(ok,msg){if(!ok)throw new Error(msg)}
+  check(res && res.cars.length===22 && res.Tf>0,'Incomplete race');
+  st.race={S,res};
+  ob.cars=res.cars.map(()=>({userData:{}}));
+  ob.play=true;
+  ob.speed=1;
+  const dt=1/30,prev=new Map();
+  let stops=0,maxCorrection=0,contacts=0;
+  for(const c of res.cars){
+    const grid=carAt(c,-T0-0.001),launch=carAt(c,c.react);
+    check(grid.fi===launch.fi && launch.v===0,c.code+' moved before reacting');
+    for(const w of c.pw.values()){
+      stops++;
+      for(const t of [w.tin,w.tout]){
+        const a=carAt(c,t-0.00001),b=carAt(c,t+0.00001);
+        const d=Math.abs(a.fi-b.fi);
+        check(Math.min(d,r.N-d)*DS<0.25,c.code+' jumped on pit transition');
+      }
+      const box=w.tin+w.TI+0.1;
+      check(carAt(c,box).fi===carAt(c,box+1).fi,c.code+' moved during stop');
+    }
+  }
+  check(stops>0,'Missing pit stops');
+  // Include two later overtakes where available, after seeking away from the start.
+  const passes=res.ot.filter(o=>o.t>130);
+  const starts=[-T0-1,...passes.slice(0,2).map(o=>o.t-4)];
+  for(const start of starts){
+    prev.clear();
+    for(let j=0;j<(start<0?3600:240);j++){
+      rp.t=start+j*dt;
+      const {list}=raceTraffic(r,res,dt);
+      for(const {c,s,p,m} of list){
+        const last=prev.get(c),back=m.userData.back;
+        check(Number.isFinite(p.x+p.z+back),c.code+' invalid pose');
+        const racing=s.state==='run'&&!s.inc;
+        if(last?.racing&&racing){
+          const travel=s.sd-last.sd-back+last.back;
+          check(travel>=-1e-6,c.code+' reversed at '+rp.t);
+          const jump=Math.hypot(p.x-last.x,p.z-last.z);
+          check(jump<4.5,c.code+' excessive world-space movement at '+rp.t);
+          maxCorrection=Math.max(maxCorrection,Math.abs(back-last.back));
+        }
+        prev.set(c,{sd:s.sd,back,racing,x:p.x,z:p.z});
+      }
+      // Conservative close-contact check in the road's local coordinate frame.
+      for(let i=0;i<list.length;i++)for(let k=0;k<i;k++){
+        const a=list[i].p,b=list[k].p,x=a.x-b.x,z=a.z-b.z;
+        if(Math.abs(x*a.dx+z*a.dz)<5.3&&Math.abs(x*a.dz-z*a.dx)<1.85)contacts++;
+      }
+    }
+  }
+  check(maxCorrection<=10*dt+1e-6,'Instant spacing correction');
+  check(contacts===0,contacts+' possible overlaps');
+  ob.play=false;
+  const paused=()=>raceTraffic(r,res,dt).list.map(e=>[e.c.id,e.p.x,e.p.z]);
+  check(JSON.stringify(paused())===JSON.stringify(paused()),'Paused pose changed');
+  rp.t=PRE;
+  check(raceTraffic(r,res,dt).list.every(e=>e.m.userData.back===0),'Stale spacing after seek');
+  return {stops,contacts,maxCorrection,passes:starts.length-1};
+};
+"""
+
+def run():
+    html = (ROOT / "index.html").read_text().replace("/* ---------- boot ---------- */", PROBE)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"))
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.abort())
+        if len(sys.argv) > 1:
+            dist = Path(sys.argv[1])
+            page.route(LEAFLET + "leaflet.*", lambda route: route.fulfill(
+                path=dist / route.request.url.split("/")[-1]))
+        else:
+            page.route(LEAFLET + "leaflet.*", lambda route: route.continue_())
+        page.route(PAGE, lambda route: route.fulfill(body=html, content_type="text/html"))
+        for track in ("mc-1929", "au-1953", "gb-1948"):
+            page.goto("about:blank")
+            page.goto(PAGE + "#c=" + track)
+            print(track, page.evaluate("checkRace()"), flush=True)
+        browser.close()
+
+
+if __name__ == "__main__":
+    run()
