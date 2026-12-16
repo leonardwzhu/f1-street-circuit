@@ -2844,6 +2844,14 @@ const tH=(x,y)=>ob.el?ob.el.gH(x,y):0; // ground height at map point (x east, y 
 // ground-level layers (terrain, parks, water, side streets and their pavements) are not drawn inside the track corridor, wall to wall,
 // near road height: whatever the map data says, no grass, pavement or kerb can show on the track. Well below the road (a river under a
 // bridge, a street under a flyover) or well above it (a street bridge over the track) they still are.
+/* the ground, lawns and woods are cut away where the map has water, and the water where it has an island: a mask of the water painted over the
+   ground (wetTex, over the box wetBox: x, y of its corner, its width and depth) */
+function wetMat(m,U,water){const f=m.onBeforeCompile,key=(f&&f!==THREE.Material.prototype.onBeforeCompile?f.toString():'')+(water?'W':'L');m.userData.wet=U;
+  m.onBeforeCompile=(sh,rn)=>{if(f)f.call(m,sh,rn);Object.assign(sh.uniforms,U);
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWetW;').replace('#include <project_vertex>','#include <project_vertex>\nvWetW=(modelMatrix*vec4(transformed,1.0)).xyz;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vWetW;uniform sampler2D wetTex;uniform vec4 wetBox;')
+      .replace('void main() {','void main() {\n  {vec2 wu=vec2((vWetW.x-wetBox.x)/wetBox.z,(-vWetW.z-wetBox.y)/wetBox.w);if(wu.x>0.0&&wu.y>0.0&&wu.x<1.0&&wu.y<1.0){float wa=texture2D(wetTex,wu).a;if(wa'+(water?'<0.25':'>0.75')+')discard;}}')};
+  m.customProgramCacheKey=()=>'wet'+key;m.needsUpdate=true;return m}
 function cutMat(m){const U=ob.cutU;if(!U)return m;m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,U);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vCutW;').replace('#include <project_vertex>','#include <project_vertex>\nvCutW=(modelMatrix*vec4(transformed,1.0)).xyz;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vCutW;uniform sampler2D cutTex;uniform vec4 cutBox;uniform vec2 cutH;')
@@ -4729,8 +4737,8 @@ function shopSigns(r,data,bl,toXY){ // the real shops and restaurants, their nam
     pos.push(...A,...B,...Cc,...A,...Cc,...D);uv.push(u0,v0,u1,v0,u1,v1,u0,v0,u1,v1,u0,v1)});
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
   const m=new T.Mesh(g,new T.MeshLambertMaterial({map:tex,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:0.4,side:T.DoubleSide,...{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}}) /* (lit, as shop signs are, so a sign in shade still reads) */);ob.scene.add(m);ob.city.push(m);ob.shops=out.length;ob.shopList=out}
-const ringsOf=rel=>{ // stitch a multipolygon's outer members into closed rings
-  const segs=(rel.members||[]).filter(m=>m.type==='way'&&m.role!=='inner'&&m.geometry&&m.geometry.length>1).map(m=>m.geometry.map(p=>[p.lat,p.lon])),out=[],eq=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+const ringsOf=(rel,inner)=>{ // stitch a multipolygon's outer members (or, asked for, its inner ones: the islands in a lake or a river) into closed rings
+  const segs=(rel.members||[]).filter(m=>m.type==='way'&&(m.role==='inner')===!!inner&&m.geometry&&m.geometry.length>1).map(m=>m.geometry.map(p=>[p.lat,p.lon])),out=[],eq=(a,b)=>a[0]===b[0]&&a[1]===b[1];
   while(segs.length){let ring=segs.shift();let grew=true;while(!eq(ring[0],ring[ring.length-1])&&grew){grew=false;for(let k=0;k<segs.length;k++){const s=segs[k],e=ring[ring.length-1];
       if(eq(s[0],e)){ring=ring.concat(s.slice(1));segs.splice(k,1);grew=true;break}if(eq(s[s.length-1],e)){ring=ring.concat(s.slice(0,-1).reverse());segs.splice(k,1);grew=true;break}}}
     if(ring.length>3)out.push(ring)}return out};
@@ -4911,7 +4919,8 @@ async function tileCity(r,onP){const G=st.G,z=OFM.z,E=OFM.E,url=await ofmUrl(),n
       polys(F,R=>bp.push({ring:R,key:h+'/'+mh+'/'+(pr.colour||''),h,mh,c:pr.colour}))}
     for(const F of L.landcover||[]){const c=F.pr.class,t=c==='wood'?{natural:'wood'}:c==='grass'?{landuse:'grass'}:c==='farmland'?{landuse:'farmland'}:c==='wetland'?{natural:'wetland'}:null;if(t)polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:t,geometry:geo(R.concat([R[0]]))}))}
     for(const F of L.park||[])polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:{leisure:'park'},geometry:geo(R.concat([R[0]]))}));
-    for(const F of L.water||[]){if(F.pr.class==='ocean')continue;polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:{natural:'water'},geometry:geo(R.concat([R[0]]))}))}
+    for(const F of L.water||[]){if(F.pr.class==='ocean')continue;polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:{natural:'water'},geometry:geo(R.concat([R[0]]))}));
+      /* (and its islands: the rings wound the other way) */ if(F.type===3)for(const R of F.parts){if(R.length<3||ringArea(R)>=0)continue;const C=clipRing(R,E);if(C){const H=C.map(G2);if(near(H,900))els.push({type:'way',id:id(),tags:{natural:'water',_hole:'1'},geometry:geo(H.concat([H[0]]))})}}}
     for(const F of L.landuse||[]){const c=F.pr.class;if(/^(suburb|quarter|neighbourhood)$/.test(c))continue;const t=/^(pitch|playground|track)$/.test(c)?{leisure:c}:/^(stadium|theme_park|zoo)$/.test(c)?{landuse:'recreation_ground'}:{landuse:c};
       polys(F,R=>near(R,900)&&els.push({type:'way',id:id(),tags:t,geometry:geo(R.concat([R[0]]))}))}
     /* shops, cafes and restaurants with a name, within 70 m: the signs and awnings along the track */
@@ -4952,10 +4961,11 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
            sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
         const bAt=o=>{o.h=t.height;o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.rd=t['roof:direction'];
           o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1;if(t._far)o.far=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
-        if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};if(kind==='lu')o.lu=t.landuse;
+        if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};if(kind==='lu')o.lu=t.landuse;if(kind==='water'&&t._hole)o.hole=1;
           if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||t.wikidata&&!/^(hotel|apartments|residential|house|office|commercial|retail)$/.test(t.building)||t.man_made==='tower'||t.leisure==='stadium'||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
           el.push(o)}
-        else if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='lu')o.lu=t.landuse;if(kind==='b'||kind==='part'){bAt(o);if(kind==='b'&&t.name&&(t.tourism||t.historic||t.amenity||t.wikidata))o.n=t.name}el.push(o)})}
+        else if(e.type==='relation'&&kind==='water')ringsOf(e,true).forEach(g=>{if(g.length>3)el.push({k:'water',hole:1,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])})});
+        if(e.type==='relation')ringsOf(e).forEach(g=>{const o={k:kind,id:e.id,g:g.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)])};if(kind==='lu')o.lu=t.landuse;if(kind==='b'||kind==='part'){bAt(o);if(kind==='b'&&t.name&&(t.tourism||t.historic||t.amenity||t.wikidata))o.n=t.name}el.push(o)})}
   return el}
 function hwEls(raw){ // the freeway and bridge download, kept small: each way's line, class, width, lanes, and whether it is a bridge, a tunnel or on a layer
   const out=[];for(const e of raw.elements||[]){const t=e.tags||{};if(e.type!=='way'||!e.geometry||t.area==='yes'||/^(footway|path|cycleway|steps|pedestrian|bridleway|corridor|elevator|proposed|construction|platform|track|raceway|busway)$/.test(t.highway||''))continue;
@@ -5177,7 +5187,7 @@ function standIns(r,data,clear){
   for(const e of data.elements){if(!e.g||e.g.length<3)continue;
     if(e.k==='lu'){const P=e.g.map(toXY);if(OPEN.test(e.lu||''))fillPoly(P,occ,3,true);else fillPoly(P,lu,e.lu==='industrial'||e.lu==='port'||e.lu==='depot'?2:/^(commercial|retail)$/.test(e.lu||'')?3:1,false);
       if(sub&&e.lu==='residential')out.lawn.push(P)}
-    else if(e.k==='green'||e.k==='wood'||e.k==='water'||e.k==='lot')fillPoly(e.g.map(toXY),occ,3,true)}
+    else if(e.k==='green'||e.k==='wood'||e.k==='water'&&!e.hole||e.k==='lot')fillPoly(e.g.map(toXY),occ,3,true)}
   for(const L of(G.lots||[]).concat(G.sqs||[]))fillPoly(L.P,occ,3,true);
   for(const e of data.elements)if((e.k==='b'||e.k==='part')&&e.g&&e.g.length>=3)fillPoly(e.g.map(toXY),occ,2,false);
   const stamp=(P,rr,v)=>{for(let k=1;k<P.length;k++){const a=P[k-1],b=P[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(l/2));
@@ -5236,7 +5246,7 @@ async function loadBuildings(r){
   if(ob.bldFor===r)return;ob.bldFor=r;clearTimeout(ob.cityTimer);
   if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){console.warn(e)}}
   const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
-  const key='v6:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
+  const key='v7:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
   /* from the map tiles first: in a second or two, whatever the street servers are doing */
   if(!data){obMsg('Loading the city around the track…');try{const TC=await tileCity(r,(d,n)=>obMsg(`Loading the city around the track… ${d} of ${n} map tiles`));if(ob.bldFor!==r)return;
@@ -5255,7 +5265,7 @@ async function loadBuildings(r){
   const clear=(x,y,m=2.4)=>{const cx=Math.floor(x/30),cy=Math.floor(y/30),nb=ob.RO&&ob.xr?2:1;for(let dx=-nb;dx<=nb;dx++)for(let dy=-nb;dy<=nb;dy++)for(const i of near.get((cx+dx)*100003+cy+dy)||[]){if(Math.hypot(r.S[i][0]-x,r.S[i][1]-y)<ob.W[i]/2+m+(ob.xr||0)+(ob.RO?Math.max(ob.RO[0][i],ob.RO[1][i])-1:0))return false}for(const z of ob.zones)if(Math.hypot(x-z[0],y-z[1])<z[2])return false;return true};
   const poly=g=>{const P=g.map(toXY);if(P.length>1&&P[0][0]===P[P.length-1][0]&&P[0][1]===P[P.length-1][1])P.pop();return P};
   const tri=(P,y,pos,cols,col,flat)=>{const v2=P.map(p=>new T.Vector2(p[0],p[1]));if(v2.length<3)return;let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){return}
-    let lv=1e9;if(flat)for(const v of v2)lv=Math.min(lv,tH(v.x,v.y)); // water lies level, at its lowest bank: never over a riverside road
+    let lv=1e9;if(flat){if(typeof flat==='function')lv=flat(ts.map(t=>[(v2[t[0]].x+v2[t[1]].x+v2[t[2]].x)/3,(v2[t[0]].y+v2[t[1]].y+v2[t[2]].y)/3]))??1e9;if(lv>=1e9)for(const v of v2)lv=Math.min(lv,tH(v.x,v.y))} // water lies level, at its lowest bank: never over a riverside road
     // a large park or wood is cut into pieces of 24 m or less, each corner on the ground: flat between its outline's corners, the hills would cover it
     const put=p=>{pos.push(p[0],y+(flat?lv:tH(p[0],p[1])),-p[1]);if(cols)cols.push(col.r,col.g,col.b)},mid=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2],L2=(p,q)=>(p[0]-q[0])**2+(p[1]-q[1])**2;
     const sub=(a,b,c,d)=>{const ab=L2(a,b),bc=L2(b,c),ca=L2(c,a),m=Math.max(ab,bc,ca);if(flat||m<=576||d>22||pos.length>3e6){put(a);put(b);put(c);return}
@@ -5270,18 +5280,52 @@ async function loadBuildings(r){
   // planted parks and woods are filled with trees near the track first (within 300 m), where they're seen, not wherever the outline starts
   const nearC=new Set();for(const q of r.S){const ci=Math.floor(q[0]/50),cj=Math.floor(q[1]/50);for(let a=-6;a<=6;a++)for(let b=-6;b<=6;b++)nearC.add((ci+a)*100003+cj+b)}
   const permT=!!(st.G.real&&!st.G.real.street);
-  for(const e of data.elements){if(e.k!=='green'&&e.k!=='wood'&&e.k!=='water')continue;const P=poly(e.g);if(P.length<3)continue;tri(P,e.k==='water'?-0.18:e.k==='wood'?-0.19:-0.2,e.k==='water'?wp:e.k==='wood'?wdp:gp,null,null,e.k==='water');
+  /* water: the ground is a 20 m grid of heights, smoothed, so across a river or a pond it stands above the water and covers it in a saw-toothed
+     line, and a park's lawn is drawn over its own pond. So the map's water (less its islands) is painted into a mask over the ground; the ground,
+     the lawns and the woods are cut away wherever it lies, exactly along its banks. Each body of water (one lake or river, however many pieces the
+     map gives it in) lies level at its lowest bank, and where the bank stands above it, a wall runs down to the water: a river's quay, a pond's edge */
+  const wat=data.elements.filter(e=>e.k==='water'&&e.g&&e.g.length>3),E0=ob.el;let wAt=()=>0,wLv=null,WU=null;
+  if(wat.length&&E0){const X0=E0.x0,Y0=E0.y0,Wd=(E0.nx-1)*E0.step,Hd=(E0.ny-1)*E0.step,res=Math.max(1.5,Math.max(Wd,Hd)/2048),cw=Math.ceil(Wd/res),ch=Math.ceil(Hd/res);
+    const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const x=cv.getContext('2d');x.fillStyle='#fff';
+    const path=P=>{x.beginPath();P.forEach((p,i)=>{const cx=(p[0]-X0)/res,cy=(Y0+Hd-p[1])/res;if(i)x.lineTo(cx,cy);else x.moveTo(cx,cy)});x.closePath();x.fill()};
+    for(const e of wat)if(!e.hole)path(poly(e.g));x.globalCompositeOperation='destination-out';for(const e of wat)if(e.hole)path(poly(e.g));x.globalCompositeOperation='source-over';
+    const D=x.getImageData(0,0,cw,ch).data,pix=(px,py)=>{const c=Math.floor((px-X0)/res),r=Math.floor((Y0+Hd-py)/res);return c<0||r<0||c>=cw||r>=ch?-1:r*cw+c};
+    wAt=(px,py)=>{const k=pix(px,py);return k<0?0:D[k*4+3]/255};
+    /* each body of water: the pixels joined to each other, and the lowest ground along its banks */
+    const lab=new Int32Array(cw*ch),lev=[0],stk=new Int32Array(cw*ch);
+    for(let k0=0;k0<cw*ch;k0++){if(lab[k0]||D[k0*4+3]<128)continue;const id=lev.length;let lo=1e9,n=0;lab[k0]=id;stk[n++]=k0;
+      while(n){const k=stk[--n],c=k%cw,r=(k-c)/cw;let bank=false;
+        for(const[dc,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){const c2=c+dc,r2=r+dr;if(c2<0||r2<0||c2>=cw||r2>=ch)continue;const k2=r2*cw+c2;if(D[k2*4+3]<128){bank=true;continue}if(!lab[k2]){lab[k2]=id;stk[n++]=k2}}
+        if(bank)lo=Math.min(lo,tH(X0+(c+0.5)*res,Y0+Hd-(r+0.5)*res))}
+      lev.push(lo)}
+    wLv=C=>{for(const[px,py]of C){const k=pix(px,py);if(k>=0&&lab[k]&&lev[lab[k]]<1e9)return lev[lab[k]]}return null};
+    const tex=new T.CanvasTexture(cv);tex.minFilter=tex.magFilter=T.LinearFilter;tex.generateMipmaps=false;WU={wetTex:{value:tex},wetBox:{value:new T.Vector4(X0,Y0,Wd,Hd)}}}
+  if(ob.terr){const m=ob.terr.material,U=m.userData.wet;if(U){U.wetTex.value=WU?WU.wetTex.value:null;U.wetBox.value.set(WU?WU.wetBox.value.x:1e9,WU?WU.wetBox.value.y:1e9,WU?WU.wetBox.value.z:1,WU?WU.wetBox.value.w:1)}else if(WU)wetMat(m,{wetTex:{value:WU.wetTex.value},wetBox:{value:WU.wetBox.value.clone()}},false)}
+  for(const e of wat){if(e.hole)continue;const P=poly(e.g);if(P.length<3)continue;e._lv=null;tri(P,-0.18,wp,null,null,wLv?C=>(e._lv=wLv(C)):true)}
+  for(const e of data.elements){if(e.k!=='green'&&e.k!=='wood')continue;const P=poly(e.g);if(P.length<3)continue;tri(P,e.k==='wood'?-0.19:-0.2,e.k==='wood'?wdp:gp,null,null,false);
     if(e.k!=='water'){let a=0,bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;P.forEach((p,i)=>{const q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1];bx0=Math.min(bx0,p[0]);by0=Math.min(by0,p[1]);bx1=Math.max(bx1,p[0]);by1=Math.max(by1,p[1])});
       const sp=e.k==='wood'?8:13,inside=(x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if(((P[i][1]>y)!==(P[j][1]>y))&&(x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))c=!c;return c};
-      let h=e.id%97;for(let x=bx0+sp/2;x<bx1&&ptrees.length<9000;x+=sp)for(let y=by0+sp/2;y<by1;y+=sp){h=(h*1103515245+12345)&0x7fffffff;if(!permT&&!nearC.has(Math.floor(x/50)*100003+Math.floor(y/50)))continue;const jx=x+((h%100)/100-0.5)*sp*0.8,jy=y+(((h>>8)%100)/100-0.5)*sp*0.8;if(inside(jx,jy))ptrees.push([jx,jy,h,0,(h>>5)%100<(e.k==='wood'?55:22)?1:0])} /* bushes and shrubs along a park's edge, 2 m in, every 6 m or so (the beds and hedges a park is planted with), near the track */
+      let h=e.id%97;for(let x=bx0+sp/2;x<bx1&&ptrees.length<9000;x+=sp)for(let y=by0+sp/2;y<by1;y+=sp){h=(h*1103515245+12345)&0x7fffffff;if(!permT&&!nearC.has(Math.floor(x/50)*100003+Math.floor(y/50)))continue;const jx=x+((h%100)/100-0.5)*sp*0.8,jy=y+(((h>>8)%100)/100-0.5)*sp*0.8;if(inside(jx,jy)&&wAt(jx,jy)<0.3)ptrees.push([jx,jy,h,0,(h>>5)%100<(e.k==='wood'?55:22)?1:0])} /* bushes and shrubs along a park's edge, 2 m in, every 6 m or so (the beds and hedges a park is planted with), near the track */
       if(e.k==='green'&&bush.length<6000)for(let a=0;a<P.length;a++){const p0=P[a],p1=P[(a+1)%P.length],L=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]);if(L<3)continue;const nx=-(p1[1]-p0[1])/L,ny=(p1[0]-p0[0])/L;
         for(let d=2;d<L-2;d+=6){h=(h*1103515245+12345)&0x7fffffff;if(h%100<40)continue;const bx=p0[0]+(p1[0]-p0[0])*d/L,by=p0[1]+(p1[1]-p0[1])*d/L;if(!permT&&!nearC.has(Math.floor(bx/50)*100003+Math.floor(by/50)))continue;
-          for(const sg of[1,-1]){const x=bx+nx*2*sg,y=by+ny*2*sg;if(inside(x,y)){bush.push([x,y,h]);break}}}}}}
+          for(const sg of[1,-1]){const x=bx+nx*2*sg,y=by+ny*2*sg;if(inside(x,y)&&wAt(x,y)<0.3){bush.push([x,y,h]);break}}}}}}
   for(const P of SI.lawn)if(P.length>=3)tri(P,-0.215,gp,null,null,false); /* (house gardens: the residential land a suburb's houses stand in, lawn) */
+  /* the banks: along each stretch of shore with water on one side and land on the other (not the seam between two pieces of one river), a wall
+     from the ground's own surface down below the water, wherever the ground stands above it */
+  const bankWalls=()=>{if(!WU)return[];const out=[],e=E0,mh=(px,py)=>{const fx=clamp((px-e.x0)/e.step,0,e.nx-1.001),fy=clamp((py-e.y0)/e.step,0,e.ny-1.001),i=Math.floor(fx),j=Math.floor(fy),u=fx-i,v=fy-j,k=j*e.nx+i,H=e.Hg;
+      return (u+v<=1?H[k]+(H[k+1]-H[k])*u+(H[k+e.nx]-H[k])*v:H[k+e.nx+1]+(H[k+e.nx]-H[k+e.nx+1])*(1-u)+(H[k+1]-H[k+e.nx+1])*(1-v))-0.22}; /* (the ground mesh's own height, triangle by triangle, as it is drawn) */
+    for(const w of wat){const P=poly(w.g);let lv=w._lv;if(lv==null&&!w.hole)continue;
+      if(w.hole){let best=null;for(const o of wat)if(!o.hole&&o._lv!=null){const Q=poly(o.g);let c=false;const[hx,hy]=P[0];for(let i=0,j=Q.length-1;i<Q.length;j=i++)if(((Q[i][1]>hy)!==(Q[j][1]>hy))&&(hx<(Q[j][0]-Q[i][0])*(hy-Q[i][1])/(Q[j][1]-Q[i][1])+Q[i][0]))c=!c;if(c){best=o._lv;break}}if(best==null)continue;lv=best}
+      for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],L=Math.hypot(q[0]-p[0],q[1]-p[1]);if(L<0.3)continue;const nx=-(q[1]-p[1])/L,ny=(q[0]-p[0])/L,mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
+        if((wAt(mx+nx*2.5,my+ny*2.5)>0.5)===(wAt(mx-nx*2.5,my-ny*2.5)>0.5))continue;
+        const n=Math.ceil(L/4),lo=lv-0.9;for(let k=0;k<n;k++){const a=[p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n],b=[p[0]+(q[0]-p[0])*(k+1)/n,p[1]+(q[1]-p[1])*(k+1)/n],ta=mh(a[0],a[1]),tb=mh(b[0],b[1]);if(Math.max(ta,tb)<lv-0.1)continue;
+          out.push(a[0],ta,-a[1],b[0],tb,-b[1],a[0],lo,-a[1],b[0],tb,-b[1],b[0],lo,-b[1],a[0],lo,-a[1])}}}
+    return out};
   /* grass isn't one green: brighter and darker patches tens of metres across, and drier, yellower ones, so a lawn doesn't read as one painted sheet */
   const mottle=pos=>{const c=[];for(let k=0;k<pos.length;k+=3){const x=pos[k],z=pos[k+2],n=Math.sin(x/37+Math.sin(z/53))*0.5+Math.sin(z/29-x/71)*0.3+Math.sin((x+z)/13)*0.2,d=Math.sin(x/91+1.3)*Math.sin(z/67+0.4);
     const b=0.84+n*0.1,y=clamp(d,0,1)*0.12;c.push(b*(1+y*0.6),b*(1+y*0.25),b*(1-y))}return c};
-  const permG=!!(st.G.real&&!st.G.real.street);ob.greens=[[mesh(gp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'park'),vertexColors:true})),uvXZ(gp,16),mottle(gp)),'park grass'],[mesh(wdp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'wood')})),uvXZ(wdp,10)),'woodland'],[mesh(wp,cutMat(waterMat(night,false)),uvXZ(wp,14)),'water']].map(([m,nm])=>{if(m)m.name=nm;return m}).filter(Boolean);
+  const permG=!!(st.G.real&&!st.G.real.street);ob.greens=[[mesh(gp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'park'),vertexColors:true})),uvXZ(gp,16),mottle(gp)),'park grass'],[mesh(wdp,cutMat(new T.MeshLambertMaterial({map:grassTex(night,'wood')})),uvXZ(wdp,10)),'woodland'],[mesh(wp,cutMat(waterMat(night,false)),uvXZ(wp,14)),'water'],[mesh(bankWalls(),cutMat(new T.MeshLambertMaterial({color:night?0x34322d:0x8a8478,side:T.DoubleSide}))),'banks']].map(([m,nm])=>{if(m)m.name=nm;return m}).filter(Boolean);
+  if(WU)for(const m of ob.greens)wetMat(m.material,WU,m.name==='water');
   // buildings: real footprints, heights from the map, windows by the floor, flat roofs
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   known.sort((a,b)=>a-b);const med=known.length?known[known.length>>1]:15;
@@ -5556,7 +5600,7 @@ async function loadBuildings(r){
       if(!nr&&!inB(t[0],t[1]))trees.push([t[0],t[1],t[2]])}}
   // round a permanent circuit, stands of trees and hedgerows in the open ground, as the land round most tracks is: clear of the track and its run-off
   // by 25 m, and off the mapped buildings and water
-  const wtrees=[];if(st.G.real&&!st.G.real.street){const occ=new Set(),cs=10;for(const b of data.elements){if(b.k!=='b'&&b.k!=='water')continue;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of poly(b.g)){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
+  const wtrees=[];if(st.G.real&&!st.G.real.street){const occ=new Set(),cs=10;for(const b of data.elements){if(b.k!=='b'&&(b.k!=='water'||b.hole))continue;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of poly(b.g)){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
       if(x1-x0>800||y1-y0>800)continue;for(let x=Math.floor(x0/cs)-1;x<=Math.floor(x1/cs)+1;x++)for(let y=Math.floor(y0/cs)-1;y<=Math.floor(y1/cs)+1;y++)occ.add(x*100003+y)}
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;for(const q of r.S){bx0=Math.min(bx0,q[0]);by0=Math.min(by0,q[1]);bx1=Math.max(bx1,q[0]);by1=Math.max(by1,q[1])}
     const hs=(i,j)=>{let h=(i*374761393+j*668265263)|0;h=(h^(h>>>13))*1274126177|0;return((h^(h>>>16))>>>0)/4294967296},vn=(x,y,sc)=>{const X=x/sc,Y=y/sc,i=Math.floor(X),j=Math.floor(Y),fx=X-i,fy=Y-j,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);
