@@ -40,13 +40,61 @@ window.testCity=async()=>{
     roads.push({type:'way',id:10000+i,tags:{highway:'residential',width:9},
       geometry:Array.from({length:14},(_,j)=>point(i+j,62))});
     const geometry=[point(i,34),point(i+4,34),point(i+4,48),point(i,48),point(i,34)];
-    els.push({type:'way',id:i+1,tags:{building:'apartments',height:'24'},geometry});
+    els.push({type:'way',id:i+1,tags:{building:'apartments',height:'24',min_height:i%96?'0':'6.25'},geometry});
   }
-  release({els,rd:roads,hw:[]});
+  // A crossing with just two mapped points and a reverse-digitised approach.
+  const i=Math.round(r.N*.27),p=obPos(r,i,0);
+  const xy=(d,f=0)=>[p.x+p.dz*d+p.dx*f,-p.z+p.dx*d-p.dz*f];
+  const cross=d=>{const [lat,lon]=G.toLL(xy(d));return {lat,lon}};
+  const bridge={cls:'motorway',w:12,br:true,pts:[xy(-65),xy(65)]};
+  const approach={cls:'motorway_link',w:12,pts:[xy(235,8),xy(65)]};
+  const near=(x,y)=>[Math.abs((x-p.x)*p.dz+(y+p.z)*p.dx)-8,i];
+  const plans=roadDecks([bridge,approach],new Set(),v=>v.join(','),r,near);
+  const deck=plans.get(bridge),ramp=plans.get(approach);
+  check(deck.over&&deck.z.every((z,j)=>near(...deck.pts[j])[0]>0||z-deckDepth>=5.6),
+    'Insufficient clearance on a sparse bridge');
+  check(Math.abs(deck.z.at(-1)-ramp.z.at(-1))<1e-5&&ramp.z[0]<.01,'Disconnected ramp');
+  check(deck.endNormal.every((v,k)=>Math.abs(v+ramp.endNormal[k])<1e-5),'Open joint');
+  check(ramp.z.every((v,j)=>!j||Math.abs(v-ramp.z[j-1])<=.056*(ramp.s[j]-ramp.s[j-1])),
+    'Abrupt ramp grade');
+  const hw=[{type:'way',id:8009,tags:{highway:'motorway',bridge:'yes',layer:'1',lanes:'3',width:'12'},
+    geometry:[cross(-65),cross(65)]}];
+  const [building]=cityEls({elements:[{type:'way',id:7100,geometry:els[0].geometry,
+    tags:{building:'apartments',height:'50 ft',min_height:"12' 6", 'roof:shape':'gabled','roof:height':'4'}}]});
+  check(Math.abs(building.h-15.24)<.001&&Math.abs(building.mh-3.81)<.001,'Building units');
+  const outline=[[0,0],[30,0],[30,10],[10,10],[10,20],[0,20]].map(q=>new THREE.Vector2(...q));
+  for(const rs of ['gabled','hipped','pyramidal']){
+    const extra=[];
+    roofOf({...building,rs},outline,12,12,new THREE.Color('red'),extra);
+    const a=extra[0].g.attributes.position;
+    let area=0,peak=0;
+    for(let j=0;j<a.count;j+=3){
+      const x=k=>a.getX(j+k),z=k=>a.getZ(j+k);
+      area+=Math.abs((x(1)-x(0))*(z(2)-z(0))-(z(1)-z(0))*(x(2)-x(0)))/2;
+      check(x(0)+x(1)+x(2)<=30.001||z(0)+z(1)+z(2)>=-30.001,'Roof over recess');
+      peak=Math.max(peak,a.getY(j),a.getY(j+1),a.getY(j+2))
+    }
+    check(Math.abs(area-400)<.01&&Math.abs(peak-16)<.01,'Incomplete '+rs+' roof');
+    extra.forEach(({g})=>g.dispose())
+  }
+  release({els,rd:roads,hw});
   await wait(()=>ob.cityStats&&!ob.cityStats.temporary);
   check(!before.some(m=>m.parent||ob.city.includes(m)),'Temporary meshes still present');
   check(ob.cityStats.buildings>0,'No mapped buildings');
   check(ob.pave?.size&&ob.flat.some(m=>m.name==='parked car wheels'),'Missing side streets');
+  for(const name of ['bridge girders and rails','bridge soffits','road bridge piers']){
+    const m=ob.flat.find(o=>o.name===name);
+    check(m&&m.geometry.attributes.position.array.every(Number.isFinite),'Invalid '+name);
+    if(m.instanceMatrix)check(m.instanceMatrix.array.every(Number.isFinite),'Invalid pier transform')
+  }
+  check(ob.city.some(m=>{
+    const a=m.geometry?.attributes.position;
+    if(!a||m.geometry.index)return false;
+    for(let j=0;j+2<a.count;j+=3){
+      if(a.getY(j)===6.25&&a.getY(j+1)===6.25&&a.getY(j+2)===6.25)return true
+    }
+    return false
+  }),'No underside at the mapped minimum building height');
   check(ob.city.every(m=>!m.geometry?.attributes.position||
     m.geometry.attributes.position.array.every(Number.isFinite)),'Non-finite scenery coordinates');
   const wet=standIns(r,{elements:[],temporary:true},()=>true,()=>1);

@@ -755,8 +755,15 @@ async function fetchStreets(b,alive=()=>true){
   if(old){status('Street servers busy: using streets saved from an earlier visit (from before car parks and squares were fetched, so none here).');return old.data}
   throw new Error(`The free OpenStreetMap street servers are still busy after ${Math.max(1,Math.round((Date.now()-t0)/60000))} min of trying (${fails.slice(-ENDPOINTS.length).join('; ')}). Try again in a few minutes, or draw a smaller box. Boxes you have built before load instantly from this browser's saved copy.`);
 }
+function mapMetres(value){
+  if(value==null)return;
+  const s=String(value).trim().replace(',','.'),n=parseFloat(s);
+  if(!Number.isFinite(n))return;
+  const feet=s.match(/^[+-]?[\d.]+\s*(?:ft|feet|foot|'|′)\s*([\d.]+)?/i);
+  return feet?n*.3048+(parseFloat(feet[1])||0)*.0254:/cm$/i.test(s)?n/100:n
+}
 function wayWidth(t){
-  const w=parseFloat(t.width);if(w>3&&w<60)return w;
+  const w=mapMetres(t.width);if(w>3&&w<60)return w;
   const l=parseInt(t.lanes);if(l>0)return Math.max(l*3.4,t.oneway==='yes'?l*3.4:6);
   return CLASSW[t.highway]||6;
 }
@@ -4271,12 +4278,23 @@ function buildScene(r){
   // TecPro barriers in front of the wall on the outside of the slow corners
   // bridges and flyovers: the deck's underside, and piers down to the ground (never on another part of the track)
   if(EV&&EV.some(Boolean)){const dk=lam({color:night?0x3c3d41:0x8e8c86});band(edge(1,bw(1,0.25)),edge(-1,bw(-1,0.25)),-1.5,-1.5,dk,{keep:i=>EV[i],uv:()=>[0,0]});
-    const pier=new T.BoxGeometry(1,1,1.4);pier.translate(0,0.5,0);const pl=[];
-    for(let i=0;i<N;i+=6){if(!EV[i]||!EV[wrap(i-3)]||!EV[wrap(i+3)])continue;const q=obPos(r,i,0),top=q.y-1.5,g=tH(q.x,-q.z)-0.3;if(top-g<0.8)continue;
-      let busy=false;for(let j=0;j<N&&!busy;j++){const d=Math.abs(j-i),cd=Math.min(d,N-d);if(cd<12)continue;if(Math.hypot(r.S[j][0]-q.x,r.S[j][1]+q.z)<W[j]/2+3)busy=true}if(busy)continue;
-      pl.push([q.x,q.z,g,top-g,Math.atan2(-q.dz,q.dx),Math.min(W[i]*0.55,8)])}
-    if(pl.length){const im=new T.InstancedMesh(pier,lam({color:night?0x4a4b50:0xa19f99}),pl.length),M=new T.Matrix4(),Q=new T.Quaternion(),Sv=new T.Vector3(),Pv=new T.Vector3();im.name='bridge pier';
-      pl.forEach((p,k)=>{Q.setFromAxisAngle(new T.Vector3(0,1,0),p[4]+Math.PI/2);M.compose(Pv.set(p[0],p[2],p[1]),Q,Sv.set(p[5],p[3],1));im.setMatrixAt(k,M)});sc.add(im)}}
+    const pl=[];
+    for(let i=0;i<N;i+=6){
+      if(!EV[i]||!EV[wrap(i-3)]||!EV[wrap(i+3)])continue;
+      const width=W[i]*.5+1,spread=width*.49,q=obPos(r,i,0),top=q.y-1.5;
+      if(top-tH(q.x,-q.z)<2.15)continue;
+      // Test the full crosshead against the lower leg of a figure eight.
+      let busy=false;
+      for(let j=0;j<N&&!busy;j++){
+        const d=Math.abs(j-i);if(Math.min(d,N-d)<12)continue;
+        const x=r.S[j][0]-q.x,y=r.S[j][1]+q.z;
+        const t=clamp(x*q.dz+y*q.dx,-.9*width,.9*width);
+        if(Math.hypot(x-t*q.dz,y-t*q.dx)<W[j]/2+3)busy=true
+      }
+      if(!busy)pl.push({x:q.x,y:-q.z,angle:Math.atan2(-q.dz,q.dx),top,width,spread})
+    }
+    if(pl.length)sc.add(bridgePiers(pl,night,'bridge pier'))
+  }
   // (impact barriers: see above, with the walls)
   // spaces next to the track that are clear of other parts of the lap
   const cell=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=cell.get(k);if(!a)cell.set(k,a=[]);a.push(i)});
@@ -4958,37 +4976,168 @@ function streetSigns(r,inTrack){ // a name plate on a post at every junction wit
   const m=new T.Mesh(g,new T.MeshLambertMaterial({map:tex}));ob.scene.add(m);
   const pole=new T.CylinderGeometry(0.05,0.06,Y+H,6);pole.translate(0,(Y+H)/2,0);const im=new T.InstancedMesh(pole,new T.MeshLambertMaterial({color:0x3a3d44}),list.length),M=new T.Matrix4();
   list.forEach((s,k)=>{M.makeTranslation(s.x,s.y,s.z);im.setMatrixAt(k,M)});ob.scene.add(im);ob.signs=list.length}
+function bridgePiers(piers,night,name){
+  const T=THREE;
+  const parts=[],Q=new T.Quaternion(),V=new T.Vector3(),S=new T.Vector3(),axis=new T.Vector3(0,1,0);
+  for(const {x,y,angle,top,width,spread} of piers){
+    Q.setFromAxisAngle(axis,angle);
+    const box=(o,h,w,d,l)=>{
+      V.set(x-Math.sin(angle)*o,h,-y-Math.cos(angle)*o);
+      parts.push(new T.Matrix4().compose(V,Q,S.set(w,d,l)))
+    };
+    const cap=top-.68;
+    box(0,top-.3,1.95,.75,width*1.79);
+    for(const o of spread?[-spread,spread]:[0]){
+      const g=tH(x-Math.sin(angle)*o,y+Math.cos(angle)*o)-.42;
+      box(o,g+.46,2.35,.96,2.55);
+      box(o,(g+cap)*.5,1.45,Math.max(.1,cap-g),1.72);
+      box(o,cap-.15,1.75,.38,2.3)
+    }
+  }
+  const im=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshLambertMaterial({color:night?0x5f5e5a:0xb3afa6}),parts.length);
+  im.name=name;parts.forEach((m,i)=>im.setMatrixAt(i,m));
+  return im
+}
+// A bridge, its approaches and the next slip road share endpoint heights.
+// Solve the clearance envelope in local elevation coordinates, then interpolate
+// the same section for asphalt, railings, beams and paint.
+const deckDepth=1.4,deckClearance=5.6;
+const freeway=e=>/^(motorway|trunk)(_link)?$/.test(e.cls);
+function roadDecks(edges,fixed,key,r,nearest){
+  const grade=.055,plans=new Map(),nodes=new Map();
+  function endpoint(p){
+    const id=key(p);
+    if(!nodes.has(id))nodes.set(id,{h:tH(...p),fixed:fixed.has(id),ends:[]});
+    return nodes.get(id)
+  }
+  for(const e of edges){
+    const pts=[e.pts[0]],s=[0],span=e.br||e.ly>0||freeway(e);
+    for(let k=1;k<e.pts.length;k++){
+      const a=pts[pts.length-1],b=e.pts[k],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+      if(len<.03)continue;
+      const steps=Math.ceil(len/(span?4:8)),start=s[s.length-1];
+      for(let j=1;j<=steps;j++){
+        pts.push(j===steps?b:[a[0]+dx*j/steps,a[1]+dy*j/steps]);s.push(start+len*j/steps)
+      }
+    }
+    const last=pts.length-1;if(!last)continue;
+    const A=endpoint(pts[0]),B=endpoint(pts[last]),len=s[last];
+    const ground=pts.map(p=>tH(...p)),z=ground.slice();
+    const level=e.br||e.ly>0?Math.max(1,e.ly||1):0;
+    if(level){
+      // A water crossing spans the valley between its banks. On flat
+      // ground, leave room for the lower roadway below the structural beams.
+      const floor=Math.min(...ground)+level*(deckClearance+deckDepth);
+      for(let i=0;i<=last;i++)z[i]=Math.max(floor,z[i],ground[0]+(ground[last]-ground[0])*s[i]/len)
+    }
+    let over=false;
+    if(span&&!e.tu&&!(e.ly<0)){
+      const shoulder=clamp(e.w||6,5,30)/2+(freeway(e)?1:4),clearance=[];
+      for(let i=0;i<=last;i++){
+        const [x,y]=pts[i],[d,j]=nearest(x,y);
+        if(d>shoulder+5)continue;
+        const a=pts[Math.max(0,i-1)],b=pts[Math.min(last,i+1)],dx=b[0]-a[0],dy=b[1]-a[1];
+        const u=r.S[(j+r.N-1)%r.N],v=r.S[(j+1)%r.N],tx=v[0]-u[0],ty=v[1]-u[1];
+        if(Math.abs(dx*tx+dy*ty)>.93*Math.hypot(dx,dy)*Math.hypot(tx,ty))continue;
+        const h=hAt(j)+deckClearance+deckDepth+.45;
+        clearance.push([i,h]);
+        if(d<=0)over=true
+      }
+      if(over)for(const [i,h] of clearance)z[i]=Math.max(z[i],h)
+    }
+    // Spread the rise in both directions, including beyond a short span.
+    if(over||level){
+      for(let i=1;i<=last;i++)z[i]=Math.max(z[i],z[i-1]-grade*(s[i]-s[i-1]));
+      for(let i=last-1;i>=0;i--)z[i]=Math.max(z[i],z[i+1]-grade*(s[i+1]-s[i]));
+    }
+    const plan={pts,s,len,ground,z,A,B,over};plans.set(e,plan);
+    A.ends.push([B,len,plan,0,1]);B.ends.push([A,len,plan,last,-1]);
+    if(!A.fixed)A.h=Math.max(A.h,z[0]);
+    if(!B.fixed)B.h=Math.max(B.h,z[last])
+  }
+  // Match the cross section across a bend split into two map ways,
+  // even if the ways were digitised in opposite directions.
+  for(const node of nodes.values()){
+    if(node.ends.length!==2)continue;
+    const [a,b]=node.ends.map(([,,plan,i,sign])=>{
+      const p=plan.pts[i],q=plan.pts[i+sign],dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy);
+      return [dx/l,dy/l]
+    });
+    if(a[0]*b[0]+a[1]*b[1]>-.4)continue;
+    const dx=a[0]-b[0],dy=a[1]-b[1],l=Math.hypot(dx,dy);
+    node.ends.forEach(([,,plan,i,sign],j)=>{
+      const scale=(j?-sign:sign)/l;
+      plan[i?'endNormal':'startNormal']=[-dy*scale,dx*scale]
+    })
+  }
+  // Propagate only from elevated nodes. Ordinary hillside streets retain
+  // their own terrain, even when the street is steeper than the ramp grade.
+  const queue=[];
+  for(const p of plans.values()){
+    if(p.A.h>p.ground[0]+.01)queue.push(p.A);
+    if(p.B.h>p.ground[p.ground.length-1]+.01)queue.push(p.B)
+  }
+  for(let i=0;i<queue.length;i++){
+    const a=queue[i];
+    for(const [b,len] of a.ends){
+      const h=a.h-len*grade;
+      if(!b.fixed&&h>b.h+.005){b.h=h;queue.push(b)}
+    }
+  }
+  for(const {s,z,A,B,len,ground} of plans.values()){
+    const last=s.length-1;
+    for(let i=0;i<=last;i++){
+      if(A.h>ground[0]+.01)z[i]=Math.max(z[i],A.h-grade*s[i]);
+      if(B.h>ground[last]+.01)z[i]=Math.max(z[i],B.h-grade*(len-s[i]));
+      if(A.fixed)z[i]=Math.min(z[i],ground[i]+.075*s[i]);
+      if(B.fixed)z[i]=Math.min(z[i],ground[i]+.075*(len-s[i]))
+    }
+    z[0]=A.h;z[last]=B.h;
+    // Round grade changes without lowering the required clearance.
+    const raw=z.slice();
+    for(let i=1;i<last;i++){
+      const f=(s[i]-s[i-1])/(s[i+1]-s[i-1]);
+      const line=raw[i-1]+(raw[i+1]-raw[i-1])*f;
+      if(raw[i]>ground[i]+.05)z[i]+=clamp((line-raw[i])*.5,-.08,.08)
+    }
+  }
+  return plans
+}
 function drawStreets(r,hw,again){ // the real side streets from the street download: asphalt and markings, raised pavements with kerbs, junctions, crossings, parked cars
   const T=THREE,G=st.G,inTrack=new Set(r.E),night=obNight(),N=r.N,W=r.Wd;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;r.S.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
   const C=50,R=6,gx=Math.ceil((x1-x0)/C)+2*R+1,gy=Math.ceil((y1-y0)/C)+2*R+1,near=new Uint8Array(gx*gy),cx=x=>Math.floor((x-x0)/C)+R,cy=y=>Math.floor((y-y0)/C)+R;
   r.S.forEach(q=>{const a=cx(q[0]),b=cy(q[1]);for(let i=-R;i<=R;i++)for(let j=-R;j<=R;j++)if(i*i+j*j<=R*R+1){const u=a+i,v=b+j;if(u>=0&&v>=0&&u<gx&&v<gy)near[v*gx+u]=1}});
   const ok=q=>{const u=cx(q[0]),v=cy(q[1]);return u>=0&&v>=0&&u<gx&&v<gy&&near[v*gx+u]};
+  // A long viaduct can cross the entire neighbourhood between two nodes.
+  const nearby=e=>{
+    if(e.pts.some(ok))return true;
+    if(!e.br&&!freeway(e)&&!(e.ly>0))return false;
+    for(let i=1;i<e.pts.length;i++){
+      const a=e.pts[i-1],b=e.pts[i],dx=b[0]-a[0],dy=b[1]-a[1],n=Math.ceil(Math.hypot(dx,dy)/C);
+      for(let j=1;j<n;j++)if(ok([a[0]+dx*j/n,a[1]+dy*j/n]))return true
+    }
+    return false
+  };
   // how far a point is outside the track's barriers (negative = on the track side of them)
   const tc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=tc.get(k);if(!a)tc.set(k,a=[]);a.push(i)});
   const roSide=(i,x,y)=>{const Nn=r.N,a=r.S[(i-1+Nn)%Nn],b=r.S[(i+1)%Nn],c=(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);return ob.RO[c>0?0:1][i]}; // the run-off on the side of the road a point lies
   const out=(x,y)=>{let m=99;const a=Math.floor(x/30),b=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of tc.get((a+dx)*100003+b+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-1.4-(ob.RO?roSide(i,x,y)-1:0));return m}; /* (measured from behind the barriers, where a car park's run-off pushes them back) */
   const tPave=canvasTex(256,256,(x,w,h)=>{x.fillStyle=night?'#57554f':'#bdb8ae';x.fillRect(0,0,w,h);for(let k=0;k<5000;k++){x.fillStyle=Math.random()<0.5?'rgba(0,0,0,.08)':'rgba(255,255,255,.1)';x.fillRect(Math.random()*w,Math.random()*h,2,2)}
     x.strokeStyle='rgba(60,58,54,.3)';x.lineWidth=2;for(let q=0;q<=4;q++){x.beginPath();x.moveTo(q*w/4,0);x.lineTo(q*w/4,h);x.stroke();x.beginPath();x.moveTo(0,q*h/4);x.lineTo(w,q*h/4);x.stroke()}});tPave.wrapS=tPave.wrapT=T.RepeatWrapping;
-  const B={road:[[],[]],pave:[[],[]],kerb:[[],[]],paint:[[],null],wall:[[],null]};let LIFT=null;const piers=[];const Y=(x,y,h)=>h+tH(x,y)+(LIFT?LIFT(x,y):0);
-  // a street bridge over the track: lifted to 6.5 m over the road, ramping down to its own level within 50 m of the barriers
+  const B={road:[[],[]],pave:[[],[]],kerb:[[],[]],paint:[[],null],wall:[[],null],steel:[[],null],soffit:[[],null]};
+  const piers=[];
   const nearT=(x,y)=>{let m=1e9,bi=0;const a=Math.floor(x/30),b=Math.floor(y/30);for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)for(const i of tc.get((a+dx)*100003+b+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-1;if(d<m){m=d;bi=i}}return[m,bi]};
-  // a mapped bridge holds a straight line between its ends (over a river or a railway, not down into it); one that crosses the track
-  // without joining it is lifted 6.5 m clear of the road, ramping down to its own level within 50 m of the barriers
-  const bridgeLift=e=>{const a=e.pts[0],b=e.pts[e.pts.length-1],ha=tH(a[0],a[1]),hb=tH(b[0],b[1]),dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy||1;
-    let over=false;if(!onTrack.has(e.a)&&!onTrack.has(e.b))for(const q of e.pts){const[d,i]=nearT(q[0],q[1]);if(d<0){const j=(i+1)%N,tx=r.S[j][0]-r.S[i][0],ty=r.S[j][1]-r.S[i][1];if(Math.abs(tx*dx+ty*dy)/(Math.hypot(tx,ty)*Math.sqrt(L2)||1)<0.87)over=true;break}}
-    const f=(x,y)=>{const t=clamp(((x-a[0])*dx+(y-a[1])*dy)/L2,0,1),g=tH(x,y),line=Math.max(g,ha+(hb-ha)*t);let up=line-g;
-      if(over){const[d,i]=nearT(x,y);if(d<54){const need=hAt(i)+6.5-line;if(need>0){const u=clamp(1-(d-4)/50,0,1);up+=need*u*u*(3-2*u)}}}return up};f.over=over;return f};
   const tri=(bk,uvk,a,b,c,ua,ub,uc)=>{bk.push(...a,...b,...c);if(uvk&&ua)uvk.push(...ua,...ub,...uc)};
   /* nothing of the city's streets on the racing surface: any piece of road, pavement, kerb, paint, wall or bridge deck that would lie inside the
      track's barriers less than 5 m above it is left out, wherever the map puts it (a ramp rising off the track, a side street a little proud of it at
      a junction, a freeway running along it). Overhead, 5 m clear, it stays */
   const onRace=v=>{const[d,i]=nearT(v[0],-v[2]);return d<-0.4&&v[1]<hAt(i)+5};ob.trackOut=out;
   const qd=(k,A,Bq,Cq,D,uv)=>{if(onRace(A)||onRace(Bq)||onRace(Cq)||onRace(D))return;const b=B[k];tri(b[0],b[1],A,Bq,Cq,uv&&uv[0],uv&&uv[1],uv&&uv[2]);tri(b[0],b[1],Bq,D,Cq,uv&&uv[1],uv&&uv[3],uv&&uv[2])};
-  const P=(x,y,h)=>[x,Y(x,y,h),-y];
+  // A point on a raised road carries the station height of its centreline.
+  const P=(x,y,z,h)=>[x,h==null?tH(x,y)+z:z+h,-y];
   // the streets drawn, and at each junction the pavement corners between neighbouring streets
   const used=[],inc=new Map(),onTrack=new Set();r.E.forEach(k=>{const e=G.E[k];if(e){onTrack.add(e.a);onTrack.add(e.b)}});
-  const dens=e=>{const pts=[e.pts[0]];for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/8));for(let q=1;q<=n;q++)pts.push([a[0]+(b[0]-a[0])*q/n,a[1]+(b[1]-a[1])*q/n])}return pts};
   const PW=w=>w>=6?3.5:2.6,HW=e=>clamp(e.w,5,30)/2;
   /* freeways, their ramps and every road bridge near the track, from their own download (the street download has no motorways): each way cut
      where it meets another, so a ramp joins the carriageway it leaves */
@@ -5000,32 +5149,32 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     for(const h of Wy){let seg=[h.P[0]];for(let i=1;i<h.P.length;i++){seg.push(h.P[i]);if(i===h.P.length-1||cnt.get(ck(h.P[i]))>1){let len=0;for(let q=1;q<seg.length;q++)len+=Math.hypot(seg[q][0]-seg[q-1][0],seg[q][1]-seg[q-1][1]);
       if(len>0.5)XE.push({pts:seg,len,a:'x',b:'x',cls:h.cls,w:h.w,br:h.br,tu:h.tu,ly:h.ly,ow:h.ow,ln:h.ln,way:h.id,hw:1});seg=[h.P[i]]}}}}
   const EE=k=>typeof k==='number'?G.E[k]:k;
-  G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tmp||e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!e.pts.some(ok)||e.pts.length<2)return;used.push(k);
+  G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tmp||e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!nearby(e)||e.pts.length<2)return;used.push(k);
     for(const end of['a','b']){const v=e[end],P0=end==='a'?e.pts:e.pts.slice().reverse();let q=P0[P0.length-1];for(const p of P0)if(Math.hypot(p[0]-P0[0][0],p[1]-P0[0][1])>4){q=p;break}
       const dx=q[0]-P0[0][0],dy=q[1]-P0[0][1],l=Math.hypot(dx,dy)||1;let L=inc.get(v);if(!L)inc.set(v,L=[]);L.push({k,end,d:[dx/l,dy/l],w:HW(e),pw:PW(HW(e)),ang:Math.atan2(dy,dx)})}});
-  for(const e of XE){if(e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!e.pts.some(ok))continue;used.push(e)}
-  /* how high each road stands: a bridge deck 5.6 m up for each layer the map gives it (an overpass over a road, a second level of an
-     interchange over that), and the roads leading to it ramping up at 5%, worked out over the whole network so a ramp starts back where it must.
-     The track's own junctions stay at the track's level */
-  const GR=0.05,clrOf=e=>e.br?5.6*Math.max(1,e.ly||1):0,lv=new Map(),fixed=new Set(),LE=used.map(EE);
-  r.E.forEach(k=>{const e=G.E[k];if(e){fixed.add(ck(e.pts[0]));fixed.add(ck(e.pts[e.pts.length-1]))}});
-  /* (the clearance is over the lowest ground under the span: a bridge over a river or a valley needs none at its ends, an overpass on the flat all of it) */
-  for(const e of LE){e._A=ck(e.pts[0]);e._B=ck(e.pts[e.pts.length-1]);const c=clrOf(e);e._mg=c?Math.min(...dens(e).map(q=>tH(q[0],q[1]))):0;
-    for(const[k,q]of[[e._A,e.pts[0]],[e._B,e.pts[e.pts.length-1]]])lv.set(k,fixed.has(k)?0:Math.max(lv.get(k)||0,c?Math.max(0,e._mg+c-tH(q[0],q[1])):0))}
-  /* a freeway crossing the track where neither is mapped as a bridge over the other (the map has the street over it, or a level crossing the
-     race can't use): it goes over the track on a viaduct, 6.6 m clear of the road, and its ramps carry on along the freeway, onto the next
-     stretch of it too, at no more than about 6%, so it never stops dead at the barriers on either side. Running along the track rather than
-     across it (more than 70 m within the barriers), it is left as it is */
-  const xLift=(X,sv,g)=>{let L=0;for(const c of X){const need=c.deck-g;if(need<=0)continue;const ds=Math.max(0,c.s0-sv,sv-c.s1)-16,u=clamp(1-Math.max(0,ds)/Math.max(60,need/0.04),0,1);L=Math.max(L,need*u*u*(3-2*u))}return L};
-  for(const e of LE){e._X=null;if(!/^(motorway|motorway_link)$/.test(e.cls||'')||e.br||e.tu||e.ly<0)continue;const pts=dens(e),n=pts.length;if(n<2)continue;const s=[0];for(let i=1;i<n;i++)s.push(s[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
-    const X=[];let a=-1,ti=-1;for(let i=0;i<=n;i++){const q=i<n?nearT(pts[i][0],pts[i][1]):[1,0],inn=q[0]<0;if(inn&&a<0){a=i;ti=q[1]}if(!inn&&a>=0){const b=i-1;
-        if(s[b]-s[a]<70){const j=(ti+2)%N,tx=r.S[j][0]-r.S[ti][0],ty=r.S[j][1]-r.S[ti][1],k1=Math.max(a-1,0),k2=Math.min(b+1,n-1),fx=pts[k2][0]-pts[k1][0],fy=pts[k2][1]-pts[k1][1];
-          if(Math.abs(tx*fx+ty*fy)/((Math.hypot(tx,ty)*Math.hypot(fx,fy))||1)<0.9)X.push({s0:s[a],s1:s[b],deck:hAt(ti)+6.6})}a=-1}}
-    if(!X.length)continue;e._X=X;const len=s[n-1];
-    for(const[k,sv,q]of[[e._A,0,pts[0]],[e._B,len,pts[n-1]]])if(!fixed.has(k))lv.set(k,Math.max(lv.get(k)||0,xLift(X,sv,tH(q[0],q[1]))))}
-  const endN=new Map();for(const e of LE)for(const k of[e._A,e._B])endN.set(k,(endN.get(k)||0)+1); /* (how many drawn roads meet at each end: one, and a ramp can't carry on past it) */
-  for(let it=0;it<120;it++){let ch=false;for(const e of LE){const a=lv.get(e._A),b=lv.get(e._B),d=GR*e.len;if(a-d>b+0.01&&!fixed.has(e._B)){lv.set(e._B,a-d);ch=true}else if(b-d>a+0.01&&!fixed.has(e._A)){lv.set(e._A,b-d);ch=true}}if(!ch)break}
-  const fwy=e=>/^(motorway|motorway_link)$/.test(e.cls||'');
+  for(const e of XE){if(e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!nearby(e))continue;used.push(e)}
+  const fixed=new Set();
+  for(const k of new Set(r.E)){
+    const e=G.E[k];if(e){fixed.add(ck(e.pts[0]));fixed.add(ck(e.pts[e.pts.length-1]))}
+  }
+  const plans=roadDecks(used.map(EE),fixed,ck,r,nearT);
+  // Index the lower roads once. Piers must not stand in a second carriageway.
+  const roadGrid=new Map();
+  const needsPiers=Array.from(plans.values()).some(({z,ground})=>z.some((h,i)=>h-ground[i]>deckDepth+2));
+  if(needsPiers)for(const [e,{pts,z}] of plans){
+    for(let i=0;i<pts.length;i++){
+      const [x,y]=pts[i],id=Math.floor(x/24)*100003+Math.floor(y/24);
+      if(!roadGrid.has(id))roadGrid.set(id,[]);
+      roadGrid.get(id).push({e,x,y,z:z[i],radius:HW(e)+(freeway(e)?2:4.8)})
+    }
+  }
+  const occupied=(x,y,e,h)=>{
+    const a=Math.floor(x/24),b=Math.floor(y/24);
+    for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)
+      for(const p of roadGrid.get(i*100003+j)||[])
+        if(p.e!==e&&p.z<h+1&&Math.hypot(p.x-x,p.y-y)<p.radius)return true;
+    return false
+  };
   const trim=new Map(),corners=[],key=(k,end,sd)=>k+end+sd; // trim: how far from the junction a pavement side starts
   const meet=(p,d,q,f)=>{const den=d[0]*f[1]-d[1]*f[0];if(Math.abs(den)<1e-6)return null;const t=((q[0]-p[0])*f[1]-(q[1]-p[1])*f[0])/den,u=((q[0]-p[0])*d[1]-(q[1]-p[1])*d[0])/den;return{t,u,x:p[0]+d[0]*t,y:p[1]+d[1]*t}};
   for(const[v,L]of inc){if(onTrack.has(v)||L.length<2)continue;const deg=G.cs?G.cs[v+1]-G.cs[v]:L.length;if(deg<3&&L.length<3)continue;
@@ -5040,41 +5189,116 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   // side +1 at end a is the edge's own left; at end b its right
   const tr=(k,end,sdEdge)=>trim.get(key(k,end,end==='a'?sdEdge:-sdEdge))||0,isJ=(k,end)=>{const e=EE(k),v=e[end];return !onTrack.has(v)&&(inc.get(v)||[]).length>=2&&(G.cs?G.cs[v+1]-G.cs[v]:3)>=3};
   const parked=[],RD=0.02,PV=0.15,LA=[],BIN=[],BEN=[],BUS=[],PED=[],stT=[],PAV=new Map();
-  for(const k of used){const e=EE(k),fw=fwy(e),w=HW(e),pts=dens(e),n=pts.length;if(n<2)continue;const bl=e.br?bridgeLift(e):null;
-    const s=[0];for(let i=1;i<n;i++)s.push(s[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));const len=s[n-1];
-    // its height along it: the bridge's own deck, the ramps from either end, held to the track's level where it meets the track
-    const lA=lv.get(e._A)||0,lB=lv.get(e._B)||0,cE=clrOf(e),fA=fixed.has(e._A),fB=fixed.has(e._B);
-    const LF=s.map((sv,i)=>{let L=Math.max(cE?Math.max(0,e._mg+cE-tH(pts[i][0],pts[i][1])):0,lA-GR*sv,lB-GR*(len-sv),0);if(fA)L=Math.min(L,GR*1.5*sv);if(fB)L=Math.min(L,GR*1.5*(len-sv));if(bl)L=Math.max(L,bl(pts[i][0],pts[i][1]));if(e._X)L=Math.max(L,xLift(e._X,sv,tH(pts[i][0],pts[i][1])));if(L>0.05&&(fwy(e)||e._X)){if(endN.get(e._A)===1)L=Math.min(L,0.06*sv);if(endN.get(e._B)===1)L=Math.min(L,0.06*(len-sv))} /* (a raised freeway whose next stretch isn't drawn comes down to the ground before its end, never stopping in mid-air) */return L});
-    const up=LF.some(v=>v>0.05),elevated=i=>(LF[i]+LF[Math.min(i+1,n-1)])/2>1.5;
-    LIFT=up?Object.assign((x,y)=>{let bi=0,bd=1e18;for(let i=0;i<n;i++){const d=(pts[i][0]-x)**2+(pts[i][1]-y)**2;if(d<bd){bd=d;bi=i}}
-      const j=bi>0&&(bi===n-1||(pts[bi-1][0]-x)**2+(pts[bi-1][1]-y)**2<(pts[bi+1][0]-x)**2+(pts[bi+1][1]-y)**2)?bi-1:bi,a=pts[j],b=pts[j+1]||a,dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((x-a[0])*dx+(y-a[1])*dy)/((dx*dx+dy*dy)||1),0,1);
-      return LF[j]+((LF[j+1]??LF[j])-LF[j])*t},{over:!!(bl&&bl.over)||!!e._X}):null;
+  for(const k of used){
+    const e=EE(k),plan=plans.get(e);if(!plan)continue;
+    const {pts,s,len,z,ground,over}=plan,n=pts.length,fw=freeway(e),w=HW(e);
+    const LF=z.map((h,i)=>Math.max(0,h-ground[i])),up=LF.some(v=>v>.05);
+    const elevated=i=>(LF[i]+LF[i+1])*.5>1.5;
     const pw=fw?0:PW(w);
     const nm=pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;return[-dy/l,dx/l]});
+    if(plan.startNormal)nm[0]=plan.startNormal;
+    if(plan.endNormal)nm[n-1]=plan.endNormal;
     const jA=isJ(k,'a'),jB=isJ(k,'b'),cl={},ce={};for(const sd of[1,-1]){cl[sd]=jA?tr(k,'a',sd):0;ce[sd]=jB?len-tr(k,'b',sd):len}
-    const at=(sv,o)=>{let i=0;while(i<n-2&&s[i+1]<sv)i++;const f=(sv-s[i])/((s[i+1]-s[i])||1),nx=nm[i][0]+(nm[i+1][0]-nm[i][0])*f,ny=nm[i][1]+(nm[i+1][1]-nm[i][1])*f,l=Math.hypot(nx,ny)||1;
-      return[pts[i][0]+(pts[i+1][0]-pts[i][0])*f+nx/l*o,pts[i][1]+(pts[i+1][1]-pts[i][1])*f+ny/l*o]};
-    for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]);if(oT<-1&&!(LIFT&&LIFT.over)||ob.inPit&&ob.inPit(m[0],m[1]))continue; // under the track (a bridge goes over it), or across the pit lane
+    const at=(sv,o)=>{
+      let i=0,end=n-1;
+      while(end>i+1){const j=(i+end)>>1;if(s[j]<=sv)i=j;else end=j}
+      const f=clamp((sv-s[i])/(s[i+1]-s[i]),0,1);
+      const nx=nm[i][0]+(nm[i+1][0]-nm[i][0])*f,ny=nm[i][1]+(nm[i+1][1]-nm[i][1])*f,l=Math.hypot(nx,ny)||1;
+      const x=pts[i][0]+(pts[i+1][0]-pts[i][0])*f+nx/l*o,y=pts[i][1]+(pts[i+1][1]-pts[i][1])*f+ny/l*o;
+      if(!up)return [x,y];
+      const lift=LF[i]+(LF[i+1]-LF[i])*f,h=z[i]+(z[i+1]-z[i])*f;
+      // Blend out the terrain's cross slope at the toe of the ramp.
+      return [x,y,lift>=1?h:h+(1-lift)*(tH(x,y)-(h-lift))]
+    };
+    // Move supports along the span to find a free site. Check the whole
+    // footing against both the circuit and other streets, including ramps.
+    if(up){
+      const width=w+pw,count=Math.max(1,Math.round(len/29));
+      for(let j=0;j<count;j++){
+        const mid=(j+.5)*len/count;
+        for(const shift of [0,-4,4,-8,8,-12,12]){
+          const d=mid+shift;if(d<3||d>len-3)continue;
+          const q=at(d,0),a=at(d-1,0),b=at(d+1,0),top=q[2]-deckDepth;
+          const g=tH(q[0],q[1]);if(!(top-g>2.15))continue;
+          const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+          const spread=width>=5?width*.49:0;
+          const safe=t=>{
+            const x=q[0]-Math.sin(angle)*t,y=q[1]+Math.cos(angle)*t;
+            return out(x,y)>2.4&&!ob.inPit?.(x,y)&&!occupied(x,y,e,top)&&
+              !ob.zones.some(z=>Math.hypot(x-z[0],y-z[1])<z[2]+1.3)
+          };
+          if(!safe(0)||!safe(-spread)||!safe(spread)||!safe(-width*.89)||!safe(width*.89))continue;
+          if(piers.some(p=>Math.hypot(q[0]-p.x,q[1]-p.y)<11))continue;
+          piers.push({x:q[0],y:q[1],angle,top,width,spread});break
+        }
+      }
+    }
+    for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]);if((!over&&oT<-1)||(ob.inPit?.(m[0],m[1])&&Math.min(LF[i],LF[i+1])<deckDepth+deckClearance))continue; // under the track (a bridge goes over it), or across the pit lane
       const v0=s[i]/16,v1=s[i+1]/16;
       qd('road',P(...at(s[i],w),RD),P(...at(s[i],-w),RD),P(...at(s[i+1],w),RD),P(...at(s[i+1],-w),RD),[[w/16,v0],[-w/16,v0],[w/16,v1],[-w/16,v1]]);
-      if(oT<1.5&&!(LIFT&&LIFT.over))continue; // the track's barrier line stays open
-      /* up on a deck: its slab under the road (1.4 m deep), a concrete parapet along each edge, piers down to the ground every 30 m or so; a
-         freeway at ground level has a concrete barrier along each edge instead of a pavement */
+      if(oT<1.5&&!over)continue; // the track's barrier line stays open
+      // Box girders under a thinner deck, with a concrete edge beam
+      // and a separate safety rail on the top of each parapet.
       const elv=elevated(i);
-      if(elv||fw){const ow=w+pw,ht=elv?1.1:0.85,dn=elv?-1.4:-(LF[i]+0.3); /* (a freeway on a low embankment: its barrier walls go down to the ground) */
-        for(const sd of[1,-1]){const a=at(s[i],sd*ow),b=at(s[i+1],sd*ow),c=at(s[i],sd*(ow+0.4)),d=at(s[i+1],sd*(ow+0.4));
-          qd('wall',P(...a,RD),P(...a,ht),P(...b,RD),P(...b,ht));qd('wall',P(...a,ht),P(...c,ht),P(...b,ht),P(...d,ht));qd('wall',P(...c,ht),P(...c,dn),P(...d,ht),P(...d,dn))}
-        if(elv){const a=at(s[i],ow+0.4),b=at(s[i+1],ow+0.4),c=at(s[i],-ow-0.4),d=at(s[i+1],-ow-0.4);qd('wall',P(...a,-1.4),P(...c,-1.4),P(...b,-1.4),P(...d,-1.4));
-          for(let d0=Math.ceil((s[i]-15)/30)*30+15;d0<s[i+1];d0+=30){const q=at(d0,0),q2=at(Math.min(d0+1,len),0),hy=Y(q[0],q[1],-1.4),g=tH(q[0],q[1]);if(hy-g<2.5||out(q[0],q[1])<1)continue;piers.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0]),g,hy,Math.max(2,Math.min(2*ow*0.55,9))])}}}
+      if(elv||fw){
+        const ow=w+pw,ht=elv ? .82 : .85;
+        const strip=(batch,o,h,p,k)=>{
+          qd(batch,P(...at(s[i],o),h),P(...at(s[i],p),k),
+            P(...at(s[i+1],o),h),P(...at(s[i+1],p),k))
+        };
+        for(const sd of [-1,1]){
+          const inner=sd*ow,outer=sd*(ow+.4);
+          strip('wall',inner,RD,inner,ht);
+          strip('wall',inner,ht,outer,ht);
+          if(!elv){
+            qd('wall',P(...at(s[i],outer),ht),P(...at(s[i],outer),-LF[i]-.4),
+              P(...at(s[i+1],outer),ht),P(...at(s[i+1],outer),-LF[i+1]-.4));
+            continue
+          }
+          strip('wall',outer,ht,outer,-.52);
+          strip('steel',outer+sd*.025,-.05,outer+sd*.025,-.19);
+          const rail=sd*(ow+.2);
+          strip('steel',rail,1.13,rail,1.25);
+          strip('steel',rail,1.25,rail+sd*.13,1.25);
+          for(let d=Math.ceil(s[i]/3)*3;d<s[i+1]-.001;d+=3){
+            const a=at(d,rail),b=at(Math.min(len,d+.105),rail);
+            qd('steel',P(...a,ht),P(...a,1.18),P(...b,ht),P(...b,1.18))
+          }
+        }
+        if(elv){
+          strip('soffit',-ow-.4,-.52,ow+.4,-.52);
+          const girders=Math.max(2,Math.ceil(ow*2/4)),pitch=2*ow/girders;
+          for(let j=0;j<girders;j++){
+            const mid=-ow+(j+.5)*pitch,b=pitch*.31;
+            strip('steel',mid-b,-.52,mid-b*.7,-deckDepth);
+            strip('soffit',mid-b*.7,-deckDepth,mid+b*.7,-deckDepth);
+            strip('steel',mid+b*.7,-deckDepth,mid+b,-.52)
+          }
+          // Close the ends of the deck where the ramp becomes an embankment.
+          for(const end of [i,i+1]){
+            const adjacent=end===i?i-1:i+1;
+            if(adjacent>=0&&adjacent<n-1&&elevated(adjacent))continue;
+            const endpoint=end===0?plan.A:end===n-1?plan.B:null;
+            if(endpoint&&endpoint.ends.length>1)continue;
+            const a=at(s[end],-ow-.4),b=at(s[end],ow+.4);
+            qd('soffit',P(...a,-.52),P(...a,-deckDepth),P(...b,-.52),P(...b,-deckDepth));
+            // A truncated span needs a solid end abutment down to the bank.
+            if(endpoint&&out(...pts[end])>ow+2&&!occupied(...pts[end],e,z[end]-deckDepth)&&!ob.inPit?.(...pts[end])){
+              const foot=p=>[p[0],tH(p[0],p[1])-.3,-p[1]];
+              qd('wall',P(...a,-deckDepth),foot(a),P(...b,-deckDepth),foot(b))
+            }
+          }
+        }
+      }
       if(fw){ /* (a freeway's markings: solid lines along both edges, the lanes dashed between) */
         for(const sd of[1,-1])qd('paint',P(...at(s[i],sd*(w-0.45)),RD+0.01),P(...at(s[i],sd*(w-0.3)),RD+0.01),P(...at(s[i+1],sd*(w-0.45)),RD+0.01),P(...at(s[i+1],sd*(w-0.3)),RD+0.01));
-        const nl=e.ln||Math.max(1,Math.round(2*w/3.6));for(let l=1;l<nl;l++){const o=-w+2*w*l/nl;for(let d=Math.ceil(s[i]/12)*12;d<s[i+1];d+=12){const d1=Math.min(d+3,s[i+1]);
+        const nl=clamp(e.ln||Math.round(2*w/3.6),1,Math.floor(2*w/2.5));for(let l=1;l<nl;l++){const o=-w+2*w*l/nl;for(let start=Math.floor(s[i]/12)*12;start<s[i+1];start+=12){const d=Math.max(start,s[i]),d1=Math.min(start+3,s[i+1]);if(d1<=d)continue;
           qd('paint',P(...at(d,o+0.075),RD+0.01),P(...at(d,o-0.075),RD+0.01),P(...at(d1,o+0.075),RD+0.01),P(...at(d1,o-0.075),RD+0.01))}}
         continue}
       for(const sd of[1,-1]){const a0=Math.max(s[i],cl[sd]),a1=Math.min(s[i+1],ce[sd]);if(a1-a0<0.05)continue;
         const a=at(a0,sd*w),b=at(a1,sd*w),c=at(a0,sd*(w+pw)),d=at(a1,sd*(w+pw));
         qd('pave',P(...a,PV),P(...c,PV),P(...b,PV),P(...d,PV),[[0,a0/4],[pw/4,a0/4],[0,a1/4],[pw/4,a1/4]]);
-        qd('kerb',P(...a,RD),P(...a,PV),P(...b,RD),P(...b,PV));if(!elv)qd('kerb',P(...c,PV),P(...c,LIFT?-1.4:-0.4),P(...d,PV),P(...d,LIFT?-1.4:-0.4))}
+        qd('kerb',P(...a,RD),P(...a,PV),P(...b,RD),P(...b,PV));if(!elv)qd('kerb',P(...c,PV),P(...c,up?-1.4:-0.4),P(...d,PV),P(...d,up?-1.4:-0.4))}
       // markings: a dashed centre line, not through the junctions
       if(w>=3.2){const lo=jA?Math.max(cl[1],cl[-1])+4:0,hi=jB?Math.min(ce[1],ce[-1])-4:len;for(let d=Math.ceil(s[i]/6)*6;d<s[i+1];d+=6){if(d<lo||d+3>hi)continue;const d1=Math.min(d+3,s[i+1]);
         qd('paint',P(...at(d,0.07),RD+0.01),P(...at(d,-0.07),RD+0.01),P(...at(d1,0.07),RD+0.01),P(...at(d1,-0.07),RD+0.01))}}}
@@ -5085,11 +5309,11 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
        real streets go), bins, benches where the pavement is wide, a bus shelter midway along a main road; and people walking up and down it, more of
        them on the main roads, and twice as many within 150 m of the track on race day. On a residential street the trees stand in the front gardens,
        behind the pavement (dropped later if a building stands there) */
-    if(!LIFT&&!fw){const lo=(jA?Math.max(cl[1],cl[-1]):0)+3,hi=(jB?Math.min(ce[1],ce[-1]):len)-3,cls=e.cls||'',kk=typeof k==='number'?k:(e.way|0)%100000,
+    if(!up&&!fw){const lo=(jA?Math.max(cl[1],cl[-1]):0)+3,hi=(jB?Math.min(ce[1],ce[-1]):len)-3,cls=e.cls||'',kk=typeof k==='number'?k:(e.way|0)%100000,
         busy=/^(primary|secondary|trunk)/.test(cls)?1:/^tertiary/.test(cls)?0.6:/^(residential|living_street|unclassified)$/.test(cls)?0.3:0.12,
         hs=v=>{const x=Math.sin(v*12.9898+kk*78.233)*43758.5453;return x-Math.floor(x)},
         fine=(q,m)=>out(q[0],q[1])>m&&!(ob.inPit&&ob.inPit(q[0],q[1]))&&!(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2)&&!(ob.zones||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]),
-        put=(L,d,o,m)=>{const q=at(d,o),c=at(d,0);if(!fine(q,m))return null;const a=Math.atan2(q[1]-c[1],q[0]-c[0]);L.push([q[0],q[1],a,Y(q[0],q[1],PV)]);return q},used2=[];
+        put=(L,d,o,m)=>{const q=at(d,o),c=at(d,0);if(!fine(q,m))return null;const a=Math.atan2(q[1]-c[1],q[0]-c[0]);L.push([q[0],q[1],a,tH(q[0],q[1])+PV]);return q},used2=[];
       if(hi-lo>8&&pw>0){
         for(let d=lo+4,j=0;d<hi;d+=28,j++){const sd=(j+kk)%2?1:-1;if(put(LA,d,sd*(w+0.4),3))used2.push([d,sd])}
         if(busy>=0.3)for(let d=lo+16,j=0;d<hi;d+=busy>=0.6?45:70,j++){const sd=(j+kk)%2?-1:1;if(put(BIN,d,sd*(w+0.35),3))used2.push([d,sd])}
@@ -5098,7 +5322,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
         else if(w<4&&busy===0.3&&hs(4)<0.55){for(const sd of[1,-1])for(let d=lo+5+hs(sd+5)*6;d<hi-3;d+=10+hs(d)*8){if(hs(d*3+sd)<0.35)continue;const q=at(d,sd*(w+pw+2.2));if(fine(q,5))stT.push([q[0],q[1],(kk*131+d*7)|0])}}
         if(pw>=3.5)for(let d=lo+30,j=0;d<hi-4;d+=60,j++){const sd=(j+kk)%2?1:-1;if(free(d,sd,3))if(put(BEN,d,sd*(w+pw-0.55),4))used2.push([d,sd])}
         if(busy>=0.6&&hi-lo>110&&hs(6)<0.7){const d=(lo+hi)/2,sd=hs(7)<0.5?1:-1;if(free(d,sd,4))put(BUS,d,sd*(w+pw-(pw>=3.5?0.85:0.7)),5)}
-        for(let d=lo+2;d<hi-2;d+=4)for(const sd of[1,-1]){const q=at(d,sd*(w+pw-0.7)),c=at(d,0),kc=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let L=PAV.get(kc);if(!L)PAV.set(kc,L=[]);L.push([q[0],q[1],Math.atan2(q[1]-c[1],q[0]-c[0]),Y(q[0],q[1],PV),pw])} // spots at the back of the pavement, for café tables
+        for(let d=lo+2;d<hi-2;d+=4)for(const sd of[1,-1]){const q=at(d,sd*(w+pw-0.7)),c=at(d,0),kc=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let L=PAV.get(kc);if(!L)PAV.set(kc,L=[]);L.push([q[0],q[1],Math.atan2(q[1]-c[1],q[0]-c[0]),tH(q[0],q[1])+PV,pw])} // spots at the back of the pavement, for café tables
         // people: a path along each pavement, each one walking it at their own pace, turning back at its ends; a few stand about
         const mid=at(len/2,0),near=out(mid[0],mid[1])<150?2:1,per=busy*near/14;
         if(PED.length<30000)for(const sd of[1,-1]){const np=Math.round((hi-lo)*per*(0.6+hs(sd+9)*0.8));if(!np)continue;const path={pts,s,nm,lo,hi};
@@ -5110,10 +5334,9 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
             PED.push({P:path,lo:lo+ka*2,hi:lo+kb*2,d:clamp(d0,lo+ka*2,lo+kb*2),o,v:hs(m*5.3+sd*4)<0.15?0:(1.05+hs(m*2.9)*0.55)*(hs(m*1.7+sd)<0.5?1:-1),i:0,c:hs(m*9.1+sd*5)})}}}}
     /* parked cars along the kerb, clear of the junctions and crossings: both sides of a street 8.4 m wide or more, one side of a narrower one from
        6 m (a lane of nearly 4 m left beside them, as on most city side streets) */
-    if(w>=2.9&&!LIFT&&!fw&&(typeof k==='number'||/^(residential|living_street|unclassified|tertiary)$/.test(e.cls))){
+    if(w>=2.9&&!up&&!fw&&(typeof k==='number'||/^(residential|living_street|unclassified|tertiary)$/.test(e.cls))){
       const street=typeof k==='number'?k:e.way,lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of w>=4.2?[1,-1]:[street%2?1:-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(street*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
       const q=at(d,sd*(w-1.15)),q2=at(d+1,sd*(w-1.15));if(out(q[0],q[1])<4||ob.inPit&&ob.inPit(q[0],q[1])||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2))continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0]),h])}}}
-  LIFT=null;
   // the pavement corners at each junction, with their kerbs
   for(const[K,A,Ko,Bc]of corners){if(out(K[0],K[1])<1.5)continue;qd('pave',P(...K,PV),P(...A,PV),P(...Bc,PV),P(...Ko,PV),[[0,0],[0.8,0],[0,0.8],[0.8,0.8]]);
     qd('kerb',P(...A,PV),P(...A,-0.4),P(...Ko,PV),P(...Ko,-0.4));qd('kerb',P(...Ko,PV),P(...Ko,-0.4),P(...Bc,PV),P(...Bc,-0.4))}
@@ -5142,8 +5365,16 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   const po=o=>({polygonOffset:true,polygonOffsetFactor:o,polygonOffsetUnits:o});
   ob.flat=[mk(B.road,cutMat(new T.MeshLambertMaterial({map:ob.tRoad,side:T.DoubleSide,...po(1)}))),mk(B.pave,cutMat(new T.MeshLambertMaterial({map:tPave,side:T.DoubleSide}))),mk(B.kerb,cutMat(new T.MeshLambertMaterial({color:night?0x5d5c58:0xa9a59c,side:T.DoubleSide}))),
     mk(B.paint,cutMat(new T.MeshLambertMaterial({color:night?0xbdbdbd:0xf2f2f2,side:T.DoubleSide,...po(-2)}))),mk(B.wall,new T.MeshLambertMaterial({color:night?0x6a6964:0xc4c0b6,side:T.DoubleSide}))].map((m,k)=>{if(m)m.name=['side-street road','side-street pavement','side-street kerb','side-street paint','bridge deck and barriers'][k];return m}).filter(Boolean);
-  if(piers.length){const g=new T.BoxGeometry(1,1,1).translate(0,0.5,0),im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:night?0x5f5e5a:0xb3afa6}),piers.length),M=new T.Matrix4(),Q=new T.Quaternion(),Sv=new T.Vector3(),Pv=new T.Vector3(),Ax=new T.Vector3(0,1,0);im.name='road bridge piers';
-    piers.forEach(([x,y,a,g0,y1,wd],k)=>{Q.setFromAxisAngle(Ax,a);Sv.set(1.3,Math.max(0.5,y1-g0+0.5),wd);Pv.set(x,g0-0.5,-y);M.compose(Pv,Q,Sv);im.setMatrixAt(k,M)});ob.scene.add(im);ob.flat.push(im)}
+  for(const [batch,name,colour] of [[B.steel,'bridge girders and rails',night?0x303d49:0x495c68],
+    [B.soffit,'bridge soffits',night?0x353539:0x878889]]){
+    if(!batch[0].length)continue;
+    const m=mk(batch,new T.MeshLambertMaterial({color:colour,side:T.DoubleSide}));
+    m.name=name;ob.flat.push(m)
+  }
+  if(piers.length){
+    const im=bridgePiers(piers,night,'road bridge piers');
+    ob.scene.add(im);ob.flat.push(im)
+  }
   if(ob._tents){ob.flat.push(...ob._tents);ob._tents=null}
   // parked cars: a body and a glasshouse, in everyday colours
   if(parked.length){const pk=parked.slice(0,3500),body=new T.BoxGeometry(4.3,0.85,1.78);body.translate(0,0.62,0);const cab=new T.BoxGeometry(2.3,0.62,1.6);cab.translate(-0.2,1.35,0);
@@ -5224,19 +5455,63 @@ function roofOf(b,v2,y,h,rc,out){ // the mapped roof shape: domes, spires and pi
     let ts;try{ts=T.ShapeUtils.triangulateShape(P,[])}catch(e){return}const pos=[];for(const t of ts)for(const q of t)pos.push(P[q].x,hz(P[q]),-P[q].y);
     if(b.wl!=='no')for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],hp=hz(p),hq=hz(q);if(hp-y<0.05&&hq-y<0.05)continue;pos.push(p.x,y,-p.y,q.x,y,-q.y,q.x,hq,-q.y,p.x,y,-p.y,q.x,hq,-q.y,p.x,hp,-p.y)}
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));out.push({g,c:col});return}
+  const spire=rs==='pyramidal'||rs==='conical';
+  const house=!rs&&h<14&&A<400&&/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|residential)$/.test(b.bt||'');
+  if(!spire&&!house&&rs!=='gabled'&&rs!=='hipped')return;
   // an oriented box around the footprint, for spires and pitched roofs
   let best=null;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],l=p.distanceTo(q);if(l<1)continue;const ux=(q.x-p.x)/l,uy=(q.y-p.y)/l;let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;
     for(const v of P){const a=v.x*ux+v.y*uy,bb=-v.x*uy+v.y*ux;a0=Math.min(a0,a);a1=Math.max(a1,a);b0=Math.min(b0,bb);b1=Math.max(b1,bb)}const ar=(a1-a0)*(b1-b0);if(!best||ar<best.ar)best={ar,ux,uy,a0,a1,b0,b1}}
-  if(!best)return;const{ux,uy,a0,a1,b0,b1}=best,L=a1-a0,Wd=b1-b0,pt=(a,bb,yy)=>[a*ux-bb*uy,yy,-(a*uy+bb*ux)];
-  if(rs==='pyramidal'||rs==='conical'){const H=rh>0?rh:Math.min(L,Wd)*(/^(church|cathedral)$/.test(b.bt)?1.6:0.5),am=(a0+a1)/2,bm=(b0+b1)/2,ap=pt(am,bm,y+H),cs=[pt(a0,b0,y),pt(a1,b0,y),pt(a1,b1,y),pt(a0,b1,y)],pos=[];
-    for(let i=0;i<4;i++){const p=cs[i],q=cs[(i+1)%4];pos.push(...p,...q,...ap)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));out.push({g,c:col});return}
-  const house=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|residential)$/.test(b.bt||'')&&h<14&&A<400;
-  if(!(rs==='gabled'||rs==='hipped'||(!rs&&house))||best.ar>A*1.3)return;
-  const long=L>=Wd,H=rh>0?rh:Math.min(L,Wd)*0.38,pos=[];let r0,r1,cs=[pt(a0,b0,y),pt(a1,b0,y),pt(a1,b1,y),pt(a0,b1,y)];
-  const hip=rs==='hipped'?Math.min(L,Wd)*0.45:0;
-  if(long){const bm=(b0+b1)/2;r0=pt(a0+hip,bm,y+H);r1=pt(a1-hip,bm,y+H);pos.push(...cs[0],...cs[1],...r1,...cs[0],...r1,...r0,...cs[2],...cs[3],...r0,...cs[2],...r0,...r1,...cs[3],...cs[0],...r0,...cs[1],...cs[2],...r1)}
-  else{const am=(a0+a1)/2;r0=pt(am,b0+hip,y+H);r1=pt(am,b1-hip,y+H);pos.push(...cs[1],...cs[2],...r1,...cs[1],...r1,...r0,...cs[3],...cs[0],...r0,...cs[3],...r0,...r1,...cs[0],...cs[1],...r0,...cs[2],...cs[3],...r1)}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));out.push({g,c:col})}
+  if(!best)return;
+  // Each face of a pitched roof is the lowest of two or four planes.
+  // Clip the footprint triangles against those planes so recesses stay open.
+  const {ux,uy,a0,a1,b0,b1}=best,L=a1-a0,W=b1-b0,short=Math.min(L,W);
+  if(short<.1)return;
+  const H=rh>0?rh:short*(spire?(/^(church|cathedral)$/.test(b.bt)?1.6:.5):.38);
+  const across=(L>=W)!==(b.ro==='across'),planes=[];
+  function slopes(axis,min,max,along){
+    if(along&&!spire&&rs!=='hipped')return;
+    const run=along&&!spire?short*.45:(max-min)/2;
+    planes.push(p=>(axis(p)-min)/run,p=>(max-axis(p))/run)
+  }
+  slopes(p=>p.x*ux+p.y*uy,a0,a1,across);
+  slopes(p=>-p.x*uy+p.y*ux,b0,b1,!across);
+  const tris=T.ShapeUtils.triangulateShape(P,[]),faces=[],ends=[];
+  for(const plane of planes){
+    const others=planes.filter(f=>f!==plane);
+    const top=p=>[p.x,y+H*clamp(plane(p),0,1),-p.y];
+    for(const t of tris){
+      let poly=t.map(i=>P[i]);
+      for(const f of others){
+        const next=[];
+        for(let i=0;i<poly.length;i++){
+          const p=poly[i],q=poly[(i+1)%poly.length],a=f(p)-plane(p),b=f(q)-plane(q);
+          if(a>=0)next.push(p);
+          if(a*b<0)next.push(p.clone().lerp(q,a/(a-b)))
+        }
+        poly=next;if(poly.length<3)break
+      }
+      for(let i=2;i<poly.length;i++)faces.push(...top(poly[0]),...top(poly[i-1]),...top(poly[i]))
+    }
+    // Close the gables and the tops of walls recessed from the eaves.
+    if(b.wl==='no')continue;
+    for(let i=0;i<P.length;i++){
+      const p=P[i],q=P[(i+1)%P.length];let lo=0,hi=1;
+      for(const f of others){
+        const a=f(p)-plane(p),d=f(q)-plane(q);
+        if(a<0&&d<0){hi=0;break}
+        if(a<0)lo=Math.max(lo,a/(a-d));
+        if(d<0)hi=Math.min(hi,a/(a-d))
+      }
+      if(hi-lo<1e-6)continue;
+      const u=p.clone().lerp(q,lo),v=p.clone().lerp(q,hi),a=top(u),d=top(v);
+      if(a[1]>y+.001)ends.push(u.x,y,-u.y,...d,...a);
+      if(d[1]>y+.001)ends.push(u.x,y,-u.y,v.x,y,-v.y,...d)
+    }
+  }
+  for(const [pos,c] of [[faces,col],[ends,b.gable||col]])if(pos.length){
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));out.push({g,c})
+  }
+}
 /* a lattice tower (tower:construction=lattice: the Eiffel Tower's kind) is open ironwork, not a block. Four legs rise from the corners of its
    footprint and lean in on an exponential curve (the half-width falls to 8% + 92% e^(-z/0.3H) of the base's: the Eiffel Tower's own profile, 125 m
    square at the foot, about 70 m at the first platform, 40 m at the second, 18 m under the top), each leg a box girder until they meet at the second
@@ -5733,13 +6008,21 @@ async function tileCity(r,onP){const G=st.G,z=OFM.z,E=OFM.E,url=await ofmUrl(),n
   /* and the roads already in the street download are left to it: a road that runs along one of its streets is dropped there (the street servers' road
      ids would have matched; tiles have none) */
   const gg=new Map(),gk=(x,y)=>Math.floor(x/8)*100003+Math.floor(y/8);for(const e of G.E){if(!e||!e.pts)continue;for(let k=1;k<e.pts.length;k++){const a=e.pts[k-1],b=e.pts[k],m=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));
-    for(let j=0;j<=m;j++){const x=a[0]+(b[0]-a[0])*j/m,y=a[1]+(b[1]-a[1])*j/m,kk=gk(x,y);let L2=gg.get(kk);if(!L2)gg.set(kk,L2=[]);L2.push(x,y)}}}
-  const onG=(x,y)=>{const cx=Math.floor(x/8),cy=Math.floor(y/8);for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){const L2=gg.get((cx+a)*100003+cy+c);if(L2)for(let k=0;k<L2.length;k+=2)if(Math.hypot(L2[k]-x,L2[k+1]-y)<6)return true}return false};
+    for(let j=0;j<=m;j++){const x=a[0]+(b[0]-a[0])*j/m,y=a[1]+(b[1]-a[1])*j/m,kk=gk(x,y);let L2=gg.get(kk);if(!L2)gg.set(kk,L2=[]);L2.push(x,y,b[0]-a[0],b[1]-a[1])}}}
+  const onG=(x,y,dx,dy)=>{const cx=Math.floor(x/8),cy=Math.floor(y/8);for(let a=-1;a<=1;a++)for(let c=-1;c<=1;c++){const L2=gg.get((cx+a)*100003+cy+c);if(L2)for(let k=0;k<L2.length;k+=4){
+      if(Math.hypot(L2[k]-x,L2[k+1]-y)>=6)continue;
+      const ax=L2[k+2],ay=L2[k+3];
+      if(Math.abs(ax*dx+ay*dy)>.93*Math.hypot(ax,ay)*Math.hypot(dx,dy))return true
+    }}return false};
   const rd=[],hw=[];
   for(const l of hwL){const XY=l.pts.map(xyG),D=[];for(let k=0;k<XY.length;k++){if(k){const a=XY[k-1],b=XY[k],m=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/5));for(let j=1;j<m;j++)D.push([a[0]+(b[0]-a[0])*j/m,a[1]+(b[1]-a[1])*j/m])}D.push(XY[k])}
     let run=[];const flush=()=>{let len=0;for(let k=1;k<run.length;k++)len+=Math.hypot(run[k][0]-run[k-1][0],run[k][1]-run[k-1][1]);if(len>=15){const g=run.map(([x,y])=>({lat:G.lat0+y/G.ky,lon:G.lon0+x/G.kx})),w={type:'way',id:id(),tags:l.t,geometry:g},md=Math.min(...run.map(([x,y])=>dAt(x,y)));
         if(md<=350&&(/^(motorway|trunk)/.test(l.t.highway)||l.t.bridge||+(l.t.layer||0)>0))hw.push(w);if(md<=900&&!/^service/.test(l.t.highway)&&!l.t.tunnel)rd.push(w)}run=[]};
-    for(const q of D){if(onG(q[0],q[1])){flush()}else run.push(q)}flush()}
+    for(let i=0;i<D.length;i++){
+      const q=D[i],a=D[Math.max(0,i-1)],b=D[Math.min(i+1,D.length-1)];
+      if(onG(q[0],q[1],b[0]-a[0],b[1]-a[1]))flush();else run.push(q)
+    }
+    flush()}
   /* the buildings out to 450 m: those beyond 200 m (marked) are drawn plainer, walls with their windows and a roof, without the details */
   for(const P of seamMerge(bp,E))if(near(P.ring,450)){const t={building:'yes'};if(!near(P.ring,200))t._far='1';if(P.h&&P.h!==5)t.height=String(P.h);if(P.mh)t.min_height=String(P.mh);if(P.c)t['building:colour']=P.c;els.push({type:'way',id:id(),tags:t,geometry:geo(P.ring.concat([P.ring[0]]))})}
   return{els,hw,rd,n:T.length}}
@@ -5750,7 +6033,7 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
         if(e.type==='node'){const p=[+e.lat.toFixed(6),+e.lon.toFixed(6)];if(kind==='tree')el.push({k:'tree',p});else if(t.name)el.push({k:'poi',p,n:t.name,t:t.shop?'shop':t.amenity||t.tourism||''});continue}
         /* (a building or a part of one: its heights, colours, materials and roof, whether it has walls at all (a canopy or a part that is only a
            sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
-        const bAt=o=>{o.h=t.height;o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=t.min_height;o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=t['roof:height'];o.rd=t['roof:direction'];
+        const bAt=o=>{o.h=mapMetres(t.height);o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=mapMetres(t.min_height);o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=mapMetres(t['roof:height']);o.ro=t['roof:orientation'];o.rd=t['roof:direction'];
           o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1;if(t._far)o.far=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
         if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};if(kind==='lu')o.lu=t.landuse;if(kind==='water'&&t._hole)o.hole=1;
           if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||t.wikidata&&!/^(hotel|apartments|residential|house|office|commercial|retail)$/.test(t.building)||t.man_made==='tower'||t.leisure==='stadium'||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
@@ -6217,7 +6500,7 @@ async function loadBuildings(r){
   }
   if(ob.streetsFor!==r){ob.streetsFor=r;try{drawStreets(r)}catch(e){console.warn(e)}}
   const pts=[];const step=Math.max(1,Math.floor(r.N/110));for(let i=0;i<r.N;i+=step)pts.push(st.G.toLL(r.P[i]));pts.push(pts[0]);
-  const key='v7:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
+  const key='v8:city:'+pts.slice(0,4).map(p=>p[0].toFixed(4)+p[1].toFixed(4)).join('')+':'+r.N;
   let data=cache.get(key);if(!data){const sv=await idb.get(key);if(sv&&sv.v)data=sv.v}
   if(stale())return;
   // Render a temporary neighbourhood while the first tile request is
@@ -6501,25 +6784,27 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     const local=blocks.get(districtKey(toXY(b.g[0])))||med;
     return Math.max(4,Math.round(local*(.75+variation*.5)/3.3)*3.3);
   }
+  const buildingBase=b=>parseFloat(b.mh)>=0?parseFloat(b.mh):Math.max(0,parseFloat(b.ml)||0)*3.3;
+  const roofRise=(b,height)=>b.h>0&&b.rh>0&&/^(gabled|hipped|pyramidal|conical|dome|onion|skillion)$/.test(b.rs)?clamp(b.rh,0,Math.max(0,height-2.5)):0;
   const bDrop=new Set(),bSet=new Map();{const Q=[];for(const b of els){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));
       let A=0,cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;v.forEach((p,i)=>{const q=v[(i+1)%v.length];A+=p.x*q.y-q.x*p.y;cx+=p.x;cy+=p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
       const h=buildingHeight(b);Q.push({b,v,A:Math.abs(A)/2,cx:cx/v.length,cy:cy/v.length,bb:[x0,y0,x1,y1],h})}
     const cell=new Map(),CS=60;Q.forEach((q,k)=>{for(let x=Math.floor(q.bb[0]/CS);x<=Math.floor(q.bb[2]/CS);x++)for(let y=Math.floor(q.bb[1]/CS);y<=Math.floor(q.bb[3]/CS);y++){const kk=x*100003+y;let a=cell.get(kk);if(!a)cell.set(kk,a=[]);a.push(k)}});
     const inside=Q.map(()=>[]);Q.forEach((q,k)=>{const seen=new Set();for(const j of cell.get(Math.floor(q.cx/CS)*100003+Math.floor(q.cy/CS))||[]){if(j===k||seen.has(j))continue;seen.add(j);const o=Q[j];
-      if(o.A>=q.A*0.85&&q.cx>o.bb[0]&&q.cx<o.bb[2]&&q.cy>o.bb[1]&&q.cy<o.bb[3]&&inP(o.v,q.cx,q.cy))inside[j].push(k)}}); /* (inside[j]: those whose middle is inside j, and no bigger than it) */
-    Q.forEach((o,j)=>{const ins=inside[j].filter(k=>!bDrop.has(Q[k].b.id));if(!ins.length||bDrop.has(o.b.id))return;
-      const same=ins.filter(k=>Q[k].A>o.A*0.85);for(const k of same){const q=Q[k];if(q.h>o.h+0.5||(Math.abs(q.h-o.h)<=0.5&&q.b.id<o.b.id)){bDrop.add(o.b.id);return}bDrop.add(q.b.id)}
-      const rest=ins.filter(k=>!bDrop.has(Q[k].b.id));if(!rest.length)return;
+      if(Math.abs(buildingBase(o.b)-buildingBase(q.b))<.5&&o.A>=q.A*0.85&&q.cx>o.bb[0]&&q.cx<o.bb[2]&&q.cy>o.bb[1]&&q.cy<o.bb[3]&&inP(o.v,q.cx,q.cy))inside[j].push(k)}}); /* (inside[j]: those whose middle is inside j, and no bigger than it) */
+    Q.forEach((o,j)=>{const ins=inside[j].filter(k=>!bDrop.has(Q[k].b));if(!ins.length||bDrop.has(o.b))return;
+      const same=ins.filter(k=>Q[k].A>o.A*0.85);for(const k of same){const q=Q[k];if(q.h>o.h+0.5||(Math.abs(q.h-o.h)<=0.5&&q.b.id<o.b.id)){bDrop.add(o.b);return}bDrop.add(q.b)}
+      const rest=ins.filter(k=>!bDrop.has(Q[k].b));if(!rest.length)return;
       let cov=0,n=0;const[x0,y0,x1,y1]=o.bb,st=Math.max(1,Math.sqrt((x1-x0)*(y1-y0)/300));for(let x=x0+st/2;x<x1;x+=st)for(let y=y0+st/2;y<y1;y+=st){if(!inP(o.v,x,y))continue;n++;if(rest.some(k=>inP(Q[k].v,x,y)))cov++}
-      if(rest.length>=2&&cov>0.5*n){bDrop.add(o.b.id);return} /* (a block outline: its own buildings drawn instead) */
-      for(const k of rest){const q=Q[k];if(q.h<=o.h+0.3)bDrop.add(q.b.id);else bSet.set(q.b.id,0.25)}})}
+      if(rest.length>=2&&cov>0.5*n){bDrop.add(o.b);return} /* (a block outline: its own buildings drawn instead) */
+      for(const k of rest){const q=Q[k];if(q.h<=o.h+0.3)bDrop.add(q.b);else bSet.set(q.b,0.25)}})}
   // Yield during the first build and the first mapped replacement.
   let slice=performance.now(),processed=0;
   for(const b of els){
     if(incremental&&++processed%32===0&&performance.now()-slice>10){
       await tick();if(stale())return;slice=performance.now();
     }
-    if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b.id))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue; // every wall, not just its corners, stays off the track
+    if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue; // every wall, not just its corners, stays off the track
     const h=buildingHeight(b);
     const block=Math.floor(P[0][0]/280)*100003+Math.floor(P[0][1]/280);
     if(!detailBlocks.has(block))detailBlocks.set(block,[[],[]]);
@@ -6529,7 +6814,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else{facade(c,b,h,mc,pal);if(HC&&HSE.test(b.bt||'')&&h<=11.5&&!okCol(b.c)&&!mc){const hb=HK==='siding'&&(b.bt==='terrace'||b.m==='brick'||((b.id*2654435761)>>>0)%3===0),P=hb?HCB:HC;c.set(P[((b.id*40503)>>>0)%P.length])}} /* (a house in the colours of its siding or its brick) */c.multiplyScalar(tone);if(night)c.multiplyScalar(0.62); /* (the share of its daytime colour a facade keeps at night, in the city's light) */
     rc.set(pal.roof);if(night)rc.multiplyScalar(0.45);if(okCol(b.rc))try{rc.set(b.rc);if(night)rc.multiplyScalar(0.45)}catch(e){}
     let v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
-    if(bSet.has(b.id)){let a=0;v2.forEach((p,i)=>{const q=v2[(i+1)%v2.length];a+=p.x*q.y-q.x*p.y});const sv=offP(v2,-bSet.get(b.id),Math.abs(a)/2);if(sv)v2=sv}
+    if(bSet.has(b)){let a=0;v2.forEach((p,i)=>{const q=v2[(i+1)%v2.length];a+=p.x*q.y-q.x*p.y});const sv=offP(v2,-bSet.get(b),Math.abs(a)/2);if(sv)v2=sv}
     let ts;try{ts=T.ShapeUtils.triangulateShape(v2,[])}catch(e){continue}
     /* on a slope a building stands on the highest ground under its walls (sampled every 4 m along them, not only at the corners), so none of it is
        buried in the hill, and its walls carry on down to the ground on the low side: under 1 m, the wall itself, a shade darker (its base course);
@@ -6537,6 +6822,18 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
        steep street steps into the hill beyond that. The base starts where the wall ends, never overlapping it (two faces in one place flicker) */
     let gb=1e9,gt=-1e9;for(let i=0;i<v2.length;i++){const a=v2[i],q=v2[(i+1)%v2.length],m=Math.max(1,Math.ceil(a.distanceTo(q)/4));for(let j=0;j<m;j++){const g=tH(a.x+(q.x-a.x)*j/m,a.y+(q.y-a.y)*j/m);if(g<gb)gb=g;if(g>gt)gt=g}}
     if(!ob.el){gb=0;gt=0}
+    // A mapped elevated volume (skyway, cantilever or upper storeys)
+    // has a soffit, no foundation or shopfront in the opening below it.
+    const base=buildingBase(b);
+    if(base>.05&&base<h&&b.bt!=='roof'){
+      gb=Math.min(gt,gb+8);
+      const rise=roofRise(b,h-base),eaves=gb+h-rise,span=h-base-rise;
+      const sheet=b.m==='glass'||h>45?'glass':span>9?'classic':'modern';
+      prism(v2,ts,gb+base,eaves,c,...WS[sheet],span<2,true,b.id,3.4,span/Math.max(1,Math.round(span/3.3)));
+      if(!b.far)roofOf({...b,rh:rise||b.rh,gable:'#'+c.getHexString()},v2,eaves,span,rc,extra);
+      if(b.n)marks.push({n:b.n,v2,top:gb+h,ic:0});
+      n++;continue
+    }
     {const lo=gb,g0=gb-0.6;gb=Math.min(gt,gb+8);
       if(gb-lo>=1){const O=offP(v2,0.12,0);if(O){const k=stoneC.clone().multiplyScalar(0.94+((b.id*2654435761)>>>0)%1000/1000*0.1);band(O,v2,g0,gb,k,1,1,0,0)}}
       else if(gb-lo>0.02)prism(v2,[],g0,gb,c.clone().multiplyScalar(0.82),wpos,wuv,wcol,true,false,b.id|0)}
@@ -6554,11 +6851,11 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
          taller one is set back 20 cm so its walls don't lie on the other's */
       const pH=q=>{const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;return ph},pA=q=>{let a=0;q.v.forEach((p,i)=>{const w=q.v[(i+1)%q.v.length];a+=p.x*w.y-w.x*p.y});return Math.abs(a)/2};
       for(const q of mine){q.used=1;q.A=pA(q);q.H=pH(q)}
-      for(const q of mine){if(q.skip)continue;for(const o of mine){if(o===q||o.skip||o.A<q.A*0.85||o.A===q.A&&o.e.id<q.e.id||!inP(o.v,q.cx,q.cy))continue;const om=parseFloat(o.e.mh)||0,qm=parseFloat(q.e.mh)||0;if(Math.abs(om-qm)>0.5)continue;
+      for(const q of mine){if(q.skip)continue;for(const o of mine){if(o===q||o.skip||o.A<q.A*0.85||o.A===q.A&&o.e.id<q.e.id||!inP(o.v,q.cx,q.cy))continue;const om=buildingBase(o.e),qm=buildingBase(q.e);if(Math.abs(om-qm)>0.5)continue;
         if(q.H<=o.H+0.3){q.skip=1;break}if(!q.set){const sv=offP(q.v,-0.2,q.A);if(sv){q.v=sv;q.set=1}}}}
-      for(const q of mine){if(q.skip)continue;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;let pm=parseFloat(e.mh);if(!(pm>=0))pm=parseFloat(e.ml)>0?parseFloat(e.ml)*3.3:0;if(pm>=ph)continue;top=Math.max(top,ph);
+      for(const q of mine){if(q.skip)continue;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;const pm=buildingBase(e);if(pm>=ph)continue;top=Math.max(top,ph);
         if(plain||mon){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,marble:0xeeebe4,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}if(night&&okCol(e.c))pc.multiplyScalar(0.62)}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
-        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl,wh=wallTop-pm;
+        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):/^(gabled|hipped|skillion)$/.test(rs)&&e.bp!=='roof'?Math.min(5,(ph-pm)*.25):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl,wh=wallTop-pm;
         /* a monument's part: round and small (a drum under a dome, a rotunda) it is a colonnade, columns round a plain core under an entablature,
            or a plain band if it is too low for columns; otherwise its walls are the classical facade, a tall window to a bay and a floor (the floors
            as the map counts them, or about 6 m each), with a cornice and a balustrade along a flat top */
@@ -6572,7 +6869,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
           if(wh>=3)prism(q.v,pts,gb+pm,gb+wallTop,pc,NP,NU,NC,false,pm>0.5,e.id,4.2,clamp(wh/nf,3.6,9));else prism(q.v,pts,gb+pm,gb+wallTop,pc,null,null,null,true,pm>0.5,e.id);
           if((!rs||rs==='flat')&&wh>=4){const po=offP(q.v,0.5,q.A);if(po)band(po,q.v,gb+wallTop-0.9,gb+wallTop,coping.copy(pc).multiplyScalar(1.04),1,1,0,1);const pin=offP(q.v,-0.35,q.A);if(pin)band(q.v,pin,gb+wallTop,gb+wallTop+1.0,coping.copy(pc).multiplyScalar(0.97),1,1,1,0)}}
         else if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
-        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:mon?(/^(dome|onion)$/.test(rs)?pc.getHex():0x9ea4a8):rc)}catch(er){}if(night&&mon&&!okCol(e.rc))rc.multiplyScalar(0.62);if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,wl},q.v,gb+wallTop,ph,rc,extra)}}
+        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:mon?(/^(dome|onion)$/.test(rs)?pc.getHex():0x9ea4a8):rc)}catch(er){}if(night&&mon&&!okCol(e.rc))rc.multiplyScalar(0.62);if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,ro:e.ro,wl,gable:'#'+pc.getHexString()},q.v,gb+wallTop,ph,rc,extra)}}
       /* parts that cover only a little of the building's footprint at the ground (some of it mapped in 3D, the rest not, or the parts not all
          downloaded) leave the building standing as a whole, at its own height, with the parts on it */
       {let gH=0;for(const q of mine){const qm=parseFloat(q.e.mh)||0;if(!q.skip&&qm<1)gH=Math.max(gH,q.H)}
@@ -6599,13 +6896,27 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(sty==='glass'&&!okCol(b.c))c.lerp(nightW.setScalar(night?0.5:1),0.55);
     let A2=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length];A2+=p.x*q.y-q.x*p.y}A2=Math.abs(A2)/2;
     /* a Paris roof: in France a block of 4 to 9 floors with no mapped roof gets the zinc mansard, its dormers and chimney stacks */
-    const mans=pal.fr&&!b.rs&&sty==='classic'&&!house&&h>=12&&h<=36&&A2>120?offP(v2,-1.3,A2):null,Hw=mans&&parseFloat(b.h)>2&&h-3.2>=10?h-3.2:h,top=mans?Hw+3.2:Hw;
+    const rise=roofRise(b,h);
+    const mans=pal.fr&&!b.rs&&sty==='classic'&&!house&&h>=12&&h<=36&&A2>120?offP(v2,-1.3,A2):null;
+    // Give a share of simple high-rises a low podium and recessed floors.
+    // Preserve mapped parts, historic buildings and irregular footprints.
+    const tower=!mans&&!civ&&!b.rs&&!b.hi&&!b.wd&&!b.lo&&h>=36&&A2>350&&v2.length<=8&&
+      (sty==='glass'||sty==='modern')&&hr<.65&&oRect(v2)?.ar<A2*1.04?offP(v2,-(1.2+hr*2),A2):null;
+    const Hw=tower?4.2+3.3*(2+((b.id>>>3)%3)):mans&&b.h>2&&h-3.2>=10?h-3.2:h-rise,top=mans?Hw+3.2:h;
+    if(tower){
+      const crown=h>55?offP(tower,-1.5,arP(tower)):null;
+      const end=h-(crown?3.5:0),height=end-Hw;
+      prism(tower,T.ShapeUtils.triangulateShape(tower,[]),gb+Hw,gb+end,c,...WS[sty],false,false,b.id,3.4,height/Math.round(height/3.4));
+      if(crown)prism(crown,T.ShapeUtils.triangulateShape(crown,[]),gb+end,gb+h,metal,wpos,wuv,wcol,true,false,b.id);
+      const lip=offP(tower,.18,0);
+      if(lip)band(lip,tower,gb+end-.85,gb+end,metal,1,1,0,1)
+    }
     if(mans){const z=zinc.copy(rc).multiplyScalar(0.92+hr*0.16);for(let k=0;k<v2.length;k++){const a=v2[k],bb=v2[(k+1)%v2.length],a1=mans[k],b1=mans[(k+1)%v2.length];
         quadD([a.x,gb+Hw,-a.y],[bb.x,gb+Hw,-bb.y],[b1.x,gb+top,-b1.y],[a1.x,gb+top,-a1.y],z)}
       for(const t of ts){const[p0,p1,p2]=t.map(q=>[mans[q].x,gb+top,-mans[q].y]);triD(p0,p1,p2,zinc2.copy(z).multiplyScalar(1.06))}}
     else if(civ){const po=offP(v2,0.5,A2);if(po)band(po,v2,gb+Hw-0.7,gb+Hw,coping.copy(c).multiplyScalar(1.07),1,1,0,1);footRoof(v2,gb+Hw,0.62,Math.min(8,Math.sqrt(A2)*0.22),okCol(b.rc)?rc:K(0x6b7179),0)} /* (an important public building: a cornice, and a slate roof over its whole outline rather than a flat one with plant on it) */
     else for(const t of ts)for(const q of t){rpos.push(v2[q].x,gb+Hw,-v2[q].y);rcol.push(rc.r,rc.g,rc.b)}
-    const nx0=extra.length;if(!mans&&!civ)roofOf(b,v2,gb+Hw,Hw,rc,extra);const pitched=civ||extra.length>nx0;
+    const nx0=extra.length;if(!mans&&!civ&&!tower&&(b.rs||Hw<14))roofOf({...b,rh:rise||b.rh,gable:'#'+c.getHexString()},v2,gb+Hw,Hw,rc,extra);const pitched=civ||extra.length>nx0;
     if(b.n)marks.push({n:b.n,v2,top:gb+top,ic:b.tr==='attraction'?12:lk==='civic'?8:b.wd?4:0});bl.push({id:b.id,v2,gb,h:top});
     // Integer storeys leave complete windows under the roof and above storefronts.
     const neo=sty==='neo',hs=sty==='house'||sty==='houseB',
@@ -6707,7 +7018,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
       if(sty==='classic'&&!house&&h>=9){const po=offP(v2,0.35,A2);if(po){band(po,v2,gb+Hw-0.55,gb+Hw,cr,1,1,0,1);if(g0){const ps=offP(v2,0.15,A2);if(ps)band(ps,v2,gb+g0-0.05,gb+g0+0.3,cr,1,1,0,1)}}}
       /* a parapet round the flat roof, and on it the stair and lift housing and the air-conditioning plant */
       if(pin){const ph=sty==='glass'?1.2:house?0.4:0.9;band(v2,pin,gb+Hw,gb+Hw+ph,cr,1,1,1,0);
-        if(A2>150&&!house&&!b.lo){let cx=0,cy=0;for(const v of v2){cx+=v.x;cy+=v.y}cx/=v2.length;cy/=v2.length;let L=0,ux=1,uy=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length],l=p.distanceTo(q);if(l>L){L=l;ux=(q.x-p.x)/l;uy=(q.y-p.y)/l}}
+        if(A2>150&&!tower&&!house&&!b.lo){let cx=0,cy=0;for(const v of v2){cx+=v.x;cy+=v.y}cx/=v2.length;cy/=v2.length;let L=0,ux=1,uy=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length],l=p.distanceTo(q);if(l>L){L=l;ux=(q.x-p.x)/l;uy=(q.y-p.y)/l}}
           const fits=(x,y,a,w)=>[[a,w],[-a,w],[-a,-w],[a,-w]].every(([s,t])=>inP(pin,x+ux*s-uy*t,y+uy*s+ux*t)),bx=(f,a,w,hh,col)=>{for(let k=0;k<6;k++){const v=v2[(k*3+(b.id>>>2))%v2.length],x=cx+(v.x-cx)*f*(1-k*0.08),y=cy+(v.y-cy)*f*(1-k*0.08);
             if(fits(x,y,a,w)){boxD(x,y,ux,uy,a,w,gb+Hw,gb+Hw+hh,col);return 1}}return 0};
           if(sty==='glass'&&h>45){const core=v2.map(v=>new T.Vector2(cx+(v.x-cx)*0.55,cy+(v.y-cy)*0.55));if(core.every(v=>inP(pin,v.x,v.y))){band(core,core,gb+Hw,gb+Hw+5,metal,0,1,0,0);

@@ -28,7 +28,7 @@ window.startReplay=async()=>{
     elements.push({k:'b',id:i+1,bt:i%24?'office':'detached',g});
   }
   const get=cache.get.bind(cache);
-  cache.get=k=>k.startsWith('v7:city:')?{elements,lu:1,far:1,furn:[],pt2:1,hw:[],rd:[]}:get(k);
+  cache.get=k=>k.startsWith('v8:city:')?{elements,lu:1,far:1,furn:[],pt2:1,hw:[],rd:[]}:get(k);
   rp.t=4;ob.mute=true;localStorage.setItem('obtime','day');
   await openOnboard(res.cars.find(c=>c.grid===10).id);
   cancelAnimationFrame(ob.raf);clearTimeout(ob.idleT);
