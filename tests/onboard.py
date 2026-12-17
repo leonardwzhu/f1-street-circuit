@@ -75,8 +75,21 @@ window.checkHighlights=()=>{
     tvView();
     ob.reel={list:[driver,pass],i:0,speed:1};
     startClip(driver);tickFrame();
+    // Let the reel prepare an automatic cut. Each frame has a bounded
+    // amount of extra work and the lead-in never moves a visible car.
+    const visible=JSON.stringify(models());
+    prepareNextHighlight(st.track,st.race.res);
+    check(JSON.stringify(models())===visible,'Preparation moved live cars');
+    const prep=ob.reel.prep;
+    for(let j=0;j<140;j++){
+      const k=prep.k;
+      tickFrame();
+      check(prep.k-k<=1,'Lead-in ran in a burst');
+    }
+    check(prep.k===prep.count&&prep.count===40,'Next clip was not ready');
     FX.smoke.A[0]=1;
     reelNext();tickFrame();
+    check(!ob.reel.prep&&ob.bkO===prep.bkO,'Prepared clip was discarded');
     check(FX.smoke.A[0]===0,'Smoke from previous clip');
     for(const poses of baseline){
       tickFrame();
@@ -86,6 +99,14 @@ window.checkHighlights=()=>{
             'Featured car left the frame');
       check(JSON.stringify(models())===JSON.stringify(poses),'Different physics in highlights');
     }
+    // An early skip finishes just the remaining steps before handing off.
+    ob.reel.i=0;startClip(driver);tickFrame();
+    for(let j=0;j<35;j++)tickFrame();
+    const partial=ob.reel.prep;
+    check(partial.k>0&&partial.k<partial.count,'Expected partial lead-in');
+    reelNext();tickFrame();tickFrame();
+    check(partial.k===partial.count&&JSON.stringify(models())===JSON.stringify(baseline[0]),
+          'Skipping changed the replay');
     // No trackside camera can see this pass. The fallback must work on the
     // first frame, with the clip still usable for the next playback.
     const cameras=ob.tvCams,shot=JSON.stringify(pass.shot);
@@ -110,6 +131,15 @@ window.checkHighlights=()=>{
   const caption=$('#obcap').getBoundingClientRect();
   check(caption.left>innerWidth/2&&caption.bottom<=$('#obscrub').getBoundingClientRect().top,
         'Caption covers the pit stop or timeline');
+  // A single hitch must not soften the picture. Sustained slow frames
+  // should bypass identical quality settings on a 1x display.
+  ob.play=true;
+  const level=ob.q.l;
+  ob.q.t0=ob.q.last=ts;ob.q.n=ob.q.slow=0;
+  obQual(ts+=610);
+  check(ob.q.l===level,'Quality dropped on an isolated hitch');
+  for(let j=0;j<15;j++)obQual(ts+=50);
+  check(ob.q.l>level&&ob.tFar<1,'Slow playback did not reduce rendering load');
   return {clips:clips.length,comparedFrames:frames,driver:pass.follow};
 };
 """
