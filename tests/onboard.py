@@ -45,6 +45,32 @@ window.frame=(view,play=false)=>{
     cars:ob.list.length,position:ob.cam.position.toArray(),fov:ob.cam.fov,
     gear:ob.f.gear,wheelGear:ob.wheel?.userData.gear,triangles:ob.ren.info.render.triangles};
 };
+window.checkPaint=()=>{
+  const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
+  const cars=st.race.res.cars.map(c=>ob.cars[c.id].userData);
+  const wings=cars.map(u=>u.flap.children[0].material.map);
+  check(wings.every(t=>t?.isCanvasTexture)&&new Set(wings).size===TEAMS.length,
+        'Expected one rear wing graphic per team');
+  check(new Set(cars.map(u=>u.shell.material)).size===cars.length,
+        'Team-mates share the same driver markings');
+  const start=obPos(st.track,0,0);
+  check(ob.lights.length===5&&ob.lights.every(l=>{
+    const normal=l.getWorldDirection(new THREE.Vector3());
+    return normal.x*start.dx+normal.z*start.dz<-.99;
+  }),'The five banks of start lights must face the grid');
+  return {teams:new Set(wings).size,cars:cars.length};
+};
+window.checkDriverPaint=()=>{
+  const u=ob.hot.userData;
+  for(const k of [1,0]){
+    ob.lapBy=k;hotInit();
+    const code=TEAMS[ob.gTeam].d[k][1],c=st.race.res.cars.find(c=>c.code===code);
+    const other=ob.cars[c.id].userData;
+    if(!['shell','helmet','tcam'].every(part=>u[part].material===other[part].material))
+      throw Error('Hot lap and race liveries disagree for '+code);
+  }
+  return true;
+};
 window.changeLight=()=>{
   const old=ob.scene.environment;
   $('#obtime').value='night';$('#obtime').onchange({target:$('#obtime')});
@@ -186,6 +212,7 @@ def run():
         print("T-cam", day, flush=True)
         assert day["cars"] == 22 and day["gear"] > 1 and day["triangles"] > 0
         assert 0 < day["visible"] < day["groups"]
+        print("Paint", page.evaluate("checkPaint()"), flush=True)
         for width, height in [(800, 520), (390, 844), (844, 390)]:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_function("""() => {
@@ -208,6 +235,7 @@ def run():
         print("Night", night, flush=True)
         assert night["groups"] == day["groups"] and night["time"] == chase["time"]
         print("Highlights", page.evaluate("checkHighlights()"), flush=True)
+        assert page.evaluate("checkDriverPaint()")
         assert not errors, errors
         browser.close()
 
