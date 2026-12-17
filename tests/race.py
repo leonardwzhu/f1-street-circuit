@@ -20,6 +20,14 @@ window.checkRace = async () => {
   function check(ok,msg){if(!ok)throw new Error(msg)}
   check(res && res.cars.length===22 && res.Tf>0,'Incomplete race');
   st.race={S,res};
+  const N=r.N;
+  check(S.PS.every((open,i)=>!open||S.passRun[i]>=Math.max(45,1.35*S.vA[i])),
+    'Straight pass allowed too close to a narrowing');
+  const tight=S.Q.filter(q=>!q.twoWide);
+  if(location.hash.includes('mc-1929'))check(tight.length>0,'Missing Monaco bottlenecks');
+  check(tight.every(q=>!q.pf&&!q.ofs),'Attack allowed through a single-file corner');
+  for(const [,,,k,,won] of res.rec.mv)if(won===1)
+    check(S.Q[k].twoWide,'Won a dive without space through the exit');
   // The extra service bays on long straights must preserve a centred stop
   // for each team, including layouts with the garages on the other side.
   for(const pit of ['L','R'])for(const length of [320,950]){
@@ -111,7 +119,47 @@ window.checkRace = async () => {
   check(JSON.stringify(paused())===JSON.stringify(paused()),'Paused pose changed');
   rp.t=PRE;
   check(raceTraffic(r,res,dt).list.every(e=>e.m.userData.back===0),'Stale spacing after seek');
-  return {stops,contacts,maxCorrection,passes:starts.length-1};
+
+  // Two flyers catch the onboard car across the timing line. Keep the
+  // speeds and available road constant to isolate the passing decisions.
+  const fill=v=>new Float64Array(N).fill(v);
+  const road={...r,v:fill(60),T:Float64Array.from({length:N+1},(_,i)=>i*DS/60),lap:N*DS/60,
+    rl:{...r.rl,rmL:fill(-4),rmR:fill(4),ds:fill(DS),kr:fill(0),cl:fill(0)}};
+  const car=(fi,fly)=>({me:true,fi,v:fly?60:35,lat:0,lv:0,pace:1,ph:fly?'push':'cool'});
+  const gap=(a,b)=>((a.fi-b.fi+1.5*N)%N-.5*N)*DS;
+  const slow=car(N-5,false),first=car(N-21,true),second=car(N-31,true);
+  ob.tfV=fill(35);ob.tfVr=road;ob.tf=[first,second];
+  let side=0;
+  for(let i=0;i<180&&gap(slow,second)>-10;i++){
+    const before={...slow};
+    tfStep(road,dt,{act:slow});
+    check(slow.v>15&&gap(slow,before)>=-1e-6,'Slow car stopped or reversed');
+    check(Math.abs(slow.lat-before.lat)<.15,'Sudden lane change');
+    if(!side)side=slow.side;
+    check(side&&side===slow.side,'Pulled across a second flyer');
+    for(const f of ob.tf)if(Math.abs(gap(slow,f))<6)
+      check(Math.abs(slow.lat-f.lat)>2.25,'Failed to leave a lane');
+  }
+  check(gap(slow,second)<=-10,'Second flyer held up');
+  // In a pinch there is no passing lane. When room opens only on
+  // one side, the onboard flyer must contribute to the separation.
+  road.rl.rmL.fill(-1);road.rl.rmR.fill(1);
+  const lead=car(14,false);
+  check(!flyingLane(road,0,60,lead,70),'Chose a lane on a single-file road');
+  road.rl.rmL.fill(-3.5);
+  lead.lat=.9;lead.side=1;
+  ob.tf=[lead];ob.t=0;
+  ob.hs={ph:'fly',lf:0,n:1,L:{r:road,PL:{i0:0},inD:50}};
+  let fly;
+  for(let i=0;i<210;i++){
+    fly=hotStep(road,dt);
+    tfStep(road,dt,{fi:fly.fi,lat:fly.p.la,v:fly.v});
+    const d=gap(lead,fly);
+    if(Math.abs(d)<6)check(lead.lat-fly.p.la>2.25,'Onboard flyer squeezed slower car');
+    if(d< -10)break;
+  }
+  check(gap(lead,fly)< -10,'Onboard flyer missed an open lane');
+  return {stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
 };
 """
 
