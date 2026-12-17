@@ -2305,13 +2305,16 @@ function simRace(r,S,M,seed,full){
       if(c.pitNow&&c.st==='run'&&c.px!=null&&crossed(c.px,x,cum[pe])){c.pitNow=false;
         // back to the moment it crossed the entry line (this step took it a little past), at the speed it had then
         const ov=((x-cum[pe])%Lr+Lr)%Lr,dd=Math.max(((x-c.px)%Lr+Lr)%Lr,ov,1e-3),vs=Math.max(0,2*dd/dt-c.v),vc=vs+(c.v-vs)*(1-ov/dd);
-        const slow=rand()<0.04?3+rand()*6:0,stop=2.2+Math.abs(gs())*0.25+slow,P=pitPlan(S.pr[c.ti],vc);
-        const s0=c.s-ov,sx=lap*Lr+cum[px],w={tin:t-2*ov/Math.max(vc+c.v,1),e:pe,stop,sd:pg.sd,lo:lap*ncp,s0,sx,k:(sx-s0)/Lp,ti:c.ti,...P};w.tout=w.tin+P.TI+stop+P.TO;
+        const slow=rand()<0.04?3+rand()*6:0,stop=2.2+Math.abs(gs())*0.25+slow;
+        const tin=t-2*ov/Math.max(vc+c.v,1),mate=cars.find(a=>a!==c&&a.ti===c.ti&&a.st==='pit')?.w;
+        const freeAt=mate?mate.tin+mate.TI+mate.stop-tin:0,P=pitPlan(S.pr[c.ti],vc,freeAt);
+        const s0=c.s-ov,sx=lap*Lr+cum[px],w={tin,e:pe,stop,sd:pg.sd,lo:lap*ncp,s0,sx,k:(sx-s0)/Lp,ti:c.ti,...P};
+        w.tout=tin+P.TI+stop+P.TO;
         const why=c.why||'worn',on=c.whyT!=null?cars[c.whyT]:null;c.why=null;c.whyT=null;w.why=why;w.on=on?on.name:'';
         c.w=w;c.pw.set(w.lo,w);c.pits.set(w.lo,w.tout-w.tin);c.st='pit';c.att=null;c.drsOn=false;
         c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
         if(why==='undercut'&&on){on.thr={by:c.id,lap};c.uc={on:on.id,lap}}
-        const tn=TY[c.tyre].name.toLowerCase()+'s',sl=slow?', slow stop ('+stop.toFixed(1)+' s)':'';
+        const tn=TY[c.tyre].name.toLowerCase()+'s',sl=(P.queue?', double stack':'')+(slow?', slow stop ('+stop.toFixed(1)+' s)':'');
         log(lap,t,why==='undercut'&&on?`${c.name} pits for ${tn}, ${on.name} just ahead: going for the undercut${sl}.`:why==='cover'&&on?`${c.name} pits for ${tn} to cover ${on.name}'s undercut${sl}.`:`${c.name} pits for ${tn}${sc?' under the '+sc.mode:''}${sl}.`,'pit',c.id,{lo:w.lo});continue}
       if(c.st!=='run')continue;
       // a car that has lost it goes at the apex: off into the barrier, or round in a spin
@@ -2558,27 +2561,39 @@ function pitKeepOff(r){const rl=r.rl,N=r.N,W=r.Wd,w=i=>((i%N)+N)%N;let g;try{g=p
 // itself is the 80 km/h zone past the garages, and the pit exit road leads from its end back to the track. Their lengths are sized from the car:
 // - the entry road lets a car brake, off the racing line, from the speed at which it leaves the track down to 80 km/h at 2 g, with 25 m to spare
 // - the exit road lets it get back up to the speed of the cars it rejoins (about 1.1 g on average from 80 km/h), with 25 m to spare
-// - the pit lane is the garages (10 m of frontage for each team, up to 340 m on a long real lane) with 20 m either side, centred on the start line where it fits
+// - the pit lane is the garages (10–20 m of frontage per team, up to 340 m total on a long real lane) with 20 m either side, centred on the start line where it fits
 // Where a real lane is too short for all of that, the entry and exit roads give way in proportion, but never shorter than the bend off the track.
 function pitTime(r){ // time down the whole pit road with a stop of no length: braking into the middle box and pulling away from it, as pitRoute drives it
   const R=pitRoute(r,TEAMS.length/2-0.5),P=pitPlan(R,R.vIn);return P.TI+P.TO}
-// which box is team ti's: the painted boxes repeat every 12 m along the garages, in team order (as their texture lays them out)
+// which box is team ti's: the route, stop markings, garage and crews all use the same station
 function pitBox(r,ti){return pitLane(r).slot(ti)}
 // the path a car takes down the pit road into team ti's box and out again, and the fastest it can go along it: the same car as on the lap,
 // so through every bend (off the track, into the lane, across into the box, out of it, back onto the track) no faster than its grip allows,
 // and 80 km/h at most between the pit lane lines. Sampled every 2.5 m: plain arrays, so a race on a background thread can drive it too
-function pitRoute(r,ti){const C=r._pr||(r._pr=new Map());if(C.has(ti))return C.get(ti);
+function pitRoute(r,ti,queued=false){
+  const C=r._pr||(r._pr=new Map()),key=queued?ti+':queue':ti;
+  if(C.has(key))return C.get(key);
   const PL=pitLane(r),N=r.N,e=N+PL.i0,Lp=PL.L*DS,fb=pitBox(r,ti),h=DS/2,n=Math.round(Lp/h),jb=clamp(Math.round((fb-PL.i0)*DS/h),4,n-4),db=jb*h,PV=80/3.6;
   const lerp=(A,fi)=>{const fl=Math.floor(fi),t=fi-fl,u=1-t,m=k=>A[((k%N)+N)%N];return u*u*u/6*m(fl-1)+(3*t*t*t-6*t*t+4)/6*m(fl)+(-3*t*t*t+3*t*t+3*t+1)/6*m(fl+1)+t*t*t/6*m(fl+2)}; // smooth, as the curve is
   const onF=sp=>{const k=sp/DS;return sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7))},lat=sp=>{const fi=e+sp/DS,k=sp/DS,on=onF(sp),bb=sm(1-(Math.abs(sp-db)-4)/20);
-    return lerp(r.rl.off,fi)*(1-on)+PL.sd*(lerp(r.Wd,fi)/2+PL.car(Math.min(k,PL.L))+8.5*bb)*on};
+    let lane=PL.car(Math.min(k,PL.L))+8.5*bb;
+    if(queued&&sp<db){
+      // Wait in the inner lane, clear of both the fast lane and the
+      // neighbouring crew. Turn in only after the other car is released.
+      const toBox=db-sp,centre=PL.car(k);
+      lane=centre+(PL.G+6.45-centre)*sm((30-toBox)/14)+5.05*sm((15-toBox)/12);
+      if(toBox<=3)lane=PL.G+11.5;
+    }
+    return lerp(r.rl.off,fi)*(1-on)+PL.sd*(lerp(r.Wd,fi)/2+lane)*on};
   const P=[];for(let j=0;j<=n;j++){const sp=j*h,q=obPosS(r,e+sp/DS,lat(sp));P.push([q.x,q.z])} // where the 3D car is drawn
   const ds=[],kap=[],vl=[];for(let j=0;j<=n;j++){const a=P[Math.max(0,j-2)],b=P[j],c=P[Math.min(n,j+2)],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]);
     const cr=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),k=ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0;kap.push(k);
     if(j<n)ds.push(Math.hypot(P[j+1][0]-b[0],P[j+1][1]-b[1])||h);
     const kk=j*h/DS,lim=kk>=PL.b0-PL.i0&&kk<=PL.b1-PL.i0?PV:1e9;vl.push(Math.min(lim,vCorner(1/Math.max(k,1e-5),0)))}
   vl[n]=Math.min(vl[n],r.v[((PL.i1%N)+N)%N]); // back onto the track no faster than the lap goes there
-  const R={h,n,jb,db,Lp,ds,kap,vl,vIn:0};R.vIn=pitProf(R,0,jb,1e9,0).v[0];C.set(ti,R);Object.defineProperties(R,{lat:{value:lat},on:{value:onF},off:{value:fi=>lerp(r.rl.off,fi)}});return R}
+  const R={h,n,jb,db,Lp,ds,kap,vl,vIn:0};R.vIn=pitProf(R,0,jb,1e9,0).v[0];C.set(key,R);
+  if(!queued)R.stack=pitRoute(r,ti,true);
+  Object.defineProperties(R,{lat:{value:lat},on:{value:onF},off:{value:fi=>lerp(r.rl.off,fi)}});return R}
 // speeds along samples j0..j1 of a route, starting at v0 and ending at v1, as the lap's speed profile is made: braking back from every limit,
 // accelerating forward from every one, each inside the grip left over from cornering; and the time at each sample
 function pitProf(R,j0,j1,v0,v1,mono=false){const{ds,kap,vl}=R,m=j1-j0,v=new Float64Array(m+1),t=new Float64Array(m+1);
@@ -2589,12 +2604,24 @@ function pitProf(R,j0,j1,v0,v1,mono=false){const{ds,kap,vl}=R,m=j1-j0,v=new Floa
   if(mono)for(let q=1;q<=m;q++)v[q]=Math.min(v[q],v[q-1]); /* (coming in, a driver brakes down to the limiter and never gets back on the power before the line: the speed only falls) */
   for(let q=1;q<=m;q++)t[q]=t[q-1]+2*ds[j0+q-1]/Math.max(v[q-1]+v[q],0.05);return{j0,v,t}}
 // a stop at the box: in from the entry at v0 (no faster than the road allows), stopped, out to the exit
-function pitPlan(R,v0){const IN=pitProf(R,0,R.jb,Math.min(v0,R.vIn),0,true),OUT=pitProf(R,R.jb,R.n,0,1e9);
-  return{IN,OUT,TI:IN.t[IN.t.length-1],TO:OUT.t[OUT.t.length-1],db:R.db,Lp:R.Lp,h:R.h,ds:R.ds,v0:IN.v[0],vx:OUT.v[OUT.v.length-1]}}
+function pitPlan(R,v0,freeAt=0){
+  const entry=Math.min(v0,R.vIn),OUT=pitProf(R,R.jb,R.n,0,1e9);
+  let IN=pitProf(R,0,R.jb,entry,0,true),TI=IN.t[IN.t.length-1],queue=null;
+  // A double stack uses a separate approach to the same stop and exit.
+  if(freeAt>0&&TI<freeAt+1.4){
+    R=R.stack;
+    const j=Math.max(1,R.jb-Math.ceil(15/R.h));
+    IN=pitProf(R,0,j,entry,0,true);
+    const pull=pitProf(R,j,R.jb,0,0),ready=IN.t[IN.t.length-1];
+    const go=Math.max(ready,freeAt+.35);
+    queue={ready,go,pull};
+    TI=go+pull.t[pull.t.length-1];
+  }
+  return{IN,OUT,TI,TO:OUT.t[OUT.t.length-1],queue,db:R.db,Lp:R.Lp,h:R.h,ds:R.ds,v0:IN.v[0],vx:OUT.v[OUT.v.length-1]}}
 function profAt(w,F,t){ // [metres along the pit road (in track points), speed] t seconds along a profile, accelerating evenly between samples
   const T=F.t,m=T.length-1;if(t<=0)return[F.j0*w.h,F.v[0]];if(t>=T[m])return[(F.j0+m)*w.h,F.v[m]];let lo=0,hi=m;while(hi-lo>1){const q=(lo+hi)>>1;if(T[q]<=t)lo=q;else hi=q}
   const dt=T[lo+1]-T[lo],a=(F.v[lo+1]-F.v[lo])/(dt||1),u=t-T[lo],d=F.v[lo]*u+a*u*u/2,L=w.ds[F.j0+lo];return[(F.j0+lo+clamp(d/L,0,1))*w.h,F.v[lo]+a*u]}
-const GARW=10; // metres of pit lane each team gets: its garage and its box
+const GARW=10; // minimum frontage for the two car bays, in metres
 /* how far the pit lane stands off the track: a lane of its own, not a strip of the track's edge. Between them an island (grass at a permanent circuit,
    concrete in a city) with the track's barrier on one side and the lane's pit wall on the other, and the entry and exit roads leave and rejoin the
    track as roads of their own across it, as at Interlagos or Spa. As wide as the ground beside the straight allows once the garages (32 m deep)
@@ -2615,10 +2642,12 @@ function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,N=r.N,w=i=>((i%N)+N)%N,PV=80/3
   if(E+X>L-GL){const f=Math.max(0,L-GL)/(E+X);E=Math.max(Re,Math.floor(E*f));X=Math.max(Rx,Math.floor(X*f))}
   const top=Math.min(g.i1-X,g.bmax??g.i1),lane=Math.min(Math.max(Math.min(GL,L-Re-Rx),Math.min(76,L-E-X)),Math.max(top-g.i0-E,Math.min(GL,(g.bmax??g.i1)-g.i0-Re))), // (never past where the lane must end)
     b0=Math.max(g.i0+Re,Math.round(Math.min(Math.max(-lane/2,g.i0+E),top-lane))),b1=b0+lane,g0=b0+4,g1=b1-4;
-  // each team's garage and box: GARW wide (a whole number of track points, so a garage's open door lines up with it), in team order along the lane
-  // (reversed on a left-hand pit lane, as the boxes' and headers' textures run), centred along the garages; slot(t) is the middle of team t's
-  const SP=GARW/DS,nT=TEAMS.length,gS=g0+Math.max(0,Math.floor((g1-g0-nT*SP)/2)),slot=t=>gS+((g.sd>0?t:nT-1-t)+0.5)*SP;
-  return{...g,L,R,Re,Rx,b0,b1,g0,g1,gS,slot,G,entry:(b0-g.i0)*DS,exit:(g.i1-b1)*DS,
+  // Keep two 5 m car bays centred on a track sample. On longer pit straights
+  // reserve the extra frontage for equipment and service doors between teams.
+  const nT=TEAMS.length,min=GARW/DS,SP=clamp(Math.floor((g1-g0-min)/(nT-1)),min,4);
+  const gS=g0+Math.max(0,Math.floor((g1-g0-min-(nT-1)*SP)/2));
+  const slot=t=>gS+min/2+(g.sd>0?t:nT-1-t)*SP;
+  return{...g,L,R,Re,Rx,b0,b1,g0,g1,gS,slot,spacing:SP*DS,G,entry:(b0-g.i0)*DS,exit:(g.i1-b1)*DS,
     c:k=>{const u=clamp(k<L/2?k/Re:(L-k)/Rx,0,1);return -2+(7+G)*u*u*(3-2*u)}, /* (G: the island between the track and the lane) */ // the roads' centre beyond the road edge (m), k points past the entry: from 2 m inside the edge out to 5 m beyond it
     // where the cars drive: down the roads' centre, and in the pit lane the middle of the fast lane (pit wall 1.0-1.25 m beyond the edge, fast lane 1.25-4.75 m:
     // FIA, no more than 3.5 m wide, next to the pit wall), easing 2 m across over the first and last 25 m of the lane
@@ -2633,10 +2662,14 @@ function pitWin(c,lo){ // when the car is in the pit lane for the stop at checkp
   const w={tin,e,stop,sd:pg.sd,lo,ti,...P};w.tout=tin+P.TI+stop+P.TO;c.pw.set(lo,w);return w;
 }
 function pitSp(w,t){ // along the pit road: [metres, in track points, from the entry; speed]: in on the profile, stopped in the box, out on the profile
-  if(t<w.TI)return profAt(w,w.IN,t);if(t<w.TI+w.stop)return[w.db,0];const q=t-w.TI-w.stop;if(q<w.TO)return profAt(w,w.OUT,q);return[w.Lp+w.vx*(q-w.TO),w.vx]}
+  if(t<w.TI){
+    if(w.queue&&t>=w.queue.go)return profAt(w,w.queue.pull,t-w.queue.go);
+    return profAt(w,w.IN,t);
+  }
+  if(t<w.TI+w.stop)return[w.db,0];const q=t-w.TI-w.stop;if(q<w.TO)return profAt(w,w.OUT,q);return[w.Lp+w.vx*(q-w.TO),w.vx]}
 function pitAt(r,w,tau,dsp=0){ // where on the pit road: the route's own path, off the racing line, down the lane, into the box and back
-  let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const R=pitRoute(r,w.ti??0),fi=((w.e+sp/DS)%r.N+r.N)%r.N,lat=R.lat(clamp(sp,0,R.Lp));
-  return{p:mapPt(r,fi,lat),fi,lat,rel:lat-R.off(fi),on:R.on(clamp(sp,0,R.Lp)),pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0,sp,ti:w.ti??0,e0:w.e};
+  let[sp,v]=pitSp(w,tau-w.tin);sp+=dsp;const R=pitRoute(r,w.ti??0,!!w.queue),fi=((w.e+sp/DS)%r.N+r.N)%r.N,lat=R.lat(clamp(sp,0,R.Lp));
+  return{p:mapPt(r,fi,lat),fi,lat,rel:lat-R.off(fi),on:R.on(clamp(sp,0,R.Lp)),pv:v,k:fi>r.N/2?w.lo-1:w.lo,state:'pit',parked:v===0&&sp===w.db,waiting:v===0&&sp<w.db,queued:!!w.queue,sp,ti:w.ti??0,e0:w.e};
 }
 function recAt(c,tau){ // where the car was (metres along the racing line, all laps) and how fast, from the recorded race
   const R=st.race.res.rec,n=c.rs.length,u=(tau-R.t0)/R.dt;if(u<=0)return[c.rs[0],c.rv[0]];if(u>=n-1)return[c.rs[n-1],c.rv[n-1]];
@@ -2787,7 +2820,7 @@ function pitPose(r,s,po=0){ // a car on the pit road in 3D: on its route, eased 
   const P=pitPose0(r,s,po);if(s.sp==null||s.ti==null)return P;
   /* pointing the way it is going: along its own route, not along the track beside it. Off the racing line, across to the lane, over into the box and
      back out, the car turns as it moves across (never slid sideways with its nose held parallel to the road), so its front wheels steer by it too */
-  const R=pitRoute(r,s.ti),N=r.N,at=d=>{const sp=clamp(d,0,R.Lp),fi=(((s.e0+sp/DS)%N)+N)%N,lat=R.lat(sp);return pitPose0(r,{fi,lat,on:R.on(sp),rel:lat-R.off(fi)},po)};
+  const R=pitRoute(r,s.ti,s.queued),N=r.N,at=d=>{const sp=clamp(d,0,R.Lp),fi=(((s.e0+sp/DS)%N)+N)%N,lat=R.lat(sp);return pitPose0(r,{fi,lat,on:R.on(sp),rel:lat-R.off(fi)},po)};
   const a=at(s.sp-1),b=at(s.sp+1),dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz);return l>0.3?{...P,dx:dx/l,dz:dz/l}:P}
 function pitPose0(r,s,po=0){
   const A=obPosS(r,s.fi,s.lat+po);if(!(s.on<1))return A;const B=rlPos(r,s.fi,0),L=s.rel+po,b=s.on; // off the line along its normal, past the road's edge if need be
@@ -4084,8 +4117,18 @@ function buildScene(r){
   const sd=pitSd(r),pi0=PLn.i0,pi1=PLn.i1;
   // always a pit lane (the race uses it); the building is as deep as the space behind it allows
   const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),PG=PQ.G,DB=free(g0,g1,sd,2.5,32+PG)?32:free(g0,g1,sd,2.5,24+PG)?24:16;ob.pitOn=true;ob.pitDB=DB;const edgeP=(s2,x)=>edge(s2,typeof x==='function'?i=>x(i)+PG:x+PG);{ /* edgeP: out from the lane's own edge, the island's width (PG) off the track's */
-  {const laneM=raceM,apM=raceM, // the pit lane is laid in the track's own asphalt, its roads, fast lane and working lane alike
+  {const laneM=lam({map:tRace,...fl(tRace)}),
     lineM=lam({color:0xf2f2f2,...po(-4)}),pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
+    // Jointed concrete, with a drainage channel along the edge of the apron.
+    const slab=rtex(512,512,(x,w,h)=>{
+      x.fillStyle=night?'#737580':'#aaa9a5';x.fillRect(0,0,w,h);grain(x,w,h,27000,.16,.15,1.7);
+      x.fillStyle='#555759';x.fillRect(0,0,2,h);x.fillRect(0,253,w,2);
+      x.fillStyle='#303338';x.fillRect(0,484,w,17);
+      x.fillStyle='#797b80';for(let i=0;i<w;i+=6)x.fillRect(i,485,2,15);
+      const shade=x.createLinearGradient(0,0,0,130);
+      shade.addColorStop(0,'rgba(18,18,23,.44)');shade.addColorStop(1,'rgba(18,18,23,0)');
+      x.fillStyle=shade;x.fillRect(0,0,w,130);
+    }),apM=lam({map:slab,...fl(slab,0xffffff,.72)});
     // the entry and exit roads: a 6 m lane branching off the edge, walled on its outer side, with the white line drivers must keep to the right of
     for(const[r0,r1]of[[pi0,b0],[b1,pi1]]){
       band(edge(sd,i=>Math.max(1.0,cc(i)-3)),edge(sd,i=>Math.max(1.05,cc(i)+3)),0.036,0.036,laneM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0||cc(wrap(i+1))+3>1.0,uv:(k,o)=>[o/16,k*DS/16]});
@@ -4111,40 +4154,82 @@ function buildScene(r){
     for(const e of[b0-1,b1]){let k0=e;for(let k=0;k<PQ.R;k++){const ii=e===b0-1?b0-1-k:b1+k;if(!(cc(ii)-3>=1.3))break;k0=ii}
       const ii=wrap(k0),q=obPos(r,ii,sd*(W[ii]/2+1.2)),m=new T.Mesh(new T.BoxGeometry(1.6,1.15,3.4),[tecM,tecM,capM,capM,tecM,tecM]);m.position.set(q.x,q.y+0.58,q.z);m.rotation.y=Math.atan2(q.dx,q.dz);m.name='pit wall nose';sc.add(m)}
     // the fast lane and the boxes in front of the garages, with the line between them
-    const k0in=i=>{const d=((i-g0)%N+N)%N;return d<((g1-g0)%N+N)%N};
-    band(edgeP(sd,BW+0.25),edgeP(sd,i=>k0in(i)?8:Math.min(14,8+6*sm(Math.min(((i-b0)%N+N)%N,((b1-i)%N+N)%N)/3.5))),0.036,0.036,laneM,{i0:b0,i1:b1,uv:(k,o)=>[o/16,k*DS/16]}); // widening from the 6 m road to the full lane over the first 17 m, not in a square step
-    band(edgeP(sd,8),edgeP(sd,14.5),0.036,0.036,apM,{i0:b0,i1:b1,keep:k0in,uv:(k,o)=>[o/8,k*DS/8]}); // the working lane: concrete in front of the garages
+    band(edgeP(sd,BW+0.25),edgeP(sd,8),.036,.036,laneM,{i0:b0,i1:b1,uv:(k,o)=>[o/16,k*DS/16]});
+    // Leave both ends clear for cars turning into the first box or leaving the last.
+    const apronEdge=i=>8+6.5*sm(Math.min(((i-b0)%N+N)%N,((b1-i)%N+N)%N)/3.5);
+    band(edgeP(sd,8),edgeP(sd,apronEdge),.036,.036,apM,{i0:b0,i1:b1,uv:(k,o,q)=>[(k-PQ.gS)*DS/5,q]}).name='pit apron';
     band(edgeP(sd,4.75),edgeP(sd,4.9),0.05,0.05,lineM,{i0:b0,i1:b1,uv:()=>[0,0]}); // FIA: the fast lane, next to the pit wall, no more than 3.5 m wide; the inner lane beyond it, to the garages
-    // short walls closing the box area off from the entry and exit roads
-    for(const e of[g0,g1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+PG+o));return[q.x,q.y+y,q.z]},pos=[],uv=[];
-      pos.push(...P(8.3,-0.3),...P(14.5,-0.3),...P(14.5,1.1),...P(8.3,-0.3),...P(14.5,1.1),...P(8.3,1.1));uv.push(0,0,0.13,0,0.13,1,0,0,0.13,1,0,1);
-      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();sc.add(new THREE.Mesh(g,pwM))}}
-    // the pit building, 10 m of frontage a team: two open garage bays under a team header, a glass hospitality floor above,
-    // a canopy over the working lane, and each team's box painted on the lane in front of its garage
-    const NTm=TEAMS.length,PL=NTm*GARW,PLn=pitLane(r),gS=PLn.gS,gu=(k,o,q)=>[(sd>0?1:-1)*(k-gS)*DS/PL,q];
-    const tGar=rtex(2048,128,(x,w,h)=>{const pw=w/NTm;TEAMS.forEach((t,k)=>{const x0=k*pw;x.fillStyle='#cfd1d6';x.fillRect(x0,0,pw,h);
-      x.fillStyle=kitCol(t);x.fillRect(x0,0,pw,22);x.fillStyle=kitInk(t);
-      x.font='800 15px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t.name.toUpperCase(),x0+pw/2,12,pw-12);
-      for(const d of[0,1]){const dx=x0+8+d*(pw-16)/2,dw=(pw-16)/2-8,g=x.createLinearGradient(0,30,0,h);g.addColorStop(0,'#2a2c33');g.addColorStop(1,'#4b4e57');x.fillStyle=g;x.fillRect(dx+4,30,dw,h-30);
-        x.fillStyle='rgba(255,255,255,.55)';x.fillRect(dx+8,34,dw-8,3);x.fillStyle=kitCol(t);x.globalAlpha=.55;x.fillRect(dx+4,h-26,dw,4);x.globalAlpha=1}});});
+  }
+    const NTm=TEAMS.length,gS=PQ.gS;
+    const shutter=rtex(512,512,(x,w,h)=>{
+      x.fillStyle='#41444c';x.fillRect(0,0,w,h);
+      for(let i=86;i<h;i+=9){x.fillStyle='#272a32';x.fillRect(0,i,w,2);x.fillStyle='#70737c';x.fillRect(0,i+2,w,1)}
+      x.fillStyle='#161a21';x.fillRect(0,0,w,86);x.fillRect(0,0,14,h);
+      x.fillStyle='#c9ced3';x.fillRect(12,83,w-24,3);
+      for(let i=0;i<4;i++){x.fillStyle='#1a2029';x.fillRect(34+i*118,210,94,48)}
+    });
     const tGlass=rtex(256,128,(x,w,h)=>{const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,night?'#2a3550':'#5d7896');g.addColorStop(1,night?'#1a2236':'#2e3e54');x.fillStyle=g;x.fillRect(0,0,w,h);
       x.fillStyle='rgba(255,255,255,.12)';x.beginPath();x.moveTo(40,0);x.lineTo(110,0);x.lineTo(60,h);x.lineTo(-10,h);x.fill();
       if(night){x.fillStyle='rgba(255,220,150,.5)';for(let i=0;i<4;i++)x.fillRect(i*64+6,20,52,h-40)}
       x.fillStyle='#d8dade';for(let i=0;i<=4;i++)x.fillRect(i*64-3,0,6,h);x.fillRect(0,0,w,6);x.fillRect(0,h-8,w,8)});
-    const tBox=rtex(2048,128,(x,w,h)=>{x.clearRect(0,0,w,h);const pw=w/NTm;TEAMS.forEach((t,k)=>{const x0=k*pw;x.strokeStyle='#f2f2f2';x.lineWidth=4;x.strokeRect(x0+14,14,pw-28,h-28);
-      x.fillStyle=kitCol(t);x.globalAlpha=.75;x.fillRect(x0+22,22,pw-44,h-44);x.globalAlpha=1;x.fillStyle='rgba(0,0,0,.35)';x.fillRect(x0+pw/2-26,34,52,h-68)})});
-    const white=lam({color:night?0x8a8c92:0xeef0f3}),grey=lam({color:night?0x5a5d63:0xb4b8bf}),dark=lam({color:0x2a2c32});
-    band(edgeP(sd,8.6),edgeP(sd,14.4),0.06,0.06,lam({map:tBox,transparent:true,alphaTest:0.3,...po(-4)}),{i0:gS,i1:Math.min(g1,gS+Math.round(PL/DS)),uv:gu});
+    // Each team shares one stopping position. The yellow T meets the front
+    // axle, 1.82 m ahead of the car centre on the 11.5 m working line.
+    const boxPaint=canvasTex(1024,640,(x,w,h)=>{
+      x.translate(w/2,h/2);x.scale(102.4,102.4);
+      const line=(color,weight,...pts)=>{
+        x.strokeStyle=color;x.lineWidth=weight;x.beginPath();
+        for(const p of pts)x.lineTo(...p);
+        x.stroke();
+      };
+      for(const side of [-1,1]){
+        for(let i=0;i<24;i++){
+          const y=side*.8+(i-12)*.014;
+          line('rgba(30,26,22,.042)',.024,[-5,y+.5],[-3,y+.08],[-1,y],[2.5,y],[5,y+.32]);
+        }
+        line('#fafafa',.09,[-4.4,side*1.6],[-4.4,side*2.52],[4.4,side*2.52],[4.4,side*1.6]);
+        for(const a of [-1.87,1.82])line('#f8f9f8',.09,[a,side*1.15],[a,side*2.5]);
+        for(const a of [-1,1])line('#ffce20',.12,[a*3.85,side*.26],[a*3.85,side*1.26]);
+      }
+      line('#ffcc00',.12,[-4.35,0],[1.82,0]);line('#ffcc00',.14,[1.82,-1.2],[1.82,1.2]);
+      line('#f4f5f6',.1,[-3.3,-.47],[-3.3,.47]);
+    });
+    const white=lam({color:night?0x8a8c92:0xeef0f3}),grey=lam({color:night?0x5a5d63:0xb4b8bf}),dark=lam({color:0x262931});
+    const doors=new Set();
+    for(let t=0;t<NTm;t++){
+      const f=PQ.slot(t);
+      if(f-1>=g0&&f+1<=g1){doors.add(wrap(f-1));doors.add(wrap(f))}
+    }
+    // Give each strip its own UV endpoints even where two boxes touch.
+    const paintPos=[],paintUV=[];
+    for(let t=0;t<NTm;t++){
+      const f=PQ.slot(t);if(f-1<g0||f+1>g1)continue;
+      for(const j of [-1,0])for(const [d,q] of [[0,0],[0,1],[1,0],[0,1],[1,1],[1,0]]){
+        const i=wrap(f+j+d),p=obPos(r,i,sd*(W[i]/2+PG+11.5+(q-.5)*6.25));
+        paintPos.push(p.x,p.y+.049,p.z);paintUV.push((j+d+1)/2,q);
+      }
+    }
+    const marks=new T.BufferGeometry();
+    marks.setAttribute('position',new T.Float32BufferAttribute(paintPos,3));
+    marks.setAttribute('uv',new T.Float32BufferAttribute(paintUV,2));marks.computeVertexNormals();
+    const paintMesh=new T.Mesh(marks,lam({map:boxPaint,alphaTest:.22,...po(-3),...fl(boxPaint,0xffffff,.7)}));
+    paintMesh.name='pit box marks';paintMesh.userData.noCast=1;sc.add(paintMesh);
     // the hot-lap car's garage, open: the team whose garage is nearest the middle
-    const tG=ob.myTeam!=null&&TEAMS[ob.myTeam]?ob.myTeam:TEAMS.map((_,t)=>t).sort((a,b)=>Math.abs(PLn.slot(a)-(g0+g1)/2)-Math.abs(PLn.slot(b)-(g0+g1)/2))[0],kG=ob.kG=Math.round(PLn.slot(tG)),gOpen=i=>{if(DB<24)return false; /* (a building too shallow for a car inside keeps its doors shut) */for(let t=0;t<NTm;t++){const fs=PLn.slot(t);if(fs>g1-1||fs<g0)continue;const kk=Math.round(fs),d=((i-kk)%N+N)%N;if(d===N-1||d===0)return true}return false}; /* every team's garage open, 10 m wide */ // the hot-lap car's garage, open, 10 m wide
-    band(edgeP(sd,14.5),edgeP(sd,14.5),-0.3,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:i=>!gOpen(i),uv:gu});
-    band(edgeP(sd,14.5),edgeP(sd,14.5),3.75,4.6,lam({map:tGar}),{i0:g0,i1:g1,keep:gOpen,uv:(k,o,q)=>[gu(k,o,q)[0],0.83+0.17*q]});
+    const tG=ob.myTeam!=null&&TEAMS[ob.myTeam]?ob.myTeam:TEAMS.map((_,t)=>t).sort((a,b)=>Math.abs(PLn.slot(a)-(g0+g1)/2)-Math.abs(PLn.slot(b)-(g0+g1)/2))[0],kG=ob.kG=Math.round(PLn.slot(tG));
+    band(edgeP(sd,14.5),edgeP(sd,14.5),-.3,4.6,lam({map:shutter}),
+      {i0:g0,i1:g1,keep:i=>DB<24||!doors.has(i),uv:(k,o,q)=>[k,q]}).name='service shutters';
     ob.gTeam=tG;ob.garAtt=ob.garAtt2=null;if(DB>=24)buildGarage(sc,r,kG,sd,tG,night); // fitted out for that team (where the building is deep enough to hold a car)
     band(edgeP(sd,14.5),edgeP(sd,14.1),4.6,4.6,white,{i0:g0,i1:g1,uv:()=>[0,0]});band(edgeP(sd,14.1),edgeP(sd,14.1),4.6,5.2,white,{i0:g0,i1:g1,uv:()=>[0,0]});
     band(edgeP(sd,14.1),edgeP(sd,14.5),5.2,5.2,white,{i0:g0,i1:g1,uv:()=>[0,0]});
     band(edgeP(sd,14.5),edgeP(sd,14.5),5.2,8.6,lam({map:tGlass}),{i0:g0,i1:g1,uv:(k,o,q)=>[k*DS/6,q]});
     band(edgeP(sd,11.5),edgeP(sd,DB),9.1,9.1,white,{i0:g0,i1:g1,uv:()=>[0,0]});band(edgeP(sd,11.5),edgeP(sd,14.5),8.85,8.85,grey,{i0:g0,i1:g1,uv:()=>[0,0]});
-    band(edgeP(sd,11.5),edgeP(sd,11.5),8.6,9.6,wallM[sd>0?0:1],{i0:g0,i1:g1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
+    band(edgeP(sd,11.5),edgeP(sd,11.5),8.6,9.6,dark,{i0:g0,i1:g1,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
+    // Recessed upper glazing, projecting balcony and continuous balustrade.
+    const strip=(a,b,lo,hi,mat)=>band(edgeP(sd,a),edgeP(sd,b),lo,hi,mat,{i0:g0,i1:g1});
+    strip(12,14.5,5.18,5.18,grey);strip(12,14.5,4.92,4.92,dark);
+    strip(12,12,4.92,5.18,white);
+    strip(12.08,12.08,5.18,6.24,lam({color:0x587389,transparent:true,opacity:.48,depthWrite:false}));
+    strip(12,12,6.24,6.32,dark);strip(11.44,11.44,8.61,8.75,white);
+    strip(11.5,DB,9.14,9.14,grey);
     // the back of the building, facing the paddock: cladding panels, two roller doors for each team and a strip of office windows above
     const tBack=rtex(2048,128,(x,w,h)=>{const pw=w/NTm;x.fillStyle=night?'#5c5f66':'#c3c6cc';x.fillRect(0,0,w,h);
       for(let k=0;k<NTm;k++){const x0=k*pw;x.fillStyle='rgba(0,0,0,.18)';for(let q=0;q<pw;q+=pw/6)x.fillRect(x0+q,0,1.5,h);
@@ -4152,11 +4237,12 @@ function buildScene(r){
         const g=x.createLinearGradient(0,h*0.14,0,h*0.36);g.addColorStop(0,night?'#3a4a66':'#5b7593');g.addColorStop(1,night?'#22304a':'#34465c');x.fillStyle=g;x.fillRect(x0+6,h*0.14,pw-12,h*0.22);
         x.fillStyle='rgba(255,255,255,.5)';for(let q=x0+6;q<x0+pw-6;q+=pw/8)x.fillRect(q,h*0.14,2,h*0.22);x.fillStyle=kitCol(TEAMS[k]);x.fillRect(x0+pw*0.4,h*0.42,pw*0.2,h*0.08)}
       x.fillStyle='rgba(0,0,0,.25)';x.fillRect(0,h*0.5,w,2)});
-    band(edgeP(sd,DB),edgeP(sd,DB),-0.3,9.1,lam({map:tBack}),{i0:g0,i1:g1,uv:gu});
-    // plant on the roof: air-handling units every team's width
-    {const un=[];for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const ii=wrap(Math.round(fi)),q=obPos(r,ii,sd*(W[ii]/2+PG+(11.5+DB)/2+2));un.push([q.x,q.y+9.1,q.z,Math.atan2(-q.dz,q.dx)])}
-      if(un.length){const im=new T.InstancedMesh(new T.BoxGeometry(3.2,1.3,2.2).translate(0,0.65,0),lam({color:night?0x6a6d73:0x9ea2a9}),un.length),M=new T.Matrix4(),Q=new T.Quaternion(),Y=new T.Vector3(0,1,0),V=new T.Vector3(),one=new T.Vector3(1,1,1);
-        un.forEach(([x,y,z,a],k)=>{Q.setFromAxisAngle(Y,a);im.setMatrixAt(k,M.compose(V.set(x,y,z),Q,one))});im.name='roof plant';sc.add(im)}}
+    band(edgeP(sd,DB),edgeP(sd,DB),-0.3,9.1,lam({map:tBack}),{i0:g0,i1:g1,uv:(k,o,q)=>[(.5+sd*(k-gS-1)*DS/PQ.spacing)/NTm,q]});
+    if(DB>=24){
+      strip(11.9,11.9,9.14,10.22,lam({color:0x587389,transparent:true,opacity:.44,depthWrite:false}));
+      strip(11.85,11.85,10.22,10.29,dark);
+      strip(DB-.1,DB-.1,9.14,9.65,grey);
+    }
     /* every other team's garage open, as on a session day: lit white inside, the back wall in team colours with its name, tyres stacked in sets,
        a tool cabinet in team colours, and the team's gantry over its box (a beam of lights and a screen, hung from the canopy). Behind the building,
        where there is room, the paddock: each team's two trucks backed up to its garage doors and its motorhome across the paddock road.
@@ -4164,6 +4250,7 @@ function buildScene(r){
     {const acc={},M4=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler(),V=new T.Vector3(),one=new T.Vector3(1,1,1),tyreM4=[];
       const put=(key,geo,Mg,x,y,h,rx,ry,col,sx=1,sy=1,sz=1,uvF)=>{const g=(geo.index?geo.toNonIndexed():geo.clone());E.set(rx,ry,0,'YXZ');Q.setFromEuler(E);
         g.applyMatrix4(new T.Matrix4().multiplyMatrices(Mg.m,M4.compose(V.set(x,h,Mg.zs*y),Q,new T.Vector3(sx,sy,sz))));if(uvF&&g.attributes.uv){const U=g.attributes.uv.array;for(let k=0;k<U.length;k+=2){const a=uvF(U[k],U[k+1]);U[k]=a[0];U[k+1]=a[1]}}
+        if(key==='vc'&&y>=DB&&h<9)key='yard';
         (acc[key]=acc[key]||[]).push([g,col])};
       const bake=(key,mat,name)=>{const L=acc[key];if(!L)return;let n=0;for(const[g]of L)n+=g.attributes.position.count;const P=new Float32Array(n*3),Nn=new Float32Array(n*3),U=new Float32Array(n*2),C=new Float32Array(n*3);let o=0;
         for(const[g,col]of L){const c=g.attributes.position.count;P.set(g.attributes.position.array,o*3);Nn.set(g.attributes.normal.array,o*3);if(g.attributes.uv)U.set(g.attributes.uv.array,o*2);const cc=col||{r:1,g:1,b:1};for(let k=0;k<c;k++){C[(o+k)*3]=cc.r;C[(o+k)*3+1]=cc.g;C[(o+k)*3+2]=cc.b}o+=c}
@@ -4185,31 +4272,175 @@ function buildScene(r){
       const tFl=canvasTex(512,512,(x,w,h)=>{x.fillStyle=night?'#7b7e85':'#b3b7be';x.fillRect(0,0,w,h);for(let q=0;q<2500;q++){x.fillStyle=`rgba(255,255,255,${Math.random()*0.07})`;x.fillRect(Math.random()*w,Math.random()*h,2,2)}
         x.strokeStyle='rgba(255,255,255,.85)';x.lineWidth=6;for(const c of[0.26,0.74])x.strokeRect(w*(c-0.13),h*0.16,w*0.26,h*0.7); /* the two cars' bays */
         for(let q=0;q<w;q+=40){x.fillStyle='#f5c400';x.beginPath();x.moveTo(q,0);x.lineTo(q+20,0);x.lineTo(q+40,22);x.lineTo(q+20,22);x.fill()}x.fillStyle='#15151e';x.fillRect(0,22,w,3)}); /* (hazard stripes at the door) */
-      for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const F=frame(fi),c=cols[k],cx=k%4,cy=Math.floor(k/4);
+      // One texture sheet for all garage headers, one for the pit boards.
+      // Read the two car bays left-to-right as seen from across the lane.
+      const signage=(w,h,draw)=>canvasTex(4*w,4*h,x=>TEAMS.forEach((t,k)=>{
+        x.save();x.translate(k%4*w,Math.floor(k/4)*h);x.beginPath();x.rect(0,0,w,h);x.clip();
+        x.fillStyle='#10151d';x.fillRect(0,0,w,h);x.textBaseline='middle';x.textAlign='center';
+        const text=(s,px,py,size,limit,ink='#fff')=>{
+          x.fillStyle=ink;x.font='900 '+size+'px Arial,sans-serif';x.fillText(s,px,py,limit);
+        };
+        draw(x,t,k,text,w,h);x.restore();
+      }));
+      const header=signage(1024,96,(x,t,k,text,w,h)=>{
+        const accent=t.col;
+        x.fillStyle=kitCol(t);x.fillRect(294,0,436,h);
+        x.fillStyle=accent;x.fillRect(0,h-7,w,7);
+        text(t.name.toUpperCase(),512,46,49,392,kitInk(t));
+        for(let j=0;j<2;j++){
+          const code=t.d[sd>0?j:1-j][1],x0=j*730;
+          text(NUM[code]??'',x0+68,46,66,100,accent);
+          text(code,x0+205,46,50,146);
+        }
+      });
+      const board=signage(256,128,(x,t,k,text,w,h)=>{
+        x.fillStyle=t.col;x.fillRect(0,0,18,h);text(t.id,137,62,84,198);
+      });
+      const limit=canvasTex(256,256,x=>{
+        x.fillStyle='#f8f9fb';x.fillRect(0,0,256,256);x.strokeStyle='#df1316';x.lineWidth=22;
+        x.beginPath();x.arc(128,128,110,0,Math.PI*2);x.stroke();x.fillStyle='#141516';
+        x.font='900 128px Arial,sans-serif';x.textAlign='center';x.fillText('80',128,172);
+      });
+      const ink=TC('#191e26'),alloy=TC('#919aa5'),ivory=TC('#ebeef1'),rubber=TC('#0b0d10');
+      const box=(F,x,y,h,w,d,z,c)=>put('vc',BX,F,x,y,h,0,0,c,w,z,d);
+      const label=(key,F,k,x,y,h,w,z,angle)=>put(key,PLg,F,x,y,h,0,angle,null,w,z,1,
+        (u,v)=>[(k%4+.004+.992*u)/4,(3-Math.floor(k/4)+.015+.97*v)/4]);
+      const head=new T.SphereGeometry(1,7,5),body=new T.CylinderGeometry(.21,.16,.56,7);
+      const person=(F,x,y,c,n,seated=false,floor=0)=>{
+        const h=seated?1.05:floor,skin=TC(['#d5a07b','#794d35','#e4b998','#ad7656'][n%4]);
+        const base=h+(seated ? .45 : .87);
+        for(const a of [-1,1]){
+          const leg=seated ? .46 : .86,foot=seated ? y-.22 : y;
+          box(F,x+a*.105,foot,h+leg/2,.15,.17,leg,ink);
+          if(seated)box(F,x+a*.105,y-.08,h+.49,.16,.43,.15,ink);
+          box(F,x+a*.105,foot-.05,h+.075,.17,.28,.13,rubber);
+          put('vc',body,F,x+a*.238,y-.04,base+.27,F.zs*.25,0,c,.31,.96,.36);
+        }
+        put('vc',body,F,x,y,base+.29,0,0,c,1,1,.72);
+        put('vc',head,F,x,y,base+.735,0,0,skin,.113,.14,.122);
+        put('vc',head,F,x,y+.016,base+.815,0,0,ink,.126,.083,.13);
+        for(const a of [-1,1])box(F,x+a*.117,y,base+.75,.055,.11,.14,ink);
+      };
+      const shade=(F,x,y,w,d)=>put('shade',PLg,F,x,y,.018,-Math.PI/2,0,null,w,d);
+      const speedFrame=frame(b0);
+      box(speedFrame,0,1.12,1.78,.09,.09,1.5,ink);
+      put('limit',PLg,speedFrame,0,1.12,2.3,0,-Math.PI/2,null,.82,.82);
+      // The release lamps live in a single instanced mesh. Only their colours
+      // change during a pit stop, driven by the replay clock.
+      const lamps=new T.InstancedMesh(new T.CircleGeometry(.155,12),new T.MeshBasicMaterial(),NTm);
+      lamps.name='pit release lights';lamps.userData.noShadow=1;lamps.frustumCulled=false;
+      // Three r128 sizes the colour buffer from the current instance count.
+      lamps.instanceColor=new T.InstancedBufferAttribute(new Float32Array(NTm*3),3);
+      lamps.count=0;sc.add(lamps);ob.release={lamps,slots:[],states:[],next:new Uint8Array(NTm)};
+      const vent=new T.CylinderGeometry(.52,.52,.09,14);
+      const awning=new T.CylinderGeometry(.25,4.4,1.38,4,1,false,Math.PI/4);
+      const fitTeam=(F,k,c)=>{
+        const B=(...args)=>box(F,...args),accent=TC(TEAMS[k].col);
+        if(DB>=24){
+          // The public deck overlooks the pits. Keep a service strip for
+          // air handlers at the back, away from the railing.
+          for(const x of [-3.8,-1.25,1.25,3.8])B(x,11.93,9.66,.06,.06,1.1,alloy);
+          B(0,DB-3,9.72,4.6,2.2,1.22,alloy);
+          for(const x of [-1.4,0,1.4])put('vc',vent,F,x,DB-3,10.34,0,0,ink);
+          for(let i=0;i<4;i++)B(0,DB-4.12,9.55+i*.16,4.36,.07,.08,ink);
+          if(k%3!==1){
+            put('vc',awning,F,0,16.7,12.69,0,0,ivory);
+            for(const a of [-1,1])for(const b of [-1,1])B(a*3,16.7+b*3,10.56,.095,.095,2.96,alloy);
+            B(0,16.7,9.63,4.9,.82,1.08,ink);
+            B(0,16.7,10.19,5.02,.87,.09,ivory);
+          }
+          person(F,-1.1,13.2,ivory,k,false,9.09);
+          person(F,-.42,13.4,c,k+1,false,9.09);
+        }
+        // Two roll-up doors with separate guides and recessed light strips.
+        B(0,14.39,4.14,9.96,.39,.96,ink);
+        label('header',F,k,0,14.18,4.14,9.92,.91,F.toLane);
+        if(DB>=24){
+          for(const a of [-1,1]){
+            B(a*4.83,14.38,1.8,.28,.56,3.6,ink);
+            B(a*4.83,14.08,1.82,.115,.045,3.5,accent);
+            B(a*2.4,14.67,3.54,4.56,.52,.17,alloy);
+            put('light',PLg,F,a*2.4,14.36,3.49,Math.PI/2,0,null,4.1,.12);
+            for(const b of [-1,1])B(a*2.4+b*1.54,19,4.4,.1,8.8,.16,ink);
+          }
+          B(0,14.55,1.81,.16,.26,3.62,ink);
+          B(0,14.4,1.82,.11,.04,3.46,alloy);
+        }
+        for(const x of [-3.7,-1.23,1.23,3.7]){
+          B(x,12.09,5.67,.055,.08,1.11,alloy);
+          B(x,14.41,6.84,.085,.15,3.33,ink);
+        }
+        // Cantilevered air boom, hose loops, pit board and release head.
+        B(0,12.22,3.38,.34,4.84,.24,ink);
+        B(0,12.22,3.5,.39,4.84,.085,accent);
+        B(0,10.06,3.36,4.06,.23,.17,c);
+        for(const a of [-1,1]){
+          B(a*1.83,11.49,3.36,.12,3.22,.13,ink);
+          B(a*1.83,12.99,3.15,.16,.19,.36,alloy);
+          const hose=new T.CatmullRomCurve3([[1.8,10.1,3.3],[2.08,10.5,2.37],[2.1,11.4,2.3],[1.83,12.94,3.08]].map(([x,y,h])=>new T.Vector3(x*a,h,F.zs*y)));
+          put('vc',new T.TubeGeometry(hose,12,.032,4,false),F,0,0,0,0,0,rubber);
+        }
+        put('vc',BX,F,0,13.13,3.99,F.zs*.94,0,alloy,.11,2.04,.11);
+        put('light',PLg,F,0,12.25,3.255,Math.PI/2,0,null,.22,4.3);
+        B(0,9.86,3.12,.18,1.32,.63,ink);
+        label('board',F,k,-.097,9.86,3.12,1.28,.58,-Math.PI/2);
+        B(2.95,11.5,3.38,2.34,.14,.13,ink);
+        B(3.94,11.5,2.96,.08,.1,.82,ink);
+        B(3.94,11.5,2.47,.29,.55,.53,rubber);
+        const j=lamps.count++;
+        lamps.setMatrixAt(j,F.m.clone().multiply(new T.Matrix4().makeRotationY(-Math.PI/2).setPosition(3.785,2.47,F.zs*11.5)));
+        lamps.setColorAt(j,TC('#391819'));ob.release.slots[k]=j;
+        // Track-facing engineers sit on a raised plinth behind the fence.
+        // Shift the station onto the island wherever one exists.
+        const y=1.12-Math.min(PG,.93);
+        B(0,y,1.1,6.65,1.52,.16,ink);
+        B(0,y,2.94,6.94,1.7,.14,ink);
+        B(0,y+.825,2.78,6.94,.08,.21,c);
+        B(0,y+.84,2.91,6.96,.07,.06,accent);
+        for(const a of [-1,1]){
+          B(a*3.24,y,1.99,.095,1.48,1.78,ink);
+          if(PG>0)B(a*3.22,y-.42,.52,.13,.14,1.06,alloy);
+        }
+        B(0,y-.38,1.76,6.44,.67,.09,alloy);
+        B(0,y+.69,1.52,6.5,.12,.78,ink);
+        label('header',F,k,0,y+.76,1.53,6.44,.65,F.toLane+Math.PI);
+        for(let j=0;j<5;j++){
+          const x=(j-2)*1.23;
+          B(x,y-.43,2.07,1.17,.11,.59,ink);
+          put('scr',PLg,F,x,y-.368,2.07,0,F.toLane+Math.PI,null,1.09,.5,1,(u,v)=>[(j%2+u)*.5,v]);
+          B(x,y+.39,1.48,.58,.48,.12,ink);
+          B(x,y+.61,1.79,.55,.09,.6,rubber);
+          if(j!==1)person(F,x,y+.26,c,k+j,true);
+        }
+      };
+      for(let k=0;k<NTm;k++){const fi=PQ.slot(k);if(fi>g1-1||fi<g0+1)continue;const F=frame(fi),c=cols[k],cx=k%4,cy=Math.floor(k/4);
+        fitTeam(F,k,c);
         if(k!==tG&&DB>=24){
           put('floor',PLg,F,0,19,0.04,-Math.PI/2,0,null,10,9,1,(u,v)=>[u,F.zs>0?v:1-v]);
           put('atlas',PLg,F,0,23.4,2.3,0,F.toLane,null,10,4.6,1,(u,v)=>[(cx+u)/4,(3-cy+v)/4]);
           for(const sg of[-1,1])put('side',PLg,F,sg*4.97,19,2.3,0,-sg*Math.PI/2,null,9,4.6,1,(u,v)=>[(cx+u)/4,(3-cy+v)/4]); /* (branded panelling, as each team fits its garage out) */
-          put('vc',BX,F,0,19,3.95,0,0,TC('#9ea3ab'),0.28,0.22,8.4); /* the gantry down the middle, its screens over the front of the car */
-          for(const s2 of[-1,1]){put('vc',BX,F,s2*0.6,15.9,3.05,0,0,TC('#16171c'),1.1,0.66,0.06);put('scr',PLg,F,s2*0.6,15.9-0.035,3.05,0,F.toLane,null,1.04,0.6,1,(u,v)=>[(s2>0?0.5:0)+u*0.5,v])}
-          for(const[px,py]of[[0.2,17.4],[-0.3,20.6],[4.2,19.2]]){ /* the crew, in team kit, clear of where the two cars park */
-            for(const s3 of[-0.1,0.1])put('vc',new T.CylinderGeometry(0.075,0.07,0.86,6),F,px+s3,py,0.43,0,0,TC('#1b1d24'));
-            put('vc',new T.CylinderGeometry(0.2,0.15,0.6,8),F,px,py,1.17,0,0,c,1,1,0.62);put('vc',new T.SphereGeometry(0.11,8,6),F,px,py,1.62,0,0,TC(['#f1d2b6','#d9a77f','#b07a52','#7d5236'][(k+Math.round(px))&3]));
-            put('vc',new T.SphereGeometry(0.115,8,5,0,Math.PI*2,0,Math.PI/2),F,px,py,1.65,0,0,TC(kitCol(TEAMS[k],1)))}
+          person(F,0,17.6,c,k);person(F,.2,21.8,c,k+1);person(F,4.2,19.2,c,k+2);
+          for(const a of [-1,1]){
+            box(F,a*2.4,19,3.96,.24,8.6,.19,alloy);
+            box(F,a*2.4,16,3.57,.05,.05,.74,ink);
+            box(F,a*2.4,16,3.02,1.46,.12,.77,ink);
+            put('scr',PLg,F,a*2.4,15.93,3.02,0,F.toLane,null,1.4,.7,1,(u,v)=>[(a>0?.5:0)+u*.5,v]);
+            box(F,a*3.9,22.6,.12,.87,.87,.16,alloy);
+          }
+          box(F,0,22.97,.91,5.5,.68,1.76,ink);
+          box(F,0,22.6,1.23,5.5,.06,.085,c);
+          for(let j=0;j<5;j++)box(F,-4.18,20.5,.35+j*.29,.05,4.36,.042,alloy);
           put('white',PLg,F,0,19,4.58,Math.PI/2,0,null,10,9);
           for(const y of[16.5,19.3,22.1])put('light',PLg,F,0,y,4.54,Math.PI/2,0,null,9,0.25);
           put('vc',BX,F,-4.55,20.5,1.0,0,0,c,0.7,2.0,4.5);put('vc',BX,F,-4.55,20.5,2.05,0,0,TC('#2a2c32'),0.72,0.1,4.52); /* tool cabinets */
           for(const sx of[-1,1])for(let q=0;q<4;q++){E.set(0,0,0);Q.setFromEuler(E);tyreM4.push(new T.Matrix4().multiplyMatrices(F.m,M4.compose(V.set(sx*3.9,0.2+q*0.34,F.zs*22.6),Q,one)))}}
         if(DB>=24)for(const sg of[-1,1])put('vc',BX,F,sg*5,14.45,2.3,0,0,TC(night?'#8e9197':'#c9ccd2'),0.42,4.6,0.7); /* (the building's columns between the bays: garages have walls, not paper) */
-        // the gantry over the box: a beam in team colours with lights under it and a screen at its tip, hung from the canopy
-        put('vc',BX,F,0,12.0,3.4,0,0,c,0.34,0.24,5.2);put('light',PLg,F,0,12.0,3.18,Math.PI/2,0,null,0.36,5.0);
-        for(const y of[12.3,14.1])put('vc',BX,F,0,y,6.0,0,0,TC('#9ea3ab'),0.1,5.2,0.1);
-        put('vc',BX,F,0,9.75,2.95,0,0,TC('#0b0c10'),0.78,0.48,0.07);put('scr',PLg,F,0,9.75+(F.zs>0?-0.04:0.04)*F.zs,2.95,0,F.toLane,null,0.72,0.42,1,(u,v)=>[u*0.5,v]); /* (a timing screen for the crew in the box) */put('vc',BX,F,0,9.7,3.3,0,0,TC('#9ea3ab'),0.06,0.3,0.06)}
+      }
       /* the paddock, if the space behind the building is free, laid out as an F1 paddock is: behind each garage the team's two race trucks, backed up
          to its doors, tractor units facing out; then the paddock road, pale paving with a walkway down it; and across the road each team's
          hospitality building, two or three floors of glass under a fascia in team colours with the team's name, a raised terrace along its front
          with glass railings under an awning, and planters. A fence hung with dark fabric closes it off at the back */
-      const PD=free(g0,g1,sd,PG+DB+1,PG+DB+40)?40:free(g0,g1,sd,PG+DB+1,PG+DB+19)?19:0;
+      const PD=ob.paddockDepth=[46,40,19].find(d=>free(g0,g1,sd,PG+DB+1,PG+DB+d))||0;
       /* the ground under the whole pit complex (lane, building, paddock) made level with the pit lane, as it is built on a levelled platform: the hillside
          beyond is cut back, so it never comes up through the garage floor, its walls or the paddock. Flat to a terrain cell (20 m) past the back,
          then easing back to the natural ground over another 30 m, never raised there (so it can't come up around another road) */
@@ -4224,7 +4455,22 @@ function buildScene(r){
       if(PD){claim(g0,g1,sd,PG+DB,PG+DB+PD);
         const tPave=rtex(256,256,(x,w,h)=>{x.fillStyle=night?'#6c6d70':'#b9bab7';x.fillRect(0,0,w,h);grain(x,w,h,9000,.07,.06,1.6);x.fillStyle='rgba(0,0,0,.18)';x.fillRect(0,0,w,2);x.fillRect(0,0,2,h)}); /* (concrete slabs, 4 m, with their joints) */
         band(edgeP(sd,DB),edgeP(sd,DB+PD),0.03,0.03,lam({map:tPave}),{i0:g0,i1:g1,uv:(k,o)=>[o/4,k*DS/4]});
-        if(PD>=40){const tWalk=rtex(64,64,(x,w,h)=>{x.fillStyle=night?'#55575c':'#8e9196';x.fillRect(0,0,w,h);grain(x,w,h,900,.08,.06,1.4)});band(edgeP(sd,DB+19.0),edgeP(sd,DB+21.8),0.045,0.045,lam({map:tWalk}),{i0:g0,i1:g1,uv:(k,o)=>[o/3,k*DS/3]})}
+        // Articulated vehicles and the footway have separate space. On
+        // compact sites uncouple the tractors to leave a service corridor.
+        const road=PD===19?15:17.65,front=PD-13.5;
+        const service=rtex(512,256,(x,w,h)=>{
+          x.fillStyle=night?'#41434b':'#68696c';x.fillRect(0,0,w,h);grain(x,w,h,14000,.18,.09,1.8);
+          x.fillStyle='#f4f2e9';x.fillRect(0,6,w,6);x.fillRect(0,h-12,w,6);
+          x.fillStyle='#f1c630';x.fillRect(0,h/2-2,w*.36,4);
+          x.fillStyle='#3a3b40';x.fillRect(0,0,w,3);x.fillRect(0,h-3,w,3);
+        });
+        band(edgeP(sd,DB+road),edgeP(sd,DB+road+3.45),.041,.041,lam({map:service}),
+          {i0:g0,i1:g1,uv:(k,o,q)=>[k*DS/7,q]}).name='paddock service lane';
+        const shadeTex=canvasTex(128,128,(x,w,h)=>{
+          const g=x.createRadialGradient(64,64,16,64,64,64);
+          g.addColorStop(0,'rgba(0,0,0,.56)');g.addColorStop(1,'rgba(0,0,0,0)');
+          x.fillStyle=g;x.fillRect(0,0,w,h);
+        });
         const tFence=rtex(1024,64,(x,w,h)=>{x.fillStyle='#17181d';x.fillRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,h-5,w,5);x.fillStyle='rgba(255,255,255,.85)';x.font='800 30px Titillium Web,sans-serif';x.textBaseline='middle';x.textAlign='center';
           for(let q=0;q<4;q++)x.fillText(q%2?'FORMULA 1 PADDOCK':'PADDOCK · PASS HOLDERS ONLY',(q+0.5)*w/4,h/2-2)});
         band(edgeP(sd,DB+PD-0.3),edgeP(sd,DB+PD-0.3),0,2.4,lam({map:tFence,side:T.DoubleSide}),{i0:g0,i1:g1,uv:(k,o,q)=>[k*DS/24,q]});
@@ -4243,14 +4489,40 @@ function buildScene(r){
             x.fillStyle=g;x.fillRect(x0+6,fy,500,gh);x.fillStyle=night?'#3a3d44':'#eef0f2';for(let m=0;m<=8;m++)x.fillRect(x0+6+m*62.5-2,fy,4,gh);x.fillRect(x0,fy+gh,512,21);
             x.fillStyle='rgba(255,255,255,.18)';x.beginPath();x.moveTo(x0+40,fy);x.lineTo(x0+110,fy);x.lineTo(x0+60,fy+gh);x.lineTo(x0-10,fy+gh);x.fill()}})});
         const glassM=new T.MeshLambertMaterial({color:night?0x8a9aa8:0xcfe6f2,transparent:true,opacity:0.35,side:T.DoubleSide,depthWrite:false}),glass=[];
+        const hub=new T.CylinderGeometry(.31,.31,.08,10),pot=new T.CylinderGeometry(.3,.22,.57,8);
+        const crown=new T.IcosahedronGeometry(.42,0),top=new T.CylinderGeometry(.45,.45,.07,10);
         const wheels=[],WQ=new T.Quaternion().setFromEuler(new T.Euler(0,0,Math.PI/2));
         for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const F=frame(fi),c=cols[k],y0=DB,cx=k%4,cy=Math.floor(k/4);
           const lt=c.r*0.3+c.g*0.59+c.b*0.11>0.6,dark=TC('#16171c'),chrome=TC('#c9ccd1');
+          const B=(...args)=>box(F,...args),accent=TC(TEAMS[k].col);
+          if(k%3===1)for(let i=0;i<6;i++)B(0,y0+road+.35+i*.55,.005,2,.28,.018,ivory);
           for(const sx of[-2.45,2.45]){ /* a race truck: the trailer backed up to the garage, the tractor unit facing out */
             const t0=y0+1.0,tL=13.6,tc=t0+tL/2;
             put('vc',BX,F,sx,tc,2.45,0,0,c,2.55,3.2,tL);put('vc',BX,F,sx,tc,0.68,0,0,dark,2.4,0.55,tL-0.2); /* body, and the chassis and skirts under it */
             for(const sg of[-1,1])put('truck',PLg,F,sx+sg*1.281,tc,2.45,0,sg*Math.PI/2,null,tL,3.2,1,(u,v)=>[(cx+u)/4,(7-cy+v)/8]); /* its livery and name, each side */
             put('vc',BX,F,sx,t0-0.02,2.45,0,0,c.clone().multiplyScalar(0.8),2.5,3.15,0.04); /* the rear doors */
+            // Retractable trailer legs, rear axle bogie and battery lockers.
+            for(const a of [-1,1]){
+              B(sx+a*.93,tc+4,.38,.13,.13,.76,chrome);
+              B(sx+a*.93,tc+4,.04,.32,.28,.06,dark);
+              B(sx+a*1.12,tc+.68,.67,.29,4.44,.69,chrome);
+            }
+            B(sx,tc,4.08,2.55,13.6,.075,ivory);
+            for(const wy of [t0+1.6,t0+2.9,t0+4.2])for(const sg of [-1,1])
+              wheels.push(new T.Matrix4().multiplyMatrices(F.m,M4.compose(V.set(sx+sg*.95,.52,F.zs*wy),WQ,new T.Vector3(1,.6,1))));
+            const coupled=PD>=40&&(sx<0||k%3===0);
+            shade(F,sx,tc,4.1,17);
+            if(!coupled){
+              B(sx,t0+tL+.04,2.1,2.46,.06,2.32,dark);
+              for(let i=0;i<7;i++)B(sx,t0+tL+.09,1.62+i*.19,1.82,.06,.065,alloy);
+              B(sx,t0+tL+.06,3.51,2.52,.04,.18,accent);
+              if(PD>=40){
+                B(sx,t0+tL+1,.52,1.4,.85,.95,ink);
+                for(const z of [.17,.84])B(sx,t0+tL+1,z,1.42,.87,.06,alloy);
+                B(sx,t0+tL+1.44,.55,1.32,.04,.1,c);
+              }
+              continue;
+            }
             const k0=t0+tL+0.35; /* the tractor unit: cab, sleeper fairing up to the trailer's roof, grille, windscreen, lights, bumper */
             put('vc',BX,F,sx,k0+1.15,2.15,0,0,c,2.5,2.9,2.3);put('vc',BX,F,sx,k0+0.7,3.75,0,0,c.clone().multiplyScalar(0.85),2.45,0.4,1.4);
             put('vc',BX,F,sx,k0+0.4,0.85,0,0,dark,2.3,0.6,3.0);
@@ -4258,36 +4530,90 @@ function buildScene(r){
             put('vc',BX,F,sx,fy,2.75,0,0,TC(night?'#3a4c5e':'#1b2633'),2.2,1.05,0.04);put('vc',BX,F,sx,fy,1.35,0,0,dark,1.5,0.9,0.05);
             for(const sg of[-1,1]){put('vc',BX,F,sx+sg*0.95,fy,0.95,0,0,TC('#f3f3ee'),0.35,0.16,0.05);put('vc',BX,F,sx+sg*1.26,k0+1.6,2.75,0,0,TC(night?'#3a4c5e':'#1b2633'),0.04,0.8,1.0)}
             put('vc',BX,F,sx,fy+0.05,0.55,0,0,chrome,2.45,0.28,0.1);
-            for(const wy of[t0+1.6,t0+2.9,t0+4.2,k0+0.4,k0+2.0])for(const sg of[-1,1]){const ww=wy>k0?0.35:0.6;wheels.push(new T.Matrix4().multiplyMatrices(F.m,M4.compose(V.set(sx+sg*(1.25-ww/2),0.52,F.zs*wy),WQ,new T.Vector3(1,ww,1))))}}
+            B(sx,fy+.04,2.04,2.47,.07,.1,accent);
+            B(sx,fy+.04,3.32,2.44,.25,.09,dark);
+            for(let i=0;i<5;i++)B(sx,fy+.04,1.05+i*.14,1.4,.05,.042,chrome);
+            for(const sg of [-1,1]){
+              B(sx+sg*1.34,k0+2.12,2.84,.22,.22,.54,dark);
+              B(sx+sg*1.28,k0+1.36,1.75,.055,1.72,.12,accent);
+              for(const wy of [k0+.37,k0+1.91]){
+                wheels.push(new T.Matrix4().multiplyMatrices(F.m,M4.compose(V.set(sx+sg*1.075,.52,F.zs*wy),WQ,new T.Vector3(1,.35,1))));
+                put('vc',hub,F,sx+sg*1.255,wy,.52,Math.PI/2,Math.PI/2,alloy);
+              }
+            }
+          }
           put('vc',BX,F,0,y0+1.0+6.8,4.12,0,0,TC(night?'#c8c9cd':'#f2f3f5'),2.35,0.06,13.6); /* the awning between the two trailers */
           if(PD>=40){ /* the hospitality building across the paddock road */
-            const fl=k%3===1?2:3,Hh=fl*3.2+1.0,yf=y0+25.0,dp=12.5,yc=yf+dp/2,wd=8.7;
+            const fl=k%3===1?2:3,Hh=fl*3.2+1.0,yf=y0+front,dp=11.8,yc=yf+dp/2,wd=Math.min(PQ.spacing-1.15,13),roof=Hh+.3;
+            const trim=k%3===0?ink:ivory,green=TC(night?'#23422e':'#37734c');
             put('vc',BX,F,0,yc,Hh/2+0.3,0,0,TC(lt?'#2b2d33':night?'#9a9da4':'#eceef1'),wd,Hh,dp);
             put('hosp',PLg,F,0,yf-0.02,0.3+Hh/2,0,F.toLane,null,wd,Hh,1,(u,v)=>[(cx+u)/4,(3-cy+(1-(1-v)*(fl===3?1:(92+2*139)/512)))/4]); /* (a two-floor one shows the fascia and two floors of the atlas cell) */
             for(const sg of[-1,1])put('vc',BX,F,sg*(wd/2+0.01),yc,Hh/2+0.3,0,0,c,0.04,Hh,dp*0.6); /* team colour down each end */
             put('vc',BX,F,0,yf-1.4,0.15,0,0,TC(night?'#6e6a63':'#a89d8e'),wd,0.3,2.8); /* the terrace deck */
-            put('vc',BX,F,0,yf-2.85,1.4,0,0,TC('#9ea3ab'),wd,0.06,0.06); /* its handrail */
-            glass.push([F,0,yf-2.82,0.85,wd,1.1]);
-            put('vc',BX,F,0,yf-1.6,3.45,0,0,lt?TC('#f4f4f4'):c,wd+0.2,0.12,3.3); /* the awning */
-            for(const sg of[-1,1]){put('vc',BX,F,sg*3.6,yf-2.6,0.55,0,0,TC('#3a3d42'),0.9,0.5,0.6);put('vc',BX,F,sg*3.6,yf-2.6,1.0,0,0,TC(night?'#24402a':'#3f7a3a'),0.8,0.5,0.5)} /* planters */
-            put('vc',BX,F,0,yc,0.3+Hh+0.5,0,0,TC('#9ea3ab'),wd,0.05,0.05);put('vc',BX,F,0,yf+0.1,0.3+Hh+0.5,0,0,TC('#9ea3ab'),wd,0.05,0.05)}} /* (rails round the roof terrace) */
+            // Centre doors and steps open onto the pedestrian spine.
+            B(0,yf-.06,1.54,2.15,.09,2.48,TC('#172333'));
+            B(0,yf-.57,.29,2.36,1.25,.045,ink);
+            for(let i=0;i<2;i++)B(0,yf-2.98-i*.3,.16-i*.07,2.24,.34,.28-i*.14,trim);
+            for(const a of [-1,1]){
+              B(a*.99,yf-.14,1.54,.055,.1,2.46,chrome);
+              B(a*.09,yf-.16,1.42,.04,.06,.66,chrome);
+              const rail=wd/2-1.18,xc=a*(1.18+rail/2);
+              B(xc,yf-2.81,1.36,rail,.055,.065,chrome);
+              glass.push([F,xc,yf-2.8,.82,rail,1.04]);
+              for(const px of [1.18,wd/2-.03])B(a*px,yf-2.81,.83,.055,.08,1.08,chrome);
+              B(a*(wd/2-.15),yf-1.49,1.89,.12,.14,3.24,trim);
+              put('vc',pot,F,a*(wd/2-.72),yf-2.17,.58,0,0,ink);
+              B(a*(wd/2-.72),yf-2.17,1.08,.08,.08,.67,alloy);
+              put('vc',crown,F,a*(wd/2-.72),yf-2.17,1.52,0,0,green);
+              B(a*2.43,yf-1.37,.84,.09,.09,1.1,alloy);
+              put('vc',top,F,a*2.43,yf-1.37,1.38,0,0,trim);
+              for(let j=1;j<fl;j++)B(a*(wd/2+.015),yc,j*3.2+.3,.13,dp,.21,trim);
+            }
+            B(0,yf-1.59,3.45,wd+.28,3.36,.17,trim);
+            B(0,yf-3.27,3.46,wd+.31,.07,.13,accent);
+            B(0,yc,roof,wd+.26,dp+.16,.22,trim);
+            // Set-back roof lounge, service plant and a guarded sun deck.
+            B(0,yc+1.9,roof+.62,wd*.64,4.8,1.2,alloy);
+            B(0,yc+1.9,roof+1.23,wd*.67,5,.14,trim);
+            for(const a of [-1,1]){
+              B(a*(wd/2-.18),yc,roof+.63,.07,dp,1.09,trim);
+              B(0,yc+a*(dp/2-.1),roof+.63,wd,.07,1.09,trim);
+            }
+            if(k%2===0){
+              B(0,yc-2.64,roof+1.25,.085,.085,2.38,chrome);
+              put('vc',new T.ConeGeometry(2.04,.51,8),F,0,yc-2.64,roof+2.52,0,0,c);
+              put('vc',top,F,0,yc-2.64,roof+1.12,0,0,ivory);
+            }
+            if(k%3!==1){
+              person(F,-1.76,yf-4,ink,k);person(F,-2.51,yf-3.87,c,k+1);
+              shade(F,-2,yf-4,2.2,1.4);
+            }
+            if(PD>40){
+              B(3.48,yf-6.5,1.7,.09,.09,3.4,alloy);
+              B(3.48,yf-6.5,3.4,.32,.83,.14,ink);
+              B(3.48,yf-6.5,1.54,.24,.24,.34,accent);
+              person(F,1.17,yf-5,trim,k+2);
+            }
+          }
+        }
+        bake('shade',new T.MeshBasicMaterial({map:shadeTex,transparent:true,depthWrite:false}),'paddock contact shadows');
         bake('truck',lam({map:tTruck}),'truck liveries');bake('hosp',lam({map:tHosp,emissive:night?0xffffff:0x000000,emissiveMap:tHosp,emissiveIntensity:night?0.45:0}),'hospitality fronts');
-        if(wheels.length){const im=new T.InstancedMesh(new T.CylinderGeometry(0.52,0.52,1,16),lam({color:0x18181b}),wheels.length);wheels.forEach((m,k)=>im.setMatrixAt(k,m));im.name='truck wheels';sc.add(im)}
+        if(wheels.length){const im=new T.InstancedMesh(new T.CylinderGeometry(0.52,0.52,1,10),lam({color:0x18181b}),wheels.length);wheels.forEach((m,k)=>im.setMatrixAt(k,m));im.name='truck wheels';sc.add(im)}
         if(glass.length){const pos=[];for(const[F,x,y,h,w,hh]of glass){const g=PLg.clone();g.applyMatrix4(new T.Matrix4().multiplyMatrices(F.m,M4.compose(V.set(x,h,F.zs*y),Q.identity(),new T.Vector3(w,hh,1))));pos.push(...g.toNonIndexed().attributes.position.array)}
           const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(pos,3));G.computeVertexNormals();const m=new T.Mesh(G,glassM);m.name='terrace glass';sc.add(m)}}
-      bake('floor',lam({map:tFl,emissive:0x2a2b2e}),'garage floors');bake('white',lam({color:0xf1f2f4,emissive:night?0xa0a2a8:0x8a8c90,side:T.DoubleSide}),'garage walls'); /* (lit from inside: as bright in the shade as in the sun) */
+      bake('header',new T.MeshBasicMaterial({map:header}),'driver fascias');
+      bake('board',new T.MeshBasicMaterial({map:board}),'pit boards');
+      bake('limit',new T.MeshBasicMaterial({map:limit}),'pit speed limit');
+      bake('floor',lam({map:tFl,emissive:0x101114}),'garage floors');bake('white',lam({color:0xf1f2f4,emissive:night?0x787981:0x47484a,side:T.DoubleSide}),'garage walls'); /* (lit from inside: as bright in the shade as in the sun) */
       bake('light',new T.MeshBasicMaterial({color:0xf4f6ff,side:T.DoubleSide}),'garage lights');bake('atlas',lam({map:tAt,emissive:0xffffff,emissiveMap:tAt,emissiveIntensity:0.55,side:T.DoubleSide}),'garage back walls');
       bake('side',lam({map:tSide,emissive:0xffffff,emissiveMap:tSide,emissiveIntensity:0.5,side:T.DoubleSide}),'garage side walls');bake('scr',new T.MeshBasicMaterial({map:tScr}),'garage screens');
-      bake('vc',lam({vertexColors:true}),'gantries and paddock');
+      bake('vc',lam({vertexColors:true}),'pit building and wall');
+      bake('yard',lam({vertexColors:true}),'paddock equipment');
       if(tyreM4.length){const im=new T.InstancedMesh(new T.CylinderGeometry(0.36,0.36,0.33,14),lam({color:0x1c1c1f}),tyreM4.length);tyreM4.forEach((m,k)=>im.setMatrixAt(k,m));im.name='tyre sets';sc.add(im)}}
     // end walls of the building
     for(const e of[g0,g1]){const ii=wrap(e),P=(o,y)=>{const q=obPos(r,ii,sd*(W[ii]/2+PG+o));return[q.x,q.y+y,q.z]},pos=[];
       const quad=(o0,o1,y0,y1)=>pos.push(...P(o0,y0),...P(o1,y0),...P(o1,y1),...P(o0,y0),...P(o1,y1),...P(o0,y1));quad(14.5,DB,-0.3,9.1);
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();sc.add(new THREE.Mesh(g,grey))}
-    // pit wall: a low roofed stand for each team's engineers on the strip between the track and the pit lane
-    for(let k=0;k<NTm;k++){const fi=PLn.slot(k);if(fi>g1-1||fi<g0)continue;const q=obPos(r,wrap(Math.round(fi)),sd*(W[wrap(Math.round(fi))]/2+BW+0.12)),ang=Math.atan2(-q.dz,q.dx);
-      const m=new THREE.Mesh(new THREE.BoxGeometry(5,0.12,1.3),dark);m.position.set(q.x,q.y+2.6,q.z);m.rotation.y=ang;sc.add(m);
-      const sc2=new THREE.Mesh(new THREE.BoxGeometry(4.2,0.5,0.06),lam({color:new THREE.Color(kitCol(TEAMS[k]))}));sc2.position.set(q.x,q.y+2.25,q.z);sc2.rotation.y=ang;sc.add(sc2)}
     claim(pi0,pi1,sd,2.5,PG+14.5);claim(g0,g1,sd,2.5,PG+DB); /* (the building's depth is measured, and claimed, only where it stands: along the garages) */
     ob.inPit=(x,y)=>{let bi=-1,bd=1e9;const cx=Math.floor(x/30),cy=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of cell.get((cx+dx)*100003+cy+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y);if(d<bd){bd=d;bi=i}}
       if(bi<0||PQ.k(bi)>PQ.L)return false;const j=(bi+1)%N,side=(r.S[j][0]-r.S[bi][0])*(y-r.S[bi][1])-(r.S[j][1]-r.S[bi][1])*(x-r.S[bi][0])>0?1:-1;return side===sd&&bd<W[bi]/2+PG+DB+3}}
@@ -6485,13 +6811,20 @@ function obFrame(ts){
     const len=Math.hypot(F.ax,F.az)||1;
     F.cx=p.x-6.5*F.ax/len;F.cz=p.z-6.5*F.az/len;
     const cy=hAt(fi-6.5/DS);F.cy=F.cy==null?cy:F.cy+(cy-F.cy)*ease(.08);
-    // Rise over the rear jack and frame the crew as the car enters its box.
+    // Move towards the fast lane as the car approaches the box. This
+    // clears the garage canopy and keeps the air boom off the rear tyres.
     const box=cp?.e?.type==='pit'&&p.pit?sm(1-Math.abs(me.s.sp-pitRoute(r,me.s.ti).db)/30):0;
-    const ahead=6-5*box;
-    ob.cam.position.set(F.cx,F.cy+2.6+2.8*box+shake*8*Math.sin(t*47),F.cz);
+    const ahead=6-5.7*box;
+    let cx=F.cx,cz=F.cz;
+    if(box){
+      const q=obPos(r,fi,0),side=ob.pl.sd;
+      cx+=(p.x-4.1*q.dx-5.8*q.dz*side-cx)*box;
+      cz+=(p.z-4.1*q.dz+5.8*q.dx*side-cz)*box;
+    }
+    ob.cam.position.set(cx,F.cy+2.6+2*box+shake*8*Math.sin(t*47),cz);
     ob.cam.lookAt(p.x+F.lx*ahead,hAt(fi+ahead/DS)+.65,p.z+F.lz*ahead);
     ob.cam.rotateZ(clamp(F.lat*.003,-.02,.02));
-    cameraFov(60+4*vr*vr);
+    cameraFov(60+4*vr*vr+4*box);
   }
   F.cam=cam;
   if(ob.flood)ob.flood.position.set(p.x,p.y+13,p.z);if(ob.sun){const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;ob.sun.target.position.set(sx,p.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
@@ -6532,7 +6865,7 @@ function obFrame(ts){
   const lit=Math.round(clamp((rpm-10300)/1700,0,1)*15),flash=rpm>11900&&(now/90|0)%2;[...$('#obled').children].forEach((e,k)=>e.className=flash?'b':k<lit?(k<5?'g':k<10?'r':'b'):'');
   const drsOn=ob.mode==='race'?!!(me&&me.s.drs):r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1);$('#obdrs').classList.toggle('on',drsOn&&v>40);ob.whI={drs:drsOn&&v>40,pit:!!(me&&me.s.state==='pit'),pos:ob.mode==='hot'?'QUALIFYING':'',lap:ob.mode==='hot'?'POLE':'',ty:ob.mode==='hot'?'S':null,tyc:TY.S.col,box:false};
   let nc=null,nd=1e9;for(let k=0;k<r.C.length;k++){const d=((r.C[k].i0-i+N)%N)*DS;if(d<nd){nd=d;nc=k}}
-  $('#obri').hidden=ob.mode==='hot';const pitTxt=me&&me.s.state==='pit'?(me.s.parked?'Pit stop':'Pit lane'):'';const blu=!ob.flag&&!pitTxt&&!!ob.myBlue;$('#obflag').hidden=!ob.flag&&!pitTxt&&!blu;$('#obflag').classList.toggle('pit',!ob.flag&&!!pitTxt);$('#obflag').classList.toggle('blue',blu);$('#obflag').textContent=ob.flag?ob.flag==='SC'?'Safety car':'Virtual safety car':pitTxt||(blu?'Blue flag':'');
+  $('#obri').hidden=ob.mode==='hot';const pitTxt=me&&me.s.state==='pit'?(me.s.parked?'Pit stop':me.s.waiting?'Waiting for box':'Pit lane'):'';const blu=!ob.flag&&!pitTxt&&!!ob.myBlue;$('#obflag').hidden=!ob.flag&&!pitTxt&&!blu;$('#obflag').classList.toggle('pit',!ob.flag&&!!pitTxt);$('#obflag').classList.toggle('blue',blu);$('#obflag').textContent=ob.flag?ob.flag==='SC'?'Safety car':'Virtual safety car':pitTxt||(blu?'Blue flag':'');
   {const el=$('#obdl'),dl=ob.mode==='hot'&&ob.hs&&ob.hs.ph!=null?hotDelta(st.track,ob.hs,fi,lapT||0):null;ob.dlNow=dl;el.hidden=!dl;
     if(dl&&(!ob.dlT||performance.now()-ob.dlT>90)){ob.dlT=performance.now();const sg=x=>(x<0?'−':'+')+Math.abs(x).toFixed(3),b=el.querySelector('b');
       b.textContent=dl.d==null?'—':sg(dl.d);b.className=dl.d==null?'':dl.d<-5e-4?'up':dl.d>5e-4?'dn':'';
@@ -6557,7 +6890,7 @@ $('#obcam').onchange=e=>{ob.view=e.target.value;ob.viewSaved=null;ob.tv=null;ob.
 // a qualifying run from the garage: out of the garage and down the pit lane at the limit, an out lap, timed flying laps,
 // and when called in, down the pit lane into the box, where the crew push the car back into the garage
 const PITV=80/3.6;
-function hotInit(){ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=0;hotBtn()}
+function hotInit(){pitSignals([],0);ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=0;hotBtn()}
 function hotLegs(r,kG0,bx=0){const GG=pitLane(r).G,GY=((ob.pitDB??32)>=24?19.5:11.6)+GG; /* (GG: the lane's distance off the track) */ /* where the car is parked, out from the road's edge: in its garage, or (a building too shallow to hold one) in front of it under the canopy, clear of the box */ /* bx: where in the garage the car is parked, metres along the lane from its middle (a team's two cars side by side) */ // the paths, built for this track's pit lane and a garage (the onboard car's, unless another is given)
   const N=r.N,W=r.Wd,PL=pitLane(r),sd=PL.sd,kG=kG0??ob.kG??Math.round((PL.g0+PL.g1)/2),wr=f=>((f%N)+N)%N,sP=(f,lat)=>{ // the centreline as a smooth curve (obPos is straight between its 5 m points: a kink at each, felt at speed)
     const fl=Math.floor(f),t=f-fl,u=1-t,w=[u*u*u/6,(3*t*t*t-6*t*t+4)/6,(-3*t*t*t+3*t*t+3*t+1)/6,t*t*t/6];let x=0,z=0;
@@ -7635,13 +7968,41 @@ function buildGarage(sc,r,kG,sd,ti,night){
     for(const s of[-1,1])m(new T.CylinderGeometry(0.075,0.065,0.88,8),trou,s*0.1,0.44,0);m(new T.CylinderGeometry(0.2,0.15,0.6,10),shirt,0,1.17,0).scale.z=0.62; /* (a body, not a barrel: wider than it is deep) */
     for(const s of[-1,1]){const a=m(new T.CylinderGeometry(0.05,0.045,0.6,8),shirt,s*0.25,1.13,0.05);a.rotation.x=-0.4;a.rotation.z=s*0.1}
     m(new T.SphereGeometry(0.11,12,10),lam({color:skin[k%4]}),0,1.62,0);const c=m(new T.SphereGeometry(0.115,12,8,0,Math.PI*2,0,Math.PI/2),cap,0,1.65,0);
-    m(new T.BoxGeometry(0.26,0.035,0.035),dark,0,1.64,0)}; // headset band
+    m(new T.CylinderGeometry(.072,.081,.13,8),shirt,0,1.5,0);
+    m(new T.BoxGeometry(.32,.06,.16),cap,0,1.33,0);
+    m(new T.BoxGeometry(.19,.025,.13),cap,0,1.68,.1);
+    for(const s of [-1,1]){
+      m(new T.BoxGeometry(.165,.125,.29),dark,s*.105,.09,.065);
+      m(new T.SphereGeometry(.067,7,5),trou,s*.28,.86,.16);
+      m(new T.BoxGeometry(.045,.123,.108),dark,s*.116,1.63,0);
+    }
+    m(new T.TorusGeometry(.126,.015,4,12,Math.PI),dark,0,1.63,0);
+    m(new T.BoxGeometry(.018,.018,.17),dark,.11,1.58,.077);
+  };
   const face=(x,y,tx,ty)=>Math.atan2(tx-x,zs*(ty-y));
   /* all of them clear of the way the cars come and go: straight between the bay and the door, a car's width (2 m) and a margin either side, and
      behind the rear tyres, so the car never drives through anyone (the front-jack man waits off to the side of the nose) */
   [[1.7,17.9],[-1.7,17.9],[1.45,21.45],[-1.45,21.4]].forEach(([x,y],k)=>{const c=CX[0][0];person(c+x,y,face(c+x,y,c,y-0.4),k)});
   person(CX[0][0]-1.65,14.9,face(CX[0][0]-1.65,14.9,CX[0][0],16.8),1); /* (on the side away from the lane's direction: the car swings the other way as it rolls out) */
   [[-1.7,17.6],[1.7,18.45],[1.45,21.45]].forEach(([x,y],k)=>{const c=CX[1][0];person(c+x,y,face(c+x,y,c,y-0.4),k+2)}); /* the team-mate's crew, waiting for their car or working on it */person(-0.6,22.35,face(-0.6,22.35,-0.6,24),2);
+  // Combine the crew, cabinets and other fixed solid parts. The two sets
+  // of detachable equipment must remain independent when either car leaves.
+  const fixed=[];
+  for(const child of [...G.children]){
+    if(child===att||child===att2)continue;
+    child.updateMatrix();
+    if(child.isGroup){
+      for(const m of child.children){
+        m.updateMatrix();
+        fixed.push({g:m.geometry.clone().applyMatrix4(m.matrix).applyMatrix4(child.matrix),c:m.material.color});
+      }
+    }else if(child.material.isMeshLambertMaterial&&!child.material.map){
+      fixed.push({g:child.geometry.clone().applyMatrix4(child.matrix),c:child.material.color});
+    }else continue;
+    G.remove(child);
+  }
+  const fittings=new T.Mesh(mergeCol(fixed),lam({vertexColors:true}));
+  fittings.name='garage crew and equipment';G.add(fittings);
   ob.garAtt=att;ob.garAtt2=att2;return G}
 function inDRS(r,i){return r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1)}
 function losClear(a,b){ // nothing of the city (buildings, trees) between two points
@@ -7862,14 +8223,51 @@ function crewGeo(t){const T=THREE,K=crewGeo.c||(crewGeo.c={}),key=t?t.id:'x';if(
       add(new T.CylinderGeometry(0.2,0.16,0.58,9),kit,0,0.86,0.12,0.35);add(new T.SphereGeometry(0.12,10,8),skin,0,1.22,0.28);add(new T.SphereGeometry(0.15,10,8,0,Math.PI*2,0,Math.PI*0.62),kit2,0,1.25,0.27);
       add(new T.BoxGeometry(0.24,0.06,0.12),dark,0,1.22,0.39);for(const sx of[-1,1])add(new T.CylinderGeometry(0.055,0.05,0.56,7),kit,sx*0.2,0.84,0.42,-1.1);
       add(new T.BoxGeometry(0.16,0.2,0.34),dark,0,0.72,0.72);add(new T.CylinderGeometry(0.045,0.045,0.2,8),'#9aa0a8',0,0.72,0.95,Math.PI/2)} /* (the wheel gun, at the hub) */
+    const hz=kn?.27:0,hy=kn?1.25:1.63;
+    add(new T.CylinderGeometry(.1,.11,.18,7),dark,0,hy-.17,hz);
+    add(new T.BoxGeometry(.27,.038,.17),kit,0,hy+.045,hz+.071);
+    add(new T.BoxGeometry(.32,.077,.29),kit2,0,kn?.94:1.22,kn?.16:0);
+    for(const sx of [-1,1]){
+      add(new T.SphereGeometry(.085,6,4),kit,sx*.203,kn?1:1.37,kn?.19:0);
+      add(new T.SphereGeometry(.075,6,4),dark,sx*(kn?.19:.27),kn?.71:.84,kn?.675:.21);
+      add(new T.BoxGeometry(.165,.124,.285),dark,sx*.11,.07,kn?.36:.07);
+    }
     return mergeCol(P.slice())};
   return K[key]={st:body(false),kn:body(true)}}
 function crewMat(){return crewMat.m||(crewMat.m=new THREE.MeshLambertMaterial({vertexColors:true}))}
+// Red for the approach and service, green once the stop has elapsed.
+// Derive the state from race time so rewinding or skipping clips is safe.
+function pitSignals(stops,time){
+  const S=ob.release;if(!S)return;
+  const {lamps,states,slots,next}=S;
+  next.fill(0);
+  for(const {w} of stops){
+    const arrival=w.tin+w.TI,leave=arrival+w.stop,j=slots[w.ti];
+    if(j==null||time<arrival-5||time>=leave+1.1)continue;
+    // Let the outgoing driver see green before signalling the next car.
+    next[j]=Math.max(next[j],time>=leave?2:1);
+  }
+  for(let j=0;j<lamps.count;j++){
+    const light=next[j];
+    if((states[j]||0)===light)continue;
+    states[j]=light;
+    lamps.setColorAt(j,new THREE.Color([0x391819,0xff1717,0x20ff66][light]));
+    lamps.instanceColor.needsUpdate=true;
+  }
+}
 function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
   // every stop of the race, once: when and for which team
   if(!res._pwL||res._pwL.r!==r){const L=[];for(const c of res.cars)for(const lo of c.pits.keys()){const w=pitWin(c,lo);if(w&&!isNaN(w.tin))L.push({c,w})}L.sort((a,b)=>a.w.tin-b.w.tin);res._pwL=L;L.r=r}
+  pitSignals(res._pwL,tau);
   const P=ob.crewP||(ob.crewP=[]);const cam=ob.cam.position;
-  const act=res._pwL.filter(({w})=>tau>w.tin-12&&tau<w.tin+w.TI+w.stop+8).map(x=>{const R=pitRoute(r,x.w.ti),fi=(x.w.e+R.db/DS)%r.N,q=obPosS(r,fi,R.lat(R.db));return{...x,R,d:Math.hypot(q.x-cam.x,q.z-cam.z)}}).filter(x=>x.d<260).sort((a,b)=>a.d-b.d).slice(0,4);
+  // One crew per team, even when both cars take service on the same lap.
+  const teams=new Map();
+  for(const stop of res._pwL){
+    const {w}=stop,other=teams.get(w.ti)?.w;
+    if(tau<=w.tin-12||tau>=w.tin+w.TI+w.stop+8)continue;
+    if(!other||tau>other.tin+other.TI+other.stop+.7)teams.set(w.ti,stop);
+  }
+  const act=[...teams.values()].map(x=>{const R=pitRoute(r,x.w.ti),fi=(x.w.e+R.db/DS)%r.N,q=obPosS(r,fi,R.lat(R.db));return{...x,R,d:Math.hypot(q.x-cam.x,q.z-cam.z)}}).filter(x=>x.d<260).sort((a,b)=>a.d-b.d).slice(0,4);
   while(P.length<act.length){const G=new T.Group();G.name='pit crew';const ms=[];for(let k=0;k<17;k++){const m=new T.Mesh(undefined,crewMat());m.castShadow=true;G.add(m);ms.push(m)}ob.scene.add(G);P.push({G,ms,key:null})}
   P.forEach((C,k)=>{const A=act[k];C.G.visible=!!A;if(!A)return;const{c,w,R}=A,t=TEAMS[w.ti],gk=crewGeo(t),key=c.id+':'+w.lo;
     if(C.key!==key){C.key=key;

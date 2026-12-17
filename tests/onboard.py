@@ -128,6 +128,21 @@ window.checkHighlights=()=>{
   check(ob.me.s.parked&&ob.f.cam==='chase'&&ob.cam.position.y>ob.me.m.position.y+4,
         'Pit stop missed the box');
   check(ob.ren.info.render.triangles>0,'Empty highlight frame');
+  const named=name=>ob.scene.getObjectByName(name);
+  const {lamps,slots}=ob.release;
+  check(lamps.count===TEAMS.length&&lamps.instanceColor.count===TEAMS.length,'Missing pit lights');
+  check(named('pit box marks').geometry.attributes.position.count===TEAMS.length*12,'Missing box');
+  check(named('garage crew and equipment')&&named('driver fascias')&&named('pit boards'),
+        'Garage furnishings missing');
+  check(named('paddock service lane')&&named('truck wheels')&&named('hospitality fronts'),
+        'Missing paddock at Albert Park');
+  const signal=()=>{const c=new THREE.Color();lamps.getColorAt(slots[w.ti],c);return c};
+  check(signal().r>.99&&signal().g<.3,'Missing red during service');
+  const stops=st.race.res._pwL;
+  pitSignals(stops,w.tin+w.TI+w.stop+.1);
+  check(signal().g>.99,'Missing green on release');
+  pitSignals(stops,rp.t);
+  check(signal().r>.99&&signal().g<.3,'Rewind retained green');
   const caption=$('#obcap').getBoundingClientRect();
   check(caption.left>innerWidth/2&&caption.bottom<=$('#obscrub').getBoundingClientRect().top,
         'Caption covers the pit stop or timeline');

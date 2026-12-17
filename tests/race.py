@@ -20,6 +20,18 @@ window.checkRace = async () => {
   function check(ok,msg){if(!ok)throw new Error(msg)}
   check(res && res.cars.length===22 && res.Tf>0,'Incomplete race');
   st.race={S,res};
+  // The extra service bays on long straights must preserve a centred stop
+  // for each team, including layouts with the garages on the other side.
+  for(const pit of ['L','R'])for(const length of [320,950]){
+    const layout=pitLane({...r,pit,pitM:[length,length]});
+    let last=null;
+    for(let i=0;i<TEAMS.length;i++){
+      const f=layout.slot(i);
+      check(Number.isInteger(f)&&f>=layout.g0+1&&f<=layout.g1-1,'Bay outside garage row');
+      if(last!=null)check((f-last)*layout.sd*DS===layout.spacing,'Garage spacing');
+      last=f;
+    }
+  }
   ob.cars=res.cars.map(()=>({userData:{}}));
   ob.play=true;
   ob.speed=1;
@@ -36,10 +48,34 @@ window.checkRace = async () => {
         check(Math.min(d,r.N-d)*DS<0.25,c.code+' jumped on pit transition');
       }
       const box=w.tin+w.TI+0.1;
+      const stop=carAt(c,box),lane=pitLane(r),slot=lane.slot(w.ti);
+      check(Math.abs((stop.fi-slot+r.N*1.5)%r.N-r.N*.5)<.001,'Stop missed its team bay');
       check(carAt(c,box).fi===carAt(c,box+1).fi,c.code+' moved during stop');
     }
   }
   check(stops>0,'Missing pit stops');
+  const byTeam=TEAMS.map(()=>[]);
+  for(const c of res.cars)for(const w of c.pw.values()){
+    byTeam[w.ti].push(w);
+    if(w.queue){
+      const {ready,go}=w.queue;
+      const [at,speed]=pitSp(w,(ready+go)/2);
+      check(speed===0&&w.db-at>=15,'No room to queue');
+      const waiting=pitAt(r,w,w.tin+(ready+go)/2);
+      const i=Math.round(waiting.fi)%r.N;
+      const offset=Math.abs(waiting.lat)-r.Wd[i]/2-pitLane(r).G;
+      check(offset>5.8&&offset<7,'Waiting car obstructs fast lane or neighbouring garage');
+      const [after]=pitSp(w,go+.001);
+      check(Math.abs(after-at)<.01,'Jump when leaving the queue');
+    }
+  }
+  for(const visits of byTeam){
+    visits.sort((a,b)=>a.tin+a.TI-b.tin-b.TI);
+    for(let i=1;i<visits.length;i++){
+      const a=visits[i-1],b=visits[i];
+      check(b.tin+b.TI>=a.tin+a.TI+a.stop+1.1,'Shared pit box occupied twice');
+    }
+  }
   // Include two later overtakes where available, after seeking away from the start.
   const passes=res.ot.filter(o=>o.t>130);
   const starts=[-T0-1,...passes.slice(0,2).map(o=>o.t-4)];
