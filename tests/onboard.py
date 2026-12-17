@@ -50,7 +50,9 @@ window.checkPaint=()=>{
   const cars=st.race.res.cars.map(c=>ob.cars[c.id].userData);
   const wings=cars.map(u=>u.flap.children[0].material.map);
   check(wings.every(t=>t?.isCanvasTexture)&&new Set(wings).size===TEAMS.length,
-        'Expected one rear wing graphic per team');
+        'Expected one shared rear wing texture per team');
+  const patterns=new Set([...new Set(wings)].map(t=>t.image.toDataURL()));
+  check(patterns.size===TEAMS.length,'Constructors have identical rear wing paint');
   check(new Set(cars.map(u=>u.shell.material)).size===cars.length,
         'Team-mates share the same driver markings');
   const start=obPos(st.track,0,0);

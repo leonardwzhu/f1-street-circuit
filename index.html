@@ -3078,13 +3078,7 @@ function garSideDraw(x,x0,y0,w,h,t,night){const c=new THREE.Color(kitCol(t)),dk=
   x.fillStyle='rgba(255,255,255,.07)';for(const f of[1/6,1/2,5/6])x.fillRect(x0+w*f-w/8,y0+h*0.72,w/4,h*0.14)}
 function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t}
 // ---- detailed procedural F1 car (metres; forward is -z, right is +x) ----
-/* team liveries, after the 2026 launch liveries: colours only (no sponsors or logos), painted by where they are on the car so the lines
-   stay crisp whatever the mesh. t top, b bottom (under a sweeping split line y = s[0] + s[1]*z + s[2]*z*z along the sides), p the pinstripe
-   on that line (pw its half-width, 0 for none), r the colour of the rear of the car behind z = s[3] (rA: top and bottom, else the top only),
-   sp the spine (engine cover and cockpit surround, between z sz[0] and sz[1]), pod the whole sidepod, st stripes across the sidepod tops
-   {c,z0,z1,per,w}, sd the car's right-hand side in another colour (a split down the middle), tip the nose tip, fw the front wing's main
-   plane, fe its flaps and endplates, pa a patch on the sidepod's side {c,z,y,rz,ry}, rw/rf the rear wing's main plane and flap, h the halo,
-   n the car numbers, ro the paint's roughness (gloss low, matte high) */
+// Unbranded 2026 liveries. Colour blocks follow the bodywork in model space.
 /* each team's paint as it is on the car, drawn as layers over its main colour, each later one over the earlier: a layer covers a stretch of the car
    (z from the nose back, |x| out from the centre line) cut by up to two straight edges (lvH: in the side view, through two points, keeping the side a
    third point is on; lvHt: in the plan view), and only facing up (ny: the least upward slope of the surface) or only the sides (nm: the most), one
@@ -3101,51 +3095,77 @@ const LIVS={
   RBR:{kit:['#16224d','#d7102b'],t:'#16224d',a:'#d7102b',ro:.22,L:[{c:'#081332',h:[lvBe(-2.2,.31,1.8,.44)]},
     {c:'#1943ac',h:[lvAb(-.9,.6,1.5,.72),lvBe(-.9,.69,1.5,.86)]},
     lvPin('#488cff',-.9,.592,1.55,.707,.015),lvPin('#dd0031',-1.55,.334,1.42,.433,.023),
+    {c:'#ea082c',z:[-.78,1.27],x:[.36,9],h:[lvAb(-.78,.38,1.27,.59),lvBe(-.78,.54,1.27,.59)]},
+    {c:'#ffcb0b',z:[.06,1.22],h:[lvAb(.06,.71,1.22,.735),lvBe(.06,1.09,1.22,.735)]},
+    {c:'#e7092a',z:[.06,1.12],h:[lvAb(.06,.71,1.12,.735),lvBe(.06,.975,1.12,.735)]},
     {c:'#e10925',z:[-2.12,-2.03]}],tip:'#ffcc00',fw:'#0c1229',fe:'#d7102b',rw:'#16224d',rf:'#101b42',h:'#16224d',n:'#ffcc00'},
   RB:{kit:['#1634cb','#f2f3f5'],t:'#f2f3f5',a:'#1634cb',ro:.31,L:[{c:'#1634cb',h:[lvBe(-2.2,.28,1.8,.43)]},
     lvPin('#1634cb',-2.1,.355,0.7,.46,.026,{nm:.6}),lvPin('#1634cb',-.78,.668,1.5,.44,.038),
     lvPin('#477dfd',-.78,.689,1.5,.49,.014),
+    {c:'#1634cb',z:[.06,.83],h:[lvAb(.06,.82,.83,.995),lvBe(.06,1.13,.83,.995)]},
+    lvPin('#f1223b',.06,.789,.79,.952,.024),
     {c:'#1634cb',h:[lvH(.88,1.06,1.52,.39,2,.9)]},{c:'#121316',z:[1.05,9],h:[lvBe(1.05,.62,1.9,.74)]}],
     tip:'#1634cb',fw:'#f2f3f5',fe:'#1634cb',rw:'#121316',rf:'#1536d3',h:'#1634cb',n:'#1634cb'},
   FER:{kit:['#e8000b','#141416'],t:'#e8000b',a:'#f4f4f4',ro:.14,L:[{c:'#141416',h:[lvBe(-2.2,.3,1.8,.43)]},
     {c:'#141416',z:[-1.75,-0.75],x:[0,.36],h:[lvBe(-1.75,.52,-0.75,.66)],nm:.5}, /* black on the chassis sides */
     {c:'#f4f4f4',x:[0,.36],h:[lvAb(-.3,.84,1.6,.71),lvH(.81,1.1,1.35,.69,0,1)]}, /* white round the airbox */
+    lvPin('#008658',-.75,.39,1.44,.55,.021),lvPin('#fff',-.75,.411,1.44,.571,.021),
+    {c:'#ad0011',z:[-.76,1.44],x:[.36,9],h:[lvAb(-.76,.435,1.44,.575),lvBe(-.76,.57,1.44,.575)]},
     lvPin('#f4f4f4',0.05,.86,1.6,.71,.045,{x:[0,.36],nm:.6}),lvPin('#f4f4f4',-1.0,.715,-0.32,.86,.03,{x:[0,.36],nm:.6})],
     tip:'#e8000b',fw:'#141416',fe:'#141416',rw:'#141416',rf:'#d80c1b',h:'#e8000b',n:'#f4f4f4'},
-  MER:{kit:['#111214','#00d2be'],t:'#111214',a:'#00d2be',ro:.2,L:[{c:'#c3c7cc',z:[-9,-0.3],h:[lvAb(-2.2,.3,-0.3,.56)]}, /* silver nose and chassis top, black lvBe */
+  MER:{kit:['#111214','#00d2be'],t:'#111214',a:'#00d2be',ro:.2,L:[{c:'#c3c7cc',z:[-9,-0.3],h:[lvAb(-2.2,.3,-0.3,.56)]}, /* silver nose and chassis top, black below */
     {c:'#c3c7cc',z:[-0.9,0.85],x:[.36,9],h:[lvAb(-0.9,.36,0.85,.4),lvH(0.35,.3,0.85,.76,-1,.5)]}, /* silver over the front of the sidepods, cut back on a slant */
     {c:'#c3c7cc',z:[-0.6,0.3],x:[0,.36],h:[lvAb(-0.6,.7,0.3,.84)]},
     {c:'#111214',z:[0.16,0.7],x:[.36,9],h:[lvAb(0,.4,0.7,.43)],st:[.14,.065,.55]}, /* four black stripes across them */
-    lvPin('#00d2be',-2.2,.285,1.25,.41,.028)], /* the turquoise line sweeping low along the car */
+    {c:'#38404a',z:[.15,1.54],h:[lvAb(.15,.74,1.54,.77),lvBe(.15,1.12,1.54,.77)]},
+    lvPin('#03e5c7',.09,.748,1.47,.702,.03),
+    lvPin('#00d2be',-2.2,.285,1.25,.41,.047)], /* the turquoise line sweeping low along the car */
     tip:'#c3c7cc',fw:'#111214',fe:'#c3c7cc',rw:'#111214',rf:'#1ae5cd',h:'#111214',n:'#f2f2f2'},
   MCL:{kit:['#ff8000','#232428'],t:'#ff8000',a:'#232428',ro:.24,L:[{c:'#232428',h:[lvBe(-2.2,.33,1.6,.52)]}, /* anthracite along the bottom of the sides */
     {c:'#232428',z:[0.3,9],x:[0,.34],h:[lvH(.26,1.04,.55,.66,1,.85)]}, /* and over the engine cover, a wedge widening back */
+    {c:'#ff8000',z:[.24,1.28],h:[lvAb(.24,.707,1.28,.763),lvBe(.24,.919,1.28,.763)]},
+    {c:'#232428',z:[-.46,1.68],x:[.36,9],h:[lvBe(-.46,.42,1.28,.669)]},
+    lvPin('#ffad4a',-.46,.42,1.28,.669,.025,{x:[.36,9]}),
     {c:'#232428',z:[-1.6,-0.4],x:[0,.36],h:[lvBe(-1.6,.5,-0.4,.7)],nm:.5}],
     tip:'#ff8000',fw:'#232428',fe:'#ff8000',rw:'#ff8000',rf:'#ff8000',h:'#232428',n:'#232428'},
   AST:{kit:['#005a46','#cedc00'],t:'#005a46',a:'#cedc00',ro:.25,L:[{c:'#0c1411',h:[lvBe(-2.2,.3,1.8,.42)]},
-    lvPin('#cedc00',-2.1,.34,1.45,.5,.018),{c:'#00473a',z:[0.2,9],x:[0,.36],ny:.45}], /* the lime line; a darker green over the engine cover */
+    {c:'#00816b',z:[-.79,1.46],h:[lvAb(-.79,.445,1.46,.597),lvBe(-.79,.666,1.46,.597)]},
+    {c:'#003c34',z:[.12,1.67],h:[lvAb(.12,.79,1.67,.73)]},
+    lvPin('#cedc00',.12,.783,1.55,.726,.023),
+    lvPin('#cedc00',-2.1,.34,1.45,.5,.038),{c:'#00473a',z:[0.2,9],x:[0,.36],ny:.45}], /* the lime line; a darker green over the engine cover */
     tip:'#005a46',fw:'#00473a',fe:'#cedc00',rw:'#00473a',rf:'#006657',h:'#00473a',n:'#cedc00'},
   ALP:{kit:['#0a5ec8','#ff87bc'],t:'#0a5ec8',a:'#ff87bc',ro:.2,L:[{c:'#ff87bc',z:[-9,-0.4],h:[lvH(-0.4,.3,-1.15,.95,-3,.5)]}, /* pink nose and chassis front, cut back on a slant */
     {c:'#121316',h:[lvBe(-2.2,.3,1.8,.42)]},
     {c:'#ff87bc',z:[-0.75,0.74],x:[.36,9],h:[lvAb(-.75,.371,.74,.463),lvH(.28,.71,.74,.46,0,.5)]}, /* pink on top of the sidepods */
+    {c:'#ff87bc',z:[.2,1.02],h:[lvAb(.2,.72,1.02,1.06),lvBe(.2,.72,1.02,1.24)]},
+    lvPin('#ecf4ff',.26,.718,.83,.991,.02),
     lvPin('#ff87bc',-0.5,.46,1.6,.62,.02,{nm:.6})],
     tip:'#ff87bc',fw:'#121316',fe:'#ff87bc',rw:'#0a5ec8',rf:'#ff97c7',h:'#121316',n:'#ff87bc'},
   WIL:{kit:['#1a49c4','#00aeef'],t:'#1a49c4',a:'#00aeef',ro:.28,L:[{c:'#0a1638',h:[lvBe(-2.2,.32,1.8,.46)]},
     {c:'#00aeef',z:[-0.8,0.9],x:[.36,9],h:[lvAb(-0.8,.42,0.9,.44),lvH(0.35,.3,0.9,.75,-1,.5)]}, /* the lighter blue on the sidepods */
     {c:'#f4f4f4',z:[0.35,9],x:[0,.3],ny:.45,h:[lvHt(0.35,0.04,1.6,0.2,1.6,0)]}, /* a white flash down the engine cover */
+    {c:'#0a1638',z:[.08,1.63],h:[lvAb(.08,.71,1.63,.735),lvBe(.08,1.03,1.63,.735)]},
+    lvPin('#00cbff',.08,.927,1.58,.687,.043),
+    lvPin('#e9faff',-.79,.41,1.25,.484,.021,{x:[.36,9]}),
     {c:'#0a1638',z:[-1.7,-0.5],x:[0,.36],ny:.55}],
     tip:'#1a49c4',fw:'#0a1638',fe:'#f4f4f4',rw:'#0a1638',rf:'#163dc3',h:'#0a1638',n:'#f4f4f4'},
   HAA:{kit:['#121316','#e00a1e'],t:'#f2f3f5',a:'#e00a1e',ro:.3,L:[{c:'#121316',h:[lvBe(-2.2,.33,1.8,.5)]},
     lvPin('#e00a1e',-0.75,.4,1.25,.62,.07),lvPin('#e00a1e',-0.6,.33,1.25,.52,.025), /* red streaks swept up the sidepods */
+    {c:'#121316',z:[.05,.78],h:[lvH(.05,.72,.78,1.12,.1,1)]},
+    lvPin('#e00a1e',.18,.73,.82,1.082,.076),
     lvPin('#e00a1e',-2.1,.31,-0.9,.5,.03),{c:'#121316',z:[1.3,9],h:[lvBe(1.3,.6,1.9,.8)]}],
     tip:'#e00a1e',fw:'#121316',fe:'#e00a1e',rw:'#121316',rf:'#de1125',h:'#121316',n:'#e00a1e'},
   AUD:{kit:['#141416','#c4161c'],t:'#7a8089',a:'#c4161c',ro:.3,L:[{c:'#141416',z:[0.2,9],h:[lvH(0.2,1.15,0.9,.3,2,.5)]}, /* carbon black over the engine cover, from the airbox back */
-    {c:'#c4161c',z:[-0.85,1.0],x:[.36,9],h:[lvH(0.45,.3,1.0,.75,-1,.5)]}, /* Audi red on the sidepods */
+    {c:'#fa281b',z:[.21,1.03],h:[lvH(.21,1.15,.91,.3,2,.5),lvH(.33,1.15,1.03,.3,0,.5)]},
+    {c:'#e82017',z:[-0.85,1.0],x:[.36,9],h:[lvH(.33,1.15,1.03,.3,0,.5)]}, /* Audi red on the sidepods */
     {c:'#141416',h:[lvBe(-2.2,.3,1.8,.42)]}],
     tip:'#7a8089',fw:'#141416',fe:'#7a8089',rw:'#141416',rf:'#111114',h:'#141416',n:'#c4161c'},
   CAD:{kit:['#121214','#dfe0e2'],t:'#dfe0e2',a:'#121214',ro:.28,L:[{c:'#121214',sd:1}, /* one side white, the other black */
     {c:'#dfe0e2',z:[0.15,1.5],x:[.3,9],sd:1,h:[lvAb(0.15,.38,1.5,.5),lvBe(0.15,.66,1.5,.56)],st:[.075,.04,-.9]}, /* a white fade at the back of the black side's sidepod */
     {c:'#dfe0e2',z:[0.55,1.5],x:[.3,9],sd:1,h:[lvAb(0.15,.4,1.5,.5),lvBe(0.15,.64,1.5,.56)]},
+    {c:'#121214',sd:-1,z:[.12,1.51],x:[.3,9],h:[lvAb(.12,.383,1.51,.5),lvBe(.12,.65,1.51,.5)],st:[.11,.06,-.85]},
+    {c:'#121214',sd:-1,z:[.71,1.51],x:[.3,9],h:[lvAb(.71,.432,1.51,.5),lvBe(.71,.586,1.51,.5)]},
+    {c:'#858992',z:[.11,1.64],h:[lvAb(.11,.707,1.64,.74),lvBe(.11,.895,1.64,.74)]},
     {c:'#121214',sd:-1,h:[lvBe(-2.2,.28,1.8,.36)]}],
     tip:'#121214',fw:'#dfe0e2',fe:'#121214',rw:'#121214',rf:'#101114',h:'#121214',n:'#9a9da2'},
   F1:{kit:['#e10600','#f2f2f2'],t:'#e10600',a:'#f2f2f2',ro:.34,L:[lvPin('#f2f2f2',-2.1,.4,1.6,.55,.02)],tip:'#e10600',fw:'#e10600',fe:'#f2f2f2',rw:'#e10600',rf:'#f2f2f2',h:'#e10600',n:'#f2f2f2'}};
@@ -3260,112 +3280,40 @@ function carGPiece(nm,key){ // one vertex-coloured geometry for the body or halo
   const g=mergeCol(ps.map(q=>({g:q.geo,c:nm==='halo'&&lv(q)?L.h:carGCol(q.mat,key)})));
   if(nm==='body'){const f=[];ps.forEach(q=>{const n=q.geo.attributes.position.count,v=lv(q)?1:0;for(let i=0;i<n;i++)f.push(v)});g.setAttribute('liv',new THREE.Float32BufferAttribute(f,1))} /* (which surfaces carry the paint) */
   return c[k]=g}
-/* Each driver has a number texture. Both cars share the same team artwork, wing and shader program. */
-// Two side elevations per team, shared by both drivers. Work in metres (z, height)
-// so lettering reads from either grandstand and the graphics follow the body panels.
-const rearLettering={
-  MER:['PETRONAS','#101619'],FER:['FERRARI','#fff'],
-  RBR:['ORACLE','#fff'],MCL:['McLaren','#111215'],
-  RB:['VISA','#fff'],ALP:['BWT','#073897'],
-  HAA:['HAAS','#fff'],AUD:['AUDI','#ff3721'],
-  WIL:['ATLASSIAN','#fff'],AST:['aramco','#fff'],
-  CAD:['C A D I L L A C','#fff']};
-function wingBanner(key){
-  const [name,ink]=rearLettering[key]||['GRAND PRIX','#13151a'],bg=(LIVS[key]||LIVS.F1).rf;
-  return canvasTex(512,128,(x,w,h)=>{
-    x.fillStyle=bg;x.fillRect(0,0,w,h);x.fillStyle=ink;x.textAlign='center';x.textBaseline='middle';
-    x.font='italic 900 104px Arial,sans-serif';x.fillText(name,w/2,h*.55,w*.92);
+// Broad colour blocks remain visible from behind, even on a moving flap.
+// Band positions are fractions of the span at the top and bottom edges.
+function wingPaint(key,L){
+  return canvasTex(256,64,(x,w,h)=>{
+    x.scale(w,h);x.fillStyle=L.rf;x.fillRect(0,0,1,1);
+    const band=(colour,top,bottom,width)=>{
+      x.fillStyle=colour;x.beginPath();x.moveTo(top,0);x.lineTo(top+width,0);
+      x.lineTo(bottom+width,1);x.lineTo(bottom,1);x.fill()
+    };
+    const ends=(colour,top,bottom)=>{
+      band(colour,top-1,bottom-1,1);band(colour,1-top,1-bottom,1)
+    };
+    switch(key){
+      case 'RBR':ends('#ffc800',.26,.17);ends(L.a,.22,.13);break;
+      case 'RB':ends(L.t,.09,.25);break;
+      case 'FER':band('#008658',.44,.44,.04);band(L.a,.48,.48,.04);break;
+      case 'MER':ends(L.t,.32,.22);break;
+      case 'MCL':ends(L.a,.09,.28);break;
+      case 'AST':x.fillStyle=L.a;x.fillRect(0,.77,1,.23);break;
+      case 'ALP':band(L.t,.51,.34,.34);break;
+      case 'WIL':ends(L.a,.23,.16);ends('#fff',.08,.01);break;
+      case 'HAA':band(L.t,.06,-.04,.67);band(L.h,.04,-.06,.2);break;
+      case 'AUD':band(L.a,.73,.6,.13);band(L.t,.88,.75,.4);break;
+      case 'CAD':band(L.t,0,0,.5);break;
+    }
   })
 }
-function teamArtwork(key){
-  const cache=carKit.art||(carKit.art={});
-  return cache[key]||(cache[key]=canvasTex(1024,512,x=>{
-    const white='#ffffff',ink='#10141c',red='#ef092f',gold='#ffcd00';
-    for(const side of [1,-1]){
-      x.save();x.translate(352,342+(side===1?0:256));x.scale(400,-300);
-      const label=(str,z,y,w,h,col,style='900',stroke=null)=>{
-        x.save();x.translate(z,y);x.scale(side,-1);x.font=style+' 100px Arial,sans-serif';
-        x.scale(w/x.measureText(str).width,h/72);x.textAlign='center';x.textBaseline='alphabetic';
-        if(stroke){x.strokeStyle=stroke;x.lineWidth=9;x.lineJoin='round';x.strokeText(str,0,35)}
-        x.fillStyle=col;x.fillText(str,0,35);x.restore()
-      };
-      const dot=(z,y,r,c)=>{x.fillStyle=c;x.beginPath();x.arc(z,y,r,0,Math.PI*2);x.fill()};
-      const shape=(c,...p)=>{x.fillStyle=c;x.beginPath();for(let j=0;j<p.length;j+=2)x.lineTo(p[j],p[j+1]);x.closePath();x.fill()};
-      const star=(z,y,r,c)=>{
-        x.save();x.translate(z,y);x.scale(r,r);x.lineWidth=.095;x.strokeStyle=c;x.beginPath();x.arc(0,0,1,0,7);x.stroke();
-        for(let j=0;j<3;j++){shape(c,-.13,-.06,0,1,.13,-.06);x.rotate(2*Math.PI/3)}x.restore()
-      };
-      switch(key){
-        case 'MER':
-          for(let j=0;j<5;j++)for(let k=0;k<8-j;k++)star(.45+.14*k+.07*(j%2),.731+.07*j,.022,'rgba(188,202,215,.55)');
-          star(.461,.909,.117,white);
-          label('PETRONAS',-.21,.55,.58,.092,ink,'italic 900');
-          label('AMG',.91,.551,.33,.067,white,'italic 900');break;
-        case 'FER':
-          dot(.374,.915,.128,white);dot(.374,.915,.118,'#087acd');
-          label('hp',.374,.921,.176,.112,white,'italic 900');
-          dot(-.267,.545,.101,white);dot(-.267,.545,.093,'#d81518');
-          shape(gold,-.317,.48,-.344,.564,-.329,.593,-.301,.615,-.267,.624,-.231,.615,-.205,.593,-.19,.564,-.217,.48);
-          for(let j=-2;j<=2;j++)shape('#df2512',-.27,.485,-.267+j*.03,.608-Math.abs(j)*.015,-.26,.485);
-          label('UniCredit',.29,.548,.62,.097,white,'italic 700');
-          for(let j=0;j<3;j++)shape(['#00a457',white,'#eb1023'][j],.04,.708+j*.014,1.5,.661+j*.014,1.5,.675+j*.014,.04,.722+j*.014);
-          break;
-        case 'RBR':case 'RB':{
-          const blue=key==='RB';
-          // Sun and a stylised charging silhouette, always headed towards the nose.
-          dot(.46,.903,.146,gold);
-          x.save();x.translate(.19,.797);x.scale(.64,.226);
-          const bull=new Path2D('M0 .48 Q.08 .51 .12 .43 L.16 .49 Q.27 1.04 .42 .82 L.65 .72 Q.81 .83 .85 .57 L.94 .64 L.98 .76 L.96 .57 L.84 .49 L.9 .26 L1 .18 L.95 .12 L.83 .2 L.73 .39 L.65 .32 L.76 .14 L.71 .11 L.55 .32 L.43 .33 L.34 .15 L.2 .06 L.16 .11 L.28 .24 L.29 .32 L.22 .25 L.09 .21 L.04 .3 L.1 .37 Z');
-          x.strokeStyle=gold;x.lineWidth=.028;x.stroke(bull);x.fillStyle=red;x.fill(bull);x.restore();
-          if(blue){label('VISA',-.186,.557,.51,.129,'#1534c2','italic 900',white);label('CASH APP',.495,.54,.54,.076,ink,'900',white)}
-          else{label('ORACLE',-.043,.542,.881,.111,white,'700');label('Red Bull',.88,.574,.63,.113,red,'900',white)}
-          break}
-        case 'MCL':
-          dot(.48,.907,.104,'#ff1327');dot(.617,.907,.104,'#ffa20b');
-          x.save();x.beginPath();x.arc(.48,.907,.104,0,7);x.clip();dot(.617,.907,.104,'#ff6012');x.restore();
-          label('mastercard',.55,.761,.48,.058,white,'700');
-          label('McLaren',-.098,.565,.693,.098,ink,'italic 900');
-          shape('#ef3423',.257,.605,.38,.65,.436,.652,.38,.566,.384,.61);
-          label('Chrome',.837,.545,.444,.079,white,'700',ink);break;
-        case 'ALP':
-          label('ALPINE',.476,.897,.568,.096,white,'italic 900');
-          label('BWT',-.098,.543,.7,.15,'#0054ab','900',white);
-          shape('#ff90c1',.671,.699,1.4,.975,1.25,.876,.88,.709);break;
-        case 'HAA':
-          label('HAAS',.472,.897,.568,.134,'#e40021','italic 900');
-          label('TOYOTA',-.166,.566,.55,.079,ink,'900',white);
-          label('GR',.84,.51,.234,.099,white,'italic 900',ink);break;
-        case 'AUD':
-          x.strokeStyle=white;x.lineWidth=.018;for(let j=0;j<4;j++){x.beginPath();x.arc(.446+j*.106,.859,.077,0,7);x.stroke()}
-          label('Revolut',-.07,.536,.748,.125,white);break;
-        case 'WIL':
-          label('WILLIAMS',.475,.905,.591,.094,white,'italic 900');
-          label('ATLASSIAN',-.104,.553,.732,.095,white,'900','#122c86');
-          label('DURACELL',.866,.554,.436,.068,white);break;
-        case 'AST':
-          label('HONDA',.454,.904,.52,.092,white);
-          label('aramco',-.068,.554,.808,.147,white,'700');
-          label('Cognizant',.796,.57,.487,.081,white,'700');break;
-        case 'CAD':
-          label('Cadillac',.438,.901,.538,.11,side>0?ink:white,'italic 700');
-          label('TWG',-.169,.561,.446,.117,side>0?ink:white,'italic 900');
-          label('G L O B A L',-.169,.454,.414,.049,side>0?ink:white);break;
-      }
-      x.restore()
-    }
-    // The first 118 pixels hold a rotated wordmark for the nose and front wing endplates.
-    const [title,fg]=rearLettering[key]||['GP','#13151a'],bg=(LIVS[key]||LIVS.F1).rf;
-    x.save();x.translate(59,128);x.rotate(-Math.PI/2);
-    x.font='italic 900 67px Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';
-    x.strokeStyle=bg;x.lineWidth=9;x.strokeText(title,0,4,218);x.fillStyle=fg;x.fillText(title,0,4,218);x.restore()
-  }))
-}
+// Both drivers share their team's paint scheme and shader, with individual race numbers.
 function livMat(key,code){
   const K=carKit.lm||(carKit.lm={}),id=key+':'+code;
   if(K[id])return K[id];
   const T=THREE,L=LIVS[key]||LIVS.F1,C=x=>new T.Color(x),NL=10,V=()=>new T.Vector4();
   const m=carKit.mat.clone();m.roughness=L.ro??0.34;m.metalness=0.16;m.envMapIntensity=0.88;m.clearcoat=clamp(1.1-1.3*m.roughness,0.05,0.85); /* gloss liveries under a lacquer that mirrors the sky; matt ones dull */
-  const u={lArt:{value:teamArtwork(key)},lNumber:{value:numTex(NUM[code]??code??'',key)},lSplit:{value:key==='CAD'},lTrim:{value:C(L.a)},
+  const u={lNumber:{value:numTex(NUM[code]??code??'',key)},lSplit:{value:key==='CAD'},lTrim:{value:C(L.a)},
     lC:{value:[L.t,L.tip,L.fw,L.fe].map(C)},lN:{value:Math.min(NL,L.L.length)},lCo:{value:[]},lA:{value:[]},lP:{value:[]},lQ:{value:[]},lM:{value:[]},lK:{value:[]}};
   for(let i=0;i<NL;i++){const y=L.L[i]||{c:'#000'},z=y.z||[-9,9],x=y.x||[0,9],h=y.h||[],st=y.st||[0,0,0];
     u.lCo.value.push(C(y.c));u.lA.value.push(V().set(z[0],z[1],x[0],x[1]));u.lP.value.push(V().fromArray(h[0]||[0,0,1,0]));u.lQ.value.push(V().fromArray(h[1]||[0,0,1,0]));
@@ -3373,7 +3321,7 @@ function livMat(key,code){
   m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,u);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float liv;varying float vLiv;varying vec3 vLp;varying vec3 vLn;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLiv=liv;vLp=position;vLn=normal;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-uniform sampler2D lArt,lNumber;
+uniform sampler2D lNumber;
 uniform bool lSplit;uniform vec3 lTrim;
 uniform vec3 lC[4];uniform int lN;uniform vec3 lCo[${NL}];uniform vec4 lA[${NL}];uniform vec4 lP[${NL}];uniform vec4 lQ[${NL}];uniform vec4 lM[${NL}];uniform vec4 lK[${NL}];varying float vLiv;varying vec3 vLp;varying vec3 vLn;
 vec3 livCol(vec3 p,vec3 n){float ax=abs(p.x);
@@ -3387,26 +3335,10 @@ vec3 livCol(vec3 p,vec3 n){float ax=abs(p.x);
     if(K.x>0.0&&mod(p.z+K.z*p.y-A.x,K.x)>K.y)continue;
     c=lCo[i];}
   return c;}
-vec3 insignia(vec3 c,vec3 p,vec3 n){
+vec3 driverPaint(vec3 c,vec3 p,vec3 n){
   float ax=abs(p.x);
-  if(p.z>-.561&&p.z<1.64&&p.y>.31&&p.y<1.12&&((p.y>.693||p.z>.18)?ax>.025:ax>.325)&&abs(n.x)>.12){
-    vec2 uv=vec2((p.z+.88)*400.0/1024.0,(1.14-p.y)*300.0/512.0+step(0.0,p.x)*.5);
-    vec4 mark=texture2D(lArt,vec2(uv.x,1.0-uv.y));
-    c=mix(c,mark.rgb,mark.a);
-  }
-  if(p.z<-2.12&&ax>.79&&n.x*p.x>.55&&abs(p.y-.219)<.078&&abs(p.z+2.577)<.245){
-    vec2 pt=vec2(59.0+(.219-p.y)*694.0,128.0+(p.z+2.577)*sign(p.x)*498.0);
-    vec4 mark=texture2D(lArt,vec2(pt.x/1024.0,1.0-pt.y/512.0));c=mix(c,mark.rgb,mark.a);
-  }
-  // Lines and lettering just ahead of the halo, facing the grandstand.
-  if(p.z<-.71&&p.z>-1.4&&n.y>.4&&ax<.245){
-    float rail=.194+.059*(p.z+1.0);
-    if(abs(ax-rail)<.009)c=lTrim;
-    if(ax<.175&&abs(p.z+1.10)<.139){
-      vec2 pt=vec2((1.0-(p.z+1.239)/.278)*118.0,128.0+p.x*690.0);
-      vec4 mark=texture2D(lArt,vec2(pt.x/1024.0,1.0-pt.y/512.0));c=mix(c,mark.rgb,mark.a);
-    }
-  }
+  // Narrow rails taper down the nose, leaving the centre clear for the number.
+  if(p.z<-.71&&p.z>-1.97&&n.y>.4&&abs(ax-(.194+.059*(p.z+1.0)))<.009)c=lTrim;
   // Project the number on the sloping top of the nose and on both sides of the fin.
   vec2 uv=vec2(-1.0);
   if(p.z<-.98&&ax<.22&&n.y>.35)uv=vec2(-p.x/.346,(p.z+1.623)/.44)+.5;
@@ -3414,13 +3346,13 @@ vec3 insignia(vec3 c,vec3 p,vec3 n){
   if(min(uv.x,uv.y)>0.0&&max(uv.x,uv.y)<1.0){
     vec4 num=texture2D(lNumber,uv);c=mix(c,num.rgb,num.a);
   }
-  return c;}`).replace('#include <color_fragment>','#include <color_fragment>\nif(vLiv>0.5){vec3 n=normalize(vLn);vec3 paint=insignia(livCol(vLp,n),vLp,n);float occlusion=smoothstep(0.08,0.65,vLp.y);diffuseColor.rgb=diffuse*paint*mix(0.57,0.91,occlusion);}')
+  return c;}`).replace('#include <color_fragment>','#include <color_fragment>\nif(vLiv>0.5){vec3 n=normalize(vLn);vec3 paint=driverPaint(livCol(vLp,n),vLp,n);float occlusion=smoothstep(0.08,0.65,vLp.y);diffuseColor.rgb=diffuse*paint*mix(0.57,0.91,occlusion);}')
       // Roll off hot highlights so the contours of pale paint survive direct sun.
       .replace('#include <tonemapping_fragment>',`
         vec3 excess=max(gl_FragColor.rgb-0.55,vec3(0.0));
         gl_FragColor.rgb=min(gl_FragColor.rgb,vec3(0.55))+0.45*excess/(excess+0.45);
         #include <tonemapping_fragment>`)};
-  m.customProgramCacheKey=()=>'livery5';return K[id]=m}
+  m.customProgramCacheKey=()=>'livery6';return K[id]=m}
 function carMesh(key,code,tyre){
   if(carGLB())return carModel(key,code,tyre);
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
@@ -3479,7 +3411,7 @@ function carKitModel(){ // shared pieces the model lacks: suspension arms, and t
     sh.moveTo(...P[0]);P.slice(1).forEach(q=>sh.lineTo(...q));Q.reverse().forEach(q=>sh.lineTo(...q));const g=new T.ExtrudeGeometry(sh,{depth:0.73,bevelEnabled:false,curveSegments:2});g.rotateY(Math.PI/2);g.translate(-0.365,0,0);g.computeVertexNormals();return g};
   const main=foil([1.94,0.818],[2.265,0.872],0.03,-0.012),flap=foil([-0.17,0],[0,0],0.022,-0.008); // the flap is drawn about its pivot at its trailing edge
   const p=flap.attributes.position,uv=flap.attributes.uv;
-  for(let i=0;i<p.count;i++)uv.setXY(i,.5+(flap.attributes.normal.getY(i)>0?-1:1)*p.getX(i)/.73,clamp(1+p.getZ(i)/.17,0,1));
+  for(let i=0;i<p.count;i++)uv.setXY(i,.5+p.getX(i)/.73,clamp(1+p.getZ(i)/.17,0,1));
   return carKit.mx={armG,main,flap}}
 /* the tyre on every wheel: turned from a profile, so it stays perfectly round as it spins (0.337 m radius, 0.36 m wide on an 18 inch rim), and
    a disc for the rim at speed, as a camera sees a wheel turning thirty times a second: a blur, not spokes */
@@ -3514,9 +3446,9 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   const helmet=new T.Mesh(carKit.helmet,helmetFinish(code,A));helmet.position.set(0,.81,-.12);helmet.scale.set(1,.95,1.15);g.add(helmet);
   // the visor: a dark band across the front of the helmet
   {if(!carKit.visor){carKit.visor=new T.SphereGeometry(.128,14,4,1.5*Math.PI-.95,1.9,1.12,.42);carKit.visorM=new T.MeshStandardMaterial({color:0x263a53,roughness:0.12,metalness:0.82})}helmet.add(new T.Mesh(carKit.visor,carKit.visorM))}
-  const wm=carKit.wm||(carKit.wm={});if(!wm[key]){const L=LIVS[key]||LIVS.F1,banner=wingBanner(key);wm[key]=[
+  const wm=carKit.wm||(carKit.wm={});if(!wm[key]){const L=LIVS[key]||LIVS.F1,paint=wingPaint(key,L);wm[key]=[
     new T.MeshStandardMaterial({color:L.rw,roughness:.4,metalness:.2}),
-    new T.MeshStandardMaterial({map:banner,emissiveMap:banner,emissive:0x282828,roughness:.4,metalness:.16})]}
+    new T.MeshStandardMaterial({map:paint,emissiveMap:paint,emissive:0x282828,roughness:.4,metalness:.16})]}
   const fp=new T.Group();fp.position.set(0,0.948,2.405);fp.add(new T.Mesh(carKitModel().flap,wm[key][1]));fp.rotation.x=-.6;g.add(fp);
   const blurM=new T.MeshStandardMaterial({color:0x34363b,roughness:0.45,metalness:0.6,transparent:true,opacity:0,depthWrite:false});
   g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key,wr:0.337,tyM:[],rims:[],blurM};
