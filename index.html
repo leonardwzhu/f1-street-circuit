@@ -3514,6 +3514,136 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow&&!o.userData.unsprung)ch.add(o)});ch.position.y=CARLIFT;g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g}
 /* ---------- the steering wheel in the cockpit view: it turns with the car, its lights, screen, paddles and buttons work ---------- */
+// A wrist frame shared by the cockpit and external cameras. Local +Y runs
+// from wrist to knuckles, +Z faces the back of the glove, +X the thumb.
+function driverGlove(side,liv){
+  const T=THREE,hand=new T.Group(),skin=new T.Group(),thumb=new T.Group();
+  hand.add(skin);skin.scale.x=-side;skin.add(thumb);
+  const fabric=new T.MeshStandardMaterial({roughness:.86,vertexColors:true});
+  const panels=[],fingers=[];
+  // Loft a set of sections in millimetres. Each part is one indexed mesh,
+  // including all of its contrasting panels, piping and reinforcement.
+  function loft(parent,name,rings,n,colour){
+    const p=[],ids=[],roles=[],back=name==='glove back';
+    for(let i=0;i<rings.length;i++){
+      const [y,w,d,x=0,z=0]=rings[i];
+      for(let j=0;j<n;j++){
+        const a=j*2*Math.PI/n,u=Math.cos(a),v=Math.sin(a);
+        const chevron=back?Math.max(0,6-2*Math.abs(i-6))*Math.abs(u):0;
+        const pad=back&&v>0&&i>=13&&i<=16?2.7*Math.cos(4*Math.PI*u):0;
+        p.push((x+w*u)*.001,(y+chevron)*.001,(z+d*v+pad)*.001);
+        roles.push(colour(i,j,u,v));
+        const k=i*n+j,b=i*n+(j+1)%n;
+        if(i)ids.push(k-n,k,b-n,b-n,k,b)
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+    g.setAttribute('color',new T.BufferAttribute(new Float32Array(p.length),3));
+    g.setIndex(ids);g.computeVertexNormals();
+    const m=new T.Mesh(g,fabric);m.name=name;parent.add(m);
+    panels.push({attr:g.attributes.color,roles});return g
+  }
+  // Panel colours follow the race suit, with charcoal grip material and
+  // light stitching on both dark and light liveries.
+  const paint=key=>{
+    const [base,accent]=LIVS[key]?.kit||LIV[key]||LIV.F1;
+    const palette=[0x171a20,0x30333b,accent,base,0xe6e9ee,0x07090e].map(c=>new T.Color(c));
+    palette[2].multiplyScalar(.49);palette[3].multiplyScalar(.54);
+    for(const {attr,roles} of panels){
+      roles.forEach((role,i)=>palette[role].toArray(attr.array,3*i));attr.needsUpdate=true
+    }
+  };
+  loft(skin,'glove back',[
+    [-12,15,13],[-6,24,20],[3,26,19],[13,29,18],[19,32,17],[23,34,17],
+    [28,35,17],[31,36,17],[35,37,17],[40,38,17],[47,39,17],[53,40,16],
+    [56,40,16],[59,40,17],[67,39,16],[71,38,14],[76,33,10],[78,24,3],[79,0,0]
+  ],32,(i,j,u,v)=>{
+    if(v<-.3)return i>10?5:0;
+    if(Math.abs(v)<.1)return 4;
+    if(i>=12)return i===12?5:i===13?2:i<16?0:1;
+    if(v>.3&&i>=5&&i<=9){
+      if(i===6)return 4;
+      if(i===7)return 0
+    }
+    return v>.3?2:3
+  });
+  // Round the web between the thumb and index finger.
+  loft(skin,'thumb web',[[4,0,0,15,-5],[13,11,10,19,-6],[26,16,14,23,-8],
+    [36,14,11,24,-7],[46,0,0,21,-5]],16,(i,j,u,v)=>v<0?0:2);
+  const lengths=[61,75,81,76],widths=[8.4,9.4,9.9,9.5],roots=[60,67,70,68];
+  const stations=[0,.12,.24,.34,.39,.43,.49,.58,.65,.70,.74,.81,.89,.95,.99,1];
+  for(let k=0;k<4;k++){
+    const rings=stations.map((t,i)=>{
+      const r=widths[k]*[1.05,1.05,1,.96,1.02,1.01,.91,.91,.86,.9,.88,.84,.82,.68,.36,0][i];
+      return [lengths[k]*t,r,r]
+    });
+    const g=loft(skin,'glove finger',rings,12,(i,j,u,v)=>
+      v<-.2?0:j===0||j===6?1:i===4||i===9?0:i===5?4:i<13?2:3);
+    // Bounds cover both the straight and curled poses.
+    g.boundingSphere=new T.Sphere(new T.Vector3(0,.085,0),.115);
+    fingers.push({g,rings})
+  }
+  // Move cross sections along three consistent phalanges. Vary the bend,
+  // never the finger length, while releasing the grip or making a fist.
+  let previous;
+  function flex(curl){
+    if(curl===previous)return;
+    previous=curl;
+    const fan=Math.max(0,1-curl);
+    for(let k=0;k<4;k++){
+      const {g,rings}=fingers[k],pos=g.attributes.position;
+      let x=(k-1.5)*18.6,y=roots[k],z=0,last=0;
+      const spread=(k-1.5)*.134*fan;
+      for(let i=0;i<rings.length;i++){
+        const [s,r]=rings[i],t=stations[i];
+        const a=(.57+1.11*clamp((t-.31)/.17,0,1)+1.03*clamp((t-.62)/.16,0,1))*curl+.08;
+        const c=Math.cos(a),b=Math.sin(a),ds=s-last;last=s;
+        x+=ds*spread;y+=ds*c;z-=ds*b;
+        for(let j=0;j<12;j++){
+          const u=r*Math.cos(j*Math.PI/6),v=r*Math.sin(j*Math.PI/6);
+          pos.setXYZ(i*12+j,(x+u)*.001,(y+v*b)*.001,(z+v*c)*.001)
+        }
+      }
+      pos.needsUpdate=true;g.computeVertexNormals()
+    }
+  }
+  thumb.position.set(.023,.027,-.009);
+  loft(thumb,'glove thumb',[[0,11,11],[8,13,12],[18,12,11],[26,11,10],[29,11,10],
+    [32,10,10],[42,9.8,9.4],[49,9,9],[53,7,7],[56,0,0]],16,
+    (i,j,u,v)=>v<-.3?0:i===3?1:i===4?4:i>=8?3:2);
+  const up=new T.Vector3(0,1,0),local=new T.Vector3(),reach=new T.Vector3(),inverse=new T.Quaternion();
+  function aim(target,amount,fist){
+    if(fist)local.set(-.012,.036,-.043);else local.set(.045,.031,-.016);
+    if(target){
+      reach.copy(target).sub(hand.position).applyQuaternion(inverse.copy(hand.quaternion).invert());
+      reach.x*=-side;reach.sub(thumb.position);
+      local.lerp(reach,1-amount)
+    }
+    thumb.scale.y=clamp(local.length()/.056,.93,1.21);
+    thumb.quaternion.setFromUnitVectors(up,local.normalize())
+  }
+  const cuff=new T.Group();
+  loft(cuff,'gauntlet',[
+    [-10,18,17],[-3,25,22],[5,27,25],[12,29,26],[16,29,27],[18,30,28],
+    [22,30,28],[32,32,29],[34,32,29],[37,31,29],[48,34,31],[51,35,32],
+    [55,35,32],[59,36,33],[63,36,33],[63,28,26]
+  ],24,(i,j)=>i===4||i===11?4:i>=5&&i<=8?0:i>12?1:j%12===0?3:2);
+  const sleeve=new T.Group();
+  loft(sleeve,'race suit sleeve',[[0,28,26],[80,30,29],[125,32,29],[155,31,28],
+    [220,34,31],[285,34,33],[355,36,33],[430,35,34],[520,37,35],[1000,40,38]],24,
+    (i,j)=>i===2?0:j%12===0?4:j%12<3?2:3);
+  const dir=new T.Vector3();
+  function arm(wrist,elbow){
+    dir.subVectors(elbow,wrist);
+    const len=dir.length();dir.normalize();
+    cuff.position.copy(wrist);cuff.quaternion.setFromUnitVectors(up,dir);
+    sleeve.position.copy(wrist).addScaledVector(dir,.042);
+    sleeve.quaternion.copy(cuff.quaternion);sleeve.scale.y=Math.max(.001,len-.042)
+  }
+  paint(liv);flex(1);
+  return {hand,cuff,sleeve,paint,flex,aim,arm}
+}
 function wheelMake(){
   const T=THREE,W=new T.Group(),rot=new T.Group();W.add(rot);
   /* carbon twill: 2 mm tows woven two over, two under, so the weave catches the light in diagonal steps */
@@ -3522,7 +3652,7 @@ function wheelMake(){
     const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(62,62);t.anisotropy=4;return t})();
   const carbon=new T.MeshStandardMaterial({color:0xffffff,map:twill,roughness:0.32,metalness:0.25}),matB=new T.MeshStandardMaterial({color:0x0d0d0f,roughness:0.75}),
     rub=new T.MeshStandardMaterial({color:0x1a1a1c,roughness:0.97}),alu=new T.MeshStandardMaterial({color:0xb4b7be,roughness:0.3,metalness:0.85}),
-    dAlu=new T.MeshStandardMaterial({color:0x3a3c42,roughness:0.35,metalness:0.8}),suit=new T.MeshStandardMaterial({color:0x333333,roughness:0.85});
+    dAlu=new T.MeshStandardMaterial({color:0x3a3c42,roughness:0.35,metalness:0.8});
   // the body: a moulded carbon shell, flat along the bottom, rising to a brow over the shift lights, running out into the grips at the sides
   {const sh=new T.Shape(),P=[[0,-.066],[.07,-.066],[.098,-.052,.094,-.066],[.104,-.03,.104,-.044],[.104,.044],[.09,.066,.104,.062],[.04,.071,.07,.07],[0,.075,.02,.075]];
     const pts=P;sh.moveTo(0,-.066);for(let k=1;k<pts.length;k++){const b=pts[k];b.length>2?sh.quadraticCurveTo(b[2],b[3],b[0],b[1]):sh.lineTo(b[0],b[1])}
@@ -3533,25 +3663,31 @@ function wheelMake(){
   const fcv=document.createElement('canvas');fcv.width=768;fcv.height=480;const ftex=new T.CanvasTexture(fcv);ftex.anisotropy=8;
   {const sh=new T.Shape(),w=.094,h=.059,r=.012;sh.moveTo(-w+r,-h);sh.lineTo(w-r,-h);sh.quadraticCurveTo(w,-h,w,-h+r);sh.lineTo(w,h-r);sh.quadraticCurveTo(w,h,w-r,h);sh.lineTo(-w+r,h);sh.quadraticCurveTo(-w,h,-w,h-r);sh.lineTo(-w,-h+r);sh.quadraticCurveTo(-w,-h,-w+r,-h);
     const g=new T.ExtrudeGeometry(sh,{depth:.002,bevelEnabled:true,bevelThickness:.0008,bevelSize:.0008,bevelSegments:1});g.translate(0,0,.0165);rot.add(new T.Mesh(g,matB));
-    const d=new T.Mesh(new T.PlaneGeometry(.188,.118),new T.MeshStandardMaterial({map:ftex,transparent:true,roughness:.8}));d.position.z=.0195;rot.add(d)}
+    const d=new T.Mesh(new T.PlaneGeometry(.188,.118),new T.MeshStandardMaterial({map:ftex,emissiveMap:ftex,emissive:0x666666,transparent:true,roughness:.8}));d.position.z=.0195;rot.add(d)}
   // grips: moulded rubber, swelling into the palm, with a ridge between each finger and a lip at either end; angled out like handlebars
   {const prof=[];for(let k=0;k<=40;k++){const y=-.062+.124*k/40,u=(y+.062)/.124;let rr=.0175+.0045*Math.sin(Math.PI*Math.min(1,u*1.15));
       [.027,.008,-.009].forEach(c=>{rr+=.0009*Math.exp(-(((y-c)/.0035)**2))});if(u<.06)rr+=.003*(1-u/.06);if(u>.94)rr+=.003*((u-.94)/.06);prof.push(new T.Vector2(rr,y))}
     prof.unshift(new T.Vector2(0,-.062));prof.push(new T.Vector2(0,.062));
     [-1,1].forEach(sd=>{const m=new T.Mesh(new T.LatheGeometry(prof,28),rub);m.position.set(sd*.122,-.008,-.004);m.rotation.z=sd*.16;rot.add(m)})}
   // the screen, in a bezel under glass
-  const cv=document.createElement('canvas');cv.width=320;cv.height=192;const tex=new T.CanvasTexture(cv);tex.anisotropy=4;
+  const cv=document.createElement('canvas');cv.width=400;cv.height=240;const tex=new T.CanvasTexture(cv);tex.anisotropy=4;
   const scr=new T.Mesh(new T.PlaneGeometry(.1,.06),new T.MeshBasicMaterial({map:tex,toneMapped:false}));scr.position.set(0,.01,.0222);rot.add(scr);
   {const b=new T.Mesh(new T.BoxGeometry(.108,.068,.004),carbon);b.position.set(0,.01,.019);rot.add(b);
     const gl=new T.Mesh(new T.PlaneGeometry(.1,.06),new T.MeshStandardMaterial({color:0xffffff,roughness:.05,metalness:1,transparent:true,opacity:.07}));gl.position.set(0,.01,.0226);rot.add(gl)}
   // shift lights in a strip across the top: five green, five red, five blue; three flag lights in each top corner
   {const hs=new T.Mesh(new T.BoxGeometry(.176,.011,.005),matB);hs.position.set(0,.0595,.0195);rot.add(hs)}
-  const led=(x,y,c)=>{const m=new T.Mesh(new T.CylinderGeometry(.0027,.0027,.002,12),new T.MeshBasicMaterial({color:0x151515,toneMapped:false}));m.rotation.x=Math.PI/2;m.position.set(x,y,.0222);m.userData.c=c;rot.add(m);return m};
-  const leds=[];for(let k=0;k<15;k++)leds.push(led(-.0665+k*.0095,.0595,k<5?0x18e830:k<10?0xff1a1a:0x3a6bff));
-  const flagL=[];[-1,1].forEach(sd=>{for(let k=0;k<2;k++)flagL.push(led(sd*(.0745+.0062*k),.0595,0xffc800))});
+  const leds=new T.InstancedMesh(new T.CylinderGeometry(.0033,.0033,.002,14).rotateX(Math.PI/2),
+    new T.MeshBasicMaterial({toneMapped:false}),19);
+  const bulb=new T.Color(),ledPos=new T.Matrix4();
+  for(let i=0;i<19;i++){
+    const x=i<15?(i-7)*.0093:(i<17?-1:1)*(.075+(i%2)*.0073);
+    leds.setMatrixAt(i,ledPos.makeTranslation(x,.0595,.0222));
+    leds.setColorAt(i,bulb.setHex(0x14181d))
+  }
+  leds.name='shift and flag lights';rot.add(leds);
   // buttons: a bezel ring and a domed cap that sinks when pressed
   const capG=new T.LatheGeometry([[0,.0034],[.0048,.0032],[.0062,.0022],[.0065,0],[0,0]].map(([x,y])=>new T.Vector2(x,y)).reverse(),18),ringG=new T.TorusGeometry(.0072,.0011,6,20);
-  const btn=(x,y,col,lbl)=>{const r=new T.Mesh(ringG,dAlu);r.position.set(x,y,.0195);rot.add(r);const m=new T.Mesh(capG,new T.MeshStandardMaterial({color:col,roughness:.45,emissive:0x000000}));m.rotation.x=Math.PI/2;m.position.set(x,y,.019);m.userData={col,lbl,z:.019};rot.add(m);return m};
+  const btn=(x,y,col,lbl)=>{const r=new T.Mesh(ringG,dAlu);r.position.set(x,y,.0195);rot.add(r);const m=new T.Mesh(capG,new T.MeshStandardMaterial({color:new T.Color(col).multiplyScalar(.61),roughness:.55}));m.rotation.x=Math.PI/2;m.position.set(x,y,.019);m.userData={col,lbl,z:.019};rot.add(m);return m};
   const BX=.079,B={pl:btn(-BX,.03,0xf2f2f2,'PL'),n:btn(-BX,.006,0x2a6cff,'N'),rad:btn(-BX,-.018,0xf5c400,'RADIO'),drs:btn(BX,.03,0x18c040,'DRS'),ot:btn(BX,.006,0xff7a00,'OT'),bbx:btn(BX,-.018,0xc0c0c0,'BOX')};
   btn(-BX,-.043,0x8a8a8a,'-1');btn(BX,-.043,0x8a8a8a,'+1');
   // rotaries: knurled aluminium knobs with a pointer, on a printed scale
@@ -3566,69 +3702,66 @@ function wheelMake(){
     return new T.ExtrudeGeometry(s,{depth:.003,bevelEnabled:true,bevelThickness:.0008,bevelSize:.0008,bevelSegments:1})};
   const pads=[-1,1].map(sd=>{const g=new T.Group();g.position.set(sd*.05,.014,-.02);const m=new T.Mesh(blade(.078,.048,.012),carbon);m.scale.x=sd;m.position.z=-.0015;g.add(m);rot.add(g);return g});
   [-1,1].forEach(sd=>{const m=new T.Mesh(blade(.06,.02,.006),alu);m.scale.x=sd;m.position.set(sd*.055,-.036,-.024);rot.add(m)});
-  /* gloved hands round the grips. Around a grip: angle 0 points at the driver, 90 degrees outwards, 180 behind the wheel. The back of each hand faces up and
-     out towards the driver, four fingers wrap round the back of the grip in three joints each, the fingertips by the paddles; the thumbs lie on the face.
-     The glove is the team's colour on the back and a darker, grippier skin on the palm side (vertex shading), with a padded knuckle guard */
-  const glove=new T.MeshStandardMaterial({color:0xffffff,roughness:0.82,vertexColors:true}),knk=new T.MeshStandardMaterial({color:0x333333,roughness:0.7}),strap=new T.MeshStandardMaterial({color:0x222222,roughness:0.9});
-  const fG=(sd,a,r,y)=>new T.Vector3(sd*Math.sin(a)*r,y,Math.cos(a)*r);
-  const shade=(g,pf)=>{const p=g.attributes.position,n=g.attributes.normal,c=new Float32Array(p.count*3),v=new T.Vector3(),w=new T.Vector3();
-    for(let k=0;k<p.count;k++){v.fromBufferAttribute(p,k);w.fromBufferAttribute(n,k);const f=clamp(pf(v,w),0,1),q=1-.72*f;c[3*k]=q;c[3*k+1]=q;c[3*k+2]=q}g.setAttribute('color',new T.BufferAttribute(c,3))};
-  const tube=(P,rf,pf,seg=26,rs=12,mat=glove)=>{const cu=new T.CatmullRomCurve3(P,false,'centripetal'),g=new T.TubeGeometry(cu,seg,1,rs,false),p=g.attributes.position,v=new T.Vector3(),o=new T.Vector3();
-    for(let i=0;i<=seg;i++){cu.getPointAt(i/seg,o);const r=rf(i/seg);for(let j=0;j<=rs;j++){const k=i*(rs+1)+j;v.fromBufferAttribute(p,k).sub(o).multiplyScalar(r).add(o);p.setXYZ(k,v.x,v.y,v.z)}}
-    g.computeVertexNormals();shade(g,pf);return new T.Mesh(g,mat)};
-  const blob=(pos,sc,q,pf,mat)=>{const g=new T.SphereGeometry(1,22,16);g.scale(sc.x,sc.y,sc.z);g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(q));g.translate(pos.x,pos.y,pos.z);if(pf)shade(g,pf);return new T.Mesh(g,mat||glove)};
-  const basis=(x,y)=>{const X=x.clone().normalize(),Z=new T.Vector3().crossVectors(X,y).normalize(),Y=new T.Vector3().crossVectors(Z,X);return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(X,Y,Z))};
-  /* a finger's radius along it: thicker at the base, a bulge at each knuckle, rounded off at the tip */
-  const fR=s=>u=>{let r=s*(.0094-.0018*u+.0007*Math.exp(-(((u-.46)/.05)**2))+.0005*Math.exp(-(((u-.77)/.045)**2)));if(u>.9)r*=Math.sqrt(Math.max(0,1-((u-.9)/.1)**2))*.85+.15;return r};
-  const onGrip=(v,n)=>{const l=Math.hypot(v.x,v.z)||1;return .5-1.6*(n.x*v.x+n.z*v.z)/l}; /* palm side: the side facing the grip */
-  const AK=1.72,AW=.22,FY=[.037,.0185,0,-.017],FS=[1,1.05,.97,.84],FA=[0,0,-.06,-.2];
-  const hands=[-1,1].map(sd=>{const h=new T.Group();h.position.set(sd*.122,-.008,0);h.rotation.z=sd*.16;const curl=new T.Group();h.add(curl);
-    FY.forEach((y,j)=>{const s=FS[j],a=AK+FA[j],L=[0,.59,1.18,1.6,2.02,2.36,2.68].map(x=>x*(.95+.05*s)),R=[.037,.0345,.0318,.031,.0305,.0301,.0296];
-      const P=L.map((d,k)=>fG(sd,a+d,R[k]*(s<.9?.985:1),y-.0007*k));curl.add(tube(P,fR(s),onGrip))});
-    /* the back of the hand from the knuckles to the wrist, its palm under it against the grip, the knuckle guard over it, the ball of the thumb */
-    const K=fG(sd,AK,.035,.012),Wp=fG(sd,AW,.064,.004),ax=K.clone().sub(Wp),mid=K.clone().add(Wp).multiplyScalar(.5),up=new T.Vector3(0,sd,0),q=basis(ax,up);
-    const nrm=new T.Vector3(0,0,1).applyQuaternion(q);if(nrm.x*sd<0)nrm.negate();
-    curl.add(blob(mid.clone().addScaledVector(nrm,.001),new T.Vector3(ax.length()*.56,.034,.0125),q,(v,n)=>.5-2*n.dot(nrm)));
-    curl.add(blob(mid.clone().addScaledVector(nrm,-.009).addScaledVector(ax,.08),new T.Vector3(ax.length()*.5,.031,.012),q,()=>1));
-    /* the knuckle guard: a padded bar across the four knuckles, a pad on each */
-    {const KP=[fG(sd,AK-.05,.0385,FY[0]+.007),...FY.map((y,j)=>fG(sd,AK+FA[j]-.05,.0392,y+.001)),fG(sd,AK+FA[3]-.05,.0385,FY[3]-.006)];curl.add(tube(KP,u=>.0052*Math.min(1,Math.sin(Math.PI*u)*3),()=>0,24,10,knk))}
-    const B=fG(sd,-.12,.035,.02),then=blob(B.clone().add(Wp).multiplyScalar(.5).addScaledVector(nrm,-.004),new T.Vector3(B.distanceTo(Wp)*.55,.014,.0125),basis(B.clone().sub(Wp),up),(v,n)=>.5-2*n.dot(nrm));curl.add(then);
-    // the wrist, for the forearm to meet
-    curl.add(blob(Wp,new T.Vector3(.026,.022,.026),new T.Quaternion(),()=>0));
-    // an open hand, for a wave or a raised hand at another car
-    const op=new T.Group();op.visible=false;{const pf=(v,n)=>.5-2*n.z;op.add(blob(new T.Vector3(0,0,0),new T.Vector3(.042,.048,.015),new T.Quaternion(),pf));
-      [-.025,-.0085,.0085,.025].forEach((x,k)=>{const s=k===3?.85:k===1?1.05:1,l=.075*s,P=[0,.33,.66,1].map(u=>new T.Vector3(x+x*.5*u,.036+l*u,-.004*u*u));op.add(tube(P,fR(s),pf,18,10))});
-      op.add(tube([new T.Vector3(sd*.03,-.02,0),new T.Vector3(sd*.05,.0,.004),new T.Vector3(sd*.062,.022,.004),new T.Vector3(sd*.068,.042,0)],fR(1.12),pf,18,10))}
-    h.add(op);rot.add(h);
-    // the thumb, its base fixed at the hand, laid along the face of the wheel; it swings round to whichever button it presses
-    h.updateMatrix();const base=B.clone().applyMatrix4(h.matrix);base.z=.033;
-    const th=new T.Group();th.position.copy(base);th.add(tube([0,.016,.03,.045,.056].map((x,k)=>new T.Vector3(x,0,[.001,.002,.0015,-.0005,-.004][k])),u=>(.0108-.0022*u+.0006*Math.exp(-(((u-.55)/.06)**2)))*(u>.88?Math.sqrt(Math.max(0,1-((u-.88)/.12)**2))*.85+.15:1),(v,n)=>.5-2*n.z,20,12));
-    th.userData={base,L:.05,rest:new T.Vector3(sd*.077,.041,.024)};rot.add(th);return{h,th,curl,op,Wp}});
-  // forearms from the elbows (fixed in the car) to the wrists (which turn with the wheel), the gloves' cuffs over the sleeves with their strap
-  const arms=[-1,1].map(sd=>{const m=new T.Mesh(new T.CylinderGeometry(.025,.031,1,14),suit);W.add(m);return m});
-  const cuffs=[-1,1].map(()=>{const g=new T.Group(),cG=new T.CylinderGeometry(.0345,.027,.058,18,1,true);cG.translate(0,.028,0);shade(cG,()=>0);const c=new T.Mesh(cG,glove);c.material=glove;g.add(c);
-    const sG=new T.CylinderGeometry(.0335,.0318,.014,18);sG.translate(0,.03,0);g.add(new T.Mesh(sG,strap));W.add(g);return g});
-  W.userData={rot,leds,flagL,scr,tex,cv,fcv,ftex,B,rots,pads,hands,arms,cuffs,glove,knk,strap,suit,ang:0,gear:0,padT:[0,0],press:null,bb:56,bbT:0,lastDrs:false,lastPit:false,draw:0,soc:0.8};
+  const hands=[-1,1].map(sd=>{
+    const H=driverGlove(sd,'F1'),rest=new T.Vector3(sd*.135,-.046,.064);
+    const y=new T.Vector3(sd*.34,.64,-.76).normalize();
+    const z=new T.Vector3().crossVectors(new T.Vector3(0,-sd,0),y).normalize();
+    const x=new T.Vector3().crossVectors(y,z);
+    const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));
+    rot.add(H.hand);W.add(H.sleeve,H.cuff);
+    return {...H,rest,q,thumbRest:new T.Vector3(sd*.094,.039,.032),elbow:new T.Vector3(),wrist:new T.Vector3()}
+  });
+  W.userData={rot,leds,bulb,scr,tex,cv,fcv,ftex,B,rots,pads,hands,ang:0,gear:0,padT:[0,0],press:null,bb:56,bbT:0,lastDrs:false,lastPit:false,draw:0,soc:0.8};
   return W}
 /* the faceplate's print: what each button and rotary is, the scales round the rotaries, a pinstripe in the team's colour */
 function wheelFace(U,acc){const x=U.fcv.getContext('2d'),w=768,h=480,X=v=>(v+.094)/.188*w,Y=v=>(.059-v)/.118*h,S=w/.188;x.clearRect(0,0,w,h);
-  x.strokeStyle=acc;x.lineWidth=4;x.beginPath();x.moveTo(X(-.062),Y(.049));x.lineTo(X(.062),Y(.049));x.stroke();
-  x.lineWidth=3;x.strokeRect(X(-.056),Y(.046),.112*S,.072*S);
-  x.fillStyle='#e8e8e8';x.textAlign='center';x.textBaseline='middle';x.font='700 17px Titillium Web,Arial,sans-serif';
-  [['PL',-1,.03],['N',-1,.006],['RADIO',-1,-.018],['-1',-1,-.043],['DRS',1,.03],['OT',1,.006],['BOX',1,-.018],['+1',1,-.043]].forEach(([t,sd,y])=>x.fillText(t,X(sd*.079),Y(y-.0105)));
-  [['BBAL',-.054],['ENTRY',-.018],['MID',.018],['STRAT',.054]].forEach(([t,cx])=>{x.font='700 15px Titillium Web,Arial,sans-serif';x.fillStyle='#e8e8e8';x.fillText(t,X(cx),Y(-.0285));
-    x.strokeStyle='#bbb';x.lineWidth=2;for(let k=0;k<12;k++){const a=-Math.PI*.75+k*Math.PI*1.5/11,r0=.0105*S,r1=(k%3?.0118:.0128)*S;x.beginPath();x.moveTo(X(cx)+Math.sin(a)*r0,Y(-.043)-Math.cos(a)*r0);x.lineTo(X(cx)+Math.sin(a)*r1,Y(-.043)-Math.cos(a)*r1);x.stroke()}});
+  // The print stays readable under floodlights, with the labels in the
+  // gap between neighbouring switch guards and a colour code for each dial.
+  const swatches=['#38c7ff','#ffb139','#b682ff','#38df92'];
+  x.textAlign='center';x.textBaseline='middle';
+  x.fillStyle=acc;x.fillRect(X(-.062),Y(.051),S*.124,5);
+  x.strokeStyle='#616875';x.lineWidth=3;x.strokeRect(X(-.056),Y(.046),.112*S,.072*S);
+  for(const sd of [-1,1]){
+    for(const y of [.03,.006,-.018,-.043]){
+      const cx=X(sd*.079),cy=Y(y);
+      x.fillStyle='#080b11';x.beginPath();x.arc(cx,cy,S*.0095,0,2*Math.PI);x.fill();
+      x.strokeStyle='#626b75';x.lineWidth=3;x.stroke()
+    }
+    for(const y of [.043,-.034]){
+      const px=X(.062*sd),py=Y(y);
+      x.fillStyle='#9399a3';x.beginPath();x.arc(px,py,8,0,2*Math.PI);x.fill();
+      x.fillStyle='#090c10';x.fillRect(px-5,py-2,10,4)
+    }
+  }
+  x.fillStyle='#f5f5f7';x.font='900 21px Arial,sans-serif';
+  for(const [t,sd,y] of [['PL',-1,.03],['N',-1,.006],['RAD',-1,-.018],['−1',-1,-.043],
+    ['DRS',1,.03],['OT',1,.006],['BOX',1,-.018],['+1',1,-.043]])
+    x.fillText(t,X(sd*.079),Y(y-.0124));
+  ['BB','ENTRY','MID','STRAT'].forEach((name,i)=>{
+    const cx=X(-.054+.036*i),cy=Y(-.043),c=swatches[i];
+    x.fillStyle='#e8edf5';x.font='900 17px Arial,sans-serif';x.fillText(name,cx,cy+51);
+    x.strokeStyle=c;x.lineWidth=10;x.beginPath();x.arc(cx,cy,S*.0101,-Math.PI*1.25,Math.PI*.25);x.stroke();
+    for(let k=0;k<13;k++){
+      const a=-Math.PI*.75+k*Math.PI*1.5/12,dx=Math.sin(a),dy=-Math.cos(a);
+      x.lineWidth=k%3?2:4;x.strokeStyle=k%3?'#aebdcf':'white';
+      x.beginPath();x.moveTo(cx+dx*47,cy+dy*47);x.lineTo(cx+dx*55,cy+dy*55);x.stroke()
+    }
+  });
   U.ftex.needsUpdate=true}
 function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   const T=THREE;
   if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
     // the wheel is drawn in its own pass over the scene, so the bodywork round the cockpit opening never cuts into it
     const S=ob.wScene=new T.Scene();S.add(ob.wheel);ob.wHemi=new T.HemisphereLight(0xe8eeff,0x303030,1);S.add(ob.wHemi);ob.wDir=new T.DirectionalLight(0xffffff,0.7);ob.wDir.position.set(0.4,1,0.7);S.add(ob.wDir);
-    ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.64,-.69),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
+    ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.666,-.712),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
   const W=ob.wheel,U=W.userData,ck=ob.ckpit;if(ob.wScene&&ob.scene)ob.wScene.environment=ob.scene.environment;W.visible=!!(on&&car);if(ck)ck.visible=W.visible;if(!W.visible)return;
   const ch=car.userData.ch;
-  if(st2.cut){U.padT.fill(0);U.press=null;U.lastDrs=st2.drs;U.lastPit=st2.pit}
-  if(U.car!==car){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.glove.color.set(A).multiplyScalar(.72);U.suit.color.set(B).multiplyScalar(.68);U.strap.color.set(B).multiplyScalar(.70);U.knk.color.set(B).multiplyScalar(.7);wheelFace(U,new T.Color(A).getStyle());
+  const change=U.car!==car;
+  if(change){U.bb=56;U.bbT=0;U.soc=.8;U.draw=0;U.gear=0}
+  if(st2.cut||change){
+    for(const button of Object.values(U.B))button.position.z=button.userData.z;
+    U.padT.fill(0);U.press=null;U.lastDrs=st2.drs;U.lastPit=st2.pit}
+  if(change){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.hands.forEach(H=>H.paint(car.userData.liv));wheelFace(U,new T.Color(A).getStyle());
     // the cockpit round the driver: the tub's sides rising either side, padded along the top, and the front edge of the opening
     if(!ob.ckpit){const g=new T.Group(),mB=new T.MeshStandardMaterial({color:0x222222,roughness:.4,metalness:.3}),mP=new T.MeshStandardMaterial({color:0x0e0e10,roughness:.95});
       [-1,1].forEach(sd=>{const sh=new T.Shape();[[.05,.45],[.05,.81],[-.2,.79],[-.55,.735],[-.95,.69],[-.95,.45]].forEach(([z,y],k)=>k?sh.lineTo(-z,y):sh.moveTo(-z,y));
@@ -3639,45 +3772,109 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     ob.ckpit.userData.mB.color.set(B).multiplyScalar(.48);ch.add(ob.ckpit);ob.ckpit.visible=true}
   W.matrix.multiplyMatrices(ch.matrixWorld,ob.wLocal);W.matrixWorldNeedsUpdate=true;
   // steering: about eight times the front wheels' angle, a quarter turn at a hairpin
-  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang=st2.cut?want:U.ang+(want-U.ang)*(1-Math.exp(-dts/0.016)); /* (the front wheels already carry the driver's timing) */U.rot.rotation.z=U.ang;
-  // wrists follow the grips round; elbows stay put
-  /* a gesture: the left hand comes off the wheel and up out of the cockpit (raised at a car, or a fist), and back */
-  const G=car.userData.gest,ge=G&&G.go&&G.ty!=='shake'?G.e||0:0,gP=new T.Vector3(-.3+(G&&G.ty==='wave'?.03*Math.sin(G.t*9):0),.3+(G&&G.ty==='fist'?.035*Math.sin(G.t*13):0),.1);
-  U.rot.updateMatrix();{const h=U.hands[0].h,r0=new T.Vector3(-.122,-.008,0);if(ge>0){const li=gP.clone().applyMatrix4(new T.Matrix4().copy(U.rot.matrix).invert());h.position.lerpVectors(r0,li,ge);h.rotation.z=-.16*(1-ge)}else{h.position.copy(r0);h.rotation.z=-.16}U.hands[0].th.visible=ge<0.15;U.hands[1].h.updateMatrix();h.updateMatrix();{const o=ge>0.35&&G&&G.ty!=='fist';U.hands[0].op.visible=o;U.hands[0].curl.visible=!o}}
-  U.arms.forEach((a,k)=>{const sd=k?1:-1,H=U.hands[k],w=H.Wp.clone().applyMatrix4(H.h.matrix).applyMatrix4(U.rot.matrix),e=new T.Vector3(sd*.2,-.24,.36),d=e.clone().sub(w).normalize(),c=U.cuffs[k],w2=w.clone().addScaledVector(d,.04),l=e.distanceTo(w2);
-    c.position.copy(w).addScaledVector(d,-.008);c.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d);a.position.copy(w2).add(e).multiplyScalar(.5);a.scale.set(1,l,1);a.quaternion.copy(c.quaternion)}); /* (the glove's cuff over the end of the sleeve) */
+  const sa=car.userData.fw&&car.userData.fw[0]?car.userData.fw[0].rotation.y:0,want=clamp(sa*7.5,-1.75,1.75);U.ang=st2.cut||change?want:U.ang+(want-U.ang)*(1-Math.exp(-dts/0.016)); /* (the front wheels already carry the driver's timing) */U.rot.rotation.z=U.ang;
+  const G=car.userData.gest,amount=G?.go&&G.ty!=='shake'?G.e:0;
+  U.rot.updateMatrix();
+  for(let k=0;k<2;k++){
+    const H=U.hands[k],sd=k?1:-1,e=k?0:amount;
+    const {hand,rest,q,elbow}=H;
+    hand.position.copy(rest);hand.quaternion.copy(q);
+    if(e){
+      // Lift clear of the paddle before opening the fingers. Cancel the
+      // current steering rotation so the salute stays fixed in the car.
+      const pose=gesturePose(G),inv=U.rot.quaternion.clone().invert();
+      const target=new T.Vector3(-.193+pose.x,pose.y,.052).applyQuaternion(inv);
+      hand.position.lerp(target,e);
+      hand.position.z+=.046*Math.sin(Math.PI*e);
+      hand.quaternion.slerp(inv.multiply(pose.q),e);
+      H.flex(pose.curl)
+    }else H.flex(1);
+    const wrist=H.wrist.copy(hand.position).applyMatrix4(U.rot.matrix);
+    elbow.set(sd*(.192+.04*e),-.235,.282-.11*e);
+    H.arm(wrist,elbow)
+  }
   // shift lights: fill from 9,600 rpm, all blue and flashing at the limit
-  const rpm=st2.rpm||0,fr=clamp((rpm-9600)/2300,0,1),n=Math.round(fr*15),fl=rpm>11850&&(performance.now()/70|0)%2;U.leds.forEach((m,k)=>m.material.color.setHex(rpm>11850?(fl?0x3a6bff:0x111111):k<n?m.userData.c:0x111111));
+  const rpm=st2.rpm||0,fr=clamp((rpm-9600)/2300,0,1),n=Math.round(fr*15),fl=rpm>11850&&(performance.now()/70|0)%2;
+  const flash=st2.flag&&(performance.now()/250|0)%2;
+  const ledKey=n+(rpm>11850?16:0)+fl*32+(flash?(st2.flag==='BLUE'?64:128):0);
+  if(U.ledKey!==ledKey){
+    U.ledKey=ledKey;
+    for(let i=0;i<19;i++){
+      const shift=rpm>11850?(fl?0x438cff:0x15181a):i>=n?0x15181a:i<5?0x28fc5a:i<10?0xff3034:0x438cff;
+      const colour=i<15?shift:flash?(st2.flag==='BLUE'?0x246aff:0xffc800):0x15181a;
+      U.leds.setColorAt(i,U.bulb.setHex(colour))
+    }
+    U.leds.instanceColor.needsUpdate=true
+  }
   // paddles: right pulls for an upshift, left for a downshift
   if(st2.gear!==U.gear){U.draw=0;if(!st2.cut&&U.gear&&st2.gear)U.padT[st2.gear>U.gear?1:0]=0.14;U.gear=st2.gear}
   U.pads.forEach((g,k)=>{U.padT[k]=Math.max(0,U.padT[k]-dts);g.rotation.y=(k?-1:1)*(U.padT[k]>0?.28:0)});
   // buttons: DRS opens, pit limiter on and off; the thumb goes to the button and presses it
-  const press=(k,b)=>{U.press={k,b,t:0}};if(st2.drs&&!U.lastDrs)press(1,'drs');if(!!st2.pit!==U.lastPit)press(0,'pl');U.lastDrs=st2.drs;U.lastPit=!!st2.pit;
+  const press=(k,b)=>{
+    if(!k&&amount>0)return;
+    const prev=U.B[U.press?.b];if(prev)prev.position.z=prev.userData.z;
+    U.press={k,b,t:0}
+  };if(st2.drs&&!U.lastDrs)press(1,'drs');if(!!st2.pit!==U.lastPit)press(0,'pl');U.lastDrs=st2.drs;U.lastPit=!!st2.pit;
   // brake balance: forward for a big stop, back again out of the corner; the left thumb clicks the rotary round
-  const bbW=st2.acc<-30&&st2.v>55?57.5:st2.acc>4?55.5:U.bb;U.bbT-=dts;if(bbW!==U.bb&&U.bbT<=0&&!U.press){U.bb=bbW;U.bbT=2.5;press(0,'bb')}
+  const bbW=st2.acc<-30&&st2.v>55?57.5:st2.acc>4?55.5:U.bb;U.bbT-=dts;if(bbW!==U.bb&&U.bbT<=0&&!U.press&&!amount){U.bb=bbW;U.bbT=2.5;press(0,'bb')}
   U.rots[0].rotation.z+=((U.bb-56)*-0.9-U.rots[0].rotation.z)*(1-Math.exp(-dts/0.05));
-  /* each thumb swings from its base to the button (or the rotary's rim) and back, pressing down at the end */
-  const aimT=(th,tg,f)=>{const b=th.userData.base,p=th.userData.rest.clone().lerp(tg,f),dx=p.x-b.x,dy=p.y-b.y;th.rotation.set(0,0,Math.atan2(dy,dx));th.scale.x=clamp(Math.hypot(dx,dy)/th.userData.L,.8,1.3);th.position.z=b.z-.0025*clamp((f-.7)/.3,0,1)};
-  U.hands.forEach(H=>aimT(H.th,H.th.userData.rest,0));
-  if(U.press){const P=U.press;P.t+=dts;const th=U.hands[P.k].th,tgt=P.b==='bb'?U.rots[0].position.clone().add(new T.Vector3(-.009,.004,0)):U.B[P.b].position,f=P.t<0.15?P.t/0.15:P.t<0.3?1:Math.max(0,1-(P.t-0.3)/0.15);
-    aimT(th,new T.Vector3(tgt.x,tgt.y,0),f);if(P.b!=='bb')U.B[P.b].position.z=U.B[P.b].userData.z-(P.t>0.12&&P.t<0.3?.0015:0);if(P.t>0.45)U.press=null}
-  U.B.drs.material.emissive.setHex(st2.drs?0x0c8020:0);{const on=st2.flag&&(performance.now()/250|0)%2;U.flagL.forEach(m=>m.material.color.setHex(on?st2.flag==='BLUE'?0x1f5bff:m.userData.c:0x151515))}U.B.pl.material.emissive.setHex(st2.pit?0x7a7a7a:0);U.B.bbx.material.emissive.setHex(st2.box&&(performance.now()/300|0)%2?0x6a1a8a:0);
+  // A button can only be reached while that hand is on the wheel.
+  let target=null;
+  if(amount&&U.press?.k===0){U.B.pl.position.z=U.B.pl.userData.z;U.press=null}
+  if(U.press){
+    const P=U.press;P.t+=dts;
+    const button=U.B[P.b],tg=P.b==='bb'?U.rots[0].position:button.position;
+    const t=clamp(Math.min(P.t,.45-P.t)/.15,0,1),f=t*t*(3-2*t);
+    // Reach the near rim of the brake dial, keeping the palm on its grip.
+    const point=button?new T.Vector3(tg.x,tg.y,.026):new T.Vector3(tg.x-.009,tg.y+.006,.032);
+    target=U.hands[P.k].thumbRest.clone().lerp(point,f);
+    if(button)button.position.z=button.userData.z-.0015*clamp((f-.75)*4,0,1);
+    if(P.t>=.45)U.press=null
+  }
+  U.hands.forEach((H,k)=>H.aim(U.press?.k===k?target:H.thumbRest,k?0:amount,G?.ty==='fist'));
+  U.B.drs.material.emissive.setHex(st2.drs?0x0c8020:0);U.B.pl.material.emissive.setHex(st2.pit?0x7a7a7a:0);U.B.bbx.material.emissive.setHex(st2.box&&(performance.now()/300|0)%2?0x6a1a8a:0);
   // battery: spent on the straights at full power, won back under braking
   U.soc=clamp(U.soc+(st2.acc<-5?0.05:st2.thr>0.9&&st2.v>40?-0.018:0.004)*dts,0.05,1);
-  // the screen, ten times a second
-  U.draw-=dts;if(U.draw>0&&!st2.force&&!st2.cut)return;U.draw=0.1;const x=U.cv.getContext('2d'),w=320,h=192;
-  x.fillStyle='#000';x.fillRect(0,0,w,h);const flag=st2.flag;if(flag){x.strokeStyle='#ffd400';x.lineWidth=8;x.strokeRect(4,4,w-8,h-8)}
-  x.textBaseline='middle';x.font='700 22px Titillium Web,Arial,sans-serif';x.fillStyle='#fff';x.textAlign='left';x.fillText(st2.posTxt||'',14,22);x.textAlign='right';x.fillText(st2.lapTxt||'',w-14,22);
-  x.textAlign='center';x.font='900 104px Titillium Web,Arial,sans-serif';x.fillStyle=rpm>11850?'#3a6bff':'#fff';x.fillText(st2.gear?String(st2.gear):'N',w/2,100);
-  x.font='800 34px Titillium Web,Arial,sans-serif';x.fillStyle='#fff';x.textAlign='left';x.fillText(String(Math.round(st2.kv||0)),14,88);x.font='600 14px Titillium Web,Arial,sans-serif';x.fillStyle='#aaa';x.fillText('KM/H',14,114);
-  x.textAlign='right';x.font='800 28px Titillium Web,Arial,sans-serif';x.fillStyle='#fff';x.fillText(st2.timeTxt||'',w-14,88);if(st2.dl!=null){x.font='900 22px Titillium Web,Arial,sans-serif';x.fillStyle=st2.dl<-5e-4?'#1fd655':st2.dl>5e-4?'#ff3b3b':'#fff';x.fillText((st2.dl<0?'-':'+')+Math.abs(st2.dl).toFixed(3),w-14,116)}else{x.font='600 14px Titillium Web,Arial,sans-serif';x.fillStyle='#aaa';x.fillText(st2.timeLbl||'LAP',w-14,114)}
-  // bottom row: battery, brake balance, tyre
-  x.fillStyle='#222';x.fillRect(14,146,120,26);x.fillStyle=U.soc>0.3?'#1fd0ff':'#ff8a00';x.fillRect(16,148,116*U.soc,22);x.fillStyle='#fff';x.font='700 15px Titillium Web,Arial,sans-serif';x.textAlign='left';x.fillText('ERS '+Math.round(U.soc*100)+'%',20,160);
-  x.textAlign='center';x.fillStyle='#fff';x.font='700 18px Titillium Web,Arial,sans-serif';x.fillText('BB '+U.bb.toFixed(1),190,160);
-  if(st2.tyre){x.beginPath();x.arc(w-30,159,15,0,7);x.fillStyle='#111';x.fill();x.lineWidth=5;x.strokeStyle=st2.tyreCol||'#e10600';x.stroke();x.fillStyle='#fff';x.font='900 15px Titillium Web,Arial,sans-serif';x.fillText(st2.tyre,w-30,160)}
-  // alerts over the middle
-  const banner=(t,bg,fg='#000')=>{x.fillStyle=bg;x.fillRect(60,124,w-120,22);x.fillStyle=fg;x.font='900 17px Titillium Web,Arial,sans-serif';x.textAlign='center';x.fillText(t,w/2,135)};
-  if(st2.pit)banner('PIT LIMITER','#ff8a00');else if(st2.box&&(performance.now()/400|0)%2)banner('BOX  BOX','#a020f0','#fff');else if(flag)banner(flag==='SC'?'SAFETY CAR':'VSC','#ffd400');else if(st2.drs)banner('DRS OPEN','#18e830');
+  // The top strip doubles as the message display. Status changes and
+  // camera cuts update immediately, even on a paused replay.
+  const flag=st2.flag,alert=st2.pit?'PIT LIMITER':flag==='BLUE'?'BLUE FLAG':
+    flag==='SC'?'SAFETY CAR':flag|| (st2.box?'BOX BOX':st2.drs?'DRS OPEN':'');
+  U.draw-=dts;
+  if(U.draw>0&&!st2.force&&!st2.cut&&U.alert===alert&&U.pos===st2.posTxt&&U.lap===st2.lapTxt)return;
+  U.alert=alert;U.pos=st2.posTxt;U.lap=st2.lapTxt;U.draw=.1;
+  const x=U.cv.getContext('2d');
+  const rect=(col,a,b,w,h)=>{x.fillStyle=col;x.fillRect(a,b,w,h)};
+  const text=(v,a,b,size,col='#fff',max=150)=>{
+    x.fillStyle=col;x.font='900 '+size+'px Arial,sans-serif';x.fillText(v,a,b,max)
+  };
+  x.textBaseline='middle';x.textAlign='center';
+  rect('#020407',0,0,400,240);
+  if(alert){
+    const bg=st2.pit?'#ff9e29':flag==='BLUE'?'#196aff':flag?'#ffdb21':st2.box?'#c789ff':'#36ed79';
+    rect(bg,0,0,400,42);text(alert,200,22,32,bg==='#196aff'?'white':'#090b12',370)
+  }else{
+    rect('#202934',0,0,400,42);
+    text(st2.posTxt||'GP',76,22,28,'#fff',142);
+    text(st2.lapTxt||st2.timeLbl,300,22,27,'#fff',187)
+  }
+  const shift=rpm>11850;
+  rect(shift?'#1a52e3':'#111820',136,46,105,137);
+  text(st2.gear||'N',188,123,126,'#fff',96);
+  text(Math.round(st2.kv||0),67,106,58,'#fff',127);
+  text('KM/H',67,154,23,'#a8bdce');
+  text(st2.timeTxt||'–',322,101,30,'#fff',151);
+  if(st2.dl!=null)text((st2.dl<0?'−':'+')+Math.abs(st2.dl).toFixed(3),322,147,29,
+    st2.dl<-.0005?'#4ffa8c':st2.dl>.0005?'#ff5252':'white');
+  else text(st2.timeLbl||'LAP TIME',322,145,22,'#a8bdce',148);
+  rect('#19212c',0,187,400,53);
+  const charge=U.soc>.3?'#35d9ff':'#ffae21';
+  text('ERS '+Math.round(U.soc*100)+'%',82,208,24,charge);
+  for(let i=0;i<14;i++)rect(i<Math.round(14*U.soc)?charge:'#394553',8+i*11,225,9,9);
+  text('BB '+U.bb.toFixed(1),248,215,27);
+  if(st2.tyre){
+    x.beginPath();x.arc(367,214,20,0,2*Math.PI);x.strokeStyle=st2.tyreCol||'#ef1820';x.lineWidth=5;x.stroke();
+    text(st2.tyre,367,216,24)
+  }
   U.tex.needsUpdate=true}
 function shadowFlags(root){ // everything receives shadows; anything standing up casts them; see-through fences cast their mesh, not a slab
   root.traverse(o=>{if(!o.isMesh||o.userData.shF||o.userData.noShadow)return;o.userData.shF=1;o.receiveShadow=true;const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const bb=g.boundingBox,h=bb.max.y-bb.min.y,flat=o.userData.noCast!=null?o.userData.noCast:h<0.5;
@@ -7865,7 +8062,7 @@ function obFrame(ts){
     ob.cam.up.set(0,1,0);ob.cam.position.set(q.x,q.y+2.7,q.z);ob.cam.lookAt(car.position.x,car.position.y+0.3,car.position.z);ob.cam.fov=64;ob.cam.near=0.25}
   if(ob.mode==='hot'&&car)carDetail(car);
   for(const e of ob.list||[])if(e.m.visible)carDetail(e.m);
-  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}treeCull(car);ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n?0.45:1;ob.wDir.intensity=n?0.25:0.7;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
+  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}treeCull(car);ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n ? .7 : .88;ob.wDir.intensity=n ? .43 : .58;ob.ren.autoClear=false;ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   const grip=ayMax(v,0)/g,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?Math.max(clamp((load-0.93)/0.07,0,1),clamp(Math.abs(car&&car.userData.slide||0)*22-0.1,0,1)):0;
   let crowd=0;for(const [a,b] of ob.stands||[]){const d=Math.min(...[a,b].map(x=>Math.abs((((x-i)%N)+N+N/2)%N-N/2)));const inside=(((i-a)%N)+N)%N<=(((b-a)%N)+N)%N;crowd=Math.max(crowd,inside?1:clamp(1-d*DS/90,0,1))}
   if(ob.view==='tv')crowd=Math.max(crowd,0.35);
@@ -8414,18 +8611,49 @@ function grainStep(car,lat,v,dt,sl,ts,RS){const U=car.userData;if(!U.spin||U.spi
       obSay(rv('gr',[`Front-${sd}'s starting to grain. I've got a bit of understeer.`,`I'm getting graining on the front-${sd}. Understeer's coming in.`,`Front-${sd}'s graining, the front end's washing out.`]),'gr'+(H.run||1)+sd,ts,myDrvName(),2);obSay(rv('grr',[`Copy, we can see the front-${sd}. Keep pushing, it should clean up.`,`Copy, front-${sd} graining. Stay with it, it'll clean up.`,`Understood. We see it on the front-${sd}, it should clean up in a lap.`]),'grr'+(H.run||1)+sd,ts,null,2,'gr'+(H.run||1)+sd)}}
   const b=clamp((v-2)/6,0,1);U.tg.forEach((t,k)=>{const a=clamp((G[k]-0.06)*1.5,0,0.95);t.mS.opacity=a*(1-b);t.mB.opacity=a*b*0.9;t.mC.opacity=Sc[k]*0.95;t.mS.visible=t.mS.opacity>0;t.mB.visible=t.mB.opacity>0;t.mC.visible=t.mC.opacity>0;t.bm.roughness=0.5+0.38*Sc[k]})}
 function gestSet(m,ty,delay=0){if(ob.sim)return false;const u=m&&m.userData;if(!u||u.gest)return false;u.gest={ty,t:-delay,dur:ty==='shake'?1.3:ty==='fist'?1.7:1.5,e:0};return true}
-function gestDraw(m,dt,ok){const u=m.userData,G=u.gest,hm=u.helmet;const off=()=>{if(u.arm)u.arm.visible=false;if(hm)hm.rotation.y=0};
-  if(!G){off();return}if(!(dt>0)){return}
+// One gesture clock for the driver's view, T-cam and trackside cameras.
+function gesturePose(G){
+  const p=clamp((G.t/G.dur-.22)/.53,0,1),fist=G.ty==='fist',sorry=G.ty==='sorry';
+  const wave=Math.sin(4*Math.PI*p)*Math.sin(Math.PI*p);
+  const pump=fist?Math.sin(2*Math.PI*p)**2:0;
+  const x=sorry ? .012 : fist ? -.018 : .024*wave;
+  const y=fist ? .117+.07*pump : sorry ? .063+.02*Math.sin(Math.PI*p) : .103;
+  const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.31,fist ? -1.1 : sorry ? .34 : .08,
+    fist ? .18 : sorry ? -.15 : .12-.35*wave,'YXZ'));
+  const unfold=clamp((G.e-.1)/.8,0,1);
+  return {x,y,q,curl:1+(fist ? .32 : sorry ? -.87 : -.99)*unfold}
+}
+function gestDraw(m,dt,ok){
+  const u=m.userData,G=u.gest,hm=u.helmet;
+  const off=()=>{if(u.arm)u.arm.visible=false;if(hm)hm.rotation.y=0};
+  if(!G){off();return}
+  if(!(dt>0)&&!G.go){off();return}
+  dt=Math.max(dt,0);
   if(G.t<0){G.t+=dt;off();return}
-  if(!G.go){if(!ok&&G.ty!=='shake'){G.w=(G.w||0)+dt;if(G.w>6)u.gest=null;off();return}G.go=true} /* (waits for a straight; given up after a few seconds) */
-  G.t+=dt;const p=G.t/G.dur;if(p>=1){u.gest=null;off();return}
-  const e=G.e=Math.max(0,Math.min(1,p/0.16,(1-p)/0.16));
-  if(G.ty==='shake'){if(hm)hm.rotation.y=0.3*e*Math.sin(G.t*15);if(u.arm)u.arm.visible=false;return}
-  if(!u.arm&&hm){const T=THREE,[B,A]=LIV[u.liv]||LIV.F1,g=new T.Group(),a=new T.Mesh(new T.CylinderGeometry(.04,.05,.5,8),new T.MeshLambertMaterial({color:B}));a.position.y=.25;g.add(a);
-    const h=new T.Mesh(new T.SphereGeometry(.062,10,8),new T.MeshLambertMaterial({color:A}));h.position.y=.53;g.add(h);g.position.set(hm.position.x-.2,hm.position.y-.14,hm.position.z+.05);(hm.parent||m).add(g);u.arm=g}
-  if(!u.arm)return;u.arm.visible=!hm||hm.visible;
-  const sw=G.ty==='wave'?0.16*Math.sin(G.t*9):0,pump=G.ty==='fist'?0.82+0.18*Math.sin(G.t*13):1;
-  u.arm.rotation.set(0,0,(G.ty==='fist'?0.22:0.35)+sw);u.arm.scale.set(1,Math.max(0.02,e*pump),1)}
+  if(!G.go){
+    if(!ok&&G.ty!=='shake'){G.w=(G.w||0)+dt;if(G.w>6)u.gest=null;off();return}
+    G.go=true
+  }
+  G.t+=dt;
+  const p=G.t/G.dur;
+  if(p>=1){u.gest=null;off();return}
+  const t=clamp(Math.min(p/.23,(1-p)/.25),0,1),e=G.e=t*t*(3-2*t);
+  if(G.ty==='shake'){if(hm)hm.rotation.y=.25*e*Math.sin(4*Math.PI*p);if(u.arm)u.arm.visible=false;return}
+  if(!hm?.visible){if(u.arm)u.arm.visible=false;return}
+  const T=THREE;
+  if(!u.arm){
+    const g=new T.Group(),H=driverGlove(-1,u.liv);
+    g.name='driver gesture';g.add(H.hand,H.cuff,H.sleeve);
+    g.position.copy(hm.position);(hm.parent||m).add(g);u.arm=g;u.gestureHand=H
+  }
+  u.arm.visible=true;
+  const H=u.gestureHand,pose=gesturePose(G);
+  const w=H.hand.position.set(-.15,-.22,-.42);
+  w.lerp(new T.Vector3(-.26+pose.x,pose.y+.1,-.17),e);
+  H.hand.quaternion.setFromEuler(new T.Euler(-1.24,.9,0)).slerp(pose.q,e);
+  H.flex(pose.curl);H.aim(null,e,G.ty==='fist');
+  H.arm(w,new T.Vector3(-.187-.063*e,-.315+.186*e,-.06))
+}
 // a line said on the team radio, by the driver (who) or the engineer, into the queue the radio box shows
 function obSay(txt,id,ts,who,pri=2,after=null){const R=ob.rad;if(!R||R.said[id])return;R.said[id]=1;R.q.push({txt,pri,col:ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].col:'#e10600',t:ts,id,who,after})}
 function myDrvName(){const d=ob.gTeam!=null?drvOf(ob.gTeam,Math.max(0,ob.lapBy)):null;return d?d.name.split(' ').pop():'Driver'}

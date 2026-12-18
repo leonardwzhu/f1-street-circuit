@@ -69,6 +69,50 @@ window.checkPaint=()=>{
   }),'The five banks of start lights must face the grid');
   return {teams:new Set(wings).size,cars:cars.length};
 };
+window.checkGestures=()=>{
+  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const U=ob.wheel.userData,m=U.car,u=m.userData,L=U.hands[0],R=U.hands[1];
+  const tick=(dt,changes={})=>wheelUpdate(m,true,dt,{gear:5,kv:190,v:53,acc:0,rpm:11000,...changes});
+  const finger=H=>H.hand.getObjectByName('glove finger').geometry.attributes.position.array;
+  const raised={};
+  tick(0,{cut:true,flag:'BLUE'});
+  check(U.alert==='BLUE FLAG'&&U.leds.count===19,'Incorrect flag message or LED cluster');
+  tick(.14,{pit:true});
+  check(U.B.pl.position.z<U.B.pl.userData.z,'Pit limiter was not pressed');
+  tick(0,{cut:true});
+  check(U.B.pl.position.z===U.B.pl.userData.z,'Button stuck across cut');
+  for(const ty of ['wave','sorry','fist','shake']){
+    check(gestSet(m,ty),'Could not start '+ty);
+    if(ty!=='shake'){
+      gestDraw(m,.1,false);
+      check(!u.gest.go,'Lifted hand while turning');
+    }
+    const initial=finger(L).slice();
+    const prev=L.hand.position.clone();
+    let peak=-Infinity;
+    for(let i=0;i<115;i++){
+      gestDraw(m,1/60,true);tick(1/60);
+      check(R.hand.position.equals(R.rest),'Right hand lost its grip');
+      const wrist=L.hand.position.clone().applyMatrix4(U.rot.matrix);
+      check(wrist.distanceTo(L.cuff.position)<1e-6,'Cuff separated');
+      check(prev.distanceTo(L.hand.position)<.025,'Hand jumped');
+      prev.copy(L.hand.position);
+      peak=Math.max(peak,wrist.y);
+      if(i===38&&ty!=='shake'){
+        check(finger(L).every(Number.isFinite),'Invalid finger vertices');
+        raised[ty]=Math.max(...finger(L));
+        u.helmet.visible=true;gestDraw(m,0,true);
+        check(u.arm.visible&&finger(u.gestureHand).every((v,k)=>v===finger(L)[k]),'Camera pose mismatch');
+        u.helmet.visible=false;gestDraw(m,0,true);
+        check(!u.arm.visible,'Duplicate cockpit glove')
+      }
+    }
+    check(!u.gest&&L.hand.position.equals(L.rest)&&finger(L).every((v,k)=>v===initial[k]),'Grip did not recover');
+    check(ty==='shake'?peak<0:peak>.05,'Unexpected '+ty+' height '+peak)
+  }
+  check(raised.wave>raised.fist+.025,'Fist failed to close');
+  return raised
+};
 window.checkDriverPaint=()=>{
   const u=ob.hot.userData;
   for(const k of [1,0]){
@@ -236,6 +280,7 @@ def run():
         page.click("#obmore")
         cockpit = page.evaluate("frame('cockpit')")
         assert cockpit["wheelGear"] == day["gear"] and cockpit["time"] == day["time"]
+        print("Gestures", page.evaluate("checkGestures()"), flush=True)
         chase = page.evaluate("frame('chase',true)")
         assert chase["time"] > day["time"] and chase["position"] != day["position"]
         assert page.evaluate("changeLight()")
