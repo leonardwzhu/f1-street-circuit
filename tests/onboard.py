@@ -77,10 +77,28 @@ window.checkGestures=()=>{
   const raised={};
   tick(0,{cut:true,flag:'BLUE'});
   check(U.alert==='BLUE FLAG'&&U.leds.count===19,'Incorrect flag message or LED cluster');
-  tick(.14,{pit:true});
+  const reaches=(hand,control)=>{
+    const thumb=hand.hand.getObjectByName('glove thumb');
+    thumb.updateWorldMatrix(true,false);
+    const tip=U.rot.worldToLocal(thumb.localToWorld(new THREE.Vector3(0,.056,0)));
+    return Math.hypot(tip.x-control.position.x,tip.y-control.position.y)<.009 &&
+      tip.z>control.position.z && tip.z-control.position.z<.02
+  };
+  tick(.15,{pit:true});
+  check(reaches(L,U.B.pl),'Left thumb missed pit limiter');
   check(U.B.pl.position.z<U.B.pl.userData.z,'Pit limiter was not pressed');
   tick(0,{cut:true});
   check(U.B.pl.position.z===U.B.pl.userData.z,'Button stuck across cut');
+  tick(.15,{drs:true});
+  check(reaches(R,U.B.drs)&&U.B.drs.position.z<U.B.drs.userData.z,'Right thumb missed DRS');
+  tick(0,{cut:true});
+  const initialAngle=U.bbRoll.rotation.y,stop={acc:-42,v:70};
+  tick(.08,stop);
+  check(U.bbRoll.rotation.y===initialAngle,'Brake balance moved before contact');
+  tick(.09,stop);
+  check(reaches(L,U.bbRoll)&&U.bbRoll.rotation.y!==initialAngle,'Missed brake balance roller');
+  tick(0,{cut:true});
+  check(!U.press&&U.B.drs.position.z===U.B.drs.userData.z,'Press persisted across cut');
   for(const ty of ['wave','sorry','fist','shake']){
     check(gestSet(m,ty),'Could not start '+ty);
     if(ty!=='shake'){
