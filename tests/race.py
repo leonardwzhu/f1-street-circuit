@@ -21,6 +21,13 @@ window.checkRace = async () => {
   check(res && res.cars.length===22 && res.Tf>0,'Incomplete race');
   st.race={S,res};
   const N=r.N;
+  const pit=pitLane(r),street=st.G.real.street,max=street?3.35:48;
+  for(const [side,widths] of [S.roL,S.roR].entries()){
+    check(widths.every((w,i)=>w>=1&&w<=max+.001&&
+      (pit.k(i)>pit.L||side!==(pit.sd>0?0:1)||w===1)),
+      'Runoff outside site limits or across pit lane');
+  }
+  if(!street)check(Math.max(...S.roL,...S.roR)>25,'Missing deep runoff on permanent track');
   check(S.PS.every((open,i)=>!open||S.passRun[i]>=Math.max(45,1.35*S.vA[i])),
     'Straight pass allowed too close to a narrowing');
   const tight=S.Q.filter(q=>!q.twoWide);

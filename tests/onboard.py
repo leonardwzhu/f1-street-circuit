@@ -47,6 +47,13 @@ window.frame=(view,play=false)=>{
 };
 window.checkPaint=()=>{
   const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
+  const podium=ob.scene.getObjectByName('podium and race control');
+  check(podium?.material.map?.isCanvasTexture&&podium.geometry.attributes.position.count>=30,
+    'Missing podium, numbered rostrum or race control signage');
+  check(ob.scene.getObjectByName('street runoff')?.geometry.attributes.position.count>0,
+    'No paved runoff at Albert Park');
+  for(const [side,widths] of [st.race.S.roL,st.race.S.roR].entries())
+    check(widths.every((w,i)=>w===ob.RO[side][i]),'Visible barriers differ from race geometry');
   const cars=st.race.res.cars.map(c=>ob.cars[c.id].userData);
   const wings=cars.map(u=>u.flap.children[0].material.map);
   check(wings.every(t=>t?.isCanvasTexture)&&new Set(wings).size===TEAMS.length,
