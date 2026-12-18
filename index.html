@@ -363,13 +363,21 @@ body:has(.obopen){overflow:hidden}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Leave the centre of the picture clear and follow the real height of the controls. */
 #onboard.tvmode .obcap{left:auto;right:12px;transform:none;translate:none;max-width:min(420px,38vw);line-height:1.25}
+#onboard.cockpit:not(.tvmode) .obcap{left:12px;transform:none;translate:none;max-width:min(360px,34vw);line-height:1.25}
 #onboard .obtvlt{left:12px}
 @media(max-width:680px){
   #onboard.tvmode .obcap{max-width:calc(100% - 24px);font-size:13px}
   #onboard:has(.obcap:not([hidden])) .obtvlt{display:none}
 }
-#onboard .hud,#onboard.tvmode .obcap,#onboard .obtvlt{bottom:calc(var(--controls,110px) + 10px);pointer-events:none;transition:bottom .22s ease}
-#onboard.idle .hud,#onboard.tvmode.idle .obcap,#onboard.idle .obtvlt{bottom:calc(14px + env(safe-area-inset-bottom));transition-delay:.22s}
+#onboard .hud,#onboard:is(.tvmode,.cockpit) .obcap,#onboard .obtvlt{bottom:calc(var(--controls,110px) + 10px);pointer-events:none;transition:bottom .22s ease}
+#onboard.idle .hud,#onboard:is(.tvmode,.cockpit).idle .obcap,#onboard.idle .obtvlt{bottom:calc(14px + env(safe-area-inset-bottom));transition-delay:.22s}
+@media(max-width:900px),(max-height:500px){
+  #onboard.cockpit:not(.tvmode) .obcap{font-size:13px;padding:6px 9px;max-width:min(300px,calc(100% - 100px))}
+}
+@media(max-width:680px) and (min-height:720px){
+  /* On tall phones the steering wheel fills the lower half of the screen. */
+  #onboard.cockpit:not(.tvmode):has(#obradio[hidden]) .obcap{top:max(202px,25vh);bottom:auto;max-width:calc(100% - 24px)}
+}
 #onboard.hm-min:not(.tvob) .hud{
   left:auto;right:12px;transform:none;flex-wrap:nowrap;gap:10px;align-items:center;
   background:linear-gradient(115deg,rgba(8,12,23,.94),rgba(17,23,37,.83));
@@ -482,7 +490,7 @@ body:has(.obopen){overflow:hidden}
         <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rhl">Watch highlights</button><select id="rhlw" aria-label="Whose highlights"><option value="">Whole race</option></select><button class="btn" id="rnew">Run another race</button></div>
         <div class="stats" id="rstats"></div>
         <section><h2>Where the overtakes happen</h2><p class="sub" id="hotsub"></p><div id="hot"></div></section>
-        <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
+        <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n">Overtakes</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
         <section><h2>Lap chart</h2><p class="note">Position every lap. Yellow bands are safety car periods; dashed lines are each team's second driver.</p><div class="fig" id="lapchart" role="img" aria-label="Positions by lap"></div></section>
         <section><h2>Tyre strategies</h2><div id="strat"></div><div class="legend"><span style="--c:#e10600">Soft</span><span style="--c:#f5c400">Medium</span><span style="--c:#c8c8d0">Hard</span></div></section>
         <section><h2>Race log</h2><select id="logf" aria-label="Filter the race log"><option value="key">Key moments</option><option value="ot">Overtakes</option><option value="pit">Pit stops</option><option value="all">Everything</option></select><ul class="log" id="log"></ul></section>
@@ -2404,7 +2412,9 @@ function simRace(r,S,M,seed,full){
   const fin=cars.filter(c=>!c.out);fin.forEach(c=>{if(!c.fin){c.done=Math.floor(c.K/ncp);c.ft=c.E[c.done]||t}});
   fin.sort((a,b)=>(b.done-a.done)||(a.ft-b.ft));
   const order=[...fin,...cars.filter(c=>c.out).sort((a,b)=>b.out.t-a.out.t)];
-  order.forEach((c,i)=>{c.pos=i+1;c.pts=c.out?0:(PTS[i]||0)});
+  order.forEach((c,i)=>{c.pos=i+1;c.pts=c.out?0:(PTS[i]||0);c.overtakes=0});
+  // Count every completed pass, including ones omitted from the edited reel.
+  for(const pass of ot)cars[pass.a].overtakes++;
   const pos=[cars.slice().sort((a,b)=>a.grid-b.grid).map(c=>c.id)];
   for(let L=1;L<=laps;L++){const o=cars.filter(c=>c.E[L]!=null&&!(c.out&&c.out.lap<=L&&c.out.t<=c.E[L])).sort((a,b)=>a.E[L]-b.E[L]);if(!o.length)break;o[0].led++;pos.push(o.map(c=>c.id))}
   let fl=null;cars.forEach(c=>c.lt.forEach(l=>{if(!l.neutral&&l.lap>1&&(!fl||l.t<fl.t))fl={c,t:l.t,lap:l.lap}}));
@@ -2486,7 +2496,7 @@ function renderRace(){
   $('#hot').innerHTML='';$('#hotsub').textContent='Averaging 40 simulated races to find the overtaking hotspots…';
   // results
   $('#res').innerHTML=res.order.map(c=>{const gap=c.out?'DNF':c.pos===1?fmtRace(c.ft):c.done<res.laps?`+${res.laps-c.done} lap${res.laps-c.done>1?'s':''}`:'+'+(c.ft-res.Tf).toFixed(3);const d=c.grid-c.pos;
-    return`<tr><td class="n">${c.pos}</td><td><span class="chip" style="--c:${c.col}"></span>${esc(c.name)} <small class="tm">${esc(c.team)}</small></td><td class="n">${c.grid}${c.out?'':` <small class="${d>0?'up':d<0?'dn':''}">${d>0?'▲'+d:d<0?'▼'+(-d):''}</small>`}</td><td class="n">${gap}</td><td class="n">${c.stops}</td><td class="n">${c.pts||''}</td></tr>`}).join('');
+    return`<tr><td class="n">${c.pos}</td><td><span class="chip" style="--c:${c.col}"></span>${esc(c.name)} <small class="tm">${esc(c.team)}</small></td><td class="n">${c.grid}${c.out?'':` <small class="${d>0?'up':d<0?'dn':''}">${d>0?'▲'+d:d<0?'▼'+(-d):''}</small>`}</td><td class="n">${c.overtakes}</td><td class="n">${gap}</td><td class="n">${c.stops}</td><td class="n">${c.pts||''}</td></tr>`}).join('');
   // strategies
   const sNm=o=>(o.p.length===2?'One stop':o.p.length===3?'Two stops':'No stop')+', '+o.p.map(x=>TY[x].name.toLowerCase()).join(' → ')+(o.e.length?' (lap '+o.e.join(', ')+')':'');
   $('#strat').innerHTML=(res.strat&&res.strat.length?`<p class="note">Quickest here: ${esc(sNm(res.strat[0]))}${res.strat[1]?`; then ${esc(sNm(res.strat[1]))}, ${res.strat[1].T.toFixed(1)} s slower`:''}. Pit loss ${res.S.pitLoss.toFixed(1)} s.</p>`:'')+res.order.map(c=>`<div class="srow" title="${esc('Planned: '+(c.strat||''))}"><span>${c.code}</span><div class="sbar">${c.stints.map(s=>{const to=c.out?Math.min(s.to,c.out.lap):s.to;if(to<s.from)return'';return`<span style="--c:${TY[s.c].col};flex:${to-s.from+1}" title="${TY[s.c].name}, laps ${s.from}–${to}">${s.c}</span>`}).join('')}${c.out?`<span class="dnf" style="flex:${res.laps-c.out.lap}"></span>`:''}</div></div>`).join('');
@@ -9987,12 +9997,13 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
     if(!done)for(const e of ev.filter(e=>e.type==='pit'&&inP(e)).sort((x,y)=>posOf(x.id,x.lap)-posOf(y.id,y.lap))){const c=clipFor(e);if(c){c.dur=Math.min(c.dur,20);if(add(e,c))break}}}
   return out.sort((a,b)=>a.t0-b.t0);
 }
+function overtakeText(c){return `${c.overtakes} overtake${c.overtakes===1?'':'s'}`}
 /* one driver's race as a highlights package: the start, with where they line up and the plan they start on; every pass they make and every
    place they lose; every stop with the reason for it (the planned stop, an undercut, covering one, a cheap stop under the safety car), the calls
    to stay out, and how an undercut by them or on them turned out; their battles, mistakes and incidents; the safety car; and the flag, with
    where they finished and how the plan went */
 function reelFor(id){const res=st.race.res,ev=res.ev,c=res.cars[id],out=[],laps=res.laps,fits=k=>out.every(o=>k.t0>=o.t0+o.dur+0.3||k.t0+k.dur<=o.t0-0.3);
-  const add=(e,o)=>{const k=o||clipFor(e);if(k&&fits(k)){out.push(k);return k}return null};
+  const add=(e,o)=>{const k=o||clipFor(e);if(k&&fits(k)){k.follow=id;out.push(k);return k}return null};
   const posOf=(i,lap)=>{const P=res.pos[Math.max(0,lap-1)]||[];const k=P.indexOf(i);return k<0?22:k+1};
   const nm=i=>res.cars[i].name.split(' ').pop(),tyr=x=>TY[x]?TY[x].name.toLowerCase()+'s':x;
   const plan=c.stints.map(x=>x.c),plan0=c.strat||'';
@@ -10025,7 +10036,12 @@ function reelFor(id){const res=st.race.res,ev=res.ev,c=res.cars[id],out=[],laps=
       const tt=c.E[L];if(tt!=null&&!isNaN(tt))G.push({g:Math.abs(a-b)+(b<3?3:b<10?1:0),k:{t0:tt-5,dur:10,follow:id,cap:b<a?'Strategy · places gained':'Strategy · places lost',e:{lap:L,t:tt,type:'pos',id,txt}}})}
     G.sort((x,y)=>y.g-x.g).slice(0,3).forEach(x=>add(null,x.k))}
   // the flag
-  {const tf=c.out?null:c.E[laps];const pl=c.stints.map(x=>x.c).join(' → ');const txt=c.out?`${c.name} is out on lap ${c.out.lap}.`:`${c.name} finishes P${c.pos}, from P${c.grid} on the grid${c.pos<c.grid?`: ${c.grid-c.pos} places gained`:c.pos>c.grid?`: ${c.pos-c.grid} places lost`:''}. ${c.stops} stop${c.stops===1?'':'s'}: ${c.stints.map(x=>TY[x.c]?TY[x.c].name:x.c).join(', ')}${plan0&&c.stops!==(plan0.startsWith('one')?1:plan0.startsWith('two')?2:0)?' (planned '+plan0+')':''}.`;
+  {const tf=c.out?null:c.E[laps],change=c.grid-c.pos;
+    const places=change?`, ${Math.abs(change)} place${Math.abs(change)===1?'':'s'} ${change>0?'gained':'lost'}`:'';
+    const tyres=c.stints.map(x=>TY[x.c]?TY[x.c].name:x.c).join(', ');
+    const planned=plan0&&c.stops!==(plan0.startsWith('one')?1:plan0.startsWith('two')?2:0)?' (planned '+plan0+')':'';
+    const txt=c.out?`${c.name} is out on lap ${c.out.lap}. ${overtakeText(c)}.`:
+      `${c.name} finishes P${c.pos} from P${c.grid} on the grid. ${overtakeText(c)}${places}. ${c.stops} stop${c.stops===1?'':'s'} on ${tyres}${planned}.`;
     if(tf!=null&&!isNaN(tf))add(null,{t0:tf-7,dur:11,follow:id,cap:`Chequered flag · P${c.pos}`,e:{lap:laps,t:tf,type:'fin',id,txt}});
     else if(c.out){const e=ev.find(e=>e.type==='out'&&e.id===id);if(e&&!out.some(o=>o.e===e)){const k=clipFor(e);if(k){k.e={...e,txt:e.txt+' '+txt};out.push(k)}}}}
   // Do not point the camera back at the start line after the car is removed.
@@ -10081,15 +10097,39 @@ function startClip(c){
   radCut();clearTimeout(ob.tvLt);$('#obtvlt').hidden=true;
   ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c);sbUI(true);
 }
-function tvView(){if(!ob.viewSaved)ob.viewSaved=ob.view;ob.view='tv';$('#obcam').value='tv';$('#obtv').hidden=false;ob.tv=null}
-async function watchMoment(e){const c=clipFor(e);if(!c)return;ob.reel=null;$('#obskip').hidden=true;rp.t=c.t0;tvView();await openOnboard(c.follow);startClip(c);ob.play=true;$('#obplay').textContent='Pause'}
-async function watchReel(){if(!st.race)return;const v=$('#rhlw').value,list=v===''?reelList():reelFor(+v);if(!list.length)return;tvView();ob.reel={list,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';rp.t=list[0].t0;await openOnboard(list[0].follow);if(!ob.reel)return;startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause';$('#obskip').hidden=false}
+function highlightView(view){
+  if(!ob.viewSaved)ob.viewSaved=ob.view;
+  ob.view=view;$('#obcam').value=view;$('#obtv').hidden=view!=='tv';ob.tv=null
+}
+async function watchMoment(e){const c=clipFor(e);if(!c)return;ob.reel=null;$('#obskip').hidden=true;rp.t=c.t0;highlightView('tv');await openOnboard(c.follow);startClip(c);ob.play=true;$('#obplay').textContent='Pause'}
+async function watchReel(){
+  if(!st.race)return;
+  const v=$('#rhlw').value,driver=v===''?null:st.race.res.cars[+v];
+  const list=driver?reelFor(driver.id):reelList();
+  if(!list.length)return;
+  // Set the initial camera once so a manual choice carries across clips.
+  highlightView(driver?'cockpit':'tv');
+  ob.reel={list,driver,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';
+  rp.t=list[0].t0;await openOnboard(list[0].follow);
+  if(!ob.reel)return;
+  startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause';$('#obskip').hidden=false
+}
 function reelNext(){
   const R=ob.reel;if(!R)return;
   if(++R.i>=R.list.length){endReel(true);return}
   startClip(R.list[R.i]);ob.play=true;$('#obplay').textContent='Pause';
 }
-function endReel(done){const R=ob.reel;if(!R)return;ob.reel=null;$('#obskip').hidden=true;ob.speed=R.speed;$('#obspd').value=String(R.speed);if(done){ob.play=false;$('#obplay').textContent='Play';showCap(null);obMsg('That was the highlights. Press Play to carry on from here.');setTimeout(()=>obMsg(''),4000)}}
+function endReel(done){
+  const R=ob.reel;if(!R)return;
+  ob.reel=null;$('#obskip').hidden=true;ob.speed=R.speed;$('#obspd').value=String(R.speed);
+  if(done){
+    ob.play=false;$('#obplay').textContent='Play';showCap(null);
+    // Some drivers retire or have no space for a separate finish clip.
+    const c=R.driver;
+    obMsg(c?`${c.name} · ${overtakeText(c)} · ${c.out?'DNF':'P'+c.pos}`:'That was the highlights. Press Play to carry on from here.');
+    setTimeout(()=>obMsg(''),4000)
+  }
+}
 $('#rhl').onclick=watchReel;$('#rhlw').onchange=rhlLabel;$('#obskip').onclick=reelNext;
 $('#log').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&st.race)watchMoment(st.race.res.ev[+li.dataset.i])});
 $('#log').addEventListener('keydown',e=>{const li=e.target.closest('li[data-i]');if(li&&(e.key==='Enter'||e.key===' ')){e.preventDefault();watchMoment(st.race.res.ev[+li.dataset.i])}});

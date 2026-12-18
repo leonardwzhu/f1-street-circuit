@@ -149,7 +149,7 @@ window.changeLight=()=>{
 };
 // Exercise the same frame loop as normal playback. Skip GPU submission during
 // the comparisons, then draw the pit stop with the real renderer restored.
-window.checkHighlights=()=>{
+window.checkHighlights=async()=>{
   const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
   const clips=reelList(),pass=clips.find(c=>c.shot&&c.t0>60);
   const pit=clips.find(c=>c.e.type==='pit'&&c.e.lo!=null);
@@ -169,7 +169,33 @@ window.checkHighlights=()=>{
     obSeek(pass.t0);ob.last=0;tickFrame();
     const baseline=[];
     for(let j=0;j<frames;j++){tickFrame();baseline.push(models())}
-    tvView();
+    const res=st.race.res;
+    for(const [i,c] of res.order.entries()){
+      const n=res.ev.filter(e=>e.type==='ot'&&e.id===c.id).length;
+      check(c.overtakes===n&&$('#res').rows[i].cells[3].textContent===String(n),
+            'Incorrect overtake total for '+c.code);
+      const reel=reelFor(c.id),finish=reel.find(k=>k.e.type==='fin');
+      check(reel.every(k=>k.follow===c.id),'Driver reel switched cars');
+      if(finish)check(finish.e.txt.includes(n+' overtake'),'Missing finish count');
+    }
+    // Driver ID zero is a real selection. Only the empty option means a TV reel.
+    $('#rhlw').value='0';await watchReel();tickFrame();
+    check(ob.f.cam==='cockpit'&&ob.follow===0&&$('#obcam').value==='cockpit'&&$('#obtv').hidden,
+          'Driver reel did not start in the cockpit');
+    reelNext();tickFrame();
+    check(ob.f.cam==='cockpit'&&ob.follow===0,'Driver camera changed at next clip');
+    closeOnboard();
+    check(ob.view==='chase','Reel overwrote the normal replay camera');
+    $('#rhlw').value=String(pass.follow);await watchReel();tickFrame();
+    $('#obcam').value='tcam';$('#obcam').dispatchEvent(new Event('change'));
+    reelNext();tickFrame();
+    check(ob.f.cam==='tcam'&&ob.follow===pass.follow,'Clip reset camera selection');
+    endReel(true);
+    check($('#obmsg').textContent.includes(res.cars[pass.follow].overtakes+' overtake'),
+          'Missing driver summary');
+    closeOnboard();
+    $('#rhlw').value='';await watchReel();cancelAnimationFrame(ob.raf);
+    check(ob.view==='tv'&&$('#obcam').value==='tv'&&!$('#obtv').hidden,'Whole race lost TV view');
     ob.reel={list:[driver,pass],i:0,speed:1};
     startClip(driver);tickFrame();
     // Let the reel prepare an automatic cut. Each frame has a bounded
