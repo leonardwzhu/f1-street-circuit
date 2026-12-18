@@ -21,6 +21,36 @@ window.checkRace = async () => {
   check(res && res.cars.length===22 && res.Tf>0,'Incomplete race');
   st.race={S,res};
   const N=r.N;
+  for(const flag of res.scs){
+    const {mode,t0,t1}=flag;
+    check(!res.ot.some(o=>o.t>=t0&&o.t<t1),'Pass recorded under '+mode);
+    if(mode==='VSC'){
+      check(t1-t0<=90.25,'VSC waited for the finish line');
+      // Compare laps in green-flag seconds, since a fixed gap in metres
+      // expands and contracts as cars move through different corners.
+      if(t1-t0<40)continue;
+      const ref=[0];
+      for(let i=0;i<N;i++)ref.push(ref[i]+(S.cum[i+1]-S.cum[i])/S.vA[i]);
+      const progress=d=>{
+        const i=Math.floor(idxOfS(S,d));
+        return Math.floor(d/S.Lr)*ref[N]+ref[i]+(d%S.Lr-S.cum[i])/S.vA[i]
+      };
+      const deltas=[];
+      for(const c of res.cars){
+        const a=carAt(c,t0+5),b=carAt(c,t0+35);
+        if(a.state!=='run'||b.state!=='run'||c.incs.some(x=>x.t0>=t0-10&&x.t0<t0+35)||
+           [...c.pw.values()].some(w=>w.tout>t0&&w.tin<t0+35))continue;
+        deltas.push(progress(b.sd)-progress(a.sd))
+      }
+      deltas.sort((a,b)=>a-b);
+      if(deltas.length>=6)check(Math.abs(deltas[deltas.length>>1]-18)<1,'VSC delta drift');
+    }else if(t1-t0>180&&t1<res.Tf){
+      const distances=res.cars.map(c=>carAt(c,t1-22)).filter(a=>a.state==='run'&&!a.inc)
+        .map(a=>a.sd).sort((a,b)=>b-a);
+      const gaps=distances.slice(1).map((d,i)=>distances[i]-d).sort((a,b)=>a-b);
+      if(gaps.length>=6)check(gaps[gaps.length>>1]<35,'Safety car failed to collect the field');
+    }
+  }
   const pit=pitLane(r),street=st.G.real.street,max=street?3.35:48;
   for(const [side,widths] of [S.roL,S.roR].entries()){
     check(widths.every((w,i)=>w>=1&&w<=max+.001&&
@@ -166,7 +196,7 @@ window.checkRace = async () => {
     if(d< -10)break;
   }
   check(gap(lead,fly)< -10,'Onboard flyer missed an open lane');
-  return {stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
+  return {flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
 };
 """
 
