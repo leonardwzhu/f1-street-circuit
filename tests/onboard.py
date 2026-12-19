@@ -139,6 +139,22 @@ window.checkHotGears=()=>{
     const tick=()=>{obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf);return ob.f.gear};
     ob.startAs='garage';hotInit();
     if(tick()!==0||$('#obg').textContent!=='N')throw Error('Garage not in neutral');
+    const r=st.track,h=ob.hs,L=h.L,traffic=ob.tf;
+    const mate={st:'box',m:{userData:{mate:true,ti:ob.gTeam}}};
+    ob.tf=[mate];h.go=true;
+    hotStep(r,.1);
+    if(h.ph!=='garage'||!h.holding)throw Error('Released into an occupied box');
+    ob.tf=[];hotStep(r,.1);
+    if(h.ph!=='out'||h.holding)throw Error('Did not release after traffic cleared');
+    h.ph='box';h.gp=L.push.at(L.push.len);h.legs=L.inn(0);h.li=2;
+    for(let t=0;t<GC.push;t+=.05){
+      h.w=t;garCrew(r);
+      const crew=ob.gcP.find(c=>c.G.visible);
+      if(!crew)throw Error('Missing garage crew');
+      for(const m of crew.ms)if(m.visible&&Math.abs(m.position.x)<1.35&&Math.abs(m.position.z)<3.22)
+        throw Error('Mechanic walked through the car at '+t)
+    }
+    ob.tf=traffic;
     ob.startAs='fly';hotInit();
     let g=tick(),up=0,down=0;
     if(g<5)throw Error('Flying start used launch gearing');
@@ -293,6 +309,26 @@ window.checkHighlights=async()=>{
   const signal=()=>{const c=new THREE.Color();lamps.getColorAt(slots[w.ti],c);return c};
   check(signal().r>.99&&signal().g<.3,'Missing red during service');
   const stops=st.race.res._pwL;
+  // Sweep real crew meshes against the car's oriented footprint on
+  // approach, during service and on departure. Include double stacks.
+  const r=st.track,res=st.race.res,pt=new THREE.Vector3();
+  const cameraPosition=ob.cam.position.clone();
+  for(const {w:b} of stops){
+    const arrival=b.tin+b.TI,leave=arrival+b.stop;
+    for(let t=arrival-2;t<leave+2;t+=.08){
+      const car=pitPose(r,pitAt(r,b,t));
+      ob.cam.position.set(car.x,car.y,car.z);raceCrew(r,res,t);
+      for(const crew of ob.crewP)if(crew.G.visible){
+        for(const m of crew.ms)if(m.visible){
+          pt.copy(m.position).applyMatrix4(crew.G.matrixWorld);
+          const x=pt.x-car.x,z=pt.z-car.z;
+          check(Math.abs(x*car.dx+z*car.dz)>3.22||Math.abs(x*car.dz-z*car.dx)>1.35,
+                'Pit crew in car path at '+t)
+        }
+      }
+    }
+  }
+  ob.cam.position.copy(cameraPosition);raceCrew(r,res,rp.t);
   pitSignals(stops,w.tin+w.TI+w.stop+.1);
   check(signal().g>.99,'Missing green on release');
   pitSignals(stops,rp.t);

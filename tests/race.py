@@ -92,6 +92,53 @@ window.checkRace = async () => {
       last=f;
     }
   }
+  // Separating axes for a 5.8 x 2.06 m car (including the wing tips)
+  // against a car, a painted work area or a garage door post.
+  const separated=(a,b,l=2.9,d=1.03)=>{
+    const c=Math.abs(a.dx*b.dx+a.dz*b.dz),s=Math.abs(a.dx*b.dz-a.dz*b.dx);
+    const x=b.x-a.x,z=b.z-a.z;
+    return Math.abs(x*a.dx+z*a.dz)>2.9+l*c+d*s||Math.abs(x*a.dz-z*a.dx)>1.03+l*s+d*c||
+      Math.abs(x*b.dx+z*b.dz)>l+2.9*c+1.03*s||Math.abs(x*b.dz-z*b.dx)>d+2.9*s+1.03*c
+  };
+  const boxes=TEAMS.map((_,i)=>{
+    const f=(pit.slot(i)+r.N)%r.N;
+    return obPos(r,f,pit.sd*(r.Wd[f]/2+pit.G+11.5))
+  });
+  boxes.forEach((b,i)=>{
+    const posts=[-4.85,0,4.85].map(x=>({...b,x:b.x+x*b.dx+3*pit.sd*b.dz,z:b.z+x*b.dz-3*pit.sd*b.dx}));
+    const clear=p=>{
+      for(const j of [i-1,i+1])if(boxes[j])check(separated(p,boxes[j],4.4,2.52),'Crossed adjacent box '+j);
+      for(const post of posts)check(separated(p,post,.18,.4),'Clipped a garage post')
+    };
+    for(const queued of [false,true]){
+      const R=pitRoute(r,i,queued);
+      for(let d=-22;d<=22;d+=.2){
+        const sp=R.db+d,e0=r.N+pit.i0,fi=(e0+sp/DS)%r.N;
+        clear(pitPose(r,{fi,sp,e0,ti:i,queued,lat:R.lat(sp),on:1}))
+      }
+    }
+    const depth=ob.pitDB;
+    for(const bx of [-2.4,2.4,0]){
+      ob.pitDB=bx===0?16:32;
+      const L=hotLegs(r,pit.slot(i),bx),incoming=L.inn(0)[1];
+      const end=incoming.at(incoming.len),push=L.push.at(0);
+      check(Math.hypot(end.x-push.x,end.z-push.z)<.01,'Jump onto the rear jack');
+      check(Math.abs(end.fi-pit.slot(i))<.001,'Qualifying stop missed the T');
+      for(const leg of [incoming,L.push,L.out[0]])for(let s=0;s<=leg.len;s+=.15)clear(legPoseOf(r,leg,s).p)
+    }
+    ob.pitDB=depth;
+  });
+  // Time an arrival in the fast lane to meet an outgoing car at its
+  // merge point. Red must be held, then clear once that car has passed.
+  const ids=TEAMS.map((_,i)=>i).sort((a,b)=>pit.slot(a)-pit.slot(b));
+  const visit=ti=>({ti,...pitPlan(S.pr[ti],S.pr[ti].vIn),stop:2.5,tin:0});
+  const exiting=visit(ids[0]),passing=visit(ids.at(-1)),merge=exiting.OUT.t[9];
+  passing.tin=exiting.TI+exiting.stop+merge-passing.IN.t[S.pr[ids[0]].jb+9];
+  passing.tout=passing.tin+passing.TI+passing.stop+passing.TO;
+  const traffic=[{st:'pit',ti:passing.ti,w:passing}];
+  check(!pitReleaseClear(S.pr,traffic,exiting),'Unsafe release into the fast lane');
+  passing.tin-=10;passing.tout-=10;
+  check(pitReleaseClear(S.pr,traffic,exiting),'Held after traffic cleared');
   ob.cars=res.cars.map(()=>({userData:{}}));
   ob.play=true;
   ob.speed=1;
@@ -141,6 +188,19 @@ window.checkRace = async () => {
     for(let i=1;i<visits.length;i++){
       const a=visits[i-1],b=visits[i];
       check(b.tin+b.TI>=a.tin+a.TI+a.stop+1.1,'Shared pit box occupied twice');
+    }
+  }
+  const visits=byTeam.flat();
+  for(const a of visits){
+    const leave=a.tin+a.TI+a.stop;
+    check(Math.abs(leave+a.TO-a.tout)<.001,'Pit timing disagrees with green light');
+    if(a.held)check(pitAt(r,a,leave-.1).parked,'Left the box on red');
+    for(const b of visits){
+      if(b===a||b.tin<a.tin||b.tin>=a.tout)continue;
+      for(let t=b.tin;t<Math.min(a.tout,b.tout);t+=.05){
+        const [x]=pitSp(a,t-a.tin),[y]=pitSp(b,t-b.tin);
+        if(Math.abs(x-y)<14)check(separated(pitPose(r,pitAt(r,a,t)),pitPose(r,pitAt(r,b,t))),'Pit lane contact')
+      }
     }
   }
   // Include two later overtakes where available, after seeking away from the start.
