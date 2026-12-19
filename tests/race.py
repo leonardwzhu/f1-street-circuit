@@ -20,6 +20,21 @@ window.checkRace = async () => {
   function check(ok,msg){if(!ok)throw new Error(msg)}
   check(res && res.cars.length===22 && res.Tf>0,'Incomplete race');
   st.race={S,res};
+  // The same speed can mean different gears under braking and on exit.
+  const box={};
+  let clock=0;
+  for(const [kv,g] of [[0,1],[70,1],[110,2],[145,3],[170,3],[185,4],[220,5],
+    [250,6],[280,7],[310,8],[345,8],[292,8],[275,7],[240,6],[205,5],
+    [170,4],[140,3],[95,2],[70,2],[54,1]]){
+    selectGear(box,kv,clock+=.25,false,false);
+    check(box.gear===g,'Unexpected gear at '+kv+' km/h');
+  }
+  selectGear(box,99,clock+=.25,false,true);
+  check(box.gear===2,'Did not short-shift at reduced pace');
+  selectGear(box,80,clock+=.25,true,false);
+  check(box.gear===1,'Pit limiter in the wrong gear');
+  check(engineRPM(1,0,0,-.1)>9500&&engineRPM(1,20,0,.6)>7500,'Missing launch revs');
+  check(engineRPM(4,190,0)>engineRPM(5,190,0),'Upshift did not lower revs');
   const N=r.N;
   for(const flag of res.scs){
     const {mode,t0,t1}=flag;
@@ -85,6 +100,12 @@ window.checkRace = async () => {
   for(const c of res.cars){
     const grid=carAt(c,-T0-0.001),launch=carAt(c,c.react);
     check(grid.fi===launch.fi && launch.v===0,c.code+' moved before reacting');
+    const {times,gears}=c.shifts;
+    check(raceGear(c,c.react)===1,'Launch in wrong gear');
+    for(let i=1;i<times.length;i++){
+      check(gears[i]>=1&&gears[i]<=8&&Math.abs(gears[i]-gears[i-1])===1,'Skipped ratio');
+      check(times[i]-times[i-1]>=.10,'Overlapping shifts');
+    }
     for(const w of c.pw.values()){
       stops++;
       for(const t of [w.tin,w.tout]){
@@ -93,6 +114,7 @@ window.checkRace = async () => {
         check(Math.min(d,r.N-d)*DS<0.25,c.code+' jumped on pit transition');
       }
       const box=w.tin+w.TI+0.1;
+      check(raceGear(c,box)===1,'First gear not engaged in pit box');
       const stop=carAt(c,box),lane=pitLane(r),slot=lane.slot(w.ti);
       check(Math.abs((stop.fi-slot+r.N*1.5)%r.N-r.N*.5)<.001,'Stop missed its team bay');
       check(carAt(c,box).fi===carAt(c,box+1).fi,c.code+' moved during stop');

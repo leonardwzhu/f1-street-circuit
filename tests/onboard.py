@@ -131,6 +131,30 @@ window.checkGestures=()=>{
   check(raised.wave>raised.fist+.025,'Fist failed to close');
   return raised
 };
+window.checkHotGears=()=>{
+  const original=ob.ren.render;
+  ob.ren.render=()=>{};
+  try{
+    ob.mode='hot';ob.follow=-1;ob.view='cockpit';ob.speed=1;ob.play=true;
+    const tick=()=>{obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf);return ob.f.gear};
+    ob.startAs='garage';hotInit();
+    if(tick()!==0||$('#obg').textContent!=='N')throw Error('Garage not in neutral');
+    ob.startAs='fly';hotInit();
+    let g=tick(),up=0,down=0;
+    if(g<5)throw Error('Flying start used launch gearing');
+    for(let j=0;j<450;j++){
+      const next=tick();
+      if(Math.abs(next-g)>1||next!==ob.wheel.userData.gear||
+         $('#obg').textContent!==String(next)||!Number.isFinite(ob.f.rpm))
+        throw Error('Invalid qualifying shift');
+      if(next>g)up++;
+      if(next<g)down++;
+      g=next
+    }
+    if(!up||!down)throw Error('No qualifying shift sequence');
+    return {up,down}
+  }finally{ob.ren.render=original}
+};
 window.checkDriverPaint=()=>{
   const u=ob.hot.userData;
   for(const k of [1,0]){
@@ -167,8 +191,8 @@ window.checkHighlights=async()=>{
   try{
     ob.speed=1;ob.play=true;ob.follow=pass.follow;ob.view='chase';
     obSeek(pass.t0);ob.last=0;tickFrame();
-    const baseline=[];
-    for(let j=0;j<frames;j++){tickFrame();baseline.push(models())}
+    const baseline=[],gears=[];
+    for(let j=0;j<frames;j++){tickFrame();baseline.push(models());gears.push([ob.f.gear,ob.f.rpm])}
     const res=st.race.res;
     for(const [i,c] of res.order.entries()){
       const n=res.ev.filter(e=>e.type==='ot'&&e.id===c.id).length;
@@ -182,6 +206,10 @@ window.checkHighlights=async()=>{
     $('#rhlw').value='0';await watchReel();tickFrame();
     check(ob.f.cam==='cockpit'&&ob.follow===0&&$('#obcam').value==='cockpit'&&$('#obtv').hidden,
           'Driver reel did not start in the cockpit');
+    check(ob.f.gear===1&&ob.wheel.userData.gear===1&&$('#obg').textContent==='1',
+          'Grid gear mismatch');
+    rp.t=-T0-.1;tickFrame();
+    check(ob.f.rpm>9500&&ob.f.gear===1,'Launch clutch did not hold revs');
     reelNext();tickFrame();
     check(ob.f.cam==='cockpit'&&ob.follow===0,'Driver camera changed at next clip');
     closeOnboard();
@@ -214,8 +242,10 @@ window.checkHighlights=async()=>{
     reelNext();tickFrame();
     check(!ob.reel.prep&&ob.bkO===prep.bkO,'Prepared clip was discarded');
     check(FX.smoke.A[0]===0,'Smoke from previous clip');
-    for(const poses of baseline){
+    for(const [j,poses] of baseline.entries()){
       tickFrame();
+      check(ob.f.gear===gears[j][0]&&Math.abs(ob.f.rpm-gears[j][1])<.01,
+            'Gear or RPM changed in highlight');
       const centre=ob.me.m.position.clone();
       centre.y+=.55;centre.project(ob.cam);
       check(Math.abs(centre.x)<1&&Math.abs(centre.y)<1&&Math.abs(centre.z)<1,
@@ -248,6 +278,7 @@ window.checkHighlights=async()=>{
   const w=pitWin(st.race.res.cars[pit.follow],pit.e.lo);
   rp.t=w.tin+w.TI+w.stop/2;
   tickFrame();
+  check(ob.f.gear===1&&ob.f.rpm<4500,'Pit stop clutch or gear mismatch');
   check(ob.me.s.parked&&ob.f.cam==='chase'&&ob.cam.position.y>ob.me.m.position.y+4,
         'Pit stop missed the box');
   check(ob.ren.info.render.triangles>0,'Empty highlight frame');
@@ -334,6 +365,7 @@ def run():
         assert night["groups"] == day["groups"] and night["time"] == chase["time"]
         print("Highlights", page.evaluate("checkHighlights()"), flush=True)
         assert page.evaluate("checkDriverPaint()")
+        print("Qualifying shifts", page.evaluate("checkHotGears()"), flush=True)
         assert not errors, errors
         browser.close()
 
