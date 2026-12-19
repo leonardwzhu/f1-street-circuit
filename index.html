@@ -1822,6 +1822,16 @@ const TEAMS=[
  {id:'WIL',name:'Williams',col:'#1868db',pts:16,d:[['Alexander Albon','ALB',null],['Carlos Sainz','SAI',null]]},
  {id:'AST',name:'Aston Martin',col:'#229971',pts:7,d:[['Fernando Alonso','ALO',null],['Lance Stroll','STR',null]]},
  {id:'CAD',name:'Cadillac',col:'#c9a227',pts:0,d:[['Sergio Pérez','PER',null],['Valtteri Bottas','BOT',null]]}];
+/* experience: about how many Grand Prix each driver had started before the 2026 season (approximate counts; a rookie has none). It counts most in the
+   wet. A driver who has raced in the rain for years knows where the grip is (off the rubbered-in line, over the painted kerbs or not), how hard the
+   tyres can be pushed before they aquaplane, and how to drive in spray they can't see through; a rookie has to find all that out. So in the wet the
+   experienced lose less pace, and make fewer mistakes, as Hamilton, Alonso and Verstappen have shown in wet races. On a scale from 0 (a first
+   race) to 1 (about 400), by the logarithm: the first seasons teach the most */
+const STARTS={ALO:425,HAM:380,PER:281,HUL:251,BOT:246,VER:233,SAI:230,STR:190,GAS:177,LEC:171,NOR:152,RUS:152,ALB:129,PIA:70,LAW:35,COL:27,BEA:27,ANT:24,BOR:24,HAD:23,LIN:0,CAM:0};
+const xpOf=code=>Math.min(1,Math.log(1+(STARTS[code]||0))/Math.log(401));
+/* in the wet (w: 0.25 damp, 0.6 wet, 1 heavy rain) a driver's pace costs this much more, as a fraction of the lap: up to 0.8% (about three quarters of a second
+   a lap) for a rookie in heavy rain, next to nothing for the most experienced; and their mistakes come this many times as often as the wet alone makes them */
+const wetPace=(xp,w)=>w*0.008*(1-xp),wetErr=xp=>1.5-xp;
 const TEAM_OF={};TEAMS.forEach(t=>t.d.forEach(d=>TEAM_OF[d[1]]=t));
 const NAME_OF={};TEAMS.forEach(t=>t.d.forEach(d=>NAME_OF[d[1]]=d[0]));
 // r = [pole, fastest lap, winner] as published; geometry figures are approximate public figures
@@ -1873,7 +1883,7 @@ function matchTrack(r){
   const teams=TEAMS.map(t=>{const base=0.0155*(1-Math.sqrt(t.pts/709)),adj=-0.0015*((tS[t.id]||0)/mT);return{...t,base,adj,off:base+adj,score:tS[t.id]||0,why:[...(tWhy[t.id]||[])]}});
   const minOff=Math.min(...teams.map(t=>t.off));teams.forEach(t=>t.gap=(t.off-minOff)*r.lap);teams.sort((a,b)=>a.off-b.off);
   const drivers=[];teams.forEach(t=>{const[a,b]=t.d;const pa=a[2],pb=b[2];const sh=pa!=null&&pb!=null&&pa+pb>0?[pa/(pa+pb),pb/(pa+pb)]:[.5,.5];
-    t.d.forEach((d,i)=>drivers.push({name:d[0],code:d[1],pts:d[2],team:t,score:dS[d[1]]||0,why:dWhy[d[1]]||[],off:t.off-0.003*(sh[i]-0.5)-0.0008*((dS[d[1]]||0)/mD)}))});
+    t.d.forEach((d,i)=>drivers.push({name:d[0],code:d[1],pts:d[2],xp:xpOf(d[1]),starts:STARTS[d[1]]||0,team:t,score:dS[d[1]]||0,why:dWhy[d[1]]||[],off:t.off-0.003*(sh[i]-0.5)-0.0008*((dS[d[1]]||0)/mD)}))});
   return{me,sims,ref,teams,drivers};
 }
 
@@ -2094,7 +2104,7 @@ function simRace(r,S,M,seed,full){
   const VS=0.25,nV=Math.ceil(130/VS)+2,tb=f=>{const a=new Float64Array(nV);for(let k=0;k<nV;k++)a[k]=f(k*VS);return a},tA=[tb(v=>acc(v,0,0)),tb(v=>acc(v,0,1))],tD=[tb(v=>dec(v,0,0)),tb(v=>dec(v,0,1))],tR=tb(v=>drag(v,0));
   const lu=(T,v)=>{const u=Math.min(Math.max(v,0)/VS,nV-1.001),k=u|0;return T[k]+(T[k+1]-T[k])*(u-k)},accV=(v,d)=>lu(tA[d?1:0],v),decV=(v,d)=>lu(tD[d?1:0],v);
   const cars=M.drivers.map((d,i)=>({id:i,name:d.name,code:d.code,team:d.team.name,col:d.team.col,second:d.team.d[1][1]===d.code,
-    pace:1+d.off+gs()*0.0009,cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6}));
+    xp:d.xp??0.5,pace:1+d.off+gs()*0.0009+wetPace(d.xp??0.5,WXG.w),cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6})); /* (in the wet, experience: wetPace) */
   cars.forEach(c=>c.q=r.lap*(c.pace-0.012)*(1+gs()*0.0012));
   [...cars].sort((a,b)=>a.q-b.q).forEach((c,i)=>c.grid=i+1);
   const wT=WXG.t==='inter'?'I':WXG.t==='wet'?'W':null, /* a wet race: everyone on the wet-weather tyre the road needs (and no need to use two dry compounds) */
@@ -2516,12 +2526,12 @@ function simRace(r,S,M,seed,full){
           else if(c.fg&&t-c.fg.last>25){const F=c.fg,D=cars[F.id];c.fg=null;if(full&&D&&!D.out&&!c.out&&lap-F.lap0>=3&&D.s>c.s&&!c.pitNow&&!D.pitNow&&c.stops+D.stops===F.ps)log(lap,t,`${D.name} has held off ${c.name} for ${lap-F.lap0} laps${F.n?` (${F.n} attempt${F.n>1?'s':''})`:''}.`,'fight',D.id,{d:c.id})}
           if(c.A&&!nt&&c.s>sT1&&(c.ad-CL)/Math.max(c.v,10)<0.7&&c.A.s-c.s<Lr/2){c.A.prN=Math.min((c.A.prT>t-40?c.A.prN:0)+1,8);c.A.prT=t}
           const pr=c.prT>t-40?c.prN:0;
-          if(!nt&&!c.inc){const pc=0.00003*(1+3*WXG.w)*(q.w<10?1.8:1)*(q.fast?1.6:1)*(l1?8:1)*(c.dive>=0?2.5:1)*(1.5-c.cons*.5)*(c.age>TY[c.tyre].life?1.6:1),u=rand(),cf=1.5-c.cons*0.5,P0=pc*2.2,
+          if(!nt&&!c.inc){const pc=0.00003*(1+3*WXG.w*wetErr(c.xp))*(q.w<10?1.8:1)*(q.fast?1.6:1)*(l1?8:1)*(c.dive>=0?2.5:1)*(1.5-c.cons*.5)*(c.age>TY[c.tyre].life?1.6:1),u=rand(),cf=1.5-c.cons*0.5,P0=pc*2.2,
               /* a lock-up wants a big stop (a lot of speed to scrub, on the brakes hard), cold tyres (the lap out of the pits, the first lap), a full
                  tank, a late dive up the inside, worn tyres, a wet road, pressure from behind, or a flat spot already (the tyre hops on it) */
-              Lk=0.0012*clamp((q.dv*3.6-25)/110,0.1,1.6)*(c.age<1&&c.stops?2.4:l1?1.8:1)*(1+0.4*(laps-lap)/laps)*(c.dive===zk?2.6:1)*(c.age>TY[c.tyre].life?1.8:1)*(1+2*WXG.w)*cf*(1+0.25*pr)*(c.flat>0.3?1.4:1),
+              Lk=0.0012*clamp((q.dv*3.6-25)/110,0.1,1.6)*(c.age<1&&c.stops?2.4:l1?1.8:1)*(1+0.4*(laps-lap)/laps)*(c.dive===zk?2.6:1)*(c.age>TY[c.tyre].life?1.8:1)*(1+2*WXG.w*wetErr(c.xp))*cf*(1+0.25*pr)*(c.flat>0.3?1.4:1),
               /* running wide: fast corners, tyres past their best, close behind another car (less front downforce), a wet road */
-              Wd=0.0008*(q.fast?1.3:0.8)*(c.age>TY[c.tyre].life*0.75?1.7:1)*(c.A&&(c.ad-CL)/Math.max(c.v,10)<0.8?1.6:1)*(1+1.5*WXG.w)*cf*(1+0.2*pr);
+              Wd=0.0008*(q.fast?1.3:0.8)*(c.age>TY[c.tyre].life*0.75?1.7:1)*(c.A&&(c.ad-CL)/Math.max(c.v,10)<0.8?1.6:1)*(1+1.5*WXG.w*wetErr(c.xp))*cf*(1+0.2*pr);
             if(u<P0){const kd=u<pc?'crash':'spin';c.pend={kind:kd,k:zk,pk:kd==='crash'&&rand()<0.5?'plough':kd==='crash'?'snap':'spin'}}
             else if(u<P0+Lk)mistake(c,'lock',zk,q,lap,t);
             else if(u<P0+Lk+Wd)mistake(c,'wide',zk,q,lap,t);
@@ -2558,7 +2568,7 @@ function simRace(r,S,M,seed,full){
 // the hotspot average: 40 more races, on background threads so the page stays smooth (or here, a race at a time, if it can't)
 function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CDA=${CDA},CDA_DRS=${CDA_DRS},CLA_DRS=${CLA_DRS},PWHEEL=${PWHEEL},CRR=${CRR};`,
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
-  `let WXG=${JSON.stringify(WXG)};const WXT=${JSON.stringify(WXT)},wxA=${wxA},fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap};`,
+  `let WXG=${JSON.stringify(WXG)};const WXT=${JSON.stringify(WXT)},wxA=${wxA},fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap},wetPace=${wetPace},wetErr=${wetErr};`,
   `const SHIFT_UP=${JSON.stringify(SHIFT_UP)},SHIFT_DOWN=${JSON.stringify(SHIFT_DOWN)};`,selectGear,recordShifts,
   rng,idxOfS,trkGeo,`const wrapPi=${wrapPi};`,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,profAt,pitFollow,pitReleaseClear,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
 // what a background thread needs to run a race: the parts of the track, the grid and the setup the simulation reads (no functions, no map layers)
@@ -8783,7 +8793,8 @@ function limitMoments(r,q,rnd,cost){q=q*(1+1.2*WXG.w)+0.3*WXG.w; /* (a wet road:
 function poleLap(r){const M=limitMoments(r,0,Math.random,false);return{N:r.N,T:r.T,v:r.v,lap:r.lap,lat:M.lat,sl:M.sl,M,ev:[],mo:M.mo,code:null,pole:true}}
 function drvOf(ti,k){ // a driver of team ti: their gap to the quickest driver on this circuit (a fraction of the lap) and where they rank (0 best, 1 last)
   const M=getMatch(),t=TEAMS[ti];if(!M||!t||!t.d[k])return null;const so=[...M.drivers].sort((a,b)=>a.off-b.off),d=so.find(x=>x.code===t.d[k][1]);if(!d)return null;
-  return{code:d.code,name:d.name,gap:d.off-so[0].off,q:so.indexOf(d)/Math.max(1,so.length-1)}}
+  const w=WXG.w,xp=d.xp??0.5; /* (in the wet, experience: slower and more error-prone the less of it a driver has) */
+  return{code:d.code,name:d.name,gap:d.off-so[0].off+wetPace(xp,w),q:clamp(so.indexOf(d)/Math.max(1,so.length-1)+w*0.6*(0.6-xp),0,1)}}
 function drvLap(r,dv,v0){
   const N=r.N,rnd=Math.random,gs=()=>gauss(rnd),wr=i=>((i%N)+N)%N,RL=rlRoom(r),q=dv.q;
   const ds=new Float64Array(N),vp=new Float64Array(N+1);for(let i=0;i<N;i++){ds[i]=(r.T[i+1]-r.T[i])*(r.v[i]+r.v[(i+1)%N])/2;vp[i]=r.v[i]}vp[N]=r.v[0];
