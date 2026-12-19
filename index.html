@@ -8450,7 +8450,7 @@ function obFrame(ts){
   ob.cam.up.set(0,1,0);ob.cam.near=0.25;
   // Resolve the shot before placing the camera so an onboard cut takes effect this frame.
   if(cam==='tv')cam=tvCam(r,p,fi,v,cameraDt)||'tv';
-  if(cp&&cam==='chase')$('#obtv').textContent='Chase camera';
+  if(cp&&cam!=='tv'){const L={chase:'Chase camera',cockpit:'Onboard',tcam:'T-cam',rear:'Rear-facing camera',wing:'Front-wing camera'}[cam];if(L)$('#obtv').textContent=L+(cam!=='chase'&&ob.me?' · '+(ob.me.c.code||ob.me.c.name||''):'')}
   if((cam==='cockpit'||cam==='tcam'||cam==='wing'||cam==='rear')&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
     const T=THREE,ch=car.userData.ch;car.updateMatrixWorld(true);
     const [pos,tgt,fv,fw]={cockpit:[[0,.82,-.3],[0,.22,-30],62,3],tcam:[[0,1.42,.45],[0,.05,-16],65,3],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
@@ -10576,8 +10576,8 @@ function dressReel(list,res,n){
     if(e.type==='spin')return 4;return 0};
   const top=new Set(list.map(c=>({c,s:score(c)})).filter(x=>x.s>=3).sort((a,b)=>b.s-a.s).slice(0,n).map(x=>x.c)),out=[];
   for(const c of list){out.push(c);if(!top.has(c))continue;const e=c.e,ot=e.type==='ot';
-    out.push(ot?{t0:e.t-3.4,dur:5,follow:c.pre==='tcam'?e.d:e.id,view:c.pre==='tcam'?'rear':'tcam',cap:'Replay',e,slow:0.4,replay:1}
-      :{t0:e.t-2.2,dur:5,follow:c.follow,view:'tcam',cap:'Replay',e,slow:0.4,replay:1})}
+    out.push(ot?{t0:e.t-5,dur:7,follow:e.id,view:'cockpit',cap:'Replay · onboard',e,replay:1}
+      :{t0:e.t-3,dur:6,follow:c.follow,view:'cockpit',cap:'Replay · onboard',e,replay:1})}
   return out}
 function overtakeText(c){return `${c.overtakes} overtake${c.overtakes===1?'':'s'}`}
 /* one driver's race as a highlights package: the start, with where they line up and the plan they start on; every pass they make and every
