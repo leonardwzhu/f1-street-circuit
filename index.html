@@ -2027,9 +2027,9 @@ function incPhys(S,o){
   let fi=o.fi;const p0=rlp(fi-0.5),p1=rlp(fi+0.5),pa=rlp(fi-2),pc=rlp(fi),pb=rlp(fi+2);
   let psi=Math.atan2(p1[1]-p0[1],p1[0]-p0[0]);
   const k0=wrapPi(Math.atan2(pb[1]-pc[1],pb[0]-pc[0])-Math.atan2(pc[1]-pa[1],pc[0]-pa[0]))/Math.max(Math.hypot(pb[0]-pa[0],pb[1]-pa[1]),1);
-  /* it lets go from steady cornering at the limit: the grip there as the race car has it (at least 1.75 g), the tyres at the slip angles that
+  /* it lets go from steady cornering at the limit: the grip there as the race car has it (at least 1.75 g in the dry, less on a wet track), the tyres at the slip angles that
      hold it on the line, the body pointing a little into the corner */
-  const u0=o.v,Fz0=m*g+0.5*RHO*CLA*u0*u0,ay=u0*u0*k0,mu0=Math.max(1.75,Math.abs(ay)*m/(0.96*Fz0)),al=q=>Math.atanh(clamp(q,-0.96,0.96))*0.07,
+  const u0=o.v,Fz0=m*g+0.5*RHO*CLA*u0*u0,ay=u0*u0*k0,mu0=Math.max(1.75*wxA(u0),Math.abs(ay)*m/(0.96*Fz0)),al=q=>Math.atanh(clamp(q,-0.96,0.96))*0.07,
     ar=al(m*ay*la/(la+lb)/(0.55*Fz0*mu0)),af=al(m*ay*lb/(la+lb)/(0.45*Fz0*mu0)),om0=u0*k0,w0=lb*om0-u0*ar;
   let x=pc[0],y=pc[1],vx=u0*Math.cos(psi)-w0*Math.sin(psi),vy=u0*Math.sin(psi)+w0*Math.cos(psi),om=om0+(o.kick||0);
   if(o.kick){const kv=-Math.sign(o.kick)*2.5;vx-=Math.sin(psi)*kv;vy+=Math.cos(psi)*kv}
@@ -2050,7 +2050,7 @@ function incPhys(S,o){
       if(!gone&&t>Math.min(o.tA,0.25)&&Math.abs(ba)>(o.kind==='hit'?0.35:0.55)&&sp>4){gone=true;tGone=t+0.2}
       if(gone&&t>tGone){lf=1;lr=1}}
     if(!(gone&&t>tGone)){const want=t<(o.react??0.2)?d0:clamp(d0+0.9*(ba-Math.atan2(w0,u0)),-0.42,0.42);dl+=clamp(want-dl,-2.2*h,2.2*h)}
-    const ua=Math.max(u,0),aero=0.5*RHO*CLA*ua*ua,mu=off?0.6:mu0;
+    const ua=Math.max(u,0),aero=0.5*RHO*CLA*ua*ua,mu=off?0.6-0.25*WXG.w:mu0;   /* wet grass and run-off hold far less */
     const[fxf,fyf,slf]=tyre(u,w+la*om,dl,lf,mu*mf,0.45*(m*g+aero)),[fxr,fyr,slr]=tyre(u,w-lb*om,0,lr,mu*mr,0.55*(m*g+aero));
     fl=(off&&sp>2?1:0)|(slr>4?2:0)|(lf===1&&slf>4?4:0);
     let FX=(fxf+fxr)*c-(fyf+fyr)*s,FY=(fxf+fxr)*s+(fyf+fyr)*c;const Mz=la*fyf-lb*fyr;
@@ -2673,8 +2673,14 @@ function idxAtS(r,t){ // where the car is t seconds into the lap, and its speed:
 function idxAt(r,a,b,target){let lo=a,hi=b;while(hi-lo>1){const m=(lo+hi)>>1;if(r.T[m]<=target)lo=m;else hi=m}const f=(target-r.T[lo])/((r.T[lo+1]-r.T[lo])||1);return lo+clamp(f,0,1)}
 function ptAt(r,fi){const i=Math.floor(fi)%r.N,j=(i+1)%r.N,f=fi-Math.floor(fi);return[r.P[i][0]+(r.P[j][0]-r.P[i][0])*f,r.P[i][1]+(r.P[j][1]-r.P[i][1])*f]}
 const PRE=-6,T0=0.75; // replay starts 6 s before the race clock; the lights go out at -T0
+const PIT_BRAKE=28; // m/s^2: braking for the pit lane's speed limit on its entry road
 function pitGeo(r){ // a real circuit's lane runs where it really does (entry and exit as surveyed); elsewhere along the start straight
-  if(r.pitM){const m=Math.floor(r.N*0.2);return{i0:-clamp(Math.round(r.pitM[0]/DS),12,m),i1:clamp(Math.round(r.pitM[1]/DS),12,m),sd:pitSd(r)}}
+  /* a real circuit: the mapped lane (OpenStreetMap's, from the entry line to the exit line) is the speed-limited part where it's short enough to be only that (under 500 m), so the roads off and back
+     onto the track come before and after it: braking hard from the track's speed down to 80 km/h on the way in, and the bend back onto the
+     track on the way out (pitLane lays both) */
+  if(r.pitM){if(r._pgM&&r._pgM.v===r.v)return r._pgM.g;const m=Math.floor(r.N*0.2),N=r.N,w=i=>((i%N)+N)%N,a=clamp(Math.round(r.pitM[0]/DS),12,m),b=clamp(Math.round(r.pitM[1]/DS),12,m),PV=80/3.6;
+    const vE=r.v?r.v[w(-a)]:PV,vX=r.v?r.v[w(b)]:PV,rd=(a+b)*DS<500, /* (a mapped lane longer than that already takes in its roads) */E=rd?Math.ceil(((vE*vE-PV*PV)/(2*PIT_BRAKE)+10)/DS):0,X=rd?Math.ceil(1.67*vX/DS)+2:0,g={i0:-Math.min(a+E,m),i1:Math.min(b+X,m),sd:pitSd(r)};
+    if(r.v)Object.defineProperty(r,'_pgM',{value:{v:r.v,g},configurable:true,writable:true});return g}
   if(r._pg)return r._pg;const g=pitSearch(r,r.pit?(r.pit==='L'?1:-1):0);Object.defineProperty(r,'_pg',{value:g,configurable:true});return g}
 // A generated lane, placed as a circuit designer would (FIA Appendix O and the Sporting Regulations, B1.7):
 // - the entry road leaves on a straight, well clear of the last corner and of any braking zone, at a point where the racing line is over on the far
@@ -2787,7 +2793,7 @@ function pitRoute(r,ti,queued=false){
   const ds=[],kap=[],vl=[];for(let j=0;j<=n;j++){const a=P[Math.max(0,j-2)],b=P[j],c=P[Math.min(n,j+2)],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]);
     const cr=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),k=ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0;kap.push(k);
     if(j<n)ds.push(Math.hypot(P[j+1][0]-b[0],P[j+1][1]-b[1])||h);
-    const kk=j*h/DS,lim=kk>=PL.b0-PL.i0&&kk<=PL.b1-PL.i0?PV:1e9;vl.push(Math.min(lim,vCorner(1/Math.max(k,1e-5),0)))}
+    const kk=j*h/DS,lim=kk>=PL.z0-PL.i0&&kk<=PL.z1-PL.i0?PV:1e9;vl.push(Math.min(lim,vCorner(1/Math.max(k,1e-5),0)))}
   vl[n]=Math.min(vl[n],r.v[((PL.i1%N)+N)%N]); // back onto the track no faster than the lap goes there
   const R={h,n,jb,db,Lp,ds,kap,vl,xy:P,vIn:0};R.vIn=pitProf(R,0,jb,1e9,0).v[0];C.set(key,R);
   if(!queued)R.stack=pitRoute(r,ti,true);
@@ -2892,16 +2898,20 @@ function pitLane(r){const g=pitGeo(r),L=g.i1-g.i0,N=r.N,w=i=>((i%N)+N)%N,PV=80/3
   // (a 7 m sideways move along a smooth S over a length l peaks at 42 v^2 / l^2)
   const sG=Math.sqrt((7+G)/7), /* (further out, the road is longer for the same pull: the move goes as the square of the length) */
     Re=clamp(Math.ceil(1.67*sG*vE/DS),3,Math.max(3,Math.floor(L/4))),Rx=clamp(Math.ceil(1.67*sG*vX/DS),3,Math.max(3,Math.floor(L/4))),R=Math.max(Re,Rx);
-  let E=Math.max(Re,Math.ceil(((vE*vE-PV*PV)/(2*20)+25)/DS)),X=Math.max(Rx,Math.ceil(((vX*vX-PV*PV)/(2*11)+25)/DS));
+  /* the speed limit, as the FIA lays it: from the entry line, once the car has braked from the track's speed to 80 km/h (hard, about 2.8 g, as F1
+     drivers do on the entry road), to the exit line where the road bends back onto the track. Out of it the car rejoins below the race's speed and
+     accelerates on the track (the blend line), so the limited lane is most of the pit road, not only the garages: what makes a stop cost 18-25 s */
+  let E=Math.max(Re,Math.ceil(((vE*vE-PV*PV)/(2*PIT_BRAKE)+10)/DS)),X=Rx+2;
   if(E+X>L-GL){const f=Math.max(0,L-GL)/(E+X);E=Math.max(Re,Math.floor(E*f));X=Math.max(Rx,Math.floor(X*f))}
-  const top=Math.min(g.i1-X,g.bmax??g.i1),lane=Math.min(Math.max(Math.min(GL,L-Re-Rx),Math.min(76,L-E-X)),Math.max(top-g.i0-E,Math.min(GL,(g.bmax??g.i1)-g.i0-Re))), // (never past where the lane must end)
+  const top=Math.min(g.i1-X,g.bmax??g.i1),lane=Math.min(Math.max(Math.min(GL,L-Re-Rx),Math.min(90,L-E-X)),Math.max(top-g.i0-E,Math.min(GL,(g.bmax??g.i1)-g.i0-Re))), // (never past where the lane must end)
     b0=Math.max(g.i0+Re,Math.round(Math.min(Math.max(-lane/2,g.i0+E),top-lane))),b1=b0+lane,g0=b0+4,g1=b1-4;
   // Keep two 5 m car bays centred on a track sample. On longer pit straights
   // reserve the extra frontage for equipment and service doors between teams.
   const nT=TEAMS.length,min=GARW/DS,SP=clamp(Math.floor((g1-g0-min)/(nT-1)),min,4);
   const gS=g0+Math.max(0,Math.floor((g1-g0-min-(nT-1)*SP)/2));
   const slot=t=>gS+min/2+(g.sd>0?t:nT-1-t)*SP;
-  return{...g,L,R,Re,Rx,b0,b1,g0,g1,gS,slot,spacing:SP*DS,G,entry:(b0-g.i0)*DS,exit:(g.i1-b1)*DS,
+  const z0=Math.min(b0,g.i0+E),z1=Math.max(b1,g.i1-X); /* the speed limit's lines: entry to exit, the garages between */
+  return{...g,L,R,Re,Rx,b0,b1,z0,z1,g0,g1,gS,slot,spacing:SP*DS,G,entry:(b0-g.i0)*DS,exit:(g.i1-b1)*DS,
     c:k=>{const u=clamp(k<L/2?k/Re:(L-k)/Rx,0,1);return -2+(7+G)*u*u*(3-2*u)}, /* (G: the island between the track and the lane) */ // the roads' centre beyond the road edge (m), k points past the entry: from 2 m inside the edge out to 5 m beyond it
     // where the cars drive: down the roads' centre, and in the pit lane the middle of the fast lane (pit wall 1.0-1.25 m beyond the edge, fast lane 1.25-4.75 m:
     // FIA, no more than 3.5 m wide, next to the pit wall), easing 2 m across over the first and last 25 m of the lane
@@ -8670,10 +8680,10 @@ function hotLegs(r,kG0,bx=0){
   };
   return{PL,kG,vAt,cAt,inD,exitLat:f=>sd*(Wh(f)-2)-Of(f),
     out:[depart,
-      (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.b1;return{len,mode:'pit',vmax:s=>f0+s/DS<lim?PITV:cAt(f0+s/DS),
+      (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.z1;return{len,mode:'pit',vmax:s=>f0+s/DS<lim?PITV:cAt(f0+s/DS),
         at:s=>{const f=f0+s/DS;return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f}}}})()],
     // in: from wherever the car is on its lap, onto the entry road, down the lane, and over into the box
-    inn:(f0,lat0=0)=>{const fE=N+kG-20/DS,len=(fE-f0)*DS,fB=N+PL.b0;return[{len,mode:'',vmax:s=>f0+s/DS<fB?cAt(f0+s/DS):PITV,
+    inn:(f0,lat0=0)=>{const fE=N+kG-20/DS,len=(fE-f0)*DS,fB=N+PL.z0;return[{len,mode:'',vmax:s=>f0+s/DS<fB?cAt(f0+s/DS):PITV,
         modeAt:s=>f0+s/DS>=fB?'pit':'',at:s=>{const f=f0+s/DS,fe=N+PL.i0,i=wr(Math.floor(f));
           if(f>=fe)return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f};
           const dI=Math.min(inD,(fe-f0)*DS-5),w=sm(1-(fe-f)*DS/Math.max(dI,20));const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix({...rlPos(r,f,(1-w)*lat0+w*(sd*(Wh(f)-2)-Of(f))),fi:f},E,sm(1-(fe-f)*DS/60))}},
