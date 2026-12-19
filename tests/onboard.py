@@ -146,14 +146,18 @@ window.checkHotGears=()=>{
     if(h.ph!=='garage'||!h.holding)throw Error('Released into an occupied box');
     ob.tf=[];hotStep(r,.1);
     if(h.ph!=='out'||h.holding)throw Error('Did not release after traffic cleared');
-    h.ph='box';h.gp=L.push.at(L.push.len);h.legs=L.inn(0);h.li=2;
+    h.ph='box';h.legs=L.inn(0);h.li=2;h.v=0;
     for(let t=0;t<GC.push;t+=.05){
-      h.w=t;garCrew(r);
+      h.w=t;tick();
+      if(t>.6&&ob.f.rpm!==0)throw Error('Engine running during garage recovery');
+      if(!ob.hot.userData.spin.every(s=>s.visible))throw Error('Wheel removed during return');
       const crew=ob.gcP.find(c=>c.G.visible);
       if(!crew)throw Error('Missing garage crew');
       for(const m of crew.ms)if(m.visible&&Math.abs(m.position.x)<1.35&&Math.abs(m.position.z)<3.22)
         throw Error('Mechanic walked through the car at '+t)
     }
+    for(let i=0;i<420&&h.ph!=='parked';i++)tick();
+    if(h.ph!=='parked'||ob.f.gear!==0||ob.f.rpm!==0)throw Error('Pushback failed');
     ob.tf=traffic;
     ob.startAs='fly';hotInit();
     let g=tick(),up=0,down=0;
@@ -170,6 +174,33 @@ window.checkHotGears=()=>{
     if(!up||!down)throw Error('No qualifying shift sequence');
     return {up,down}
   }finally{ob.ren.render=original}
+};
+window.checkPitAudio=async()=>{
+  const w=st.race.res._pwL[0].w,P=pitService(w);
+  // Exercise the real engine and effects graph without audible output.
+  ob.mute=false;sndInit();
+  const S=ob.snd;
+  S.out.disconnect();await S.ac.resume();
+  try{
+    sndSet(true,8000,.5,false,80/3.6,0,0,{inside:true,limiter:true});
+    const samples=['jack','undo','seat','tighten','drop','launch','roll'].map(k=>pitSample(S,k));
+    for(const b of samples){
+      const signal=b.getChannelData(0);
+      if(!signal.every(Number.isFinite)||!signal.some(x=>Math.abs(x)>.1))throw Error('Invalid pit audio')
+    }
+    pitAudio(S,w,0,P.sounds,1,true);
+    pitAudio(S,w,.40*P.scale,P.sounds,1);
+    if(S.pitAudio.live.size!==5)throw Error('Expected jack and four guns');
+    pitAudio(S,w,.40*P.scale,P.sounds,1);
+    if(S.pitAudio.live.size!==5)throw Error('Repeated audio on stationary frame');
+    pitAudio(S,w,.12,P.sounds,1);
+    if(S.pitAudio.live.size)throw Error('Stale sounds after rewind');
+    pitAudio(S,w,P.fitted,P.sounds,1,true);
+    if(S.pitAudio.live.size)throw Error('Seek played skipped events');
+    pitAudio(S,w,P.fitted+.1,P.sounds,0);
+    if(S.pitAudio)throw Error('Pit sound active during pause');
+    return samples.length
+  }finally{ob.mute=true;ob.snd=null;await S.ac.close()}
 };
 window.checkDriverPaint=()=>{
   const u=ob.hot.userData;
@@ -319,7 +350,9 @@ window.checkHighlights=async()=>{
       const car=pitPose(r,pitAt(r,b,t));
       ob.cam.position.set(car.x,car.y,car.z);raceCrew(r,res,t);
       for(const crew of ob.crewP)if(crew.G.visible){
-        for(const m of crew.ms)if(m.visible){
+        const kit=crew.kit;
+        const tools=t<arrival||t>=leave?[kit.front,kit.rear,...kit.corners.flatMap(c=>[c.used.g,c.fresh.g])]:[];
+        for(const m of [...crew.ms,...tools])if(m.visible){
           pt.copy(m.position).applyMatrix4(crew.G.matrixWorld);
           const x=pt.x-car.x,z=pt.z-car.z;
           check(Math.abs(x*car.dx+z*car.dz)>3.22||Math.abs(x*car.dz-z*car.dx)>1.35,
@@ -328,7 +361,21 @@ window.checkHighlights=async()=>{
       }
     }
   }
-  ob.cam.position.copy(cameraPosition);raceCrew(r,res,rp.t);
+  const arrival=w.tin+w.TI,P=pitService(w),car=ob.cars[pit.follow];
+  ob.cam.position.copy(cameraPosition);
+  const sample=t=>{
+    raceCrew(r,res,arrival+t);
+    return ob.crewP.find(c=>c.G.visible&&c.car===car)
+  };
+  const mid=sample(.85*P.scale);
+  check(mid&&mid.kit.corners.every(c=>c.hub.visible&&c.used.g.visible&&c.fresh.g.visible),
+        'Missing hub, used wheel or replacement');
+  check(car.userData.spin.every(s=>!s.visible),'Wheels still attached during swap');
+  sample(P.down);
+  check(car.userData.spin.every(s=>s.visible),'Missing wheel on release');
+  sample(.85*P.scale);sample(-.5);
+  check(car.userData.spin.every(s=>s.visible),'Rewind left a wheel off');
+  raceCrew(r,res,rp.t);
   pitSignals(stops,w.tin+w.TI+w.stop+.1);
   check(signal().g>.99,'Missing green on release');
   pitSignals(stops,rp.t);
@@ -400,6 +447,7 @@ def run():
         print("Night", night, flush=True)
         assert night["groups"] == day["groups"] and night["time"] == chase["time"]
         print("Highlights", page.evaluate("checkHighlights()"), flush=True)
+        print("Pit sounds", page.evaluate("checkPitAudio()"), flush=True)
         assert page.evaluate("checkDriverPaint()")
         print("Qualifying shifts", page.evaluate("checkHotGears()"), flush=True)
         assert not errors, errors

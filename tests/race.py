@@ -160,6 +160,14 @@ window.checkRace = async () => {
         const d=Math.abs(a.fi-b.fi);
         check(Math.min(d,r.N-d)*DS<0.25,c.code+' jumped on pit transition');
       }
+      const P=pitService(w),arrival=w.tin+w.TI;
+      check(P.wheels.every(q=>q.loosen<q.off&&q.off>P.lift&&q.off<q.fit&&q.fit<q.seated&&
+        q.seated<q.locked&&q.locked<P.drop),'Unsafe wheel service sequence');
+      check(P.down<P.service&&P.service<=w.stop&&pitHeight(P,w.stop)===0,'Released on jacks');
+      check(pitHeight(P,P.lift)>.06,'Car not lifted');
+      const before=carAt(c,arrival-.1),after=carAt(c,arrival+P.fitted+.01);
+      check(c.stints[before.stint].to===w.lo/res.ncp&&after.stint===before.stint+1,
+            'Compound changed at the timing line');
       const box=w.tin+w.TI+0.1;
       check(raceGear(c,box)===1,'First gear not engaged in pit box');
       const stop=carAt(c,box),lane=pitLane(r),slot=lane.slot(w.ti);
