@@ -362,6 +362,7 @@ body:has(.obopen){overflow:hidden}
 .mbar button{text-transform:uppercase;font-size:11px;letter-spacing:.04em}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Leave the centre of the picture clear and follow the real height of the controls. */
+#onboard.pod #obnext,#onboard.pod #obmini,#onboard.pod .hud,#onboard.pod .obtvlt,#onboard.pod #obradio{visibility:hidden} /* (the podium: no car to give the speed, the next turn or the map of) */
 #onboard.tvmode .obcap{left:auto;right:12px;transform:none;translate:none;max-width:min(420px,38vw);line-height:1.25}
 #onboard.cockpit:not(.tvmode) .obcap{left:12px;transform:none;translate:none;max-width:min(360px,34vw);line-height:1.25}
 #onboard .obtvlt{left:12px}
@@ -5036,7 +5037,7 @@ function buildScene(r){
   const T=THREE,N=r.N,night=obNight(),L=r.rl,look=cityLook(),city=(st.city||'Street').toUpperCase();
   if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
   const wk=Math.min(1,WXG.w*1.6), /* how overcast: rain comes from a low grey sky, the light flat and the distance lost in the murk */
-    sky=new T.Color(night?0x0b1222:look.sky).lerp(new T.Color(night?0x10141c:0x8d959e),wk).getHex(),sc=ob.scene=new T.Scene();ob.crewP=null;ob.gcP=null; /* (the crews belong to the scene they were put in) */sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160*(1-0.45*wk),(night?700:1100)*(1-0.5*wk));
+    sky=new T.Color(night?0x0b1222:look.sky).lerp(new T.Color(night?0x10141c:0x8d959e),wk).getHex(),sc=ob.scene=new T.Scene();ob.crewP=null;ob.gcP=null;ob.podium=null;ob.podG=null; /* (the crews belong to the scene they were put in) */sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160*(1-0.45*wk),(night?700:1100)*(1-0.5*wk));
   // afternoon sun with soft shadows that follow the camera's car; a sky dome with a bright haze around the sun
   const sunDir=ob.sunDir=new T.Vector3(0.52,0.6,0.6).normalize();
   sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x7d766a,(night?0.5:0.68)+0.25*wk)); /* (by day more of the sky's light, and the light thrown back off the street, into the shade: a wall away from the sun is in shadow, not black) */
@@ -5501,7 +5502,7 @@ function buildScene(r){
   // pit lane and garages along the start straight
   const sd=pitSd(r),pi0=PLn.i0,pi1=PLn.i1;
   // always a pit lane (the race uses it); the building is as deep as the space behind it allows
-  const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),PG=PQ.G,DB=free(g0,g1,sd,2.5,32+PG)?32:free(g0,g1,sd,2.5,24+PG)?24:16;ob.pitOn=true;ob.pitDB=DB;const edgeP=(s2,x)=>edge(s2,typeof x==='function'?i=>x(i)+PG:x+PG);{ /* edgeP: out from the lane's own edge, the island's width (PG) off the track's */
+  const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),PG=PQ.G,DB=free(g0,g1,sd,2.5,32+PG)?32:free(g0,g1,sd,2.5,24+PG)?24:16;ob.pitOn=true;ob.pitDB=DB;ob.pitSd=sd;const edgeP=(s2,x)=>edge(s2,typeof x==='function'?i=>x(i)+PG:x+PG);{ /* edgeP: out from the lane's own edge, the island's width (PG) off the track's */
   {const laneM=lam({map:tRace,...fl(tRace)}),
     lineM=lam({color:0xf2f2f2,...po(-4)}),pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
     // Jointed concrete, with a drainage channel along the edge of the apron.
@@ -5798,6 +5799,10 @@ function buildScene(r){
           B(X,12.52,9.82+h,1.7,1.96,.075,TC(trim));
           sign(F,X,11.53,9.79+h/2,h*.88,h*.88,(place-1)*256,640,256,256)
         }
+        /* (where the podium scene stands its three drivers: the top of each step, which way is out over the pit lane, and along it) */
+        {const wp=(x,y,h)=>new T.Vector3(x,h,F.zs*y).applyMatrix4(F.m),o=wp(0,12.52,9.82);
+          ob.podium={steps:[[1,0,1.275],[2,-1.74,.935],[3,1.74,.745]].map(([p,x,h])=>({p,at:wp(-F.zs*x,12.52,9.82+h)})),
+            out:wp(0,11.52,9.82).sub(o).normalize(),side:wp(1,12.52,9.82).sub(o).normalize(),built:true}}
         if(control!=null){
           const C=frame(control),G=(...args)=>box(C,...args);
           G(0,13.71,10.03,9.55,4.16,1.88,ink);
@@ -9403,12 +9408,13 @@ function obFrame(ts){
       gestDraw(car,ob.play?dt*ob.speed:0,handsFree(car.userData)&&ob.hs.ph!=='esc')}
   }else{
     const res=st.race.res,previous=rp.t;
-    if(ob.play){
+    if(ob.cap&&ob.cap.podium){if(ob.play)ob.cap.pt=(ob.cap.pt||0)+dt} /* (the podium after the race keeps its own clock: the race is over) */
+    else if(ob.play){
       rp.t=Math.min(rp.end,rp.t+dt*ob.speed*(ob.cap&&ob.cap.slow||1)); /* (an action replay runs in slow motion) */
       if(rp.t>=rp.end){ob.play=false;$('#obplay').textContent='Play'}
     }
     sbUI(false);
-    if(ob.cap&&(rp.t>=Math.min(rp.end,ob.cap.t0+ob.cap.dur)||rp.t<ob.cap.t0-1)){if(ob.reel){reelNext();ob.last=ts}else showCap(null)}
+    if(ob.cap&&(ob.cap.podium?ob.cap.pt>=ob.cap.dur:rp.t>=Math.min(rp.end,ob.cap.t0+ob.cap.dur)||rp.t<ob.cap.t0-1)){if(ob.reel){reelNext();ob.last=ts}else showCap(null)}
     paint(false);(ob.gcP||[]).forEach(C=>C.G.visible=false);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;if(ob.garAtt2)ob.garAtt2.visible=false;(ob.tfM||[]).forEach(m=>m.visible=false);
     const traffic=racePlayback(r,res,rp.t-previous),list=traffic.list;
     me=traffic.me;raceDt=traffic.dt;ob.list=list;
@@ -9502,6 +9508,7 @@ function obFrame(ts){
   if(ob.view==='free'!==!!ob.exOn)expOn(ob.view==='free');if(ob.view==='free'){freeCam(r,dt);if(ob.flood)ob.flood.position.set(ob.cam.position.x,ob.cam.position.y+13,ob.cam.position.z)}
   if(ob.mode==='race')raceCrew(r,st.race.res,rp.t);
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
+  podStep(r,ob.mode==='race'&&ob.cap&&ob.cap.podium?ob.cap:null);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   obQual(ts);
   if(ob.mode==='hot'&&car&&car===ob.hot)grainStep(car,F.lat,v,ob.play?dt*ob.speed:0,ob.hsl||0,ts);
@@ -11919,8 +11926,89 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
     for(const e of ots.filter(inP).sort((x,y)=>posOf(x.d,x.lap)-posOf(y.d,y.lap)))if(add(e)){done=true;break}
     if(!done)for(const F of fights){const c=battle(F);if(c.e.t>=a&&c.e.t<b&&add(null,c)){done=true;break}}
     if(!done)for(const e of ev.filter(e=>e.type==='pit'&&inP(e)).sort((x,y)=>posOf(x.id,x.lap)-posOf(y.id,y.lap))){const c=clipFor(e);if(c){c.dur=Math.min(c.dur,20);if(add(e,c))break}}}
-  return dressReel(out.sort((a,b)=>a.t0-b.t0),res,6);
+  return podiumClip(dressReel(out.sort((a,b)=>a.t0-b.t0),res,6),res);
 }
+/* ---------- the podium ----------
+   The highlights end where a Grand Prix does: on the podium over the pit lane, the top three on their steps in their team kit. They wave to the
+   crowd; the trophies are handed out third, second, then the winner, each lifted overhead; then the champagne, shaken and sprayed over each other.
+   Shot as TV does it, from a crane out over the pit lane: wide on the three, in on the winner with the trophy, then wide again for the spray.
+   Drawn on the rostrum built into the pit building, or a stand-alone one beside the start line where the circuit has no pit building */
+function podiumClip(list,res,c){const top=res.order.filter(x=>!x.out).slice(0,3);if(!top.length||(c&&!top.includes(c)))return list;
+  const nm=x=>x.name.split(' ').pop(),txt=`${top[0].name} wins for ${top[0].team}`+(top[1]?`, ${nm(top[1])} second`:'')+(top[2]?` and ${nm(top[2])} third`:'')+'.';
+  return [...list,{t0:rp.end,dur:22,podium:1,follow:(c||top[0]).id,top:top.map(x=>x.id),cap:'Podium',e:{lap:res.laps,t:rp.end,type:'pod',id:top[0].id,txt}}]}
+function podDriver(t){const T=THREE,suit=kitCol(t,0),suit2=kitCol(t,1),dark='#17191f',P=[],G=new T.Group();
+  const add=(g,c,x,y,z,rx=0)=>{g.rotateX(rx);g.translate(x,y,z);P.push({g,c})};
+  const skin=['#d9a77f','#b07a52','#e7bc97','#7a4e33'][Math.floor(Math.random()*4)];
+  for(const sx of[-1,1]){add(new T.CylinderGeometry(.085,.075,.86,8),suit,sx*.11,.47,0);add(new T.BoxGeometry(.14,.09,.27),dark,sx*.11,.045,.04)}
+  add(new T.CylinderGeometry(.2,.165,.64,10),suit,0,1.2,0);add(new T.BoxGeometry(.34,.06,.25),suit2,0,.9,0); /* (the overalls, a team-colour band at the waist) */
+  add(new T.BoxGeometry(.18,.18,.03),'#ffffff',0,1.27,.17);add(new T.CylinderGeometry(.075,.085,.12,8),suit2,0,1.53,0); /* (a sponsor patch, the collar) */
+  add(new T.SphereGeometry(.115,12,9),skin,0,1.66,0);add(new T.SphereGeometry(.122,12,7,0,Math.PI*2,0,Math.PI*.5),suit2,0,1.69,0);add(new T.BoxGeometry(.2,.022,.12),suit2,0,1.69,.12); /* (the team cap) */
+  G.add(new T.Mesh(mergeCol(P),crewMat()));
+  G.userData.arms=[-1,1].map(sx=>{const A=new T.Group(),Q=[];A.position.set(sx*.255,1.44,0);
+    Q.push({g:new T.CylinderGeometry(.055,.045,.6,8).translate(0,-.3,0),c:suit},{g:new T.SphereGeometry(.05,8,6).translate(0,-.63,0),c:skin});
+    A.add(new T.Mesh(mergeCol(Q),crewMat()));const H=new T.Group();H.position.set(0,-.66,0);A.add(H);A.userData.hand=H;G.add(A);return A});
+  return G}
+function podItems(){const T=THREE,gold=new T.MeshLambertMaterial({color:0xe2b64a,emissive:0x3a2a08}),glass=new T.MeshLambertMaterial({color:0x1f4d2a}),foil=new T.MeshLambertMaterial({color:0xd9c27a});
+  const trophy=s=>{const g=new T.Group();g.add(new T.Mesh(new T.CylinderGeometry(.055,.07,.07,10).translate(0,-.03,0),new T.MeshLambertMaterial({color:0x22252b})));
+    g.add(new T.Mesh(new T.CylinderGeometry(.018,.03,.16*s,8).translate(0,-.14*s,0),gold));g.add(new T.Mesh(new T.CylinderGeometry(.06*s,.11*s,.2*s,14,1,true).rotateX(Math.PI).translate(0,-.31*s,0),gold));return g};
+  const bottle=()=>{const g=new T.Group();g.add(new T.Mesh(new T.CylinderGeometry(.045,.045,.22,10).translate(0,-.11,0),glass));g.add(new T.Mesh(new T.CylinderGeometry(.016,.044,.12,10).rotateX(Math.PI).translate(0,-.28,0),foil));return g};
+  return{trophy,bottle}}
+function podBuild(r,cap){const T=THREE,res=st.race.res,G=new T.Group();G.name='podium';
+  let P=ob.podium;
+  if(!P){ /* (no rostrum on a pit building: a stand-alone one at the side of the start line, facing the track) */
+    const sd=ob.pitSd||1,o=obPos(r,0,sd*18),c0=obPos(r,0,0),out=new T.Vector3(c0.x-o.x,0,c0.z-o.z).normalize(),side=new T.Vector3(o.dx,0,o.dz).normalize(),ink=new T.MeshLambertMaterial({color:0x191e26}),base=new T.Vector3(o.x,tH(o.x,-o.z),o.z);
+    const steps=[[1,0,1.2,0xfac750],[2,-1.74,.86,0xcfdae5],[3,1.74,.67,0xdc9166]].map(([p,x,h,tr])=>{const at=base.clone().addScaledVector(side,x);
+      const b=new T.Mesh(new T.BoxGeometry(1.7,h,1.96),ink);b.position.copy(at).setY(at.y+h/2);b.rotation.y=Math.atan2(side.x,side.z)-Math.PI/2;G.add(b);
+      const tm=new T.Mesh(new T.BoxGeometry(1.7,.075,1.96),new T.MeshLambertMaterial({color:tr}));tm.position.copy(at).setY(at.y+h+.037);tm.rotation.y=b.rotation.y;G.add(tm);
+      return{p,at:at.clone().setY(at.y+h+.075)}});
+    const back=new T.Mesh(new T.BoxGeometry(9.6,4.5,.3),new T.MeshLambertMaterial({color:0x10151d}));back.position.copy(base).addScaledVector(out,-1.6).setY(base.y+2.25);back.rotation.y=Math.atan2(side.x,side.z)-Math.PI/2;G.add(back);
+    P={steps,out,side,built:false}}
+  const I=podItems(),D=[];
+  cap.top.forEach((id,k)=>{const c=res.cars[id],t=TEAMS.find(x=>x.name===c.team)||TEAMS[0],sp=P.steps.find(x=>x.p===k+1),m=podDriver(t);
+    m.position.copy(sp.at);m.rotation.y=Math.atan2(P.out.x,P.out.z);G.add(m);
+    const tr=I.trophy(k?.85:1),bt=I.bottle();m.userData.arms[1].userData.hand.add(tr);m.userData.arms[0].userData.hand.add(bt);tr.visible=bt.visible=false;
+    D.push({m,k,tr,bt,ph:Math.random()*6})});
+  /* the spray: drops in the world, thrown from the bottle's neck, falling under gravity */
+  const N=700,pos=new Float32Array(N*3).fill(-1e4),pts=new T.Points(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(pos,3)),new T.PointsMaterial({color:0xfff6d8,size:.07,transparent:true,opacity:.8,depthWrite:false}));
+  pts.frustumCulled=false;pts.userData.noShadow=1;G.add(pts);
+  const W={G,P,D,pts,pos,vel:new Float32Array(N*3),age:new Float32Array(N).fill(9),next:0,N,cap};ob.scene.add(G);return W}
+function podStep(r,cap){const W=ob.podG;
+  $('#onboard').classList.toggle('pod',!!cap);
+  if(!cap){if(W)W.G.visible=false;return}
+  {const el=$('#obtv');if(el.textContent!=='Podium')el.textContent='Podium'}
+  if(!W||W.G.parent!==ob.scene||W.cap!==cap){if(W&&W.G.parent)W.G.parent.remove(W.G);ob.podG=podBuild(r,cap)}
+  const Z=ob.podG,T=THREE,t=cap.pt||0,dt=Math.min(.05,Math.max(0,t-(Z.t??t)));Z.t=t;Z.G.visible=true;
+  const ease=(a,b,x)=>{const u=clamp((x-a)/(b-a),0,1);return u*u*(3-2*u)};
+  /* the drivers: a wave to the crowd, the trophies (third, second, the winner), then the champagne */
+  const spray=[];
+  for(const d of Z.D){const [L,R]=d.m.userData.arms,k=d.k,tg=[8,6.5,5][k],up=ease(tg,tg+.8,t)*(1-ease(tg+2.8,tg+3.4,t)),wave=ease(.8,1.6,t)*(1-ease(4.2,4.8,t)),ch=ease(11.2,12,t);
+    d.tr.visible=t>tg&&t<tg+3.4;d.bt.visible=t>10.2;
+    const sh=t>10.4&&t<11.4?Math.sin(t*40+d.ph)*.18:0; /* (shaking the bottle) */
+    R.rotation.set(-Math.PI*.95*up-(1-up)*(wave*(2.6+.25*Math.sin(t*6+d.ph))),0,(1-up)*wave*.25);
+    L.rotation.set(-Math.PI*.95*up*(k?.6:1)-(t>10.2?(1-ch)*.9+ch*1.95:0)+sh,0,-(t>10.2?.1:0));
+    if(t>12&&t<20.5)spray.push({d,L});
+    d.m.position.y=d.m.userData.y0??(d.m.userData.y0=d.m.position.y);if(up>.5&&k===0)d.m.position.y=d.m.userData.y0+.12*Math.abs(Math.sin(t*5))} /* (the winner jumps) */
+  /* the champagne: about 300 drops a second from each bottle, out along its neck, the winner turning to spray the other two */
+  const {pos,vel,age,N}=Z,Vx=new T.Vector3(),Vd=new T.Vector3(),Qw=new T.Quaternion();
+  for(const {d,L} of spray){const b=d.bt;b.updateWorldMatrix(true,false);Vx.set(0,-.36,0).applyMatrix4(b.matrixWorld);Qw.setFromRotationMatrix(b.matrixWorld);Vd.set(0,-1,0).applyQuaternion(Qw).normalize();
+    {const O=Z.P.out,C=Z.P.steps.find(x=>x.p===1).at,turn=ease(12,12.6,t);let a=Math.atan2(O.x,O.z);
+      if(d.k){const dx=C.x-d.m.position.x,dz=C.z-d.m.position.z,l=Math.hypot(dx,dz)||1,x=dx/l*.8+O.x*.45,z=dz/l*.8+O.z*.45;a+=turn*((Math.atan2(x,z)-a+3*Math.PI)%(2*Math.PI)-Math.PI)} /* (second and third turn in to spray the winner) */
+      else a+=turn*1.05*Math.sin((t-12)*1.1); /* (the winner sweeps from one to the other) */
+      d.m.rotation.y=a}
+    for(let q=Math.round(260*dt);q>0;q--){const j=Z.next=(Z.next+1)%N,sp=7.5+Math.random()*2.5;age[j]=0;pos[j*3]=Vx.x;pos[j*3+1]=Vx.y;pos[j*3+2]=Vx.z;
+      vel[j*3]=Vd.x*sp+(Math.random()-.5)*.7;vel[j*3+1]=Vd.y*sp+(Math.random()-.5)*.7;vel[j*3+2]=Vd.z*sp+(Math.random()-.5)*.7}}
+  for(let j=0;j<N;j++){if(age[j]>.75){if(pos[j*3+1]>-1e3)pos[j*3+1]=-1e4;continue}age[j]+=dt;vel[j*3+1]-=9.8*dt;pos[j*3]+=vel[j*3]*dt;pos[j*3+1]+=vel[j*3+1]*dt;pos[j*3+2]+=vel[j*3+2]*dt}
+  Z.pts.geometry.attributes.position.needsUpdate=true;
+  /* the camera: a crane out over the pit lane. Wide on the three, sliding across; in on the winner and the trophy; then wide for the spray */
+  const P=Z.P,C=P.steps.find(x=>x.p===1).at,O=P.out,S=P.side,cam=ob.cam,at=new T.Vector3(),eye=new T.Vector3();
+  const shot=t<7.6?0:t<11?1:2,u=shot===0?t/7.6:shot===1?(t-7.6)/3.4:(t-11)/11;
+  if(shot===0){eye.copy(C).addScaledVector(O,15).addScaledVector(S,-4+8*ease(0,1,u)).setY(C.y+1.2);at.copy(C).setY(C.y+1.1);cam.fov=30}
+  else if(shot===1){eye.copy(C).addScaledVector(O,6.5-1.2*u).addScaledVector(S,1.2).setY(C.y+1.4);at.copy(C).setY(C.y+1.75);cam.fov=34}
+  else{eye.copy(C).addScaledVector(O,12+5*u).addScaledVector(S,2.5-3*u).setY(C.y+2.2+1.5*u);at.copy(C).setY(C.y+1.2);cam.fov=40}
+  cam.position.copy(eye);cam.up.set(0,1,0);cam.lookAt(at);cam.updateProjectionMatrix();
+  if(ob.sky)ob.sky.position.copy(cam.position);
+  if(ob.sun){ob.sun.target.position.copy(C);ob.sun.position.set(C.x+ob.sunDir.x*500,C.y+ob.sunDir.y*500,C.z+ob.sunDir.z*500)}
+  if(ob.flood)ob.flood.position.set(C.x,C.y+13,C.z)}
 /* a highlights package, dressed as TV cuts one: every other pass seen closing in from the attacker's onboard camera rather than from behind, and
    after the biggest moments (a crash, a pass for the lead or the podium, a move round the outside, a switchback, a pass after a long fight) the
    cockpit replay follows the clip's driver, including when they were defending. */
@@ -11983,7 +12071,8 @@ function reelFor(id){const res=st.race.res,ev=res.ev,c=res.cars[id],out=[],laps=
     if(tf!=null&&!isNaN(tf))add(null,{t0:tf-7,dur:11,follow:id,cap:`Chequered flag · P${c.pos}`,e:{lap:laps,t:tf,type:'fin',id,txt}});
     else if(c.out){const e=ev.find(e=>e.type==='out'&&e.id===id);if(e&&!out.some(o=>o.e===e)){const k=clipFor(e);if(k){k.e={...e,txt:e.txt+' '+txt};out.push(k)}}}}
   // Do not point the camera back at the start line after the car is removed.
-  return dressReel(out.filter(k=>!c.out||k.t0<=c.out.t).sort((a,b)=>a.t0-b.t0),res,3)}
+  /* (no action replays in one driver's package: every moment is seen once, as it happened; and if they finished in the top three, the podium) */
+  return podiumClip(dressReel(out.filter(k=>!c.out||k.t0<=c.out.t).sort((a,b)=>a.t0-b.t0),res,0),res,c)}
 function rhlLabel(){try{const v=$('#rhlw').value,L=v===''?reelList():reelFor(+v),m=Math.max(1,Math.round(L.reduce((x,c)=>x+c.dur/(c.slow||1),0)/60));$('#rhl').textContent=`Watch highlights (${L.length} moments, ${m} min)`}catch(e){$('#rhl').textContent='Watch highlights'}}
 function showCap(c){const el=$('#obcap');if(!c){el.hidden=true;ob.cap=null;return}ob.cap=c;const nL=st.race&&st.race.res.laps;el.querySelector('small').textContent=`Lap ${Math.max(1,c.e.lap)}${nL?'/'+nL:''} · ${c.cap}${c.slow?' · slow motion':''}`;el.querySelector('span').textContent=c.e.txt;el.hidden=false}
 /* ---------- scrubbing through the race onboard ----------
@@ -12031,7 +12120,7 @@ function sbMoment(d){const M=(ob.sb||{}).M||[];let m=null;if(d>0)m=M.find(x=>x.t
   $('#obplap').onclick=()=>sbLapJump(-1);$('#obnlap').onclick=()=>sbLapJump(1);$('#obb10').onclick=()=>obSeek(rp.t-10);$('#obf10').onclick=()=>obSeek(rp.t+10);
   $('#obpev').onclick=()=>sbMoment(-1);$('#obnev').onclick=()=>sbMoment(1)}
 function startClip(c){
-  rp.t=clamp(c.t0,PRE,rp.end);ob.bkT=null;ob.last=0;rp.ui=-Infinity;
+  c.pt=0;rp.t=clamp(c.t0,PRE,rp.end);ob.bkT=null;ob.last=0;rp.ui=-Infinity;
   radCut();clearTimeout(ob.tvLt);$('#obtvlt').hidden=true;
   ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c);sbUI(true);
 }

@@ -214,6 +214,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
     - places won or lost by strategy rather than on the road: staying out while the cars around them stop, stopping while they don't, and retirements, with who it was;
     - every pass they make and every place they lose, their closest battles (attacking and defending), their mistakes and incidents, and the safety car;
     - the flag: where they finished against where they started, and the stops and tyres they used, with the original plan if it changed.
+    - every moment is shown once, as it happened: no onboard action replays in a driver's own reel. If they finished in the top three, it ends on the podium.
   - Over 8 simulated races each: Silverstone mixes one-stops (hard then medium) and two-stops; Singapore is all one-stops, mostly medium–hard or hard–medium; Monaco's 78 laps need two stops. Undercuts were tried 2 to 4 times a race on average and worked about half the time.
 
 ### Onboard view
@@ -422,7 +423,8 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - the stops that matter: the leader's, a slow one at the front, and any that gains places (the undercut);
   - the best passes, for the podium and the points first, late in the race, without DRS, round the outside and with a switchback;
   - the closest battles that didn't end in a pass (within half a second across the line for three laps in the points), followed from behind;
-  - the fastest lap and the chequered flag.
+  - the fastest lap and the chequered flag;
+  - **the podium**, to close it, about 20 seconds. The top three stand on the rostrum built into the pit building over the pit lane (or a stand-alone one beside the start line where there is no pit building), in their team's kit and caps. They wave to the crowd; the trophies are handed out third, second, then the winner, each lifted overhead, the winner jumping; then the champagne, shaken and sprayed, second and third turning to soak the winner as the winner sweeps from one to the other. It's shot from a crane out over the pit lane: wide on the three, in on the winner with the trophy, then wide again for the spray. The speed, next-turn and map overlays are hidden, and the caption names the top three.
   - Every tenth of the race gets at least one moment (its best pass, else its closest battle, else a stop at the front), so the reel tells the whole race, not only its busiest laps.
   - The passes are picked like a broadcaster would: for the lead and the podium first, then late in the race, then real passes over easy DRS ones, never the same two cars twice and not the start shuffle.
   - **Battle stories**: when a pass came after several laps of trying, the reel shows the first look (the failed dive or the attempt round the outside) and then the lap it finally sticks, both captioned "Battle for P5". A long defence for the podium gets its own "Defending P3" clip.
