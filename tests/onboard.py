@@ -69,6 +69,33 @@ window.checkPaint=()=>{
   }),'The five banks of start lights must face the grid');
   return {teams:new Set(wings).size,cars:cars.length};
 };
+window.checkSteering=()=>{
+  const W=ob.wheel.userData,m=W.car,u=m.userData;
+  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const tick=()=>wheelUpdate(m,true,1/60,{gear:3,kv:95,v:26,acc:0,rpm:8500});
+  const initial=u.sa,rate=u.rackRate;
+  for(const side of [-1,1]){
+    // Sweep through full opposite lock and test the actual model pivots.
+    for(let i=0;i<90;i++){
+      steerCar(u,st.track,{routeK:side*.16},0,8,1/60,'pit');
+      steerUprights(u);tick();
+      check(Math.abs(W.rot.rotation.z-u.sa*RACK.ratio)<1e-7,'Cockpit rack lag');
+      for(const H of W.hands){
+        check(H.hand.position.equals(H.rest),'Hand slipped off grip');
+        check(H.hand.position.clone().applyMatrix4(W.rot.matrix).distanceTo(H.cuff.position)<1e-6,'Cuff gap at lock')
+      }
+    }
+    const inner=u.fw.find(w=>w.position.x*side<0),outer=u.fw.find(w=>w.position.x*side>0);
+    check(W.ang*side>Math.PI&&W.ang*side<4,'Missing hairpin lock');
+    check(inner.rotation.y*side>u.sa*side&&outer.rotation.y*side<u.sa*side&&outer.rotation.y*side>0,
+      'Incorrect inner and outer steering angles');
+    const held=W.ang;
+    steerCar(u,st.track,{routeK:0},0,0,0,'pit');tick();
+    check(W.ang===held,'Wheel moved during pause')
+  }
+  u.sa=initial;u.rackRate=rate;u.handwheel=initial*RACK.ratio;steerUprights(u);tick();
+  return true
+};
 window.checkGestures=()=>{
   const check=(ok,msg)=>{if(!ok)throw Error(msg)};
   const U=ob.wheel.userData,m=U.car,u=m.userData,L=U.hands[0],R=U.hands[1];
@@ -178,6 +205,8 @@ window.checkHotGears=()=>{
     if(g<5)throw Error('Flying start used launch gearing');
     for(let j=0;j<450;j++){
       const next=tick();
+      if(Math.abs(ob.hot.userData.sa*RACK.ratio-ob.wheel.userData.ang)>1e-6)
+        throw Error('Qualifying steering mismatch');
       if(Math.abs(next-g)>1||next!==ob.wheel.userData.gear||
          $('#obg').textContent!==String(next)||!Number.isFinite(ob.f.rpm))
         throw Error('Invalid qualifying shift');
@@ -241,10 +270,16 @@ window.checkHighlights=async()=>{
   check(pass&&pit,'Missing overtake or pit highlight');
   const driver=reelFor(pass.follow).find(c=>c.shot);
   check(driver,'Missing driver pass');
-  const tickFrame=()=>{obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf)};
+  const tickFrame=()=>{
+    obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf);
+    if(ob.wheel?.visible&&ob.me){
+      const car=ob.cars[ob.follow],wheel=ob.wheel.userData;
+      check(wheel.car===car&&wheel.ang===car.userData.handwheel,'Wrong steering at camera cut')
+    }
+  };
   const models=()=>ob.list.map(({c,m})=>{
     const u=m.userData;
-    return [c.id,...m.position.toArray(),m.rotation.y,u.sa,u.lg,u.og,u.flapA,u.slip,u.back];
+    return [c.id,...m.position.toArray(),m.rotation.y,u.sa,u.handwheel,...u.fw.map(w=>w.rotation.y),u.lg,u.og,u.flapA,u.slip,u.back];
   });
   const frames=Math.ceil((pass.e.t+1-pass.t0)*30);
   const original=ob.ren.render;
@@ -359,9 +394,13 @@ window.checkHighlights=async()=>{
   const r=st.track,res=st.race.res,pt=new THREE.Vector3();
   const cameraPosition=ob.cam.position.clone();
   for(const {w:b} of stops){
-    const arrival=b.tin+b.TI,leave=arrival+b.stop;
+    const arrival=b.tin+b.TI,leave=arrival+b.stop,rack={};
+    let left=false,right=false;
     for(let t=arrival-2;t<leave+2;t+=.08){
-      const car=pitPose(r,pitAt(r,b,t));
+      const state=pitAt(r,b,t),car=pitPose(r,state);
+      steerCar(rack,r,car,state.fi,state.pv,.08,'pit');
+      left||=rack.sa>.025;right||=rack.sa<-.025;
+      if(t>arrival+.45&&t<leave)check(Math.abs(rack.sa)<.003,'Steered during service');
       ob.cam.position.set(car.x,car.y,car.z);raceCrew(r,res,t);
       for(const crew of ob.crewP)if(crew.G.visible){
         const kit=crew.kit;
@@ -374,6 +413,7 @@ window.checkHighlights=async()=>{
         }
       }
     }
+    check(left&&right,'Did not turn in and straighten at the box');
   }
   const arrival=w.tin+w.TI,P=pitService(w),car=ob.cars[pit.follow];
   ob.cam.position.copy(cameraPosition);
@@ -452,6 +492,7 @@ def run():
         page.click("#obmore")
         cockpit = page.evaluate("frame('cockpit')")
         assert cockpit["wheelGear"] == day["gear"] and cockpit["time"] == day["time"]
+        assert page.evaluate("checkSteering()")
         print("Gestures", page.evaluate("checkGestures()"), flush=True)
         chase = page.evaluate("frame('chase',true)")
         assert chase["time"] > day["time"] and chase["position"] != day["position"]

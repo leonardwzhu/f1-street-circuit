@@ -247,6 +247,45 @@ window.checkRace = async () => {
   rp.t=PRE;
   check(raceTraffic(r,res,dt).list.every(e=>e.m.userData.back===0),'Stale spacing after seek');
 
+  // Sample the driven path from the same lap clock at two frame rates.
+  // Check sign under load, speed of the hands and stability on straights.
+  const steering=hz=>{
+    const u={},h=1/hz;
+    let lock=0,loaded=0,wrong=0;
+    for(let j=-hz;j<r.lap*hz;j++){
+      const q=idxAtS(r,(j*h+r.lap)%r.lap),p=rlPos(r,q.fi),before=u.handwheel;
+      steerCar(u,r,p,q.fi,q.v,h,'');
+      const angle=u.handwheel;
+      check(Number.isFinite(angle)&&Math.abs(angle)<=RACK.lock*RACK.ratio,'Invalid steering angle');
+      if(j<0)continue;
+      check(Math.abs(angle-before)<11*h,'Steering jumped');
+      if(Math.abs(p.k)*q.v*q.v>10){loaded++;if(angle*p.k<0)wrong++}
+      if(q.v>60&&Math.abs(p.k)<.0003)check(Math.abs(angle)<.16,'Large steering input on straight');
+      lock=Math.max(lock,Math.abs(angle))
+    }
+    check(loaded>0&&wrong<loaded*.01,'Steering against the turn');
+    return lock
+  };
+  const lock=steering(30);
+  check(Math.abs(lock-steering(120))<.04,'Frame dependent steering lock');
+  const rear=snapResp(33,'exit',.06),front=snapSim(33,'push',.1,true);
+  check(Math.min(...rear.input)<-.02&&Math.max(...front.input)>.001,'Missing slide correction');
+  check(rear.input.slice(0,5).every(x=>!x),'Corrected before reaction time');
+  const samples={sl:[0,0],T:[0,4],E:[{t0:0,turn:-1,R:rear}]},catching={};
+  const ix=rear.input.indexOf(Math.min(...rear.input));
+  slAt(samples,ix*rear.dt/4,catching);
+  check(Math.abs(catching.correction+rear.input[ix])<1e-6,'Wrong opposite lock on right turn');
+  // A lane change winds on lock and then reverses it on a straight.
+  const lane={},straight={routeK:0},path={k:0,o:0,i:0};
+  const flat={N,rl:{kr:new Float32Array(N),off:new Float32Array(N),ds:r.rl.ds}};
+  for(let j=0;j<90;j++){
+    lane.yaw=.05*Math.sin(Math.PI*j/90);
+    steerCar(lane,flat,path,0,40,1/60,'');
+    if(j===24||j===80)check(lane.sa*(j===24?1:-1)>.002,'Missing lane change steering')
+  }
+  steerCar(lane,flat,straight,0,0,1/60,'grid');
+  check(lane.sa===0&&lane.handwheel===0,'Grid steering was not centred');
+
   // Run the real qualifying clock and traffic integrator together. Only
   // the two flyers count. The in-lap must end at walking pace or slower.
   ob.mode='hot';ob.tf=[];ob.startAs='out';ob.lapBy=-1;hotInit();
@@ -335,7 +374,7 @@ window.checkRace = async () => {
     if(d< -10)break;
   }
   check(gap(lead,fly)< -10,'Onboard flyer missed an open lane');
-  return {coolTime:+coolTime.toFixed(1),flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
+  return {lockDeg:Math.round(lock*180/Math.PI),coolTime:+coolTime.toFixed(1),flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
 };
 """
 
