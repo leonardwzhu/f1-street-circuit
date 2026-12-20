@@ -2133,7 +2133,7 @@ function simRace(r,S,M,seed,full){
     c.X=new Float64Array(laps*ncp+1).fill(NaN);c.K=0;c.i=Math.floor(idxOfS(S,c.s));c.zk=-1;c.drsOn=false;c.drsI=[];c.att=null;c.dive=-1;c.yieldK=-1;c.back=-1;c.err=null;
     c.inc=null;c.pitNow=false;c.decided=-1;c.hold=false;c.fin=false;c.done=0;c.ft=0;c.lapT=0;c.m=c.pace*1.03;
     c.x=0;c.A=null;c.ad=0;c.ob=null;c.od=0;c.tow=0;c.vt=null;c.free=0;c.ok=false;c.inC=false;c.px=null;c.rj=null;c.w=null;c.drsZ=false;c.neutLap=false;c.late=false;c.attT=0;c.pend=null;c.blue=false;c.blueBy=-1;
-    c.zf=1;c.fbT=-1e9;c.rjS=null;c.yBy=null;c.prN=0;c.prT=-1e9;c.cov=-1;c.covDec=-1;c.mv='';c.mvK=-1;c.mvL=null;c.sw=null;c.exB=-1;c.exP=-1;c.exS=-1;c.exT=-1e9;c.flat=0;c.tl=0;c.delL=-1;c.pen=0;c.penAll=0;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[];c.flats=[]}});
+    c.zf=1;c.fbT=-1e9;c.sdM=null;c.rjS=null;c.yBy=null;c.prN=0;c.prT=-1e9;c.cov=-1;c.covDec=-1;c.mv='';c.mvK=-1;c.mvL=null;c.sw=null;c.exB=-1;c.exP=-1;c.exS=-1;c.exT=-1e9;c.flat=0;c.tl=0;c.delL=-1;c.pen=0;c.penAll=0;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[];c.flats=[]}});
   cars_=cars;const pole=cars.find(c=>c.grid===1);log(0,-T0,`Lights out. ${pole.name} starts from pole.`,'start',pole.id);
   const lapOf=c=>Math.max(1,Math.floor(c.s/Lr)+1);
   const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*c.age+0.0035*Math.max(0,c.age-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+0.0022*c.flat)}; /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
@@ -2334,6 +2334,13 @@ function simRace(r,S,M,seed,full){
        a run on the next straight, or now and then tries the inside anyway, too late */
     const plan=(c,D,k)=>{if(c.mvK===k)return;c.mvK=k;const q=Q[k];let mv='in';if(!q.twoWide)mv='exit';
       else if(D.cov===k){const u=rand();mv=q.ofs>0.25&&u<0.3+0.5*q.ofs?'out':q.wm<10||u<0.7&&!c.late?'exit':'in'}
+      /* off the start, still in the two grid columns down to the first corner: the side is the column it is in (the inside of Turn 1 for one
+         column, round the outside for the other) */
+      if(mv!=='exit'&&c.s<sT1e&&r.C[k]){const col=(c.grid-1)%2?-1:1;mv=col===-outside(k)?'in':'out'}
+      /* still alongside from the corner before: it is on the side of the road it took there, so that side decides it here too (the outside of
+         one corner is the inside of the next that turns the other way), or, on the outside into one too narrow for two, it gives way */
+      else if(mv!=='exit'&&c.sdM&&c.sdM.id===D.id&&t-c.sdM.t<8&&Math.abs(c.s-D.s)<CL+2&&r.C[k]){mv=c.sdM.sd===-outside(k)?'in':q.twoWide?'out':'exit'}
+      if(mv!=='exit'&&r.C[k]){const sd=mv==='in'?-outside(k):outside(k);c.sdM={id:D.id,sd,t};D.sdM={id:c.id,sd:-sd,t}}
       c.mv=mv;if(full)rec.mv.push([t,c.id,D.id,k,mv,-1])};
     for(const c of on){if(t<c.react||c.fin||nt||c.s<=sT1)continue;const D=c.A;if(c.yellow||c.hold||!D||D.inc||D.out||D.st!=='run'||D.blue||Math.abs(c.s-D.s)>Lr/2)continue;
       const ia=D.i,kD=nextK[ia];if(kD<0||D.covDec===kD||!(Q[kD].pf>0))continue;const tB=(cum[brk[kD]]-cum[ia]+Lr)%Lr,tg=(c.ad-CL)/Math.max(c.v,10);
@@ -2516,14 +2523,14 @@ function simRace(r,S,M,seed,full){
               /* the car passed up the inside, still on the outside line, can turn in later and cut back under on the way out (the switchback), where
                  there's a straight after to use the better exit on */
               if(won&&c.mv==='in'&&A.cov!==zk&&Q[(zk+1)%Q.length].Ls>140&&rand()<0.4+0.4*(A.aggr-0.7)/0.6){A.sw={id:c.id,k:zk,t};if(full)rec.mv.push([t,A.id,c.id,zk,'sw',-1])}
-              if(won){c.mvL={id:A.id,kind:c.mv,t};c.dive=zk;A.yieldK=zk;A.yBy=c.id;c.won={id:A.id,t:c.attT}; /* the move is won: right of way until it is clear, through the exit too */
+              if(won){c.mvL={id:A.id,kind:c.mv,t,k:zk};c.dive=zk;A.yieldK=zk;A.yBy=c.id;c.won={id:A.id,t:c.attT}; /* the move is won: right of way until it is clear, through the exit too */
                 if(rand()<0.006*(l1?3:1)*(2-c.cons*0.6)){const vic=rand()<0.5?A:c;lose(vic,rand()<0.3?'crash':'spin',zk,lap,vic===A?c:A)}}
               if(c.fg&&c.fg.id===A.id)c.fg.n++;
               if(!won){const k1=(zk+1)%Q.length,sameDir=Math.sign(r.C[k1].ang)===Math.sign(r.C[zk].ang),again=rel>-3&&(c.mv==='out'&&!sameDir||c.mv==='in'&&sameDir)&&Q[k1].pf>0&&Q[k1].Ls<200&&!(c.seq&&c.seq.k===zk)&&rand()<0.85;
                 /* properly alongside, into a corner that leads straight into the next, where its side of the road is the inside (round the outside
                    here and the next turns the other way, or up the inside here and the next turns the same way): it doesn't give up. It stays alongside
                    and has the inside for the next one, where the car ahead, on the outside line, can't cover */
-                if(again){c.seq={id:A.id,k:k1,t};A.covDec=k1;A.cov=-1;if(full)rec.mv.push([t,c.id,A.id,k1,'in',-1])}else{c.att=null;c.back=zk;c.seq=null}
+                if(again){c.seq={id:A.id,k:k1,t};A.covDec=k1;A.cov=-1;c.sdM={id:A.id,sd:-outside(k1),t};A.sdM={id:c.id,sd:outside(k1),t};if(full)rec.mv.push([t,c.id,A.id,k1,'in',-1])}else{c.att=null;c.back=zk;c.seq=null}
                 if(full&&c.fg&&c.fg.id===A.id&&(c.fg.n===1||c.fg.n%3===0||again)){const T=` into Turn ${zk+1}`;
                   log(lap,t,again?`${c.name} and ${A.name} go side by side${T}; ${c.name} will have the inside for Turn ${k1+1}.`:c.mv==='out'?`${c.name} tries round the outside of ${A.name}${T}, but ${A.name} holds on.`:A.cov===zk?`${A.name} has covered the inside${T}: ${c.name} can't get alongside.`:`${c.name} dives up the inside of ${A.name}${T}, but ${A.name} holds on.`,'fight',c.id,{d:A.id,k:zk})}}
               else c.seq=null}
@@ -2551,10 +2558,12 @@ function simRace(r,S,M,seed,full){
       for(const c of cars)c.inC=false;for(const id of conf)cars[id].inC=true;for(const c of cars)if(c.ok&&!c.inC){let k=0;while(k<conf.length&&cars[conf[k]].s>c.s)k++;conf.splice(k,0,c.id)}
       for(let k=0;k<conf.length-1;k++){const a=cars[conf[k]],b=cars[conf[k+1]];if(b.s-a.s>CL+1&&b.s-a.s<Lr/2){conf[k]=b.id;conf[k+1]=a.id;if(b.s<sT1x)continue; /* (off the line and side by side down to Turn 1, places swap back and forth: not passes; the start sums them up below) */
         if(!neutral()&&!a.pitNow){const z=zone[b.i],kk=z>=0?z:nextK[b.i],lap=lapOf(b);ot.push({lap,k:kk,a:b.id,d:a.id,drs:b.drsOn,t});a.lost={id:b.id,t};
-          const how=b.sw&&b.sw.id===a.id&&t-b.sw.t<20?' with a switchback':b.exT>t-10&&b.exId===a.id?' after a better exit':b.mvL&&b.mvL.id===a.id&&t-b.mvL.t<10?(b.mvL.kind==='out'?' round the outside':b.mvL.kind==='in'&&a.cov<0?' up the inside':''):'';if(b.sw&&b.sw.id===a.id)b.sw=null;
+          const how=b.sw&&b.sw.id===a.id&&t-b.sw.t<20?' with a switchback':b.exT>t-10&&b.exId===a.id?' after a better exit':b.mvL&&b.mvL.id===a.id&&t-b.mvL.t<10&&(b.mvL.k==null||b.mvL.k===kk)?(b.mvL.kind==='out'?' round the outside':b.mvL.kind==='in'&&a.cov<0?' up the inside':''):'';
+          /* a move made at one corner and finished at the next: the side is named with the corner it was taken at (the inside of one is often the outside of the next) */
+          const how2=!how&&b.mvL&&b.mvL.id===a.id&&t-b.mvL.t<10&&b.mvL.k!=null&&b.mvL.k!==kk&&(b.mvL.kind==='out'||a.cov<0)?`, after going ${b.mvL.kind==='out'?'round the outside':'up the inside'} at Turn ${b.mvL.k+1}`:'';if(b.sw&&b.sw.id===a.id)b.sw=null;
           const fl=b.fg&&b.fg.id===a.id&&lap-b.fg.lap0>=2?`, after ${lap-b.fg.lap0} laps of trying`:'';if(b.fg&&b.fg.id===a.id)b.fg=null;
           const bk=b.lost&&b.lost.id===a.id&&t-b.lost.t<40?', straight back':'';
-          log(lap,t,`${b.name} passes ${a.name}${how} ${z>=0?'into':'before'} Turn ${kk+1}${b.drsOn?' with DRS':''}${bk||fl}.`,'ot',b.id,{d:a.id,k:kk,ta:b.att===a.id||b.dive>=0?b.attT:null})}}}}
+          log(lap,t,`${b.name} passes ${a.name}${how} ${z>=0?'into':'before'} Turn ${kk+1}${b.drsOn?' with DRS':''}${how2}${bk||fl}.`,'ot',b.id,{d:a.id,k:kk,ta:b.att===a.id||b.dive>=0?b.attT:null})}}}}
     /* the start, summed up once the field is through Turn 1: who got away best, and who worst */
     if(!stLog&&t>4&&cars.every(c=>c.out||c.st!=='run'||c.s>Math.max(sT1e,300))){stLog=true;const o=cars.filter(c=>!c.out).sort((a,b)=>b.s-a.s),d=o.map((c,i)=>({c,p:i+1,g:c.grid-(i+1)}));
       const up=d.reduce((m,x)=>x.g>m.g?x:m,{g:1}),dn=d.reduce((m,x)=>x.g<m.g?x:m,{g:-1});
@@ -8206,7 +8215,9 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
        and holds it to the corner, never back; an attacker goes for the side it chose, inside or round the outside, or sits in the wake to set up a
        better exit; a car that dived up the inside runs wide on the way out, and a car passed that way cuts back under it (the switchback) */
     const MV=res.rec&&res.rec.mv,mvA=new Map(),mvC=new Map(),covA=new Map();
-    if(MV&&MV.length){let lo=0,hi=MV.length;while(lo<hi){const m=(lo+hi)>>1;if(MV[m][0]<=time)lo=m+1;else hi=m}
+    /* read 1.5 s ahead: the race decides a move a few seconds before the braking point, and a car on the other side of the one ahead needs that
+       long to cross behind it to the side it will go for */
+    if(MV&&MV.length){let lo=0,hi=MV.length;while(lo<hi){const m=(lo+hi)>>1;if(MV[m][0]<=time+1.5)lo=m+1;else hi=m}
       for(let j=lo-1;j>=0&&time-MV[j][0]<14;j--){const[,a,d,k,kind,won]=MV[j];if(kind==='cover'){if(!mvC.has(d))mvC.set(d,k)}else if(!mvA.has(a))mvA.set(a,{d,k,kind,won,t:MV[j][0]})}}
     const ins=k=>r.C[k]&&r.C[k].ang>0?1:-1,rel=(e,j)=>{let d=(j-Math.floor(e.s.fi)+N)%N;if(d>N/2)d-=N;return d*DS}; /* (where a point of the lap is against a car: >0 still ahead) */
     if(!state.flag&&(mvC.size||mvA.size))list.forEach(e=>{const s=e.s;if(s.state!=='run'||s.launch||s.cl!=null)return;const id=e.c.id,i=Math.floor(s.fi)%N,room=sd=>Math.max(0,(r.Wd[i]/2-1.05)-sd*r.rl.off[i]);
@@ -8236,11 +8247,18 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       if(lpd){const bu=A.m.userData;let sx=bu.bsd&&bu.bsdBy===e.c.id?bu.bsd:0; /* (the side the blue car has picked, and keeps) */if(!sx){if(ue.atk&&ue.atk.id===A.c.id)sx=-ue.atk.sd;else{sx=al>=ml?1:-1;const rA=x=>Math.max(0,(r.Wd[i]/2-1.05)-x*r.rl.off[i]);if(rA(sx)<2.2&&rA(-sx)>rA(sx))sx=-sx}}sd=-sx;ue.atk={id:A.c.id,sd};
         const mine=Math.min(2.6,room(sd)),wa=clamp((34-(A.D-e.D))/10,0,1);e.want=e.want*(1-wa)+sd*mine*wa;return}
       if(M&&M.kind==='exit'){ue.atk=null;e.want=(A.want||0)*0.8;return} /* (setting up the exit: in its wake, a little back, to get on the power first) */
-      if(A.D-e.D<8&&Math.abs(ml-al)>.75){sd=Math.sign(ml-al);ue.atk={id:A.c.id,sd}}
-      else if(M&&(M.kind==='in'||M.kind==='out')&&!(M.won===0&&time-M.t>1.5)&&room(M.kind==='in'?ins(M.k):-ins(M.k))>=1.2){sd=M.kind==='in'?ins(M.k):-ins(M.k);ue.atk={id:A.c.id,sd}}
-      else if(ue.atk&&ue.atk.id===A.c.id)sd=ue.atk.sd; /* (it keeps to the side it chose while it's still there) */
-      else if(covA.has(A.c.id)&&room(-ins(covA.get(A.c.id)))>=1.2){sd=-ins(covA.get(A.c.id));ue.atk={id:A.c.id,sd}} /* (the inside covered: it looks round the outside) */
-      else{if(Math.abs(ml)>0.4)sd=Math.sign(ml);else if(Math.abs(al)>0.4)sd=-Math.sign(al);else{sd=1;for(const c of r.C){if(c.i0>=s.fi){sd=c.ang>0?1:-1;break}}if(r.C.length&&r.C[r.C.length-1].i0<s.fi)sd=r.C[0].ang>0?1:-1;if(room(sd)<2.4&&room(-sd)>room(sd))sd=-sd}ue.atk={id:A.c.id,sd}}
+      /* the side the race chose (up the inside or round the outside) comes first: a car still more than a length behind crosses behind the one
+         ahead to get there. Only one already overlapping it keeps the side it is on, as it can't go through the other car */
+      const pM=M&&(M.kind==='in'||M.kind==='out')&&!(M.won===0&&time-M.t>1.5)&&room(M.kind==='in'?ins(M.k):-ins(M.k))>=1.2?(M.kind==='in'?ins(M.k):-ins(M.k)):0;
+      const kN=RS0.nextK[i],iN=kN>=0&&r.C[kN]?ins(kN):0;
+      if(Math.abs(ml-al)>.75&&(A.D-e.D<6.5||A.D-e.D<8&&!pM)){sd=Math.sign(ml-al);ue.atk={id:A.c.id,sd,k:kN,f:1}}
+      else if(pM){sd=pM;ue.atk={id:A.c.id,sd,k:kN}}
+      else if(ue.atk&&ue.atk.id===A.c.id&&(ue.atk.k==null||ue.atk.k===kN)&&!ue.atk.f)sd=ue.atk.sd; /* (it keeps to the side it chose for this corner while it's still there; the side it happened to be on while overlapping is not a choice, once it has dropped back) */
+      else if(covA.has(A.c.id)&&room(-ins(covA.get(A.c.id)))>=1.2){sd=-ins(covA.get(A.c.id));ue.atk={id:A.c.id,sd,k:kN}} /* (the inside covered: it looks round the outside) */
+      /* nothing decided yet: it lines up for the inside of the corner coming, as the race goes for it unless the car ahead covers it (where the
+         line runs along that side of the road for now, it takes the room as it opens up) */
+      else if(iN){sd=iN;ue.atk={id:A.c.id,sd,k:kN}}
+      else{if(Math.abs(ml)>0.4)sd=Math.sign(ml);else if(Math.abs(al)>0.4)sd=-Math.sign(al);else{sd=1;for(const c of r.C){if(c.i0>=s.fi){sd=c.ang>0?1:-1;break}}if(r.C.length&&r.C[r.C.length-1].i0<s.fi)sd=r.C[0].ang>0?1:-1;if(room(sd)<2.4&&room(-sd)>room(sd))sd=-sd}ue.atk={id:A.c.id,sd,k:kN}}
       // the attacker takes the room it has; the car ahead keeps its line until the other is alongside, then leaves it a car's width (a 3.1 m split)
       const mine=Math.min(2.4,room(sd)),give=Math.min(room(-sd),Math.max(0,3.1-mine));const wa=clamp((30-(A.D-e.D))/10,0,1);e.want=e.want*(1-wa)+sd*mine*wa;if(A.D-e.D<8&&!(A.cov&&Math.sign(A.want||0)===sd))A.want=sd*Math.min(sd*(A.want||0),mine-3.1,-give)}); /* (a car that covered the side it's being attacked on is already there: the attacker has gone the other way, or backs off) */
     /* blue flags: a car with one a lap or more up on it coming up behind, within about a second and a half, is shown blue (the marshal panels
@@ -8305,7 +8323,8 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       const ahead=(x,t)=>recAt(x.c,time+t)[0]-x.s.sd;
       const near=gap<8&&Math.abs(diff)>1.8;
       if(!near&&gap>6.3&&gap-ahead(e,1.35)+ahead(A,1.35)>6.1)continue;
-      const side=Math.abs(diff)>.55?Math.sign(diff):Math.sign(e.want-A.want)||1;
+      /* the order across the road is held once they overlap; before that, an attacker going for the other side of the car ahead is let cross behind it */
+      const pl=u.atk&&u.atk.id===A.c.id&&gap>6.5?u.atk.sd:0,side=pl||(Math.abs(diff)>.55?Math.sign(diff):Math.sign(e.want-A.want)||1);
       const [lo,hi]=rlBounds(r,idxOfS(res.S,e.s.sd+ahead(e,.65)));
       if(hi-lo<2.6)continue;
       // Share the available width. If the racing line reaches a kerb, the
