@@ -45,6 +45,31 @@ window.frame=(view,play=false)=>{
     cars:ob.list.length,position:ob.cam.position.toArray(),fov:ob.cam.fov,
     gear:ob.f.gear,wheelGear:ob.wheel?.userData.gear,triangles:ob.ren.info.render.triangles};
 };
+window.checkWalls=()=>{
+  const r=st.track,{rows}=ob.walls;
+  let impacts=0,open=0,tested=0;
+  for(let i=0;i<r.N;i++){
+    let expected=0;
+    for(const side of [0,1]){
+      if(ob.GAP[side][i]){open++;continue}
+      expected++;
+      if(ob.IMPd[side][i]>0){impacts++;expected++}
+      // Force a spin beyond the barrier. The corrected car must stay
+      // on the road side even when none of its corners touched the wall.
+      const fi=i+.5,sg=side?-1:1,p=obPos(r,fi,sg*(r.Wd[i]/2+ob.RO[side][i]+8));
+      const yaw=Math.atan2(-p.dx,-p.dz)+Math.PI/2,safe=wallKeep(r,p,yaw,fi);
+      if(safe===p)throw Error('Crossed a solid barrier at '+fi);
+      const shift=Math.hypot(safe.x-p.x,safe.z-p.z);
+      if(shift<5)throw Error('Stopped on wrong side at '+fi);
+      tested++
+    }
+    if(rows[i].length!==expected)throw Error('Wrong collision faces at '+i);
+    const a=rlPos(r,i),b=wallKeep(r,a,Math.atan2(-a.dx,-a.dz),i);
+    if(Math.hypot(a.x-b.x,a.z-b.z)>.1)throw Error('Racing line ran through a barrier at '+i)
+  }
+  if(!open||!impacts)throw Error('Missing pit opening or impact protection');
+  return {tested,open,impacts}
+};
 window.checkPaint=()=>{
   const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
   const podium=ob.scene.getObjectByName('podium and race control');
@@ -268,6 +293,9 @@ window.checkHighlights=async()=>{
   const clips=reelList(),pass=clips.find(c=>c.shot&&c.t0>60);
   const pit=clips.find(c=>c.e.type==='pit'&&c.e.lo!=null);
   check(pass&&pit,'Missing overtake or pit highlight');
+  // This test projects the car centre into the frame each tick. Force
+  // the external lead-in even when the director picks a T-cam this time.
+  pass.pre='chase';
   const driver=reelFor(pass.follow).find(c=>c.shot);
   check(driver,'Missing driver pass');
   const tickFrame=()=>{
@@ -477,6 +505,7 @@ def run():
         print("T-cam", day, flush=True)
         assert day["cars"] == 22 and day["gear"] > 1 and day["triangles"] > 0
         assert 0 < day["visible"] < day["groups"]
+        print("Walls", page.evaluate("checkWalls()"), flush=True)
         print("Paint", page.evaluate("checkPaint()"), flush=True)
         for width, height in [(800, 520), (390, 844), (844, 390)]:
             page.set_viewport_size({"width": width, "height": height})

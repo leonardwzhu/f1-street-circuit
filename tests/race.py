@@ -36,11 +36,48 @@ window.checkRace = async () => {
   check(engineRPM(1,0,0,-.1)>9500&&engineRPM(1,20,0,.6)>7500,'Missing launch revs');
   check(engineRPM(4,190,0)>engineRPM(5,190,0),'Upshift did not lower revs');
   const N=r.N;
+  // Measure curvature on the driven path independently of the speed
+  // planner, including between stations and across the lap seam.
+  let peakLoad=0;
+  for(let fi=0;fi<N;fi+=.25){
+    const p=rlPos(r,fi),i=p.i,f=fi-i,j=(i+1)%N;
+    const k=Math.abs(routeBend(rlPos(r,fi-.5),p,rlPos(r,fi+.5)));
+    for(const speeds of [r.v,S.vA,S.vB]){
+      const v=speeds[i]+(speeds[j]-speeds[i])*f;
+      peakLoad=Math.max(peakLoad,v*v*k/ayMax(v,speeds!==S.vA&&S.dz[i]))
+    }
+    check(r.rl.qo[i]>=r.rl.mn[i]-1e-6&&r.rl.qo[i]<=r.rl.mx[i]+1e-6,'Pit shift left road');
+  }
+  check(peakLoad<1.015,'Corner speed exceeds available grip '+peakLoad);
+  // A wall running across the lap seam with a gap from x=0 onwards.
+  // Check its finite end, a diagonal brush, both sides and a sideways spin.
+  {
+    const track={N:40,S:Array.from({length:40},(_,i)=>[5*(i<20?i:i-40),0])};
+    const rows=track.S.map(()=>[]),old=ob.walls;
+    ob.walls={r:track,rows};
+    try{
+      for(const z of [-5,5])rows[39].push(wallSegment({x:-5,z},{x:0,z}));
+      for(const side of [-1,1])for(const angle of [0,.45,Math.PI/2,Math.PI]){
+        const p=obPos(track,-.5,side*13),safe=wallKeep(track,p,-Math.PI/2+angle,-.5);
+        const half=(side>0?3.10:2.50)*Math.abs(Math.sin(angle))+1.06*Math.abs(Math.cos(angle));
+        check(Math.abs(safe.z+side*(5-half))<1e-6,'Incorrect contact depth');
+        check(safe.x===p.x,'Wall contact changed progress')
+      }
+      const nose=obPos(track,.4,9),gap=obPos(track,1,9);
+      check(wallKeep(track,nose,-Math.PI/2,.4).z>-4,'Nose crossed end of wall');
+      check(wallKeep(track,gap,-Math.PI/2,1)===gap,'Blocked a real opening')
+    }finally{ob.walls=old}
+  }
   for(const flag of res.scs){
     const {mode,t0,t1}=flag;
     check(!res.ot.some(o=>o.t>=t0&&o.t<t1),'Pass recorded under '+mode);
     if(mode==='VSC'){
       check(t1-t0<=90.25,'VSC waited for the finish line');
+      for(const c of res.cars)for(const inc of c.incs){
+        if(!inc.P||inc.kind!=='crash'||inc.t0!==t0)continue;
+        const end=incidentRoom(S,trAt(inc.P,inc.P.T));
+        check(!end.on||end.gap>=0,'VSC deployed with the road blocked')
+      }
       // Compare laps in green-flag seconds, since a fixed gap in metres
       // expands and contracts as cars move through different corners.
       if(t1-t0<40)continue;
@@ -374,7 +411,7 @@ window.checkRace = async () => {
     if(d< -10)break;
   }
   check(gap(lead,fly)< -10,'Onboard flyer missed an open lane');
-  return {lockDeg:Math.round(lock*180/Math.PI),coolTime:+coolTime.toFixed(1),flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
+  return {peakLoad:+peakLoad.toFixed(4),lockDeg:Math.round(lock*180/Math.PI),coolTime:+coolTime.toFixed(1),flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
 };
 """
 
