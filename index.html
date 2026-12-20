@@ -8901,12 +8901,17 @@ const controlsHeight=new ResizeObserver(()=>{
 });
 controlsHeight.observe($('.obctl'));controlsHeight.observe($('#obscrub'));
 // Drop quality promptly on sustained slow highlight frames. A single shader
-// compilation or tab switch should never cause a drop on its own.
+// compilation, the city loading or a tab switch should never cause a drop on its own;
+// and quality comes back as soon as the device has room for it (50 fps).
 const QL=[{pr:2,sh:1,far:1},{pr:1.5,sh:1,far:1},{pr:1.25,sh:0,far:1},{pr:1,sh:0,far:0.75},{pr:0.8,sh:0,far:0.55},{pr:0.67,sh:0,far:0.55}];
 function obQual(ts){if(!ob.ren||!ob.sun)return;let Q=ob.q;
-  if(!Q){Q=ob.q={l:0,sh0:!!ob.sun.castShadow&&ob.ren.shadowMap.enabled,n:0,t0:ts,last:ts,good:0,ban:{}};qApply(ob.qL||0);return} /* (a new scene starts where the last one settled) */
+  if(!Q){Q=ob.q={l:0,sh0:!!ob.sun.castShadow&&ob.ren.shadowMap.enabled,n:0,t0:ts,last:ts,good:0,ban:{},ty:16.7,hr:0};qApply(Math.max(0,(ob.qL||0)-1));return} /* (a new scene starts a step better than where the last one settled, and finds its level again if it must) */
   const gap=ts-Q.last;Q.last=ts;
   if(gap>2000||gap<0||document.hidden){Q.n=Q.slow=0;Q.t0=ts;return}
+  /* a hitch, one long frame among quick ones (a shader compiling, the city's buildings arriving, a garbage collection), says nothing about how
+     fast this device draws the scene: it isn't counted, nor is its time. Only a run of them is */
+  if(gap>Math.max(100,Q.ty*4)&&Q.hr<4){Q.hr++;Q.t0+=gap;return}
+  Q.hr=0;Q.ty=Q.ty*.95+Math.min(gap,250)*.05;
   Q.n++;if(gap>38)Q.slow=(Q.slow||0)+1;
   const elapsed=ts-Q.t0;
   const struggling=ob.cap&&ob.play&&elapsed>=600&&Q.slow>=6&&Q.slow>=Q.n*.6;
@@ -8920,7 +8925,7 @@ function obQual(ts){if(!ob.ren||!ob.sun)return;let Q=ob.q;
           (!Q.sh0||QL[next].sh===current.sh)&&QL[next].far===current.far)next++;
     Q.ban[next-1]=ts+60000;qApply(next);Q.good=0;
   }
-  else if(fps>=56&&Q.l>0){if(++Q.good>=3&&!(Q.ban[Q.l-1]>ts)){qApply(Q.l-1);Q.good=0}}else Q.good=0}
+  else if(fps>=50&&Q.l>0){if(++Q.good>=3&&!(Q.ban[Q.l-1]>ts)){qApply(Q.l-1);Q.good=0}}else Q.good=0}
 function qApply(l){const Q=ob.q,L=QL[l],had=!!ob.sun.castShadow,sh=!!(Q.sh0&&L.sh);Q.l=ob.qL=l;ob.tFar=L.far;
   const ratio=Math.min(devicePixelRatio,L.pr);
   if(ob.ren.getPixelRatio()!==ratio)ob.ren.setPixelRatio(ratio);
