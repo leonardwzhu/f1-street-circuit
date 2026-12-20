@@ -1245,7 +1245,10 @@ function racingLine(S,W){ // minimum-curvature line inside the real road: wide e
   for(let i=0;i<n;i++){const j=(i+1)%n;ds[i]=Math.hypot(X[j]-X[i],Y[j]-Y[i])||0.01;H[i]=Math.atan2(Y[j]-Y[i],X[j]-X[i]);
     const a=(i-2+n)%n,b=(i+2)%n,dx=X[b]-X[a],dy=Y[b]-Y[a],l=Math.hypot(dx,dy)||1;tx[i]=dx/l;ty[i]=dy/l}
   const K=F();for(let i=0;i<n;i++){const h=(i-1+n)%n;let d=H[i]-H[h];while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;K[i]=d/((ds[i]+ds[h])/2)}
-  for(let i=0;i<n;i++){let s=0;for(let j=-2;j<=2;j++)s+=K[(i+j+n)%n];kr[i]=s/5}
+  /* the curvature the car drives: the drawn line is a cubic B-spline through these points, whose curvature at each is the 1-4-1 average of the
+     raw one (a 5-point average flattened the peaks, and the speeds were worked out for a gentler line than the one driven: up to a third more
+     cornering load than the tyres have) */
+  for(let i=0;i<n;i++)kr[i]=(K[(i-1+n)%n]+4*K[i]+K[(i+1)%n])/6;
   return{X,Y,off,nx,ny,hi,lo,kb,ds,tx,ty,kr,qx,qy,qnx,qny,qo,mn,mx};
 }
 function finish(G,r){
@@ -1947,7 +1950,9 @@ function raceSetup(r){
   /* the grip a car has to accelerate with at each point on each profile (worked out once here, not every step of every race) */
   const aA=Float64Array.from(A.v,(v,j)=>acc(v,v*v*rl.kr[j],0)),aB=Float64Array.from(B.v,(v,j)=>acc(v,v*v*rl.kr[j],1));
   // where each corner's braking starts (the profile falls from there to the apex): that is where a pass is decided
-  const brk=r.C.map(c=>{let j=c.ap,k=0;while(k<300&&A.v[(j-1+N)%N]>A.v[j]+1e-3){j=(j-1+N)%N;k++}return j});
+  const brk=r.C.map(c=>{let j=c.ap,k=0;for(let i=c.i0,m=0;m<N;i=(i+1)%N,m++){if(A.v[i]<A.v[j]-1e-3)j=i;if(i===c.i1)break} /* (from the slowest point of the corner, which can sit a few metres off the apex: from the apex itself, a minimum just before it would hide the whole braking zone) */
+    while(k<300&&A.v[(j-1+N)%N]>A.v[j]-1e-3&&(A.v[(j-1+N)%N]>A.v[j]+1e-3||A.v[(j-1+N)%N]<A.v[c.ap]+0.5)){j=(j-1+N)%N;k++} /* (back across a steady arc at the corner's speed too, then up the braking to where it starts) */
+    return A.v[j]>A.v[c.ap]+1?j:c.ap}); /* (a kink taken flat out has no braking zone) */
   const zone=new Int16Array(N).fill(-1);r.C.forEach((c,k)=>{for(let i=brk[k],m=0;m<N;i=(i+1)%N,m++){if(zone[i]<0)zone[i]=k;if(i===c.i1)break}});
   // Distance to the next single-file section, including across start/finish.
   // Measure the same smoothed limits that the tyres can actually follow in 3D.
@@ -1960,7 +1965,9 @@ function raceSetup(r){
   /* where a car can pull out of the tow and drive past: on the power, out of any braking zone, wide enough for two cars side by side with room to
      spare (8.5 m) and near enough straight (a bend of 150 m radius or more, flat out), for at least 40 m. Anywhere else the car behind can at most
      hold an overlap it already has, never get by */
-  const PS=Uint8Array.from(A.pw,(p,i)=>p&&zone[i]<0&&passRun[i]>=Math.max(45,A.v[i]*1.35)&&r.Wd[i]>=8.5&&Math.abs(rl.kr[i])<1/150?1:0);
+  /* (near enough straight over 20 m or so: the line's curvature averaged, so a ripple in it doesn't break a straight up) */
+  const krS=i=>{let q=0;for(let j=-2;j<=2;j++)q+=rl.kr[(i+j+N)%N];return q/5};
+  const PS=Uint8Array.from(A.pw,(p,i)=>p&&zone[i]<0&&passRun[i]>=Math.max(45,A.v[i]*1.35)&&r.Wd[i]>=8.5&&Math.abs(krS(i))<1/150?1:0);
   for(let i=0;i<N;i++){if(!PS[i]||PS[(i-1+N)%N])continue;let j=i,L=0;while(PS[j]&&L<N){L+=ds[j];j=(j+1)%N}if(L<40)for(let q=i;q!==j;q=(q+1)%N)PS[q]=0}
   /* how possible a move into each corner is at all: a real braking zone to out-brake someone in (30 km/h and more scrubbed off), some run up to it,
      and room for two cars from the braking point through the exit (7.5 m is single file; from 10 m two cars fit). And how far back a car can still
@@ -2361,7 +2368,7 @@ function simRace(r,S,M,seed,full){
            as real drivers do while the other car is still on a dive's slower exit or its tyres are hot from the move */
         else if(c.lost&&c.lost.id===o.id&&t-c.lost.t<25&&(c.lost.fb||0)<2&&PS[i]&&k>=0&&Q[k].pf>.25&&toBrk>Math.max(55,c.v)&&toBrk<230&&S.passRun[i]>toBrk+10&&(gapM<5+.17*c.v&&c.v>o.v+.3||gapM<3+.1*c.v&&c.v>o.v-.5)&&c.mvK!==k&&
           rand()<1-Math.exp(-dt*1.2*c.aggr*Q[k].pf)){c.att=o.id;c.attT=t;c.late=false;c.lost.fb=(c.lost.fb||0)+1;c.fbT=t;if(o.covDec===k)plan(c,o,k)}
-        else if(gapM<6+0.15*c.v&&PS[i]&&c.v>35&&c.m<o.m*(c.lost&&c.lost.id===o.id&&t-c.lost.t<120?0.994:1)&&c.free>Math.max(o.v,o.free||0)+3&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} // close, on a straight, and quicker, both on race pace (no swapping places back and forth lap after lap on DRS: a car just passed needs a clear pace edge to strike straight back) and against what the car ahead can do this step too, not where it was: pull out of the tow
+        else if(gapM<6+0.15*c.v&&PS[i]&&c.v>35&&c.m<o.m*(c.lost&&c.lost.id===o.id&&t-c.lost.t<120?0.994:1)&&c.free>Math.max(o.v,o.free||0)+2.5&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} // close, on a straight, and quicker, both on race pace (no swapping places back and forth lap after lap on DRS: a car just passed needs a clear pace edge to strike straight back) and against what the car ahead can do this step too, not where it was: pull out of the tow
         // A driver on similar tyres can still challenge after getting a run
         // in the tow. Commit once on the approach, only with a clear lane
         // through the corner. A covered inside can turn this into an exit play.
@@ -2369,7 +2376,7 @@ function simRace(r,S,M,seed,full){
           S.passRun[i]>toBrk+10&&gapM<6+.19*c.v&&c.mvK!==k&&c.v>35&&
           !(c.lost?.id===o.id&&t-c.lost.t<12)&&
           (c.v>o.v+(L1?.3:.8)||c.drsOn&&c.free>o.v+.5||c.exT>t-6&&c.exId===o.id)&&
-          rand()<1-Math.exp(-dt*(L1?.8:.3)*c.aggr*Q[k].pf)){
+          rand()<1-Math.exp(-dt*(L1?.8:.4)*c.aggr*Q[k].pf)){
           c.att=o.id;c.attT=t;c.late=false;
           if(o.covDec===k)plan(c,o,k)
         }
@@ -3056,15 +3063,15 @@ function carAt(c,tau){
        brake into the turn (smoke off it, and the wheel stops turning); both fronts for one that goes straight on. Then the path: the car misses
        the apex by a metre or more, is carried out to the exit kerb and, for a bad one, over it or past the white line into the run-off, the nose
        pointing where it goes; a car going straight on crosses the run-off and comes back on after the corner. Measured out from the racing line */
-    for(const[t0,kk,sev=0.5,how='lock']of c.lks||[]){if(tau<t0-7||tau>t0+12)continue; /* (the race draws the mistake as the car reaches the corner's zone, which for a turn close behind another can be part-way down the braking) */const C=r.C[kk],CC=cornersOf(r)[kk];if(!C||!CC)continue;
-      const toAp=((CC.ap-fi)%N+N)%N,past=((fi-CC.ap)%N+N)%N,x=past<N/2?past:-toAp;if(x<-60||x>90)continue;
-      const sd=C.ang>0?-1:1,ro=Math.max(0,(S.roL?(sd>0?S.roL:S.roR)[i]:roAt(sd))-0.4),lk=how!=='wide',Lo=Math.max(8,CC.to-CC.ap),
-        B=rlBounds(r,fi),edge=Math.max(0.5,sd>0?B[1]:-B[0]); /* (from the line to the white line on the outside) */
+    let xoM=null;for(const L of c.lks||[]){const[t0,kk,sev=0.5,how='lock']=L;if(tau<t0-9||tau>t0+16)continue; /* (the race draws the mistake as the car reaches the corner's zone, which for a turn close behind another can be part-way down the braking) */const C=r.C[kk],CC=cornersOf(r)[kk];if(!C||!CC)continue;
+      const toAp=((CC.ap-fi)%N+N)%N,past=((fi-CC.ap)%N+N)%N,x=past<N/2?past:-toAp;
+      const sd=C.ang>0?-1:1,lk=how!=='wide';
       if(lk&&x<2&&o.a<-6&&(-x)*DS<(how==='straight'?160:18+70*sev)){o.lock=clamp(-o.a/30,0.3,1)*(0.45+0.55*sev);o.lockW=how==='straight'?2:-sd}
-      // how far out from the line, in metres, at x samples from the apex: off line into the apex, out past the edge on the exit, then back
-      const sg=(X,a,b)=>sm((X-a)/(b-a)),ap=lk?0.6+2.6*sev:0.2+0.9*sev,beyond=how==='off'?Math.min(ro,2.3+2.2*sev):sev>0.5?Math.min(ro,0.5+1.6*(sev-0.4)):-0.6,
-        Dx=X=>how==='straight'?Math.min(ro,4+7*sev)*sg(X,-0.7*Lo,0.15*Lo)*(1-sg(X,0.9*Lo,2.6*Lo)):X<0?ap*sg(X,-0.6*Lo,0):(ap+(Math.max(ap,edge+beyond)-ap)*sg(X,0,Lo))*(1-sg(X,1.2*Lo,2.8*Lo));
-      const D=Math.max(0,Dx(x));if(D>0.02){o.xo=sd*D;o.yaw=(o.yaw||0)+Math.atan(sd*(Dx(x+1)-Dx(x-1))/(2*DS));o.wk=1;if(D>edge+0.9)o.dust=clamp((D-edge-0.9)/1.2,0.3,1)}}
+      // where it goes: driven by the car's speed and the grip it has (mistakePath), from on the line before it to back on it after
+      const P=mistakePath(c,L);if(!P)continue;const d=s-P.apA;if(d<=P.d0||d>=P.d1-1)continue;
+      const nA=q=>{const u=(clamp(q,P.d0,P.d1)-P.d0)/P.h,j=Math.min(Math.floor(u),P.n.length-2),f=u-j;return P.n[j]*(1-f)+P.n[j+1]*f};
+      xoM={n:nA(d),dy:Math.atan((nA(d+1)-nA(d-1))/2),ex:sd*nA(d)-P.outAt(d)}} /* (a later mistake's path, which takes over from the one before, wins) */
+    if(xoM&&Math.abs(xoM.n)>0.02){o.xo=xoM.n;o.yaw=(o.yaw||0)+xoM.dy;o.wk=1;if(xoM.ex>0.9)o.dust=clamp((xoM.ex-0.9)/1.2,0.3,1)}
     // a slide on the way out: the rear steps out, the driver catches it
     for(const[t0,kk,dd]of c.slides||[]){if(tau<t0||tau>t0+9)continue;const C=r.C[kk];if(!C)continue;const past=(fi-C.ap+N)%N;
       const ts=past*DS/Math.max(v,8),R=snapResp(r.v[C.ap],'exit',Math.min(snapCap(r.v[C.ap]),0.055));if(past<60)o.slide=snapAt(R.sl,R.dt,ts)}}
@@ -3252,8 +3259,11 @@ function rlPos(r,fi,lat=0){ // point on the racing line (lat = metres to the lef
   const cr=q=>w0*a[q]+w1*b[q]+w2*c[q]+w3*d[q],dr=q=>d0*a[q]+d1*b[q]+d2*c[q]+d3*d[q];
   let tx=dr(0),ty=dr(1);const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;
   const B=A=>{const m=k=>A[((k%N)+N)%N];return w0*m(i-1)+w1*m(i)+w2*m(i+1)+w3*m(i+2)},lo=B(L.rmL),hi=B(L.rmR),
-    smax=(p,q)=>(p+q+Math.sqrt((p-q)*(p-q)+0.25))/2,smin=(p,q)=>(p+q-Math.sqrt((p-q)*(p-q)+0.25))/2; // a soft clamp, rounded over half a metre: a car rolls onto the road's edge and off it, never stopped sideways in a frame
-  const sg=(L.qnx[i]*-ty+L.qny[i]*tx)>=0?1:-1,le=Math.min(Math.max(smin(smax(lat,lo),hi),lo),hi);
+    /* a soft clamp: a car rolls onto the road's edge and off it, never stopped sideways in a frame. Anywhere inside the room it is left exactly
+       where it is (rounding both sides of the bound moved even a car on the line itself 0.25 m wherever the room on one side was nil, at every
+       apex on the kerb, and kinked the line there); only what is past the bound is rounded off, over a quarter of a metre */
+    w=0.125,sc=(x,b)=>{const e=x-b;return e<=0?x:e>=2*w?b+w:x-e*e/(4*w)};
+  const sg=(L.qnx[i]*-ty+L.qny[i]*tx)>=0?1:-1,le=-sc(-sc(lat,hi),-lo);
   const x=cr(0)-ty*le*sg,y=cr(1)+tx*le*sg;
   const k0=L.kr[i]+(L.kr[j]-L.kr[i])*f; /* (off the line the car is on a tighter arc inside it, a wider one outside: the steering and the cornering load follow that) */
   return{x,z:-y,dx:tx,dz:-ty,i,k:k0/Math.max(0.3,1-k0*le),o:cr(2)+le,y:hAt(fi)};
@@ -8767,6 +8777,52 @@ const slAt=(M,fi)=>M?lapAtS(M.sl,fi)+momAt(M.M||M,fi,'sl'):0,latAt=(M,fi)=>M?lap
 /* Off the road. The racing line's room ends half a car inside the white line (rlPos keeps a car there); a car that runs off goes on past it,
    x metres further out on side sd (+1 left): first across whatever room is left to the edge, then past it, over the kerb into the run-off. */
 function offRoad(r,p,fi,x){if(!x)return p;const a=obPos(r,fi,0),b=obPos(r,fi,1);return{...p,x:p.x+(b.x-a.x)*x,z:p.z+(b.z-a.z)*x,o:(p.o||0)+x}}
+/* the path of a car that has lost grip at a corner (a lock-up, understeer, going straight on), driven rather than drawn: how far it is off the
+   racing line (n, metres, + to the left as lat is) and its heading against it, stepped along the line. The car turns no tighter than its tyres
+   allow at the speed it is doing (ayMax, less what the mistake takes away: locked fronts barely steer, a car running wide has lost front grip, and
+   run-off holds less than tarmac), the driver steers back for the line (looking about 0.8 s ahead) no quicker than hands turn a wheel, and the
+   barrier stops it. Q: {d0,d1 (metres from the apex), vAt(d), kAt(d) (the line's curvature), gAt(d) (the share of grip there is), outAt(d) (room
+   to the white line on the outside), roAt(d) (run-off past it), inAt(d) (room on the inside), sd (the outside: +1 left)} */
+function slipPath(Q){const h=0.5,n1=Math.ceil((Q.d1-Q.d0)/h)+1,N=new Float32Array(n1);let n=Q.n0||0,ps=Q.p0||0,kp=Q.kAt(Q.d0),hit=false;
+  for(let j=0;j<n1;j++){const d=Q.d0+j*h,v=Math.max(Q.vAt(d),6),kL=Q.kAt(d),A=ayMax(v,0),ow=Q.outAt(d),off=Q.sd*n>ow+0.3;
+    const km=Q.gAt(d)*(off?0.7:1)*A/(v*v),kf=A/(v*v),Lp=Math.max(12,0.8*v),e=n+Lp*Math.tan(ps),kd=kL-2*e/(Lp*Lp);
+    kp+=clamp(kd-kp,-h*kf/8,h*kf/8);kp=clamp(kp,-km,km); /* (from straight to full lock over about 8 m of road) */
+    const f=1-kL*n;n+=h*f*Math.tan(ps);ps=clamp(ps+h*(kp*f/Math.cos(ps)-kL),-0.7,0.7);
+    const ob=ow+Q.roAt(d),ib=Q.inAt(d)+0.3; /* (the barrier on the outside; on the inside it doesn't cut past the kerb) */
+    if(Q.sd*n>ob){n=Q.sd*ob;ps=Q.sd*Math.min(Q.sd*ps,0);hit=true}else if(-Q.sd*n>ib){n=-Q.sd*ib;ps=-Q.sd*Math.min(-Q.sd*ps,0);hit=true}
+    N[j]=n}
+  N.hit=hit;return N} /* (hit: it reached the barrier, which a mistake that stays on the road can't have) */
+/* a race mistake's path (carAt): the car's own speed as the race recorded it, and as much grip lost as takes it as far as the race says it went
+   (missing the apex by so much, to the white line, past it into the run-off) and no further: the size of the mistake is the race's, the path the physics' */
+function mistakePath(c,L){if(L.P!==undefined)return L.P;const[t0,k,sev=0.5,how='lock']=L,r=st.track,res=st.race.res,S=res.S,N=r.N,Lr=S.Lr,cum=S.cum,C=r.C[k],CC=cornersOf(r)[k];
+  if(!C||!CC||!cum)return L.P=null;const sd=C.ang>0?-1:1,lk=how!=='wide',wr=x=>((x%Lr)+Lr)%Lr,dw=x=>{x=wr(x);return x>Lr/2?x-Lr:x};
+  const s0=recAt(c,t0)[0],apL=cum[CC.ap],apA=s0+dw(apL-wr(s0)),D=[],V=[];
+  for(let tau=t0-9;tau<=t0+16;tau+=0.05){const[s,v]=recAt(c,tau),d=s-apA;if(!D.length||d>D[D.length-1]+1e-3){D.push(d);V.push(v)}}
+  if(D.length<4)return L.P=null;
+  const vAt=d=>{if(d<=D[0])return V[0];if(d>=D[D.length-1])return V[V.length-1];let a=0,b=D.length-1;while(b-a>1){const m=(a+b)>>1;if(D[m]<=d)a=m;else b=m}return V[a]+(V[b]-V[a])*(d-D[a])/(D[b]-D[a])};
+  const fiAt=d=>idxOfS(S,wr(apL+d)),kAt=d=>{const fi=fiAt(d),i=Math.floor(fi),f=fi-i;return r.rl.kr[((i%N)+N)%N]*(1-f)+r.rl.kr[((i+1)%N+N)%N]*f},
+    bAt=d=>rlBounds(r,fiAt(d)),outAt=d=>{const B=bAt(d);return Math.max(0,sd>0?B[1]:-B[0])},inAt=d=>{const B=bAt(d);return Math.max(0,sd>0?-B[0]:B[1])},
+    roAt=d=>{const i=Math.floor(fiAt(d))%N;return Math.max(0,(S.roL?(sd>0?S.roL:S.roR)[i]:0)-0.4)};
+  const Lo=Math.min(60,Math.max(25,dw(cum[((CC.to%N)+N)%N]-apL))),dB=Math.max(60,dw(apL-cum[((CC.b%N)+N)%N])),d0=Math.max(D[0],-dB-40),d1=Math.min(D[D.length-1],Lo+280);
+  if(d1-d0<60)return L.P=null;
+  const lF=how==='straight'?-160:-(18+70*sev),lT=how==='straight'?Lo:2, /* (the lock-up: late in the braking, as the car turns in; going straight on, held on until it is slow) */
+    gAt=m=>d=>lk?(d>=lF&&d<=lT?1-(how==='straight'?0.95:0.85)*m:d>lT&&d<lT+Lo?1-0.12*m:1):(d>=-dB*0.4&&d<=1.4*Lo?1-0.35*m:1);
+  const roC=roAt(Lo*0.6),apT=how==='straight'?1e9:lk?0.6+2.6*sev:0.2+0.9*sev,
+    bT=how==='straight'?Math.min(roC,2+5*sev):how==='off'?Math.min(roC,2.3+2.2*sev):sev>0.5?Math.min(roC,0.5+1.6*(sev-0.4)):-0.6;
+  /* a second mistake while still off the line from the one before (a corner straight after another): it starts from where that one has the car */
+  /* (from just before this one's grip goes, taking over the other's path there: its offset and heading) */
+  let n0=0,p0=0,dS=d0;for(const L2 of c.lks){if(L2===L)break;if(t0-L2[0]>25)continue;const P2=mistakePath(c,L2);if(!P2)continue;const g0=Math.max(d0,(lk?lF:-dB*0.4)-10),e=apA+g0-P2.apA;
+    if(e>P2.d0&&e<P2.d1-1){const nB=q=>{const u=(q-P2.d0)/P2.h,j=Math.max(0,Math.min(Math.floor(u),P2.n.length-2)),f=u-j;return P2.n[j]*(1-f)+P2.n[j+1]*f};n0=nB(e);p0=Math.atan(nB(e+0.5)-nB(e-0.5));dS=g0}}
+  const best=slipFit({d0:dS,d1,vAt,kAt,outAt,inAt,roAt,sd,n0,p0},gAt,apT,bT,Lo);if(!best)return L.P=null;
+  return L.P={d0:dS,d1,h:0.5,n:best,apA,sd,outAt}}
+/* the biggest mistake (m, 0-1, the grip it takes away: gm(m) gives the share left along the way) whose path stays within what the race says
+   happened: missing the apex by no more than apT, and no further out than bT past the white line (bT<0: that much inside it) */
+function slipFit(Q,gm,apT,bT,Lo){const h=0.5,run=m=>slipPath({...Q,gAt:gm(m)});
+  const ok=P=>{if(P.hit)return false;for(let j=0;j<P.length;j++){const d=Q.d0+j*h,o=Q.sd*P[j];if(d>=-Lo&&d<=0.3*Lo&&o>apT+0.05)return false;if(o>Math.max(0,Q.outAt(d)+bT)+0.05)return false}return true};
+  let lo=0,hi=1,best=null;const P1=run(1);if(ok(P1))best=P1;else for(let it=0;it<9;it++){const m=(lo+hi)/2,P=run(m);if(ok(P)){lo=m;best=P}else hi=m}
+  if(!best)return null;
+  {const m=Math.min(best.length,Math.round(60/h));for(let j=0;j<m;j++){const i=best.length-1-j;best[i]*=sm(j/m)}} /* (the last few centimetres it hasn't closed by the end, eased out over 60 m) */
+  return best}
 function rlOff(r,fi,lat,sd,x){if(!(x>0))return rlPos(r,fi,lat);const[lo,hi]=rlBounds(r,fi),d=Math.max(0,sd*((sd>0?hi:lo)-lat)),u=Math.min(x,d);return offRoad(r,rlPos(r,fi,lat+sd*u),fi,sd*(x-u))}
 // how much run-off there is out past the white line on the outside of a corner's exit (the narrowest of it): a metre on a street circuit, where the wall is
 function runOff(r,C){const RO=ob.RO,N=r.N;if(!RO||RO[0].length!==N||!C)return 0;const o=C.out||(C.ang!=null?(C.ang>0?-1:1):0);if(!o)return 0;
@@ -8871,19 +8927,19 @@ function drvLap(r,dv,v0){
   // mistakes: more likely from drivers further down the order, and in the big braking zones
   const big=CC.filter(C=>C.drop>4&&C.out),pick=()=>{let s=0;for(const C of big)s+=C.drop;let x=rnd()*s;for(const C of big){x-=C.drop;if(x<=0)return C}return big[0]};
   const nm=rnd()<0.2+0.3*q?(rnd()<0.2?2:1):0,used=new Set();
-  const xo=new Float32Array(N+1),ME=[];
+  const xo=new Float32Array(N+1),ME=[],SL=[];
   for(let m=0;m<nm&&big.length;m++){const C=pick();if(used.has(C.k))continue;used.add(C.k);const hv=C.drop>18,ro=runOff(r,C),es=(ob.escC||[]).some(x=>x.k===C.k)&&ob.escR===r,ty=(()=>{const W=hv?[['lock',3],['early',2],['wide',2],['snap',1]]:[['wide',2],['snap',1],['early',1]];
       if(ro>3.5)W.push(['off',2]);if(es&&hv)W.push(['esc',2]);let s=0;for(const x of W)s+=x[1];let u=rnd()*s;for(const x of W){u-=x[1];if(u<=0)return x[0]}return W[0][0]})();
     const dip=(c,h,f)=>{for(let j=Math.floor(c-3*h);j<=c+3*h;j++){const i=wr(j);mf[i]=Math.min(mf[i],1-f*bell(j,c,h));if(i===0)mf[N]=mf[0]}};
-    if(ty==='lock'){dip(C.ap+1,4,0.13);addB(lat,C.ap+2,6,C.out*2.4)}
+    if(ty==='lock'){dip(C.ap+1,4,0.13)}
     else if(ty==='early'){for(let j=C.b-6;j<=C.ap;j++){const i=wr(j);mf[i]=Math.min(mf[i],vp[wr(j+4)]/Math.max(1,vp[i]))}}
-    else if(ty==='wide'){const c=C.ap+(C.e-C.ap)*0.55,h=Math.max(5,(C.e-C.ap)/3);addB(lat,c,h,C.out*4);dip(c,h,0.07)}
+    else if(ty==='wide'){const c=C.ap+(C.e-C.ap)*0.55,h=Math.max(5,(C.e-C.ap)/3);dip(c,h,0.07)}
     // off: carried out past the kerb on the exit, all four wheels in the run-off, a lift and back on: track limits, the lap is deleted
-    else if(ty==='off'){const h=Math.max(5,(C.to-C.ap)/2),c=C.to,X=Math.min(ro-0.3,2.6+rnd()*3);addB(lat,c-h*0.3,h,C.out*3);addB(xo,c+h*0.2,h*1.1,C.out*X);dip(c,h*1.2,0.14+0.06*rnd())}
+    else if(ty==='off'){const h=Math.max(5,(C.to-C.ap)/2),c=C.to,X=Math.min(ro-0.3,2.6+rnd()*3);dip(c,h*1.2,0.14+0.06*rnd());SL.push({C,ty,X,ro})}
     // straight on at a street corner, down the escape road (hotStep drives that); if there is no room to stop in it, it's a lock-up after all
-    else if(ty==='esc'){dip(C.ap+1,4,0.13);addB(lat,C.ap+2,6,C.out*2.4)}
+    else if(ty==='esc'){dip(C.ap+1,4,0.13)}
     else{dip(C.ap+3,3,0.12);addB(lat,C.ap+3,4,C.out*0.8);const v0=r.v[wr(C.ap+2)];ME.push({t0:r.T[wr(C.ap)],R:snapResp(v0,'exit',Math.min(snapCap(v0),0.06+0.035*rnd())),o:0})} // a big snap: as big as can be caught at that speed, from the car's yaw (snapSim)
-    ev.push({k:C.k,ty})}
+    if(ty!=='off'&&ty!=='snap')SL.push({C,ty,ro});ev.push({k:C.k,ty})}
   // and the moments at the limit, which cost a little where they happen
   const MO=limitMoments(r,q,rnd,true);MO.E.push(...ME);for(let i=0;i<=N;i++){sl[i]+=MO.sl[i];lat[i]+=MO.lat[i];mf[i]=Math.min(mf[i],MO.mf[i])}
   // the speeds: the target, then no quicker off a slow point than the car accelerates and no later on the brakes than it can stop (never harder than the pole lap itself)
@@ -8894,7 +8950,17 @@ function drvLap(r,dv,v0){
     const T=new Float64Array(N+1);for(let i=0;i<N;i++)T[i+1]=T[i]+2*ds[i]/Math.max(0.5,v[i]+v[i+1]);return{v,T}};
   const tgt=r.lap*Math.max(1.0005,1+0.0015+dv.gap+gs()*(0.0008+0.0012*q));let lo=0,hi=0.25;
   for(let n=0;n<22;n++){const m=(lo+hi)/2;if(prof(m,false).T[N]<tgt)lo=m;else hi=m}
-  const P=prof((lo+hi)/2,true);let esc=null;{const X=ev.find(x=>x.ty==='esc');if(X){esc=escPlan(r,X.k,P.v);if(!esc)X.ty='lock'}}
+  const P=prof((lo+hi)/2,true);let esc=null;
+  /* where the mistakes take the car: driven, at this lap's own speeds and the grip there is (slipFit), as in the race */
+  {const cs=new Float64Array(N+1);for(let i=0;i<N;i++)cs[i+1]=cs[i]+ds[i];const Lr=cs[N],wd=x=>((x%Lr)+Lr)%Lr,dw=x=>{x=wd(x);return x>Lr/2?x-Lr:x},
+     fiOf=x=>{x=wd(x);let a=0,b=N;while(b-a>1){const m=(a+b)>>1;if(cs[m]<=x)a=m;else b=m}return a+(x-cs[a])/Math.max(1e-6,cs[a+1]-cs[a])};
+   for(const M of SL){const C=M.C,sd=C.out;if(!sd)continue;const apL=cs[wr(C.ap)],fA=d=>fiOf(apL+d),lk=M.ty==='lock'||M.ty==='esc';
+     const vAt=d=>{const f=fA(d),i=Math.floor(f),u=f-i;return P.v[i]*(1-u)+P.v[Math.min(N,i+1)]*u},kAt=d=>{const f=fA(d),i=Math.floor(f),u=f-i;return RL.kr[wr(i)]*(1-u)+RL.kr[wr(i+1)]*u},
+       outAt=d=>{const B=rlBounds(r,fA(d));return Math.max(0,sd>0?B[1]:-B[0])},inAt=d=>{const B=rlBounds(r,fA(d));return Math.max(0,sd>0?-B[0]:B[1])},roAt=()=>Math.max(0,M.ro-0.4);
+     const Lo=Math.min(60,Math.max(25,dw(cs[wr(C.to)]-apL))),dB=Math.max(60,dw(apL-cs[wr(C.b)])),d0=-dB-40,d1=Lo+280;
+     const gAt=m=>d=>lk?(d>=-53&&d<=2?1-0.85*m:d>2&&d<2+Lo?1-0.12*m:1):(d>=-dB*0.4&&d<=1.4*Lo?1-0.35*m:1);
+     const n=slipFit({d0,d1,vAt,kAt,outAt,inAt,roAt,sd},gAt,lk?2.4:1.2,M.ty==='off'?M.X:M.ty==='wide'?0:-0.6,Lo);if(!n)continue;
+     for(let j=Math.floor(fA(d0))-1,g=0;g<N&&(g===0||j<=Math.ceil(fA(d0)+(d1-d0)/3));j++,g++){const i=wr(j),d=dw(cs[i]-apL);if(d<d0||d>d1)continue;const u=(d-d0)/0.5,k=Math.min(Math.floor(u),n.length-2),f=u-k;xo[i]+=n[k]*(1-f)+n[k+1]*f;if(i===0)xo[N]=xo[0]}}}{const X=ev.find(x=>x.ty==='esc');if(X){esc=escPlan(r,X.k,P.v);if(!esc)X.ty='lock'}}
   return{N,T:P.T,v:P.v,lap:P.T[N],lat,sl,M:MO,xo,ev,esc,mo:MO.mo,code:dv.code,name:dv.name}}
 // the flying lap's clock, line and slide: the driver's lap if one is being driven (the pole lap otherwise), and any offset the car came onto it with, eased out over 150 m
 /* the live delta on a timed lap, as the TV graphic and the steering wheel show it. Against your best lap so far (where it stood at this point of the lap:
