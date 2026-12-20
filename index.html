@@ -6530,8 +6530,8 @@ const fwShoulder=e=>/_link$/.test(e.cls)?1:1.5;
 const fwWidth=e=>2*(fwLanes(e)*1.8+fwShoulder(e));
 function roadDecks(edges,fixed,key,r,nearest){
   const grade=.055,plans=new Map(),nodes=new Map();
-  function endpoint(p){
-    const id=key(p);
+  function endpoint(p,id0){
+    const id=id0||key(p);
     if(!nodes.has(id))nodes.set(id,{h:tH(...p),fixed:fixed.has(id),ends:[]});
     return nodes.get(id)
   }
@@ -6546,7 +6546,7 @@ function roadDecks(edges,fixed,key,r,nearest){
       }
     }
     const last=pts.length-1;if(!last)continue;
-    const A=endpoint(pts[0]),B=endpoint(pts[last]),len=s[last];
+    const A=endpoint(pts[0],e.kA),B=endpoint(pts[last],e.kB),len=s[last]; /* (a ramp moved out beside its carriageway still meets it where the map joins them) */
     const ground=pts.map(p=>tH(...p)),z=ground.slice();
     const level=e.br||e.ly>0?Math.max(1,e.ly||1):0;
     if(level){
@@ -6666,22 +6666,38 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   const PW=w=>w>=6?3.5:2.6,HW=e=>clamp(freeway(e)?fwWidth(e):e.w,5,30)/2;
   /* freeways, their ramps and every road bridge near the track, from their own download (the street download has no motorways): each way cut
      where it meets another, so a ramp joins the carriageway it leaves */
-  const ck=p=>Math.round(p[0]*4)+','+Math.round(p[1]*4),XE=[];
+  /* (a node's key, to a quarter metre. The same node can come a few centimetres apart in the two downloads and round either side of a step, so a
+     key already given within one step of it is used instead: a ramp from the street download still meets the freeway it joins) */
+  const CK=new Map(),ck=p=>{const u=Math.round(p[0]*4),v=Math.round(p[1]*4),own=u*100003+v;let k=CK.get(own);if(k)return k;
+    for(let du=-1;du<=1&&!k;du++)for(let dv=-1;dv<=1&&!k;dv++)k=CK.get((u+du)*100003+v+dv);k=k||u+','+v;CK.set(own,k);return k},XE=[];
   if(hw&&hw.length){const have=new Set(G.E.map(e=>e.way)),cnt=new Map(),toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky];
     const Wy=hw.filter(h=>!have.has(h.id)&&h.g&&h.g.length>1).map(h=>({...h,P:h.g.map(toXY)}));
     for(const h of Wy)h.P.forEach((p,i)=>{const k=ck(p);cnt.set(k,(cnt.get(k)||0)+(i===0||i===h.P.length-1?2:1))});
     G.E.forEach(e=>{for(const p of[e.pts[0],e.pts[e.pts.length-1]]){const k=ck(p);if(cnt.has(k))cnt.set(k,cnt.get(k)+2)}});
     for(const h of Wy){let seg=[h.P[0]];for(let i=1;i<h.P.length;i++){seg.push(h.P[i]);if(i===h.P.length-1||cnt.get(ck(h.P[i]))>1){let len=0;for(let q=1;q<seg.length;q++)len+=Math.hypot(seg[q][0]-seg[q-1][0],seg[q][1]-seg[q-1][1]);
       if(len>0.5)XE.push({pts:seg,len,a:'x',b:'x',cls:h.cls,w:h.w,br:h.br,tu:h.tu,ly:h.ly,ow:h.ow,ln:h.ln,way:h.id,hw:1});seg=[h.P[i]]}}}}
+  const EE=k=>typeof k==='number'?G.E[k]:k;
+  G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tmp||e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!nearby(e)||e.pts.length<2)return;used.push(k);
+    for(const end of['a','b']){const v=e[end],P0=end==='a'?e.pts:e.pts.slice().reverse();let q=P0[P0.length-1];for(const p of P0)if(Math.hypot(p[0]-P0[0][0],p[1]-P0[0][1])>4){q=p;break}
+      const dx=q[0]-P0[0][0],dy=q[1]-P0[0][1],l=Math.hypot(dx,dy)||1;let L=inc.get(v);if(!L)inc.set(v,L=[]);L.push({k,end,d:[dx/l,dy/l],w:HW(e),pw:PW(HW(e)),ang:Math.atan2(dy,dx)})}});
+  for(const e of XE){if(e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!nearby(e))continue;used.push(e)}
   /* a ramp is mapped leaving its carriageway from a point on that carriageway's centre line, so for its first stretch it would lie on top of it.
      Drawn as on the ground: where a ramp runs alongside a main carriageway (or a ramp it splits from) closer than their two half-widths, it is
      moved out to run beside it, an extra lane that then peels away */
-  {const F=XE.filter(e=>freeway(e)&&!e.tu),pri=e=>/_link$/.test(e.cls)?1:2,lvl=e=>e.br||e.ly>0?1:0,SG=new Map(),SC=40;
+  /* (every carriageway, whichever download it came from, is drawn from a copy, the street map itself left alone. A ramp from the street download
+     stays where it is mapped: its ends are shared with the streets it meets) */
+  for(let j=0;j<used.length;j++){const k=used[j];if(typeof k==='number'&&freeway(G.E[k])&&!/_link$/.test(G.E[k].cls))used[j]={...G.E[k],pts:G.E[k].pts.slice()}}
+  for(const e of used)if(typeof e==='object'){e.kA=ck(e.pts[0]);e.kB=ck(e.pts[e.pts.length-1])}
+  {const F=used.filter(e=>typeof e==='object'&&freeway(e)&&!e.tu),pri=e=>/_link$/.test(e.cls)?1:2,lvl=e=>e.br||e.ly>0?1:0,SG=new Map(),SC=40,END=new Map();
     const dens=P=>{const o=[P[0]];for(let k=1;k<P.length;k++){const a=P[k-1],b=P[k],m=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));for(let j=1;j<=m;j++)o.push([a[0]+(b[0]-a[0])*j/m,a[1]+(b[1]-a[1])*j/m])}return o};
-    for(const f of F)for(let k=1;k<f.pts.length;k++){const a=f.pts[k-1],b=f.pts[k],rec={f,a,b},u0=Math.floor(Math.min(a[0],b[0])/SC)-1,u1=Math.floor(Math.max(a[0],b[0])/SC)+1,v0=Math.floor(Math.min(a[1],b[1])/SC)-1,v1=Math.floor(Math.max(a[1],b[1])/SC)+1;
-      for(let u=u0;u<=u1;u++)for(let v=v0;v<=v1;v++){const K=u*100003+v;let L=SG.get(K);if(!L)SG.set(K,L=[]);L.push(rec)}}
-    const pushes=(e,f)=>f.way!==e.way&&lvl(f)===lvl(e)&&(pri(f)>pri(e)||pri(f)===1&&Math.abs(f.way|0)>Math.abs(e.way|0));
-    for(const e of F){if(pri(e)!==1)continue;const P=dens(e.pts),out=P.map(p=>p.slice()),n=P.length;let moved=false;
+    const index=f=>{for(let k=1;k<f.pts.length;k++){const a=f.pts[k-1],b=f.pts[k],rec={f,a,b},u0=Math.floor(Math.min(a[0],b[0])/SC)-1,u1=Math.floor(Math.max(a[0],b[0])/SC)+1,v0=Math.floor(Math.min(a[1],b[1])/SC)-1,v1=Math.floor(Math.max(a[1],b[1])/SC)+1;
+      for(let u=u0;u<=u1;u++)for(let v=v0;v<=v1;v++){const K=u*100003+v;let L=SG.get(K);if(!L)SG.set(K,L=[]);L.push(rec)}}};
+    /* (the main carriageways stay where they are mapped; the ramps are then placed one by one, each beside those already placed, so a ramp
+       moved off a ramp that was itself moved sits beside where that one now is. Roads on different levels only push where the map joins them) */
+    F.filter(f=>pri(f)===2).forEach(index);
+    const joined=(e,f)=>e.kA===f.kA||e.kA===f.kB||e.kB===f.kA||e.kB===f.kB;
+    const pushes=(e,f)=>f.way!==e.way&&(lvl(f)===lvl(e)||joined(e,f));
+    for(const e of F.filter(f=>pri(f)===1).sort((a,b)=>Math.abs(b.way|0)-Math.abs(a.way|0))){const P=dens(e.pts),out=P.map(p=>p.slice()),n=P.length;let moved=false;
       for(let k=0;k<n;k++){const p=P[k],q=P[Math.min(n-1,k+1)],o=P[Math.max(0,k-1)],dl=Math.hypot(q[0]-o[0],q[1]-o[1])||1,dir=[(q[0]-o[0])/dl,(q[1]-o[1])/dl];let best=null;
         for(const c of SG.get(Math.floor(p[0]/SC)*100003+Math.floor(p[1]/SC))||[]){if(!pushes(e,c.f))continue;const dx=c.b[0]-c.a[0],dy=c.b[1]-c.a[1],l=Math.hypot(dx,dy)||1;
           if(Math.abs(dir[0]*dx+dir[1]*dy)/l<.6)continue;const t=clamp(((p[0]-c.a[0])*dx+(p[1]-c.a[1])*dy)/(l*l),0,1),fx=c.a[0]+dx*t,fy=c.a[1]+dy*t,d=Math.hypot(p[0]-fx,p[1]-fy),need=HW(c.f)+HW(e);
@@ -6691,19 +6707,20 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
         const far=Math.hypot(P[0][0]-best.fx,P[0][1]-best.fy)>Math.hypot(P[n-1][0]-best.fx,P[n-1][1]-best.fy)?P[0]:P[n-1];
         let sg=Math.sign((p[0]-best.fx)*best.nx+(p[1]-best.fy)*best.ny);if(best.d<.5||!sg)sg=Math.sign((far[0]-best.fx)*best.nx+(far[1]-best.fy)*best.ny)||1;
         out[k]=[best.fx+best.nx*sg*best.need,best.fy+best.ny*sg*best.need];moved=true}
+      /* (where it meets a ramp already placed, it meets it where that one now ends, the difference eased out over 25 m: the pieces of one ramp,
+         split where others join it, stay one continuous road) */
+      for(const [j,K] of[[0,e.kA],[n-1,e.kB]]){const T=END.get(K);if(!T)continue;const dx=T[0]-out[j][0],dy=T[1]-out[j][1];if(Math.hypot(dx,dy)<.01)continue;moved=true;
+        let d=0;for(let k=j,st=j?-1:1;k>=0&&k<n&&d<25;k+=st){out[k]=[out[k][0]+dx*(1-d/25),out[k][1]+dy*(1-d/25)];const nx=k+st;if(nx>=0&&nx<n)d+=Math.hypot(P[nx][0]-P[k][0],P[nx][1]-P[k][1])}}
       if(moved){ /* (a light smoothing so the peel-away has no corner) */
         const sm=out.map((p,k)=>k&&k<n-1?[(out[k-1][0]+2*p[0]+out[k+1][0])/4,(out[k-1][1]+2*p[1]+out[k+1][1])/4]:p);
-        e.pts=sm;let len=0;for(let k=1;k<n;k++)len+=Math.hypot(sm[k][0]-sm[k-1][0],sm[k][1]-sm[k-1][1]);e.len=len}}}
-  const EE=k=>typeof k==='number'?G.E[k]:k;
-  G.E.forEach((e,k)=>{if(inTrack.has(k)||e.tmp||e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!nearby(e)||e.pts.length<2)return;used.push(k);
-    for(const end of['a','b']){const v=e[end],P0=end==='a'?e.pts:e.pts.slice().reverse();let q=P0[P0.length-1];for(const p of P0)if(Math.hypot(p[0]-P0[0][0],p[1]-P0[0][1])>4){q=p;break}
-      const dx=q[0]-P0[0][0],dy=q[1]-P0[0][1],l=Math.hypot(dx,dy)||1;let L=inc.get(v);if(!L)inc.set(v,L=[]);L.push({k,end,d:[dx/l,dy/l],w:HW(e),pw:PW(HW(e)),ang:Math.atan2(dy,dx)})}});
-  for(const e of XE){if(e.tu||e.ly<0&&e.pts.some(q=>out(q[0],q[1])<6)||!nearby(e))continue;used.push(e)}
+        e.pts=sm;let len=0;for(let k=1;k<n;k++)len+=Math.hypot(sm[k][0]-sm[k-1][0],sm[k][1]-sm[k-1][1]);e.len=len}
+      for(const [K,q] of[[e.kA,e.pts[0]],[e.kB,e.pts[e.pts.length-1]]])if(!END.has(K))END.set(K,q);
+      index(e)}}
   const fixed=new Set();
   for(const k of new Set(r.E)){
     const e=G.E[k];if(e){fixed.add(ck(e.pts[0]));fixed.add(ck(e.pts[e.pts.length-1]))}
   }
-  const plans=roadDecks(used.map(EE),fixed,ck,r,nearT);
+  const plans=roadDecks(used.map(EE),fixed,ck,r,nearT);ob.deckPlans=plans;
   /* where one freeway way runs on into the next and the lane count changes, both widen or narrow to meet halfway, over up to 40 m, so the edges
      never step */
   {const ends=new Map();
@@ -6717,13 +6734,20 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   const tierOf=e=>freeway(e)?(/_link$/.test(e.cls)?3:6)+Math.abs(e.way|0)%3:0;
   const cov=new Map(),CG=16;
   for(const [e,pl] of plans){const fwE=freeway(e),hw=Math.max(pl.wA,pl.wB,HW(e))+(fwE?.4:PW(HW(e))),tier=tierOf(e);
-    for(let i=0;i<pl.pts.length-1;i++){const a=pl.pts[i],b=pl.pts[i+1],rec={e,ax:a[0],ay:a[1],bx:b[0],by:b[1],za:pl.z[i],zb:pl.z[i+1],h:hw,tier};
+    for(let i=0;i<pl.pts.length-1;i++){const a=pl.pts[i],b=pl.pts[i+1],rec={e,pl,ax:a[0],ay:a[1],bx:b[0],by:b[1],za:pl.z[i],zb:pl.z[i+1],h:hw,tier};
       const m=hw+4;for(let u=Math.floor((Math.min(a[0],b[0])-m)/CG);u<=Math.floor((Math.max(a[0],b[0])+m)/CG);u++)for(let v=Math.floor((Math.min(a[1],b[1])-m)/CG);v<=Math.floor((Math.max(a[1],b[1])+m)/CG);v++){
         const k=u*100003+v;let L=cov.get(k);if(!L)cov.set(k,L=[]);L.push(rec)}}}
   const covered=(q,e,above,shrink,dir)=>{const x=q[0],y=q[1],h=q.length>2?q[2]:tH(x,y),L=cov.get(Math.floor(x/CG)*100003+Math.floor(y/CG));if(!L)return false;
     for(const c of L){if(c.e===e||c.tier<above)continue;const dx=c.bx-c.ax,dy=c.by-c.ay,l2=dx*dx+dy*dy||1,t=clamp(((x-c.ax)*dx+(y-c.ay)*dy)/l2,0,1);
       if(dir&&!c.tier&&Math.abs(dir[0]*dx+dir[1]*dy)>.8*Math.sqrt(l2))continue; /* (a street alongside, a frontage road, keeps the parapet: only one crossing it opens it) */
-      if(Math.hypot(c.ax+dx*t-x,c.ay+dy*t-y)<c.h-shrink&&Math.abs(c.za+(c.zb-c.za)*t-h)<2.2)return true}
+      const dz=c.za+(c.zb-c.za)*t-h;if(Math.hypot(c.ax+dx*t-x,c.ay+dy*t-y)<c.h-shrink&&dz>-.25&&dz<2.2)return true} /* (only a road at this level or above covers it) */
+    return false};
+  /* a road passing under another with too little room for it (the map's ramps rise gradually, and two can cross only a metre or two apart) is
+     drawn as bare asphalt under the other's footprint, so it reads as going beneath it rather than cutting through its deck with parapets,
+     girders and lines. Where the roads meet (a ramp leaving its carriageway) they're joined, and both are drawn whole */
+  const beneath=(q,pl)=>{const x=q[0],y=q[1],h=q.length>2?q[2]:tH(x,y),L=cov.get(Math.floor(x/CG)*100003+Math.floor(y/CG));if(!L)return false;
+    for(const c of L){const o=c.pl;if(o===pl||o.A===pl.A||o.A===pl.B||o.B===pl.A||o.B===pl.B)continue;const dx=c.bx-c.ax,dy=c.by-c.ay,t=clamp(((x-c.ax)*dx+(y-c.ay)*dy)/(dx*dx+dy*dy||1),0,1),up=c.za+(c.zb-c.za)*t-h;
+      if(up>.25&&up<5.4&&Math.hypot(c.ax+dx*t-x,c.ay+dy*t-y)<c.h-.3)return true}
     return false};
   /* the road nearest beyond a freeway's edge at its own level (within 0.9 m: a ramp climbing away from it is walled off as soon as its parapet would clear the other): how far the gap to it is (less than nothing where they overlap) and whether it runs
      alongside. A street only counts where it crosses */
@@ -6830,12 +6854,12 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
         }
       }
     }
-    for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]);if((!over&&oT<-1)||(ob.inPit?.(m[0],m[1])&&Math.min(LF[i],LF[i+1])<deckDepth+deckClearance))continue; // under the track (a bridge goes over it), or across the pit lane
+    for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]),sub=beneath(at((s[i]+s[i+1])/2,0),plan);if((!over&&oT<-1)||(ob.inPit?.(m[0],m[1])&&Math.min(LF[i],LF[i+1])<deckDepth+deckClearance))continue; // under the track (a bridge goes over it), or across the pit lane
       const v0=s[i]/16,v1=s[i+1]/16,w0=fw?wAt(s[i]):w,w1=fw?wAt(s[i+1]):w;
       {const c=[at(s[i],w0),at(s[i],-w0),at(s[i+1],w1),at(s[i+1],-w1)];
         /* (a ramp's asphalt lying wholly on a carriageway drawn above it is left out) */
         if(!(fw&&c.every(q=>covered(q,e,tier+1,.3))))qd('road',P(...c[0],rd),P(...c[1],rd),P(...c[2],rd),P(...c[3],rd),[[w0/16,v0],[-w0/16,v0],[w1/16,v1],[-w1/16,v1]])}
-      if(oT<1.5&&!over)continue; // the track's barrier line stays open
+      if(sub||(oT<1.5&&!over))continue; // (just its asphalt where it runs beneath another: no parapet, girder or line through that deck) // the track's barrier line stays open
       // Box girders under a thinner deck, with a concrete edge beam
       // and a separate safety rail on the top of each parapet.
       const elv=elevated(i);
