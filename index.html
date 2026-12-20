@@ -8635,18 +8635,30 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
          does on seeing the car in front brake first: never left until the wheels are about to touch, when only a stop would do. Judged on where
          the race has both cars over the next second and a half (a car still flat out behind one already on the brakes isn't closing on it if it
          brakes at the same place), and it's also how far a car held back may pick up the race's pace again */
-      for(const e of list){e.preA=-1e9;const u=e.m.userData;if(reset||!(ds2>0)||e.s.cl!=null||e.s.state!=='run'||e.s.launch)continue;
-        const go=(U,t)=>{const l=U.lat||0,R=Math.min(2.2*t,1.2*t*t);return l+(U.tw!=null?clamp(U.tw-l,-R,R):(U.lv||0)*t*0.7)}, /* (where a car will be across the road by then: steering for where it's aiming, as quickly as it moves across) */
-          bvE=u.bv||0,sE=e.s.sd;
-        for(const A of R){if(A===e||A.s.launch)continue;const cl=A.s.cl!=null,ua=A.m.userData;let g=A.D-e.D;g=((g%LL)+LL)%LL;if(g>45)continue;
-          const bvA=cl?0:ua.bv||0,lA=cl?+A.s.cl:ua.lat||0,bA=cl?0:ua.back||0,bE=u.back||0; /* (beside it too: two cars side by side into a bend where the road has room for one, the one behind yields in good time) */
+      {const go=(U,t)=>{const l=U.lat||0,R=Math.min(2.2*t,1.2*t*t);return l+(U.tw!=null?clamp(U.tw-l,-R,R):(U.lv||0)*t*0.7)}, /* (where a car will be across the road by then: steering for where it's aiming, as quickly as it moves across) */
+        /* how hard X must slow (over what the race has it doing) to stay a length behind Y for the next second and a half, Y drawn g metres ahead
+           of it (behind, if g < 0); beside it too: two cars side by side into a bend where the road has room for one */
+        need=(X,Y,g)=>{const uX=X.m.userData,uY=Y.m.userData,cl=Y.s.cl!=null,bvX=uX.bv||0,sX=X.s.sd,bX=uX.back||0,bvY=cl?0:uY.bv||0,lY=cl?+Y.s.cl:uY.lat||0,bY=cl?0:uY.back||0;let best=-1e9;
           for(const t of [0.2,0.4,0.7,1,1.5]){
-            const sA=cl?A.s.sd+(A.s.v||0)*t*0.5:recAt(A.c,time+t)[0],sF=recAt(e.c,time+t)[0],gp=g+(sA-A.s.sd)-(sF-sE)-0.5*bvA*t+bvE*t;
+            const sA=cl?Y.s.sd+(Y.s.v||0)*t*0.5:recAt(Y.c,time+t)[0],sF=recAt(X.c,time+t)[0],gp=g+(sA-Y.s.sd)-(sF-sX)-0.5*bvY*t+bvX*t;
             if(gp>=6.2)continue;
             /* (across the road as they'll be drawn: one pressed past the room beside the line is rolled in along the edge, nearer the other than its own
                offset says) */
-            const xE=rlLatD(r,idxOfS(res.S,sF-bE-bvE*t),go(u,t)),xA=cl?lA:rlLatD(r,idxOfS(res.S,sA-bA),go(ua,t));if(Math.abs(xE-xA)>=2.3)continue;
-            const a=2*(6.2-gp)/(t*t);if(a>e.preA)e.preA=a}}}
+            const xE=rlLatD(r,idxOfS(res.S,sF-bX-bvX*t),go(uX,t)),xA=cl?lY:rlLatD(r,idxOfS(res.S,sA-bY),go(uY,t));if(Math.abs(xE-xA)>=2.3)continue;
+            best=Math.max(best,2*(6.2-gp)/(t*t))}
+          return best};
+      for(const e of list){e.preA=-1e9;if(reset||!(ds2>0)||e.s.cl!=null||e.s.state!=='run'||e.s.launch)continue;
+        for(const A of R){if(A===e||A.s.launch)continue;const cl=A.s.cl!=null;let g=A.D-e.D;g=((g%LL)+LL)%LL;if(g>LL/2)g-=LL;if(g>45||g<-(cl?0:20))continue;
+          /* who gives way: the one drawn behind, unless the race has it ahead two and a half seconds on, past the corner (by more than a metre and a half, so the two
+             don't keep swapping): a car the race has winning the corner up the inside isn't held behind the one it beats, only to surge past it once
+             the race has it well clear. The one losing it lifts in time, if it can do so gently (1.5 g over what it's doing) or with no more effort than
+             holding the other back would take; a replay that starts with the two drawn the wrong way round, too late for that, keeps the order it shows */
+          let a=-1e9;
+          if(cl)a=need(e,A,g);
+          else{const rd=recAt(A.c,time+2.5)[0]-recAt(e.c,time+2.5)[0],swap=g>=0?rd<-1.5:rd>1.5;
+            if(!swap){if(g>=0)a=need(e,A,g)}
+            else{const[X,Y]=g>=0?[A,e]:[e,A],G=Math.abs(g),nX=need(X,Y,-G),nY=need(Y,X,G),ok=nX<=15||nX<=1.2*nY;a=(e===X)===ok?(ok?nX:nY):-1e9}}
+          if(a>e.preA)e.preA=a}}}
       for(const e of list){
         const u=e.m.userData,prior=u.back||0;
         const advance=reset?0:Math.max(0,e.s.sd-(u.prevS??e.s.sd));
@@ -8658,7 +8670,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
         const bv=reset||!(ds2>0)?0:u.bv||0,AB=50*ds2,hiV=Math.min(bv+AB,10);e.bk0=prior;
         e.maxBack=reset?12:Math.min(80,prior+Math.max(0,Math.min(advance,hiV*ds2)));e.maxBackH=reset?12:Math.min(80,prior+Math.min(advance,10*ds2));e.maxBackS=reset?12:Math.min(80,prior+Math.max(0,Math.min(advance,Math.min(bv+15*ds2,10)*ds2)));
         if(e.s.cl!=null||!['run','fin'].includes(e.s.state)){u.back=0;u.bv=0;e.bk0=null}
-        else{const pa=e.preA,rl=6*ds2; /* (and back up to the race's pace no quicker than a car picks up speed: 0.6 g over what it's doing) */
+        else{const pa=e.preA,rl=clamp(10-(e.s.a||0),6,12)*ds2; /* (and back up to the race's pace no quicker than the car can: on the power, 0.6 g over what it's doing, up to about 1 g in all; braking, it can ease off a little more, 1.2 g, without seeming to stop braking with the rest) */
           let nv=pa>0.8?clamp(bv+Math.min(pa,45)*ds2,bv-rl,hiV):clamp(Math.max(-3,-Math.sqrt(12*prior)),bv-rl,bv+rl);if(pa>-1e8)nv=Math.max(nv,Math.min(bv+Math.min(pa,45)*ds2,hiV));
           u.back=Math.min(e.maxBack,Math.max(0,prior+nv*ds2))}
       }
