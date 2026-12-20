@@ -8745,8 +8745,12 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
       const jx=x+(hs(x|0,y|0)-0.5)*sp*0.9,jy=y+(hs(y|0,x|0)-0.5)*sp*0.9;if(occ.has(Math.floor(jx/cs)*100003+Math.floor(jy/cs)))continue;cand.push([jx,jy,(hs(jx|0,jy|0)*1e6)|0,n])}
     const keep=Math.min(1,3600/Math.max(1,cand.length));for(const c of cand){if(wtrees.length>=3200)break;if(hs(c[2],7)<keep&&clear(c[0],c[1],25))wtrees.push([c[0],c[1],c[2],1])}
     for(let k=ptrees.length-1;k>=0;k--){const[x,y]=ptrees[k];if(x<bx0-900||x>bx1+900||y<by0-900||y>by1+900)ptrees.splice(k,1)}} // mapped woods beyond the haze add nothing
-  const tv=trees.concat(wtrees,ptrees).filter(t=>clear(t[0],t[1],3.2)).slice(0,5000).concat(SI.t);
-  {const bs=bush.filter(t=>clear(t[0],t[1],2.6));if(bs.length){const g=new T.IcosahedronGeometry(1,1);g.translate(0,0.55,0);const im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:0xffffff}),bs.length);im.name='bushes';im.userData.noShadow=1;
+  /* no tree or bush on a freeway, or a ramp moved out beside one, or under a viaduct */
+  const FWG=new Map();for(const h of data.hw||[]){if(!h.g||h.tu||!freeway(h))continue;const P=h.g.map(toXY),rr=fwWidth(h)/2+2+(/_link$/.test(h.cls)?7:0);
+    for(let k=1;k<P.length;k++){const a=P[k-1],b=P[k],sg=[a[0],a[1],b[0],b[1],rr];for(let u=Math.floor((Math.min(a[0],b[0])-rr)/30);u<=Math.floor((Math.max(a[0],b[0])+rr)/30);u++)for(let v=Math.floor((Math.min(a[1],b[1])-rr)/30);v<=Math.floor((Math.max(a[1],b[1])+rr)/30);v++){const K=u*100003+v;let L=FWG.get(K);if(!L)FWG.set(K,L=[]);L.push(sg)}}}
+  const offFw=(x,y)=>{for(const[ax,ay,bx,by,rr]of FWG.get(Math.floor(x/30)*100003+Math.floor(y/30))||[]){const dx=bx-ax,dy=by-ay,t=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1),0,1);if(Math.hypot(ax+dx*t-x,ay+dy*t-y)<rr)return false}return true};
+  const tv=trees.concat(wtrees,ptrees).filter(t=>clear(t[0],t[1],3.2)&&offFw(t[0],t[1])).slice(0,5000).concat(SI.t);
+  {const bs=bush.filter(t=>clear(t[0],t[1],2.6)&&offFw(t[0],t[1]));if(bs.length){const g=new T.IcosahedronGeometry(1,1);g.translate(0,0.55,0);const im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:0xffffff}),bs.length);im.name='bushes';im.userData.noShadow=1;
     const M=new T.Matrix4(),Qb=new T.Quaternion(),Eb=new T.Euler(),V=new T.Vector3(),S=new T.Vector3(),cc=new T.Color(),BC=['#3f6b2f','#4c7a36','#355e2a','#5a7f3a','#46703a','#6d8a3e'];
     bs.forEach(([x,y,hh],k)=>{const w=0.9+(hh%7)/7*1.1,ht=0.6+((hh>>3)%5)/5*0.7;Qb.setFromEuler(Eb.set(0,(hh%360)*Math.PI/180,0));M.compose(V.set(x,tH(x,y)-0.15,-y),Qb,S.set(w,ht,w*(0.8+((hh>>6)%4)/10)));im.setMatrixAt(k,M);im.setColorAt(k,cc.set(BC[(hh>>9)%BC.length]).multiplyScalar(night?0.45:1))});
     if(im.instanceColor)im.instanceColor.needsUpdate=true;ob.scene.add(im);ob.city.push(im)}}
