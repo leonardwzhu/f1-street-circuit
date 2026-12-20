@@ -158,6 +158,20 @@ window.checkHotGears=()=>{
     }
     for(let i=0;i<420&&h.ph!=='parked';i++)tick();
     if(h.ph!=='parked'||ob.f.gear!==0||ob.f.rpm!==0)throw Error('Pushback failed');
+    // Cross the line into a cooldown through the real dashboard, audio
+    // and radio loop. The driver can still box before the second push.
+    ob.startAs='fly';hotInit();tick();
+    const run=ob.hs;
+    ob.t=run.D.lap-.01;run.soc=.4;tick();
+    if(run.ph!=='cool'||!$('#oblap').textContent.includes('Cool-down')||ob.whI.drs)
+      throw Error('Cooldown state '+JSON.stringify([run.ph,$('#oblap').textContent,ob.whI.drs]));
+    for(let i=0;i<40;i++)tick();
+    if(run.soc<=.4||run.soc!==ob.wheel.userData.soc||ob.f.thr>=.9)
+      throw Error('No cockpit recharge or lift');
+    $('#obbox').click();tick();
+    if(!run.box||!run.e.inLap)throw Error('Cannot box on cooldown');
+    $('#obbox').click();tick();
+    if(run.box||run.e.inLap)throw Error('Cannot cancel box on cooldown');
     ob.tf=traffic;
     ob.startAs='fly';hotInit();
     let g=tick(),up=0,down=0;

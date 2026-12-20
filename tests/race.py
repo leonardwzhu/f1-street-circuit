@@ -247,6 +247,45 @@ window.checkRace = async () => {
   rp.t=PRE;
   check(raceTraffic(r,res,dt).list.every(e=>e.m.userData.back===0),'Stale spacing after seek');
 
+  // Run the real qualifying clock and traffic integrator together. Only
+  // the two flyers count. The in-lap must end at walking pace or slower.
+  ob.mode='hot';ob.tf=[];ob.startAs='out';ob.lapBy=-1;hotInit();
+  const H=ob.hs,phases=[],step=.05;
+  let prior=null,coolTime=0,firstTime=null;
+  for(let j=0;j<20000&&H.ph!=='box';j++){
+    const frame=hotStep(r,step),phase=H.ph+(H.e?.ph==='push'?'+':'');
+    check(Number.isFinite(frame.v+frame.fi),'Invalid qualifying trajectory');
+    if(phase!==phases.at(-1)){
+      phases.push(phase);
+      if(prior)check(Math.abs(frame.v-prior.v)<2,'Speed jump entering '+phase);
+      if(H.ph==='fly')check(frame.fi<2&&frame.lapT<.1,'Timed the run-up');
+      if(H.ph==='box')check(prior.v<.5,'Stopped abruptly in the box')
+    }
+    if(H.ph==='cool'){
+      firstTime??=H.last;coolTime+=step;
+      check(H.last===firstTime&&H.laps.length===1,'Timed a recovery lap')
+    }
+    if(H.e?.ph==='cool')check(!frame.drs&&frame.v>5,'DRS or standstill on a slow lap');
+    if(H.ph!=='out')check(!H.e?.scrub,'Weaving outside the out lap');
+    prior=frame;
+    tfStep(r,step,H.e?{act:H.e}:null)
+  }
+  check(phases.join()==='out,out+,fly,cool,cool+,fly,in,box','Run order '+phases);
+  check(coolTime>firstTime*1.1&&H.laps.length===2&&H.laps[1].n===2,'Missing cooldown or second attempt');
+  check(ob.tfOut.some((v,i)=>v>ob.tfCool[i]+4),'Identical out and cool pace');
+  check(ob.tfCool.some((v,i)=>i<ob.tfPrep&&v>ob.tfV[i]+2),'Missing late preparation');
+  // A second driver also takes a recovery lap and keeps their original
+  // time until the following flyer has actually finished.
+  const rival={m:{userData:{}},fi:N-.05,ph:'push',fp:true,n:2,pace:1,tl:ob.tfClk-r.lap,
+    v:r.v[0],lat:0,lv:0,side:0};
+  ob.tf=[rival];tfStep(r,step,null);
+  const previous=rival.last;
+  check(previous&&rival.mode==='cool'&&!rival.fp&&!rival.inLap,'Rival skipped recovery');
+  for(let j=0;j<8000&&!rival.fp;j++)tfStep(r,step,null);
+  check(rival.fp&&rival.n===1&&rival.last===previous,'Rival timed cooldown');
+  for(let j=0;j<8000&&!rival.inLap;j++)tfStep(r,step,null);
+  check(rival.inLap&&!rival.fp,'Rival did not box');
+
   // Two flyers catch the onboard car across the timing line. Keep the
   // speeds and available road constant to isolate the passing decisions.
   const fill=v=>new Float64Array(N).fill(v);
@@ -254,8 +293,18 @@ window.checkRace = async () => {
     rl:{...r.rl,rmL:fill(-4),rmR:fill(4),ds:fill(DS),kr:fill(0),cl:fill(0)}};
   const car=(fi,fly)=>({me:true,fi,v:fly?60:35,lat:0,lv:0,pace:1,ph:fly?'push':'cool'});
   const gap=(a,b)=>((a.fi-b.fi+1.5*N)%N-.5*N)*DS;
+  // Build space before the push, but abandon that plan for a flyer.
+  ob.tfV=ob.tfOut=fill(35);ob.tfVr=road;ob.tfPrep=N-50;
+  const prep={...car(N-90,false),mode:'out'},ahead=car(N-75,false);
+  ob.tf=[ahead];tfStep(road,dt,{act:prep});
+  check(prep.spacing&&prep.v<35&&prep.v>34,'Did not lift gently to build a gap');
+  const waiting={...car(ob.tfPrep,false),mode:'out'};
+  ob.tf=[car(ob.tfPrep-12,true)];tfStep(road,dt,{act:waiting});
+  check(waiting.ph==='cool'&&!waiting.scrub&&waiting.side,'Started push in front of a flyer');
+  ob.tf=[];for(let j=0;j<45;j++)tfStep(road,dt,{act:waiting});
+  check(waiting.ph==='push','Did not resume push once clear');
   const slow=car(N-5,false),first=car(N-21,true),second=car(N-31,true);
-  ob.tfV=fill(35);ob.tfVr=road;ob.tf=[first,second];
+  ob.tf=[first,second];
   let side=0;
   for(let i=0;i<180&&gap(slow,second)>-10;i++){
     const before={...slow};
@@ -286,7 +335,7 @@ window.checkRace = async () => {
     if(d< -10)break;
   }
   check(gap(lead,fly)< -10,'Onboard flyer missed an open lane');
-  return {flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
+  return {coolTime:+coolTime.toFixed(1),flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
 };
 """
 
