@@ -362,6 +362,41 @@ window.checkRace = async () => {
   for(let j=0;j<8000&&!rival.inLap;j++)tfStep(r,step,null);
   check(rival.inLap&&!rival.fp,'Rival did not box');
 
+  // Drive the same qualifying lap with and without six cars on in-laps.
+  // Compare the real clock, including recovery after a pass, and verify
+  // physical separation in corners where lateral offsets alone can mislead.
+  function trafficLap(count){
+    const line=tfCoolLine(r);
+    ob.tf=Array.from({length:count},(_,j)=>{
+      const i=Math.floor(j*N/count+40);
+      return {me:true,fi:i,lat:line[i],v:ob.tfV[i],pace:1,lv:0,ph:'cool',inLap:true}
+    });
+    ob.t=0;
+    const run=ob.hs={ph:'fly',lf:0,n:1,L:{r,PL:{i0:0},inD:50}};
+    let passes=0;
+    for(let j=0;j<(r.lap+5)/step&&run.ph==='fly';j++){
+      const frame=hotStep(r,step);
+      if(run.ph!=='fly')break;
+      tfStep(r,step,{fi:frame.fi,lat:frame.p.la,v:frame.v});
+      check(Math.abs(frame.p.la)<.25,'Traffic forced flyer off line');
+      for(const e of ob.tf){
+        const d=((e.fi-frame.fi+1.5*N)%N-.5*N)*DS;
+        if(e.g>=0&&d<0)passes++;
+        e.g=d;
+        if(e.v<1)check(Math.abs(rlLatD(r,e.fi,e.lat))>2.5,'Stopped on racing line');
+        if(Math.abs(d)>9)continue;
+        const a=frame.p,b=rlPos(r,e.fi,e.lat),x=b.x-a.x,z=b.z-a.z;
+        const tx=a.dx+b.dx,tz=a.dz+b.dz,len=Math.hypot(tx,tz);
+        if(Math.abs(x*tx+z*tz)<5.95*len)
+          check(Math.abs(x*tz-z*tx)>2.25*len,'Contact on flying lap')
+      }
+    }
+    check(run.last&&(!count||passes>=2),'Incomplete traffic lap');
+    return run.last
+  }
+  const clean=trafficLap(0),trafficLoss=trafficLap(6)-clean;
+  check(Math.abs(trafficLoss)<.02,'Lost '+trafficLoss+'s in qualifying traffic');
+
   // Two flyers catch the onboard car across the timing line. Keep the
   // speeds and available road constant to isolate the passing decisions.
   const fill=v=>new Float64Array(N).fill(v);
@@ -379,6 +414,10 @@ window.checkRace = async () => {
   check(waiting.ph==='cool'&&!waiting.scrub&&waiting.side,'Started push in front of a flyer');
   ob.tf=[];for(let j=0;j<45;j++)tfStep(road,dt,{act:waiting});
   check(waiting.ph==='push','Did not resume push once clear');
+  const runUp={...car(ob.tfPrep+5,false),mode:'out',ph:'push',fp:false};
+  ob.tf=[runUp];
+  tfStep(road,dt,{fi:ob.tfPrep-15,v:60,lat:0});
+  check(runUp.ph==='cool'&&runUp.side,'Run-up took priority over a timed lap');
   const slow=car(N-5,false),first=car(N-21,true),second=car(N-31,true);
   ob.tf=[first,second];
   let side=0;
@@ -393,6 +432,26 @@ window.checkRace = async () => {
       check(Math.abs(slow.lat-f.lat)>2.25,'Failed to leave a lane');
   }
   check(gap(slow,second)<=-10,'Second flyer held up');
+  // A short pull-off before a single-file sector. Stop fully clear,
+  // let both flyers through at full pace, then rejoin under power.
+  road.rl.rmL.fill(-1);road.rl.rmR.fill(1);road.rl.rmR.fill(4,90,119);
+  const yielding=car(100,false),train=[car(52,true),car(30,true)];
+  ob.tf=train;
+  let stopped=0,station;
+  for(let j=0;j<300;j++){
+    const v=yielding.v;
+    tfStep(road,dt,{act:yielding});
+    check(v-yielding.v<1,'Sudden stop while yielding');
+    if(yielding.v===0){
+      station??=yielding.fi;
+      check(station===yielding.fi&&station<119&&yielding.lat>2.65,'Unsafe stopping place');
+      stopped++
+    }
+    for(const e of train)check(e.v>59.99&&Math.abs(e.lat)<.05,'Disrupted a following flyer');
+    if(stopped&&gap(yielding,train[1])>0)check(!yielding.v,'Left before second flyer')
+  }
+  check(stopped>30&&yielding.v>5&&!yielding.side,'Did not wait and rejoin');
+
   // In a pinch there is no passing lane. When room opens only on
   // one side, the onboard flyer must contribute to the separation.
   road.rl.rmL.fill(-1);road.rl.rmR.fill(1);
@@ -411,7 +470,7 @@ window.checkRace = async () => {
     if(d< -10)break;
   }
   check(gap(lead,fly)< -10,'Onboard flyer missed an open lane');
-  return {peakLoad:+peakLoad.toFixed(4),lockDeg:Math.round(lock*180/Math.PI),coolTime:+coolTime.toFixed(1),flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
+  return {trafficLoss,peakLoad:+peakLoad.toFixed(4),lockDeg:Math.round(lock*180/Math.PI),coolTime:+coolTime.toFixed(1),flags:res.scs.map(f=>f.mode),stops,contacts,maxCorrection,passes:starts.length-1,singleFile:tight.length};
 };
 """
 
