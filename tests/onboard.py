@@ -72,6 +72,51 @@ window.checkWalls=()=>{
 };
 window.checkPaint=()=>{
   const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
+  const named=name=>ob.scene.getObjectByName(name);
+  const main=named('main grandstand'),corner=named('corner grandstand');
+  check(main?.userData.seating.covered&&main.userData.seating.bayCount>=2&&
+    main.userData.seating.rows>corner?.userData.seating.rows,'Missing stepped grandstand blocks');
+  check(ob.stands.length>=3&&named('grandstand spectators')?.material.map.isCanvasTexture,
+    'Missing stands or crowds');
+  check(named('marshal shelters')&&named('safety car lines')?.geometry.index.count===12,
+    'Missing marshal shelters or either safety car line');
+  const signs=ob.scene.children.filter(c=>c.name==='DRS activation');
+  check(signs.length===st.track.drs.length,'DRS signage differs from the driving zones');
+  const pit=pitLane(st.track),consoles=named('pit wall consoles');
+  check(consoles?.geometry.attributes.position.count>1000,'Missing team stations');
+  // Project the fixed deck and seats onto the nearest fast-lane section.
+  // Reject any pieces that overlap a passing car, including at the lap seam.
+  const lane=[];
+  for(let i=pit.b0;i<=pit.b1;i+=.25){
+    const fi=(i+st.track.N)%st.track.N;
+    const w=st.track.Wd[Math.round(fi)%st.track.N];
+    lane.push(obPos(st.track,fi,pit.sd*(w/2+pit.car(pit.k(fi)))))
+  }
+  const verts=consoles.geometry.attributes.position;
+  for(let i=0;i<verts.count;i++){
+    const x=verts.getX(i),y=verts.getY(i),z=verts.getZ(i);
+    for(const q of lane){
+      if(y-q.y>1.24||Math.abs(x-q.x)>2||Math.abs(z-q.z)>2)continue;
+      const d=(x-q.x)*q.dx+(z-q.z)*q.dz;
+      if(Math.abs(d)<.7)check(Math.abs((x-q.x)*q.dz-(z-q.z)*q.dx)>1.05,
+        'Pit wall intrudes on the fast lane')
+    }
+  }
+  check(named('timing pylon')&&ob.pylon,'Missing physical timing tower');
+  const display=ob.pylon.tex,order=st.race.res.cars.map(c=>({c}));
+  ob.pylon.update(order,2);
+  const version=display.version;
+  ob.pylon.update(order,2);
+  check(display.version===version,'Unchanged board uploaded twice');
+  ob.pylon.update(order,3,'SC');
+  check(display.version>version,'Timing board did not follow the lap change');
+  const manual=named('pit wall signal boards');
+  const driver=order.find(e=>e.c.team===TEAMS[4].name);
+  ob.showBoards([{...driver,state:'run',fi:pit.slot(4)-10}],20);
+  check(manual.visible,'Missing board for an approaching driver');
+  ob.showBoards([{...driver,state:'pit',fi:pit.slot(4)}],20);
+  check(!manual.visible,'Stale board after driver entered the pit lane');
+  paint(true);
   const podium=ob.scene.getObjectByName('podium and race control');
   check(podium?.material.map?.isCanvasTexture&&podium.geometry.attributes.position.count>=30,
     'Missing podium, numbered rostrum or race control signage');
