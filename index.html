@@ -4198,10 +4198,10 @@ function carMesh(key,code,tyre){
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
   g.add(new T.Mesh(carBody(key),carKit.mat));
   const halo=new T.Mesh(carKit.halo,carKit.mat);g.add(halo);
-  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,.83,-.12);g.add(helmet);
+  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,HEAD.y+.02,HEAD.z);g.add(helmet);const drv=driverBody(key,HEAD.y+.02);g.add(drv);
   const fp=new T.Group();fp.position.set(0,1.075,2.65);const fl=new T.Mesh(carKit.flap,new T.MeshPhongMaterial({color:A,shininess:40}));fp.add(fl);fp.rotation.x=-.6;g.add(fp);
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col,map:carKit.bandTex,alphaTest:.5,side:T.DoubleSide});
-  g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key};
+  g.userData={fw:[],spin:[],halo,helmet,hp0:helmet.position.clone(),drv,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key};
   [[-.82,-1.75,.32],[.82,-1.75,.32],[-.8,1.8,.4],[.8,1.8,.4]].forEach(([x,z,w])=>{
     const steer=new T.Group();steer.position.set(x,.36+CARLIFT,z);const spin=new T.Group();steer.add(spin);
     spin.add(new T.Mesh(z<0?carKit.wheelF:carKit.wheelR,carKit.wmat));
@@ -4217,7 +4217,7 @@ function carMesh(key,code,tyre){
 }
 /* from the driver's seat the halo is a hand's breadth from the eyes while they look far down the road: out of focus, a soft dark shape the track
    shows through, as it is in the drivers' own onboard footage; from outside, the solid part */
-function haloLook(u,ck){if(!u.halo)return;const md=ck?ob.halo||'soft':'out';u.halo.visible=md!=='off';if(u.haloCk===md)return;u.haloCk=md;ck=md==='soft'; /* the setting: soft (as the onboard footage shows it), solid, or off */const G=carKit.hg||(carKit.hg=new THREE.MeshBasicMaterial({color:0x10131c,transparent:true,opacity:0.32,depthWrite:false}));
+function haloLook(u,ck){if(!u.halo)return;const md=ck?ob.halo||'soft':'out';u.halo.visible=md!=='off';if(u.haloCk===md)return;u.haloCk=md;ck=md==='soft'; /* the setting: soft (as the onboard footage shows it), solid, or off */const G=carKit.hg||(carKit.hg=new THREE.MeshBasicMaterial({color:0x0d1017,transparent:true,opacity:0.66,depthWrite:false}));
   u.halo.traverse(m=>{if(!m.isMesh)return;if(!m.userData.m0)m.userData.m0=m.material;m.material=ck?G:m.userData.m0;m.renderOrder=ck?3:0})}
 function carBlob(){
   if(carKit.blob)return carKit.blob;
@@ -4644,6 +4644,12 @@ function paintHelmet(c,code,accent){
     c.strokeStyle=ink;c.lineWidth=6;c.strokeText(n,0,0,80);
     c.fillStyle=base;c.fillText(n,0,0,80);c.restore()
   }
+  // Real helmet paint is airbrushed and lacquered, not flat: a faint lift on the crown, the colour deepening towards the lower shell and a
+  // soft shadow up from its rim, as the light falls on a rounded shell. The FIA 8860 label and a small serial plate sit low on the back.
+  {const fade=(r0,r1,a0,a1,col)=>{const g=c.createRadialGradient(0,0,r0,0,0,r1);g.addColorStop(0,`rgba(${col},${a0})`);g.addColorStop(1,`rgba(${col},${a1})`);c.fillStyle=g;c.fillRect(-256,-256,512,512)};
+    fade(0,120,.1,0,'255,255,255');fade(150,250,0,.26,'4,6,12');
+    c.save();c.translate(0,201);c.fillStyle='#f4f5f7';c.fillRect(-19,-6,38,12);c.fillStyle='#12151c';c.font='700 7px Arial,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('FIA 8860',0,.5);
+    c.fillStyle='#c9ced6';c.fillRect(24,-4,10,8);c.restore()}
   // Fine keylines on the base and around the cheek panels.
   const style=HELMET_STYLE[code]||'hp77',eye=HELMET_SHAPES[style].eye;
   ribbon(216,ink,2);ribbon(219,white,1.5);ribbon(222,panel,4);
@@ -4752,19 +4758,72 @@ function visorCoating(material,tint){
         #endif
         #include <tonemapping_fragment>`)
   };
-  material.customProgramCacheKey=()=>'helmet-visor-v1'
+  material.customProgramCacheKey=()=>'helmet-visor-v2'
 }
 function helmetFinish(code,accent){
   const cache=carKit.helmets||(carKit.helmets=new Map()),id=HELM[code]?code:code+accent;
   if(!cache.has(id)){
     const map=canvasTex(512,512,c=>paintHelmet(c,code,accent));
     map.name='Helmet '+(code||'guest');
-    const material=new THREE.MeshStandardMaterial({map,roughness:.31,metalness:.08,envMapIntensity:.55});
+    /* a race helmet's paint under a thick clear lacquer: crisp, sharp reflections over a satin-smooth colour coat */
+    map.anisotropy=4;
+    const material=new THREE.MeshPhysicalMaterial({map,roughness:.36,metalness:.04,clearcoat:1,clearcoatRoughness:.05,envMapIntensity:.85});
     visorCoating(material,HELM[code]?.[3]||'#86bbec');
     material.userData.driver=code;cache.set(id,material)
   }
   return cache.get(id)
 }
+/* The driver in every car. A Formula 1 driver lies back at about 33 degrees, the hips low and forward, the head at the back of the cockpit
+   held up to look ahead: from beside the car only the top of the helmet shows over the headrest padding; from above, the shoulders, the
+   HANS collar and the arms reaching to the wheel, gloves at a quarter to three. Built once per team, the suit's colours in the vertices, in
+   two parts that share one material: the body (torso, shoulders, upper arms, neck, HANS and its tethers, the headrest padding round the
+   helmet) and the hands (forearms, gloves and a plain wheel), which the cockpit, T-cam and driver cameras draw in detail of their own.
+   Chassis space, with the helmet's centre at HEAD (its eyes level with it, about 7 cm behind the visor) */
+const HEAD={y:.775,z:-.12},WHEEL={y:.639,z:-.712}; /* (the wheel's centre: 14 cm below the eyes and 59 cm ahead of them) */
+function driverBodyGeo(liv){
+  const T=THREE,cache=carKit.drvG||(carKit.drvG={});if(cache[liv])return cache[liv];
+  const K=driverKit(liv,''),A=[],B=[],up=new T.Vector3(0,1,0),V=(x,y,z)=>new T.Vector3(x,y,z);
+  const limb=(P,a,b,r0,r1,c,n=8)=>{const d=b.clone().sub(a),g=new T.CylinderGeometry(r1,r0,d.length(),n,1,true);
+    g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(up,d.clone().normalize())));g.translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2);P.push({g,c})};
+  const ball=(P,p,sc,c,rx=0,w=10,h=7)=>{const g=new T.SphereGeometry(1,w,h).scale(...sc);if(rx)g.rotateX(rx);g.translate(p.x,p.y,p.z);P.push({g,c})};
+  const box=(P,p,sz,c,rx=0)=>{const g=new T.BoxGeometry(...sz);if(rx)g.rotateX(rx);g.translate(p.x,p.y,p.z);P.push({g,c})};
+  const carbon='#141519',pad='#1b1c21',strap='#24262c';
+  // torso lying back along (0,.84,.54), from the hips low in the tub to the base of the neck 18 cm below the eyes
+  ball(A,V(0,.385,-.195),[.17,.27,.11],K.suit,.57,12,9);
+  ball(A,V(0,.585,-.05),[.15,.045,.075],K.suit);
+  for(const s of[-1,1]){
+    const W=WHEEL.y,sh=V(s*.168,.553,-.075),el=V(s*.235,W-.15,-.38),wr=V(s*.15,W-.029,-.655);
+    ball(A,sh,[.072,.064,.074],K.suit);
+    limb(A,sh,el,.05,.042,K.suit);ball(A,el,[.042,.042,.042],K.suit,0,8,6);
+    // harness shoulder straps, the HANS's prongs over them
+    limb(A,V(s*.075,.6,-.12),V(s*.062,.44,-.29),.013,.013,strap,5);
+    limb(A,V(s*.085,.6,-.07),V(s*.08,.535,-.17),.017,.015,carbon,6);
+    // tethers from the collar to the anchors low on the helmet's sides
+    limb(A,V(s*.045,.666,-.006),V(s*.103,.694,-.072),.006,.006,'#3b3e46',5);
+    // headrest padding either side of the helmet, up to just under the visor
+    box(A,V(s*.168,.68,-.047),[.07,.15,.245],pad);
+    limb(B,el,wr,.042,.034,K.suit);
+    limb(B,wr,V(s*.14,W-.011,-.69),.036,.034,K.glove,8);
+    ball(B,V(s*.138,W-.002,-.707),[.036,.047,.031],K.glove,-.38,8,6);
+    limb(B,V(s*.125,W-.056,-.69),V(s*.125,W+.056,-.734),.018,.018,'#202126',6)
+  }
+  // neck in its balaclava, the HANS collar lying on the shoulders behind it and its back rising under the helmet's rim
+  limb(A,V(0,.58,-.06),V(0,.7,-.1),.048,.045,'#2a2c31');
+  {const g=new T.TorusGeometry(.085,.02,6,14,Math.PI*1.1).rotateZ(-.05*Math.PI).rotateX(Math.PI/2).rotateX(-.45).translate(0,.6,-.07);A.push({g,c:carbon})}
+  box(A,V(0,.645,-.005),[.11,.06,.03],carbon,-.3);
+  box(A,V(0,.655,.075),[.3,.11,.07],pad);
+  // the wheel, as it looks from outside: a dark block with its grips
+  box(B,V(0,WHEEL.y,WHEEL.z),[.235,.115,.03],'#16171b',-.38);
+  return cache[liv]={A:mergeCol(A),B:mergeCol(B)}
+}
+function driverBody(liv,y){
+  const T=THREE,G=driverBodyGeo(liv),M=carKit.drvM||(carKit.drvM=new T.MeshStandardMaterial({vertexColors:true,roughness:.8,metalness:0}));
+  const g=new T.Group(),A=new T.Mesh(G.A,M),B=new T.Mesh(G.B,M);g.add(A,B);g.position.y=y-HEAD.y;g.name='driver';
+  g.userData={A,B,liv,set(l){if(l===g.userData.liv)return;const q=driverBodyGeo(l);A.geometry=q.A;B.geometry=q.B;g.userData.liv=l}};return g
+}
+/* the head under g: nodding forward under braking and back a touch under power, tilted into a corner against the load, as a driver
+   holds it: a few degrees at most */
+function headMove(u){const h=u.helmet,p=u.hp0;if(!h||!p)return;h.rotation.x=clamp(.011*u.og,-.07,.025);h.rotation.z=clamp(.009*u.lg,-.055,.055);h.position.z=p.z+clamp(.004*u.og,-.022,.006)}
 function cameraPaint(code){
   const T=THREE;
   if(code&&TEAM_OF[code]?.d[1]?.[1]===code)return carKit.tcY||(carKit.tcY=new T.MeshStandardMaterial({color:0xe8ff1a,roughness:.5,emissive:0x2a3300}));
@@ -4775,13 +4834,13 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1,parts=carGLB();
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col});
   const halo=new T.Group();g.add(halo); // the model's halo, split off its body: hidden in the cockpit view
-  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,.81,-.12);g.add(helmet);
+  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,HEAD.y,HEAD.z);g.add(helmet);const drv=driverBody(key,HEAD.y);g.add(drv);
   const wm=carKit.wm||(carKit.wm={});if(!wm[key]){const L=LIVS[key]||LIVS.F1,paint=wingPaint(key,L);wm[key]=[
     new T.MeshStandardMaterial({color:L.rw,roughness:.4,metalness:.2}),
     new T.MeshStandardMaterial({map:paint,emissiveMap:paint,emissive:0x282828,roughness:.4,metalness:.16})]}
   const fp=new T.Group();fp.position.set(0,0.948,2.405);fp.add(new T.Mesh(carKitModel().flap,wm[key][1]));fp.rotation.x=-.6;g.add(fp);
   const blurM=new T.MeshStandardMaterial({color:0x34363b,roughness:0.45,metalness:0.6,transparent:true,opacity:0,depthWrite:false});
-  g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key,wr:0.337,tyM:[],rims:[],blurM};
+  g.userData={fw:[],spin:[],halo,helmet,hp0:helmet.position.clone(),drv,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key,wr:0.337,tyM:[],rims:[],blurM};
   const shell=new T.Mesh(carGPiece('body',key),livMat(key,code));g.add(shell);g.userData.shell=shell;
   // the T-cam on top of the airbox: black on the team's first car, fluorescent yellow on the second, as the teams run them, so team-mates can be told apart
   const tc=new T.Mesh(carKit.tcam||(carKit.tcam=new T.BoxGeometry(.075,.045,.13)),cameraPaint(code));
@@ -5241,7 +5300,7 @@ function driverSeat(helmet){
   seat.matrixAutoUpdate=false;seat.add(head);
   // The lower shell of the model is solid. Line the opening with a
   // recessed footwell, padded cockpit sides and the steering column boot.
-  const dark='#0b0c10',parts=[];
+  const dark='#0b0c10',parts=[],DY=HEAD.y-.81; /* (the body sits as low as the helmet does) */
   const oval=(c,x,y,z,w,h,d)=>parts.push({c,g:new T.SphereGeometry(1,24,14)
     .scale(w,h,d).translate(x,y,z)});
   const box=(c,x,y,z,w,h,d,roll=0)=>parts.push({c,g:new T.BoxGeometry(w,h,d)
@@ -5254,9 +5313,9 @@ function driverSeat(helmet){
   oval(dark,0,.571,-.977,.079,.065,.069);
   oval(dark,0,.711,.01,.279,.142,.128);
   // Collar and the top of the covered zip above the wheel.
-  oval('#15161a',0,.692,-.155,.127,.027,.135);
-  box('#2c2f35',0,.649,-.302,.012,.058,.008);
-  box('#aeb2bc',0,.668,-.31,.007,.016,.004);
+  oval('#15161a',0,.692+DY,-.155,.127,.027,.135);
+  box('#2c2f35',0,.649+DY,-.302,.012,.058,.008);
+  box('#aeb2bc',0,.668+DY,-.31,.007,.016,.004);
   const clothParts=[];
   for(const s of [-1,1]){
     // Sweep the padded rim down towards the front bulkhead.
@@ -5268,17 +5327,17 @@ function driverSeat(helmet){
     oval('#15161a',s*.19,.737,-.087,.065,.093,.168);
     tube('#44464b',[s*.235,.70,-.65],[s*.235,.789,-.262],.004);
     // Upper suit panels, harness webbing, adjusters and stitching.
-    clothParts.push(new T.SphereGeometry(1,20,14).scale(.082,.087,.129).translate(s*.135,.633,-.183));
+    clothParts.push(new T.SphereGeometry(1,20,14).scale(.082,.087,.129).translate(s*.135,.633+DY,-.183));
     const a=-s*.19;
-    box(dark,s*.111,.605,-.303,.052,.204,.015,a);
-    for(const k of [-1,1])box('#5a5b61',s*.111+k*.021,.605,-.312,.0015,.193,.002,a);
-    box('#797c80',s*.115,.633,-.316,.055,.029,.009,a);
-    box('#23242a',s*.115,.633,-.322,.044,.017,.006,a);
-    box('#d7d6dc',s*.122,.676,-.314,.026,.008,.002,a)
+    box(dark,s*.111,.605+DY,-.303,.052,.204,.015,a);
+    for(const k of [-1,1])box('#5a5b61',s*.111+k*.021,.605+DY,-.312,.0015,.193,.002,a);
+    box('#797c80',s*.115,.633+DY,-.316,.055,.029,.009,a);
+    box('#23242a',s*.115,.633+DY,-.322,.044,.017,.006,a);
+    box('#d7d6dc',s*.122,.676+DY,-.314,.026,.008,.002,a)
   }
   seat.add(new T.Mesh(mergeCol(parts),new T.MeshStandardMaterial({vertexColors:true,roughness:.82})));
   const cloth=new T.MeshStandardMaterial({roughness:.93});
-  clothParts.push(new T.SphereGeometry(1,32,18).scale(.215,.164,.169).translate(0,.561,-.147));
+  clothParts.push(new T.SphereGeometry(1,32,18).scale(.215,.164,.169).translate(0,.561+DY,-.147));
   seat.add(new T.Mesh(mergeCol(clothParts.map(g=>({g,c:0xffffff}))),cloth));
   const sleeve=new T.SphereGeometry(1,20,14).scale(.069,.5,.069);
   const arms=[-1,1].map(()=>{
@@ -5319,7 +5378,7 @@ function driverView(car,F){
   }
   D.arms.forEach((arm,i)=>{
     const v=D.reach.copy(W.hands[i].elbow).applyMatrix4(ob.wLocal);
-    arm.position.set(i?.16:-.16,.645,-.146);v.sub(arm.position);
+    arm.position.set(i?.16:-.16,.645+HEAD.y-.81,-.146);v.sub(arm.position);
     arm.position.addScaledVector(v,.5);arm.scale.y=v.length()+.11;
     arm.quaternion.setFromUnitVectors(D.up,v.normalize())
   })
@@ -5329,7 +5388,7 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
     // the wheel is drawn in its own pass over the scene, so the bodywork round the cockpit opening never cuts into it
     const S=ob.wScene=new T.Scene();S.add(ob.wheel);ob.wHemi=new T.HemisphereLight(0xe8eeff,0x303030,1);S.add(ob.wHemi);ob.wDir=new T.DirectionalLight(0xffffff,0.7);ob.wDir.position.set(0.4,1,0.7);S.add(ob.wDir);
-    ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.674,-.712),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
+    ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,WHEEL.y,WHEEL.z),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
   const W=ob.wheel,U=W.userData,ck=ob.ckpit;if(ob.wScene&&ob.scene)ob.wScene.environment=ob.scene.environment;W.visible=!!(on&&car);if(ck)ck.visible=W.visible&&!ob.wTcam;if(!W.visible)return;
   const ch=car.userData.ch;
   const driver=car.userData.helmet.material.userData.driver;
@@ -5538,6 +5597,7 @@ function carDetail(m){
   const d2=m.position.distanceToSquared(ob.cam.position),far=d2>(u.far?55:65)**2;
   const low=d2>(u.low?21:27)**2;
   if(u.tyM&&low!==u.low){u.low=low;u.helmet.geometry=helmetGeometry(u.helmet.material.userData.driver,low);const tyres=carTyre();for(const t of u.tyM)t.geometry=low?tyres.distant:tyres.g}
+  if(u.far!==far&&u.drv)u.drv.visible=!far; /* (the driver's body: nothing of it to see from that far) */
   if(u.far!==far){u.far=far;if(!u.small){u.small=[];m.traverse(o=>{if(!o.isMesh||o===u.helmet||o.userData.noShadow||u.rims?.includes(o))return;for(let a=o;a;a=a.parent)if(a.name==='crew screen')return;
     const g=o.geometry,t=(g.index?g.index.count:g.attributes.position.count)/3;if(t<=120)u.small.push(o)})}for(const o of u.small)o.visible=!far}
 }
@@ -5644,7 +5704,7 @@ function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spi
   if(!draw)return;
   if(u.light){const L=u.light,want=(mode==='pit'&&v>0.05)||(mode!=='grid'&&u.og<-0.8&&vv>15)||(WXG.w>0.15&&mode!=='grid'&&v>0.05),on=want&&Math.floor(performance.now()/100)%2===0; // flashes five times a second
     if(on!==L.on){L.on=on;L.m.color.setHex(on?0xff2a1a:0x2a0606);L.gl.visible=on}}
-  const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=CARLIFT-0.025*(vv/VMAX)**2+bump*0.02;
+  const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=CARLIFT-0.025*(vv/VMAX)**2+bump*0.02;headMove(u);
 }
 // ---- sparks and tyre smoke: one pool each, points with their own size and fade, stepped in race time ----
 const FX={};
@@ -10414,7 +10474,7 @@ function obFrame(ts){
   const face=cam==='driver'&&!!(car?.visible&&car.userData.ch);
   if(mounted&&car&&car.visible&&car.userData.ch){ // cameras bolted to the chassis: they dive, roll and shake with it
     const T=THREE,ch=car.userData.ch;car.updateMatrixWorld(true);
-    const [pos,tgt,fv,fw]={cockpit:[[0,.82,-.3],[0,.22,-30],62,3],driver:[[0,.944,-1.36],[0,.585,-.12],37,0],tcam:[[0,1.4,.25],[0,-5,-16],73,3],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
+    const [pos,tgt,fv,fw]={cockpit:[[0,HEAD.y+.008,HEAD.z-.07],[0,HEAD.y-.6,-30],62,3],driver:[[0,.944,-1.36],[0,.585,-.12],37,0],tcam:[[0,1.4,.25],[0,-5,-16],73,3],wing:[[0.21,0.44,-2.9],[0.21,0.36,-30],74,10],rear:[[0,1.2,0.05],[0,0.6,24],62,4]}[cam];
     let px=pos[0],pz=pos[2],tx=tgt[0],tz=tgt[2];
     if(cam==='cockpit'||face){
       // The two views share one look towards the approaching apex.
@@ -10516,6 +10576,10 @@ function obFrame(ts){
     ob.cam.up.set(0,1,0);ob.cam.position.set(q.x,q.y+2.7,q.z);ob.cam.lookAt(car.position.x,car.position.y+0.3,car.position.z);ob.cam.fov=64;ob.cam.near=0.25}
   if(ob.mode==='hot'&&car){carDetail(car);ob.pylon?.update();ob.showBoards?.()}
   for(const e of ob.list||[])if(e.m.visible)carDetail(e.m);
+  /* the followed car's driver: in the cockpit and driver cameras the body is drawn in the wheel pass instead (or is behind the eyes), and
+     wherever the wheel pass draws the wheel and hands, they replace the plain ones */
+  {const show=(c,a,b)=>{const d=c?.userData.drv?.userData;if(d){d.A.visible=a;d.B.visible=b}};if(ob.drvCar&&ob.drvCar!==car)show(ob.drvCar,true,true);ob.drvCar=car;
+    if(car){const ck=cam==='cockpit'||face;show(car,!ck,!(ck||cam==='tcam'))}}
   if(face)driverView(car,F);
   else if(ob.driverSeat)ob.driverSeat.hub.visible=ob.driverSeat.seat.visible=false;
   ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}treeCull(car);
@@ -10581,7 +10645,7 @@ function hotInit(){
     const code=hotDriverCode();
     u.shell.material=livMat(u.liv,code);u.helmet.geometry=helmetGeometry(code,u.low);
     u.gestureHand?.paint(u.liv,code);
-    u.helmet.material=helmetFinish(code,LIV[u.liv][1]);u.tcam.material=cameraPaint(code)
+    u.helmet.material=helmetFinish(code,LIV[u.liv][1]);u.tcam.material=cameraPaint(code);u.drv?.userData.set(u.liv)
   }
   pitSignals([],0);ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=null;hotBtn()}
 function hotLegs(r,kG0,bx=0){
