@@ -140,6 +140,28 @@ window.checkPaint=()=>{
   check(patterns.size===TEAMS.length,'Constructors have identical rear wing paint');
   check(new Set(cars.map(u=>u.shell.material)).size===cars.length,
         'Team-mates share the same driver markings');
+  const art=new Set(cars.map(u=>u.shell.material.userData.livery));
+  check(art.size===TEAMS.length,'Expected one bodywork texture per team');
+  for(const u of cars){
+    const map=u.shell.material.userData.livery;
+    check(map?.isCanvasTexture&&map.name==='Bodywork '+u.liv,'Wrong livery for '+u.liv);
+    check(map===liveryArt(u.liv),'Car missed the shared paint cache')
+  }
+  for(const [x,y,w,h] of [[0,0,1024,192],[0,192,1024,192],[0,384,512,128]]){
+    // Both elevations and the nose should carry artwork on every team.
+    const signatures=new Set();
+    for(const t of art){
+      const pixels=t.image.getContext('2d').getImageData(x,y,w,h).data;
+      let hash=0;
+      for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]){
+        const rgb=pixels[i]*65536+pixels[i+1]*256+pixels[i+2];
+        hash=(Math.imul(hash,31)+rgb+i)|0
+      }
+      check(hash!==0,'Empty panel on '+t.name);
+      signatures.add(hash)
+    }
+    if(y<384)check(signatures.size===TEAMS.length,'Repeated side graphics')
+  }
   // Compare the crown without the race numbers. A colour swap on the
   // same paint template should not count as two driver designs.
   const crowns=new Set(),profiles=new Set();
@@ -148,6 +170,8 @@ window.checkPaint=()=>{
     const rival=ob.tfM.find(m=>m.userData.code===c.code);
     const map=helmet.material.map;
     check(HELM[c.code]&&map?.name==='Helmet '+c.code,'Missing paint for '+c.code);
+    check(rival?.userData.shell.material===ob.cars[c.id].userData.shell.material,
+          'Wrong qualifying bodywork for '+c.code);
     check(rival?.userData.helmet.material===helmet.material,'Wrong qualifying paint for '+c.code);
     const near=helmetGeometry(c.code),far=helmetGeometry(c.code,true);
     profiles.add(near);

@@ -3770,13 +3770,13 @@ const LIVS={
     lvPin('#03e5c7',.09,.748,1.47,.702,.03),
     lvPin('#00d2be',-2.2,.285,1.25,.41,.047)], /* the turquoise line sweeping low along the car */
     tip:'#c3c7cc',fw:'#111214',fe:'#c3c7cc',rw:'#111214',rf:'#1ae5cd',h:'#111214',n:'#f2f2f2'},
-  MCL:{kit:['#ff8000','#232428'],t:'#ff8000',a:'#232428',ro:.24,L:[{c:'#232428',h:[lvBe(-2.2,.33,1.6,.52)]}, /* anthracite along the bottom of the sides */
+  MCL:{kit:['#ff8000','#232428'],t:'#ff6500',a:'#17181d',ro:.24,L:[{c:'#232428',h:[lvBe(-2.2,.33,1.6,.52)]}, /* anthracite along the bottom of the sides */
     {c:'#232428',z:[0.3,9],x:[0,.34],h:[lvH(.26,1.04,.55,.66,1,.85)]}, /* and over the engine cover, a wedge widening back */
-    {c:'#ff8000',z:[.24,1.28],h:[lvAb(.24,.707,1.28,.763),lvBe(.24,.919,1.28,.763)]},
+    {c:'#ff6500',z:[.24,1.28],h:[lvAb(.24,.707,1.28,.763),lvBe(.24,.919,1.28,.763)]},
     {c:'#232428',z:[-.46,1.68],x:[.36,9],h:[lvBe(-.46,.42,1.28,.669)]},
-    lvPin('#ffad4a',-.46,.42,1.28,.669,.025,{x:[.36,9]}),
+    lvPin('#ff9022',-.46,.42,1.28,.669,.025,{x:[.36,9]}),
     {c:'#232428',z:[-1.6,-0.4],x:[0,.36],h:[lvBe(-1.6,.5,-0.4,.7)],nm:.5}],
-    tip:'#ff8000',fw:'#232428',fe:'#ff8000',rw:'#ff8000',rf:'#ff8000',h:'#232428',n:'#232428'},
+    tip:'#ff6500',fw:'#17181d',fe:'#ff6500',rw:'#ff6500',rf:'#ff6500',h:'#232428',n:'#232428'},
   AST:{kit:['#005a46','#cedc00'],t:'#005a46',a:'#cedc00',ro:.25,L:[{c:'#0c1411',h:[lvBe(-2.2,.3,1.8,.42)]},
     {c:'#00816b',z:[-.79,1.46],h:[lvAb(-.79,.445,1.46,.597),lvBe(-.79,.666,1.46,.597)]},
     {c:'#003c34',z:[.12,1.67],h:[lvAb(.12,.79,1.67,.73)]},
@@ -3925,11 +3925,165 @@ function carGPiece(nm,key){ // one vertex-coloured geometry for the body or halo
   const g=mergeCol(ps.map(q=>({g:q.geo,c:nm==='halo'&&lv(q)?L.h:carGCol(q.mat,key)})));
   if(nm==='body'){const f=[];ps.forEach(q=>{const n=q.geo.attributes.position.count,v=lv(q)?1:0;for(let i=0;i<n;i++)f.push(v)});g.setAttribute('liv',new THREE.Float32BufferAttribute(f,1))} /* (which surfaces carry the paint) */
   return c[k]=g}
+const RACE_BASE={MER:'BRACKLEY',FER:'MARANELLO',RBR:'MILTON KEYNES',MCL:'WOKING',RB:'FAENZA',
+  ALP:'ENSTONE',HAA:'KANNAPOLIS',AUD:'HINWIL',WIL:'GROVE',AST:'SILVERSTONE',CAD:'FISHERS'};
+// The two side elevations share one transparent map with the nose and
+// sidepod tops. Place artwork in cm from the model origin. Only type and
+// insignia reverse on the far side, so the panel lines still meet on top.
+function liveryArt(key){
+  const cache=carKit.art||(carKit.art={});
+  if(cache[key])return cache[key];
+  const L=LIVS[key]||LIVS.F1,town=RACE_BASE[key]||'GRAND PRIX';
+  const white='#fff',ink='#090e19',gold='#ffce05',red='#ef1131',blue='#1739cd';
+  const map=canvasTex(1024,512,c=>{
+    const path=(col,d)=>{c.fillStyle=col;c.fill(new Path2D(d))};
+    const disc=(col,x,y,r)=>{c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()};
+    const badge=(x,y,r,col,style)=>{
+      disc(white,x,y,r);disc(col,x,y,r*.91);
+      c.save();c.translate(x,y);c.scale(1,-1);
+      racePatch(c,0,0,1.46*r,1.37*r,white,style);c.restore()
+    };
+    for(const side of [-1,1]){
+      c.save();c.translate(360,228+(side>0?192:0));c.scale(2.5,-2);
+      const type=(text,x,y,w,h,col,slant=0)=>{
+        c.save();c.translate(x,y);c.transform(-side,-side*slant,0,-1,0,0);
+        racePrint(c,0,0,w,h,col,text);c.restore()
+      };
+      const mark=(x,y,w,h,col,style)=>{
+        c.save();c.translate(x,y);c.scale(-side,-1);racePatch(c,0,0,w,h,col,style);c.restore()
+      };
+      const light=key==='CAD'&&side<0,accent=light?ink:L.a;
+      // Airbox, shark fin and undercut. Leave the rear of the fin clear
+      // for the driver number, applied separately by the material.
+      switch(key){
+        case 'MER':
+          for(let j=0;j<5;j++)for(let i=0;i<8-j;i++){
+            c.save();c.translate(53+14*i+6*(j%2),76+6*j);c.scale(.74,.74);
+            path('#c4d2df8c','M0 4 L1 1 L4 0 L1 -1 L0 -4 L-1 -1 L-4 0 L-1 1Z');c.restore()
+          }
+          disc(white,33,90,12);disc(ink,33,90,10.7);mark(33,90,18,15,white,1);
+          path('#16e3cc','M-62 36 Q12 31 148 48 Q50 40 -62 40Z');
+          type(town,-20,51,60,10.5,ink);type('MOTORSPORT',90,56,47,5.6,white);
+          mark(62,48,22,9,L.a,0);break;
+        case 'FER':
+          badge(38,90,13,'#0873cd',0);
+          path(gold,'M58 96 H72 V86 L65 80 L58 86Z');
+          path('#087e47','M58 94 H63 V96 H58Z');path(red,'M67 94 H72 V96 H67Z');
+          mark(65,89,10,8,ink,1);
+          for(const [i,col] of ['#009861',white,'#ec172b'].entries()){
+            c.fillStyle=col;c.fillRect(6,69+i*1.65,139,1.7)
+          }
+          disc(white,-36,53,11);disc(gold,-36,53,9.8);mark(-36,53,16,16,red,1);
+          type(town,25,57,86,10.7,white,.063);type('CORSE',88,60,27,5.6,white);break;
+        case 'RBR':case 'RB':{
+          const junior=key==='RB',flash=junior?blue:red;
+          // A disc cut by two forward sweeps, in the colours of the suit.
+          path(junior?white:'#101d52','M6 72 L6 106 H78 L88 76Z');
+          disc(gold,48,89,15);
+          path(flash,'M6 86 L23 92 L18 99 L37 95 L55 101 L83 97 L63 92 L80 83 L54 88 L33 83 L19 75 L24 84Z');
+          path(flash,'M42 84 L54 86 L72 76 L56 80 L52 76Z');
+          if(junior){
+            path(blue,'M-58 34 L-49 58 Q14 68 135 67 L38 45 L58 56 L25 34Z');
+            path(red,'M-49 34 Q4 43 106 60 Q14 47 -49 37Z');
+            type(town,-4,51,71,11.7,white,.065)
+          }else{
+            path('#0b1645','M-58 39 L-58 60 L46 64 L76 51 L24 41Z');
+            type(town,4,52,106,12,white,.034);
+            type('RACING',90,55,38,7,white)
+          }
+          break
+        }
+        case 'MCL':
+          path(ink,'M10 73 L34 104 L95 82 L133 73 L44 80Z');
+          path('#f1151c','M55 100 H44 A11 11 0 0 1 44 78 H49Z');
+          path('#ffc014','M58 100 H63 A11 11 0 0 0 63 78 H52Z');
+          path('#12141a','M-59 38 Q4 65 127 67 L108 42 L-18 32Z');
+          type(town,27,47,76,11,white,.082);mark(-29,60,28,12,ink,2);
+          type('RACING',87,57,23,5.6,white);break;
+        case 'AST':
+          for(let i=0;i<4;i++){
+            c.fillStyle=white;c.fillRect(10+i*6,95-3*i,64-12*i,2.1)
+          }
+          mark(42,87,33,19,white,3);mark(42,87,25,13,'#003c34',3);
+          path(L.a,'M-55 42 Q4 40 121 60 Q40 50 -55 39Z');
+          type(town,3,54,98,12,white,.042);break;
+        case 'ALP':
+          path('#06295a','M8 74 L32 101 L28 85 L74 103 L42 77Z');
+          path(white,'M15 76 L44 100 L34 85 L69 96 L30 79 L36 91Z');
+          type(town,0,53,82,15,'#092664');type('RACING',92,52,48,7,white);break;
+        case 'WIL':
+          path('#071337','M9 78 L10 101 L130 77 L82 74Z');
+          for(let i=0;i<3;i++){
+            c.fillStyle=[white,'#69dafe','#346bff'][i];c.fillRect(9,71+i*1.6,122,1.6)
+          }
+          mark(43,89,49,21,white,1);
+          type(town,-5,54,71,13,ink);type('GRAND PRIX',82,56,54,6,white);break;
+        case 'HAA':
+          path('#e5081c','M19 77 L53 104 H76 L44 77Z');
+          mark(46,91,40,20,white,2);
+          path(ink,'M-55 35 L64 48 L102 61 L-56 46Z');
+          path(white,'M-54 45 L56 56 L58 68 L-54 66Z');
+          type(town,-1,57.5,92,9.3,ink,.09);break;
+        case 'AUD':
+          for(let i=0;i<4;i++)path(white,`M${38+i*9} 83 l5 14 h7 l-5 -14Z`);
+          path('#ff2910','M-57 36 L-57 65 L48 64 L69 39Z');
+          type(town,0,51,68,13,white);mark(95,54,34,16,red,0);break;
+        case 'CAD':{
+          const fg=light?ink:white,bg=light?white:ink;
+          for(let i=0;i<13;i++){
+            c.fillStyle=fg;c.fillRect(12+4*i,79,1+i/9,22-i*.83)
+          }
+          mark(58,88,34,24,fg,3);
+          path(bg,'M-55 41 L-55 63 L30 61 L46 41Z');
+          type(town,-14,53,69,10,fg);
+          type('GP',86,51,18,7,bg);break
+        }
+      }
+      // Rear endplate, front endplate (packed into the space below
+      // the monocoque) and the small scrutineering panel by the mirrors.
+      const pale=['RB','HAA','AUD','MER','ALP'].includes(key)||light;
+      path(L.rf,'M190 66 H243 V95 H190Z');
+      path(L.rw,'M190 66 L242 79 V66Z');
+      const wingInk=['MER','MCL','ALP'].includes(key)?ink:white;
+      mark(216,84,31,17,wingInk,key==='FER'?2:key==='RBR'?1:0);
+      path(accent,'M193 71 L236 76 L224 72Z');
+      const finInk=['MER','AST','MCL','WIL','ALP'].includes(key)||light?ink:white;
+      mark(-115,24,29,13,finInk,['FER','MCL','HAA'].includes(key)?2:key==='MER'?1:0);
+      type('GP',-112,53,15,6,pale?ink:white);
+      mark(-94,54,16,9,pale?ink:white,0);
+      c.restore()
+    }
+    // Nose in plan, tip toward the bottom when seen head-on.
+    c.save();c.translate(720,448);c.rotate(Math.PI/2);c.scale(2.4,2.4);
+    const noseInk=['FER','RBR','WIL','AST','CAD'].includes(key)?white:ink;
+    if(key==='CAD'){c.fillStyle=ink;c.fillRect(-12,193,24,48);c.fillRect(-14,124,28,12)}
+    racePatch(c,0,202,18,11,noseInk,key==='MCL'?2:0);
+    racePrint(c,0,214,22,4,key==='RBR'?ink:noseInk,'GP');
+    if(key==='FER'){
+      path(gold,'M-5 228 H5 V236 L0 241 L-5 236Z');racePatch(c,0,234,8,7,ink,1)
+    }else if(key==='RBR'||key==='RB'){
+      disc(gold,0,234,6);racePatch(c,0,234,19,12,red,1)
+    }else if(key==='AUD')racePatch(c,0,234,19,12,red,0);
+    else badge(0,234,6.4,L.h,1);
+    racePrint(c,0,130,24,5,noseInk,'RACING');
+    c.restore();
+    // Stripe following the sidepod shoulder, with vent recesses aft.
+    c.save();c.translate(696,384);c.scale(2.2,2);
+    path(L.a,'M-55 20 L-42 16 L81 7 L-39 18Z');
+    for(let i=0;i<7;i++){
+      c.save();c.translate(1+i*5,0);
+      path('#060811a8','M0 4 L3 4 L9 13 L7 13Z');
+      path('#ffffff6b','M0 4 L7 13 L6 13Z');c.restore()
+    }
+    c.restore()
+  });
+  map.name='Bodywork '+key;return cache[key]=map
+}
 // Broad colour blocks remain visible from behind, even on a moving flap.
 // Band positions are fractions of the span at the top and bottom edges.
 function wingPaint(key,L){
-  return canvasTex(256,64,(x,w,h)=>{
-    x.scale(w,h);x.fillStyle=L.rf;x.fillRect(0,0,1,1);
+  return canvasTex(512,128,(x,w,h)=>{
+    x.save();x.scale(w,h);x.fillStyle=L.rf;x.fillRect(0,0,1,1);
     const band=(colour,top,bottom,width)=>{
       x.fillStyle=colour;x.beginPath();x.moveTo(top,0);x.lineTo(top+width,0);
       x.lineTo(bottom+width,1);x.lineTo(bottom,1);x.fill()
@@ -3944,12 +4098,21 @@ function wingPaint(key,L){
       case 'MER':ends(L.t,.32,.22);break;
       case 'MCL':ends(L.a,.09,.28);break;
       case 'AST':x.fillStyle=L.a;x.fillRect(0,.77,1,.23);break;
-      case 'ALP':band(L.t,.51,.34,.34);break;
+      case 'ALP':ends(L.t,.13,.21);break;
       case 'WIL':ends(L.a,.23,.16);ends('#fff',.08,.01);break;
-      case 'HAA':band(L.t,.06,-.04,.67);band(L.h,.04,-.06,.2);break;
+      case 'HAA':band(L.t,.06,-.04,.72);band(L.h,.04,-.06,.14);break;
       case 'AUD':band(L.a,.73,.6,.13);band(L.t,.88,.75,.4);break;
       case 'CAD':band(L.t,0,0,.5);break;
     }
+    x.restore();
+    if(!RACE_BASE[key])return;
+    const dark=['MER','MCL','ALP','HAA'].includes(key);
+    const width=({RBR:.51,MER:.36,HAA:.43,AUD:.51,MCL:.48,RB:.48,ALP:.6,WIL:.5})[key]||.67;
+    const centre=key==='AUD'?.33:key==='HAA'?.43:.5;
+    if(key==='FER'||key==='CAD'){
+      x.fillStyle=L.rf;x.fillRect(w*.125,h*.13,w*.75,h*.74)
+    }
+    racePrint(x,w*centre,h*.51,w*width,h*.47,dark?'#10141b':'#fff',RACE_BASE[key])
   })
 }
 // Both drivers share their team's paint scheme and shader, with individual race numbers.
@@ -3958,7 +4121,9 @@ function livMat(key,code){
   if(K[id])return K[id];
   const T=THREE,L=LIVS[key]||LIVS.F1,C=x=>new T.Color(x),NL=10,V=()=>new T.Vector4();
   const m=carKit.mat.clone();m.roughness=L.ro??0.34;m.metalness=0.16;m.envMapIntensity=0.88;m.clearcoat=clamp(1.1-1.3*m.roughness,0.05,0.85); /* gloss liveries under a lacquer that mirrors the sky; matt ones dull */
-  const u={lNumber:{value:numTex(NUM[code]??code??'',key)},lSplit:{value:key==='CAD'},lTrim:{value:C(L.a)},
+  const art=liveryArt(key);
+  m.userData.livery=art;
+  const u={lArt:{value:art},lNumber:{value:numTex(NUM[code]??code??'',key)},lSplit:{value:key==='CAD'},lTrim:{value:C(L.a)},
     lC:{value:[L.t,L.tip,L.fw,L.fe].map(C)},lN:{value:Math.min(NL,L.L.length)},lCo:{value:[]},lA:{value:[]},lP:{value:[]},lQ:{value:[]},lM:{value:[]},lK:{value:[]}};
   for(let i=0;i<NL;i++){const y=L.L[i]||{c:'#000'},z=y.z||[-9,9],x=y.x||[0,9],h=y.h||[],st=y.st||[0,0,0];
     u.lCo.value.push(C(y.c));u.lA.value.push(V().set(z[0],z[1],x[0],x[1]));u.lP.value.push(V().fromArray(h[0]||[0,0,1,0]));u.lQ.value.push(V().fromArray(h[1]||[0,0,1,0]));
@@ -3966,13 +4131,22 @@ function livMat(key,code){
   m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,u);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float liv;varying float vLiv;varying vec3 vLp;varying vec3 vLn;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLiv=liv;vLp=position;vLn=normal;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-uniform sampler2D lNumber;
+uniform sampler2D lArt,lNumber;
 uniform bool lSplit;uniform vec3 lTrim;
 uniform vec3 lC[4];uniform int lN;uniform vec3 lCo[${NL}];uniform vec4 lA[${NL}];uniform vec4 lP[${NL}];uniform vec4 lQ[${NL}];uniform vec4 lM[${NL}];uniform vec4 lK[${NL}];varying float vLiv;varying vec3 vLp;varying vec3 vLn;
 vec3 livCol(vec3 p,vec3 n){float ax=abs(p.x);
   if(p.y<0.13||(n.y<-0.6&&p.y<0.55))return vec3(0.055,0.056,0.062); /* the floor and undersides: bare carbon (low down: a face on the nose's top whose normal points down is still paint) */
   if(lSplit&&p.z<-2.1)return p.x>0.0?lC[1]:lC[0];
-  if(p.z<-2.12&&!(ax<0.3&&p.y>0.2)){if(ax>0.8||p.y>0.2)return lC[3];return lC[2];} /* the front wing: main plane, flaps and endplates */
+  if(p.z<-2.12&&!(ax<0.3&&p.y>0.2)){
+    // Painted tips and carbon inboard sections on the front flaps.
+    if(ax>.8)return lC[3];
+    if(n.y>.45&&p.y>.15&&ax>.36){
+      float edge=ax+.35*(p.z+2.5);
+      if(edge>.72&&edge<.75)return lTrim;
+      if(edge<.67)return lC[2]*.65;
+    }
+    return p.y>.2?lC[3]:lC[2];
+  }
   if(p.z<-2.1&&ax<0.3)return lC[1]; /* the nose tip */
   vec3 c=lC[0];vec4 q=vec4(p.z,p.y,1.0,ax);
   for(int i=0;i<${NL};i++){if(i>=lN)break;vec4 A=lA[i],M=lM[i],K=lK[i];
@@ -3984,6 +4158,24 @@ vec3 driverPaint(vec3 c,vec3 p,vec3 n){
   float ax=abs(p.x);
   // Narrow rails taper down the nose, leaving the centre clear for the number.
   if(p.z<-.71&&p.z>-1.97&&n.y>.4&&abs(ax-(.194+.059*(p.z+1.0)))<.009)c=lTrim;
+  // Project one atlas onto the painted shell. Use the model normals so
+  // turning the car or the camera cannot make the graphics slide around.
+  vec2 panel=vec2(-1.0);
+  if(p.z<-.98&&ax<.24&&n.y>.35){
+    panel=vec2(720.0+240.0*p.z,448.0-240.0*p.x);
+  }else if(p.z>-.7&&p.z<1.37&&ax>.19&&ax<.75&&p.y>.48&&p.y<.705&&n.y>.85){
+    panel=vec2(696.0+220.0*p.z,384.0+200.0*(ax-.18));
+  }else if(abs(n.x)>.41&&p.y>.19&&p.y<1.1){
+    bool endplate=p.z<-2.31&&ax>.84;
+    if(endplate||(p.z>-1.34&&p.y>.3&&n.x*p.x>0.0&&(p.y>.7||p.z<-.76||ax>.28))){
+      float z=endplate?p.z+1.45:p.z;
+      panel=vec2(360.0+250.0*z,228.0-200.0*p.y+step(0.0,p.x)*192.0);
+    }
+  }
+  if(panel.x>0.0){
+    vec4 art=texture2D(lArt,vec2(panel.x/1024.0,1.0-panel.y/512.0));
+    c=mix(c,art.rgb,art.a);
+  }
   // Project the number on the sloping top of the nose and on both sides of the fin.
   vec2 uv=vec2(-1.0);
   if(p.z<-.98&&ax<.22&&n.y>.35)uv=vec2(-p.x/.346,(p.z+1.623)/.44)+.5;
@@ -3997,7 +4189,7 @@ vec3 driverPaint(vec3 c,vec3 p,vec3 n){
         vec3 excess=max(gl_FragColor.rgb-0.55,vec3(0.0));
         gl_FragColor.rgb=min(gl_FragColor.rgb,vec3(0.55))+0.45*excess/(excess+0.45);
         #include <tonemapping_fragment>`)};
-  m.customProgramCacheKey=()=>'livery6';return K[id]=m}
+  m.customProgramCacheKey=()=>'livery7';return K[id]=m}
 function carMesh(key,code,tyre){
   if(carGLB())return carModel(key,code,tyre);
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
@@ -4055,8 +4247,12 @@ function carKitModel(){ // shared pieces the model lacks: suspension arms, and t
   const foil=(le,te,t,cb)=>{const sh=new T.Shape(),n=10,P=[],Q=[];for(let k=0;k<=n;k++){const u=k/n,z=le[0]+(te[0]-le[0])*u,y=le[1]+(te[1]-le[1])*u+cb*Math.sin(Math.PI*u),h=t*(k===0?0.5:k===n?0.15:Math.sqrt(1-u)*0.95+0.1)/2;P.push([-z,y+h]);Q.push([-z,y-h])}
     sh.moveTo(...P[0]);P.slice(1).forEach(q=>sh.lineTo(...q));Q.reverse().forEach(q=>sh.lineTo(...q));const g=new T.ExtrudeGeometry(sh,{depth:0.73,bevelEnabled:false,curveSegments:2});g.rotateY(Math.PI/2);g.translate(-0.365,0,0);g.computeVertexNormals();return g};
   const main=foil([1.94,0.818],[2.265,0.872],0.03,-0.012),flap=foil([-0.17,0],[0,0],0.022,-0.008); // the flap is drawn about its pivot at its trailing edge
-  const p=flap.attributes.position,uv=flap.attributes.uv;
-  for(let i=0;i<p.count;i++)uv.setXY(i,.5+p.getX(i)/.73,clamp(1+p.getZ(i)/.17,0,1));
+  // Each face of the flap reads left to right from its own side.
+  const {position:p,normal,uv}=flap.attributes;
+  for(let i=0;i<p.count;i++){
+    const side=normal.getY(i)>0?-1:1;
+    uv.setXY(i,.5+side*p.getX(i)/.73,clamp(1+p.getZ(i)/.17,0,1))
+  }
   return carKit.mx={armG,main,flap}}
 /* the tyre on every wheel: turned from a profile, so it stays perfectly round as it spins (0.337 m radius, 0.36 m wide on an 18 inch rim), and
    a disc for the rim at speed, as a camera sees a wheel turning thirty times a second: a blur, not spokes */
@@ -12718,8 +12914,7 @@ function suitMap(kit,name){
     const chest=['HAA','RB'].includes(team)?ink:white;
     const patch=(x,y,w,h,col,i)=>racePatch(c,x,y,w,h,col,i);
     // Use factory towns for lettering in place of sponsor names.
-    const town=({MER:'BRACKLEY',FER:'MARANELLO',RBR:'MILTON KEYNES',MCL:'WOKING',RB:'FAENZA',
-      ALP:'ENSTONE',HAA:'KANNAPOLIS',AUD:'HINWIL',WIL:'GROVE',AST:'SILVERSTONE',CAD:'FISHERS'})[team]||'RACING';
+    const town=RACE_BASE[team]||'RACING';
     const print=(x,y,w,h,col,text=town)=>racePrint(c,x,y,w,h,col,text);
     const disc=(x,y,rx,ry,col)=>{
       c.fillStyle=col;c.beginPath();c.ellipse(x,y,rx,ry,0,0,2*Math.PI);c.fill()
