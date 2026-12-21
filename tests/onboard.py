@@ -228,6 +228,49 @@ window.checkGestures=()=>{
   check(raised.wave>raised.fist+.025,'Fist failed to close');
   return raised
 };
+window.checkPodium=()=>{
+  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const clips=reelList(),cap=clips.at(-1),res=st.race.res;
+  check(cap.podium&&cap.top.join()===res.order.filter(c=>!c.out).slice(0,3).map(c=>c.id).join(),
+        'Podium classification mismatch');
+  check(reelFor(cap.top[1]).at(-1).podium&&!reelFor(res.order[3].id).at(-1).podium,
+        'Wrong podium in personal reel');
+  const tick=()=>{obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf)};
+  const finish=clips.at(-2);
+  ob.reel={list:[finish,cap],i:0,speed:1};
+  startClip(finish);ob.view='cockpit';rp.t=rp.end;ob.play=true;tick();
+  const W=ob.podG;
+  check(W?.cap===cap&&ob.play&&rp.t===rp.end,'Failed to enter ceremony at race end');
+  check(['#tower','#obcap','.obtop','.hud','#obscrub'].every(s=>!$(s).getClientRects().length),
+        'Race UI covers ceremony');
+  ob.play=false;
+  const fits=(d,p)=>{
+    const v=d.root.localToWorld(p).project(W.cam);
+    return Math.abs(v.x)<.97&&Math.abs(v.y)<.94&&Math.abs(v.z)<=1
+  };
+  for(const aspect of [390/844,844/390,16/9]){
+    ob.cam.aspect=aspect;cap.pt=15;tick();
+    for(const d of W.D){
+      check(fits(d,new THREE.Vector3(0,-.65,.85))&&fits(d,new THREE.Vector3(0,2.62,0)),
+            'Cropped podium '+aspect);
+      check(d.cup.visible&&!d.bottle.visible,'Missing trophy in group photo')
+    }
+  }
+  obSize();cap.pt=7;tick();
+  check(W.D[0].cup.position.y>1&&W.bits.visible&&ob.ren.info.render.triangles>0,'Missing winner shot');
+  cap.pt=11;tick();
+  const foam=W.foam.geometry.attributes.position.array.slice();
+  check(W.foam.visible&&W.foam.geometry.drawRange.count>300&&foam.every(Number.isFinite),'Missing spray');
+  tick();
+  check(cap.pt===11&&foam.every((x,i)=>x===W.foam.geometry.attributes.position.array[i]),'Spray moved on pause');
+  cap.pt=cap.dur-.01;ob.play=true;tick();
+  check(!ob.play&&!ob.reel&&ob.podG===W&&$('#obplay').textContent==='Replay','Lost final photo');
+  $('#obplay').click();tick();
+  check(ob.play&&cap.pt<.1&&!W.foam.visible&&!W.bits.visible,'Replay kept celebration effects');
+  $('#obpodback').click();tick();
+  check(!ob.play&&!ob.podG&&!$('#onboard').classList.contains('pod')&&ob.f,'Did not restore race after ceremony');
+  return cap.top
+};
 window.checkHotGears=()=>{
   const original=ob.ren.render;
   ob.ren.render=()=>{};
@@ -576,6 +619,7 @@ def run():
         print("Night", night, flush=True)
         assert night["groups"] == day["groups"] and night["time"] == chase["time"]
         print("Highlights", page.evaluate("checkHighlights()"), flush=True)
+        print("Podium", page.evaluate("checkPodium()"), flush=True)
         print("Pit sounds", page.evaluate("checkPitAudio()"), flush=True)
         assert page.evaluate("checkDriverPaint()")
         print("Qualifying shifts", page.evaluate("checkHotGears()"), flush=True)

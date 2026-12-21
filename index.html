@@ -362,7 +362,23 @@ body:has(.obopen){overflow:hidden}
 .mbar button{text-transform:uppercase;font-size:11px;letter-spacing:.04em}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* Leave the centre of the picture clear and follow the real height of the controls. */
-#onboard.pod #obnext,#onboard.pod #obmini,#onboard.pod .hud,#onboard.pod .obtvlt,#onboard.pod #obradio{visibility:hidden} /* (the podium: no car to give the speed, the next turn or the map of) */
+#onboard.pod :is(.obtop,.hud,.obtvlt,.lens,#obradio,#obcap,#obflag,#obmsg,#obcam,#obscrub,#obexp,#obskip),
+.mapwrap:has(#onboard.pod) #tower{display:none}
+#obpodium,#onboard:not(.pod) #obpodback{display:none}
+#onboard.pod #obpodium{display:block;position:absolute;inset:0;color:white;pointer-events:none;text-align:center}
+#obpodium header{padding:2.3vh 10px 5vh;background:linear-gradient(#040710e6,transparent);line-height:1.15;text-shadow:0 2px 10px #000}
+#obpodium header small{color:#ffdb83;font-weight:900;letter-spacing:.32em;font-size:clamp(10px,1.65vh,18px)}
+#obpodium strong{display:block;text-transform:uppercase;font:bold italic clamp(15px,min(3.65vh,6.6vw),54px) Arial,sans-serif;margin-top:.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#obpodium ol{display:none;position:absolute;bottom:max(62px,10vh);left:50%;transform:translateX(-50%);margin:0;padding:0;list-style:none;text-align:left;width:min(360px,90%);counter-reset:result}
+#obpodium li{display:flex;align-items:center;gap:8px;background:#0b101eef;counter-increment:result;margin:3px 0;padding:9px 12px;font-weight:800;font-size:16px;border-left:4px solid var(--medal)}
+#obpodium li:before{content:counter(result);color:var(--medal);font-style:italic;margin-right:3px}
+#obpodium li small{margin-left:auto;text-align:right;color:#ccd4e2;font-weight:600;line-height:1.7}
+#obpodium.winner ol{display:block}
+#obpodium.winner li:not(:first-child){display:none}
+#obpodium.winner li:before{content:'WINNER';font-size:12px}
+@media(max-aspect-ratio:3/5) and (min-height:660px){#obpodium ol{display:block}#obpodium header{padding-top:8vh}}
+#obpodium:after{content:"";position:absolute;inset:0;pointer-events:none;background:#080c14;opacity:var(--cut,0)}
+@media(max-height:460px){#obpodium header{padding-top:6px}#obpodium strong{font-size:15px}#obpodium.winner ol{bottom:50px;width:275px}#obpodium li{font-size:13px;padding:5px}}
 #onboard.tvmode .obcap{left:auto;right:12px;transform:none;translate:none;max-width:min(420px,38vw);line-height:1.25}
 #onboard.cockpit:not(.tvmode) .obcap{left:12px;transform:none;translate:none;max-width:min(360px,34vw);line-height:1.25}
 #onboard .obtvlt{left:12px}
@@ -436,10 +452,11 @@ body:has(.obopen){overflow:hidden}
       <div class="onboard" id="onboard" hidden>
         <div id="obtvlt" class="obtvlt" hidden></div>
         <canvas id="obc" aria-label="Onboard 3D view"></canvas>
+        <div id="obpodium"><header><small>GRAND PRIX · PODIUM</small><strong></strong></header><ol></ol></div>
         <div class="lens" aria-hidden="true"></div>
         <div class="obtop"><span id="oblap">Pole lap 0:00.000</span><span id="obdl" hidden aria-live="off"><span class="dsx" aria-hidden="true"><i></i><i></i><i></i></span><b>+0.000</b><small></small></span><span id="obst" hidden></span><span id="obnext"></span><span id="obel" hidden></span><span id="obtv" hidden>TV</span><svg id="obmini" viewBox="0 0 150 150" aria-hidden="true"></svg></div>
         <div class="hud"><div class="leds" id="obled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pedals"><i id="obthr"></i><i id="obbrk"></i></div><div class="spd"><b id="obv">0</b><span>km/h</span></div><div class="gear"><b id="obg">N</b><span>gear</span></div><div class="gfo"><b id="obgf">0.0</b><span>lateral G</span></div><div class="drs" id="obdrs">DRS</div><div class="rinfo" id="obri" hidden><div><span>Ahead</span><b id="obga">–</b></div><div><span>Behind</span><b id="obgb">–</b></div><div class="tyre"><i id="obty">S</i><span id="obta">New</span></div></div></div><div class="obflag" id="obflag" hidden></div><div class="obcap" id="obcap" hidden><small></small><span></span></div>
-        <div class="obctl"><div class="obscrub" id="obscrub" hidden><button class="btn" id="obplap" aria-label="Back a lap" title="Back a lap (Shift+Left)">⏮</button><button class="btn sk10" id="obb10" aria-label="Back 10 seconds" title="Back 10 s (Left: 5 s)">−10s</button><button class="btn" id="obpev" aria-label="Previous moment for this driver" title="Previous moment ([)">◀◆</button><div class="obtl" id="obtl"><svg viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true"><g id="obtlbg"></g><rect id="obtlp" x="0" y="10" height="4" width="0" fill="#e10600"/><g id="obtlmk"></g></svg><input type="range" id="obt" min="0" max="1" step="0.25" value="0" aria-label="Race time: drag to scrub through the race"><div class="obtip" id="obtip" hidden></div></div><button class="btn" id="obnev" aria-label="Next moment for this driver" title="Next moment (])">◆▶</button><button class="btn sk10" id="obf10" aria-label="Forward 10 seconds" title="Forward 10 s (Right: 5 s)">+10s</button><button class="btn" id="obnlap" aria-label="Forward a lap" title="Forward a lap (Shift+Right)">⏭</button><output id="obtlv">Lap 1</output></div><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><button class="btn" id="obplay">Pause</button><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option><option value="free">Explore: track &amp; landmarks</option></select><button class="btn" id="obskip" hidden>Next moment</button><button class="btn" id="obdat" hidden aria-label="Look at the crew's screen on the car">Data</button><button class="btn go" id="obbox" hidden aria-pressed="false">Box</button><span class="obgrow"></span><button class="btn obmore" id="obmore" aria-expanded="false" aria-controls="obset" title="Settings (S)">Settings</button><div class="obset" id="obset" hidden role="group" aria-label="Onboard settings"><label class="obf"><span>Ride with</span><select id="obwho" aria-label="Whose car to ride in"></select></label><label class="obf"><span>Car</span><select id="obcar" aria-label="Your car"></select></label><label class="obf"><span>Whose lap</span><select id="obdrv" aria-label="Whose lap"></select></label><label class="obf"><span>Start</span><select id="obstart" aria-label="How the run starts"><option value="garage">From the garage</option><option value="out">Out lap</option><option value="fly">Flying lap</option></select></label><label class="obf"><span>Speed</span><select id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select></label><label class="obf"><span>Time of day</span><select id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select></label><label class="obf"><span>Weather</span><select id="obwx" aria-label="Weather"><option value="dry">Dry</option><option value="damp">Damp</option><option value="wet">Wet</option><option value="heavy">Heavy rain</option></select></label><label class="obf"><span>On screen</span><select id="obhud" aria-label="How much is shown on screen"><option value="full">Everything</option><option value="min">Essentials</option><option value="off">Clean: radio only</option></select></label><label class="obf"><span>Halo (cockpit)</span><select id="obhalo" aria-label="The halo in the cockpit view"><option value="soft">Soft, out of focus</option><option value="solid">Solid</option><option value="off">Off</option></select></label><div class="obf"><span>Sound</span><button class="btn" id="obsnd" aria-pressed="true">Sound on</button></div><p class="obkeys">Keys: Space pause · C camera · H on screen · M sound · S settings</p></div><button class="btn go" id="obclose">Close</button></div>
+        <div class="obctl"><div class="obscrub" id="obscrub" hidden><button class="btn" id="obplap" aria-label="Back a lap" title="Back a lap (Shift+Left)">⏮</button><button class="btn sk10" id="obb10" aria-label="Back 10 seconds" title="Back 10 s (Left: 5 s)">−10s</button><button class="btn" id="obpev" aria-label="Previous moment for this driver" title="Previous moment ([)">◀◆</button><div class="obtl" id="obtl"><svg viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true"><g id="obtlbg"></g><rect id="obtlp" x="0" y="10" height="4" width="0" fill="#e10600"/><g id="obtlmk"></g></svg><input type="range" id="obt" min="0" max="1" step="0.25" value="0" aria-label="Race time: drag to scrub through the race"><div class="obtip" id="obtip" hidden></div></div><button class="btn" id="obnev" aria-label="Next moment for this driver" title="Next moment (])">◆▶</button><button class="btn sk10" id="obf10" aria-label="Forward 10 seconds" title="Forward 10 s (Right: 5 s)">+10s</button><button class="btn" id="obnlap" aria-label="Forward a lap" title="Forward a lap (Shift+Right)">⏭</button><output id="obtlv">Lap 1</output></div><button class="btn go obx" id="obclose2" aria-label="Close the onboard view">✕</button><button class="btn" id="obplay">Pause</button><select id="obcam" aria-label="Camera"><option value="cockpit">Cockpit</option><option value="tcam">T-cam</option><option value="wing">Front-wing cam</option><option value="rear">Rear-facing cam</option><option value="chase">Chase cam</option><option value="tv">TV broadcast</option><option value="free">Explore: track &amp; landmarks</option></select><button class="btn" id="obpodback">Back to race</button><button class="btn" id="obskip" hidden>Next moment</button><button class="btn" id="obdat" hidden aria-label="Look at the crew's screen on the car">Data</button><button class="btn go" id="obbox" hidden aria-pressed="false">Box</button><span class="obgrow"></span><button class="btn obmore" id="obmore" aria-expanded="false" aria-controls="obset" title="Settings (S)">Settings</button><div class="obset" id="obset" hidden role="group" aria-label="Onboard settings"><label class="obf"><span>Ride with</span><select id="obwho" aria-label="Whose car to ride in"></select></label><label class="obf"><span>Car</span><select id="obcar" aria-label="Your car"></select></label><label class="obf"><span>Whose lap</span><select id="obdrv" aria-label="Whose lap"></select></label><label class="obf"><span>Start</span><select id="obstart" aria-label="How the run starts"><option value="garage">From the garage</option><option value="out">Out lap</option><option value="fly">Flying lap</option></select></label><label class="obf"><span>Speed</span><select id="obspd" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select></label><label class="obf"><span>Time of day</span><select id="obtime" aria-label="Time of day"><option value="auto">Match theme</option><option value="day">Day</option><option value="night">Night</option></select></label><label class="obf"><span>Weather</span><select id="obwx" aria-label="Weather"><option value="dry">Dry</option><option value="damp">Damp</option><option value="wet">Wet</option><option value="heavy">Heavy rain</option></select></label><label class="obf"><span>On screen</span><select id="obhud" aria-label="How much is shown on screen"><option value="full">Everything</option><option value="min">Essentials</option><option value="off">Clean: radio only</option></select></label><label class="obf"><span>Halo (cockpit)</span><select id="obhalo" aria-label="The halo in the cockpit view"><option value="soft">Soft, out of focus</option><option value="solid">Solid</option><option value="off">Off</option></select></label><div class="obf"><span>Sound</span><button class="btn" id="obsnd" aria-pressed="true">Sound on</button></div><p class="obkeys">Keys: Space pause · C camera · H on screen · M sound · S settings</p></div><button class="btn go" id="obclose">Close</button></div>
         <div class="obexp" id="obexp" hidden role="region" aria-label="Explore the circuit"><header><b>Explore</b><span id="obexpnow" aria-live="polite"></span></header>
           <div class="obexpb"><button class="btn" id="obexpall">Whole track</button><button class="btn" id="obexplap" aria-pressed="false">Fly the lap</button><button class="btn" id="obexptour" aria-pressed="false">Tour landmarks</button></div>
           <h3 id="obexph">Landmarks</h3><ul id="obexpl"></ul><p class="obexpk">Drag to move · right-drag to turn and tilt · scroll to zoom where you point · double-click to fly there · WASD to move, Q/E turn, R/F tilt (Shift: faster)</p></div>
@@ -5043,7 +5060,7 @@ function buildScene(r){
   const T=THREE,N=r.N,night=obNight(),L=r.rl,look=cityLook(),city=(st.city||'Street').toUpperCase();
   if(!ob.ren){try{ob.ren=new T.WebGLRenderer({canvas:$('#obc'),antialias:true})}catch(e){throw new Error('This browser cannot show 3D graphics (WebGL is off).')}ob.ren.setPixelRatio(Math.min(devicePixelRatio,2))}
   const wk=Math.min(1,WXG.w*1.6), /* how overcast: rain comes from a low grey sky, the light flat and the distance lost in the murk */
-    sky=new T.Color(night?0x0b1222:look.sky).lerp(new T.Color(night?0x10141c:0x8d959e),wk).getHex(),sc=ob.scene=new T.Scene();ob.crewP=null;ob.gcP=null;ob.podium=null;ob.podG=null; /* (the crews belong to the scene they were put in) */sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160*(1-0.45*wk),(night?700:1100)*(1-0.5*wk));
+    sky=new T.Color(night?0x0b1222:look.sky).lerp(new T.Color(night?0x10141c:0x8d959e),wk).getHex(),sc=ob.scene=new T.Scene();ob.crewP=null;ob.gcP=null;ob.podium=null;if(ob.podG)podClear(); /* (the crews belong to the scene they were put in) */sc.background=new T.Color(sky);sc.fog=new T.Fog(sky,160*(1-0.45*wk),(night?700:1100)*(1-0.5*wk));
   // afternoon sun with soft shadows that follow the camera's car; a sky dome with a bright haze around the sun
   const sunDir=ob.sunDir=new T.Vector3(0.52,0.6,0.6).normalize();
   sc.add(new T.HemisphereLight(night?0x8fa3c8:0xd6e6ff,night?0x202028:0x7d766a,(night?0.5:0.68)+0.25*wk)); /* (by day more of the sky's light, and the light thrown back off the street, into the shade: a wall away from the sun is in shadow, not black) */
@@ -9414,13 +9431,27 @@ function obFrame(ts){
       gestDraw(car,ob.play?dt*ob.speed:0,handsFree(car.userData)&&ob.hs.ph!=='esc')}
   }else{
     const res=st.race.res,previous=rp.t;
-    if(ob.cap&&ob.cap.podium){if(ob.play)ob.cap.pt=(ob.cap.pt||0)+dt} /* (the podium after the race keeps its own clock: the race is over) */
-    else if(ob.play){
-      rp.t=Math.min(rp.end,rp.t+dt*ob.speed*(ob.cap&&ob.cap.slow||1)); /* (an action replay runs in slow motion) */
-      if(rp.t>=rp.end){ob.play=false;$('#obplay').textContent='Play'}
+    if(!ob.cap?.podium){
+      if(ob.play){
+        rp.t=Math.min(rp.end,rp.t+dt*ob.speed*(ob.cap&&ob.cap.slow||1));
+        if(rp.t>=rp.end){ob.play=false;$('#obplay').textContent='Play'}
+      }
+      sbUI(false);
+      if(ob.cap&&(rp.t>=Math.min(rp.end,ob.cap.t0+ob.cap.dur)||rp.t<ob.cap.t0-1)){
+        if(ob.reel){reelNext();ob.last=ts}else showCap(null)
+      }
     }
-    sbUI(false);
-    if(ob.cap&&(ob.cap.podium?ob.cap.pt>=ob.cap.dur:rp.t>=Math.min(rp.end,ob.cap.t0+ob.cap.dur)||rp.t<ob.cap.t0-1)){if(ob.reel){reelNext();ob.last=ts}else showCap(null)}
+    if(ob.cap?.podium){
+      // Keep the final group photo on screen until replay, seek or exit.
+      const cap=ob.cap;
+      if(ob.play){
+        cap.pt=Math.min(cap.dur,(cap.pt||0)+dt);
+        if(cap.pt>=cap.dur){
+          endReel(false);ob.play=false;$('#obplay').textContent='Replay'
+        }
+      }
+      podStep(r,cap);return
+    }
     paint(false);(ob.gcP||[]).forEach(C=>C.G.visible=false);ob.hot.visible=false;if(ob.garAtt)ob.garAtt.visible=false;if(ob.garAtt2)ob.garAtt2.visible=false;(ob.tfM||[]).forEach(m=>m.visible=false);
     const traffic=racePlayback(r,res,rp.t-previous),list=traffic.list;
     me=traffic.me;raceDt=traffic.dt;ob.list=list;
@@ -9517,7 +9548,6 @@ function obFrame(ts){
   if(ob.view==='free'!==!!ob.exOn)expOn(ob.view==='free');if(ob.view==='free'){freeCam(r,dt);if(ob.flood)ob.flood.position.set(ob.cam.position.x,ob.cam.position.y+13,ob.cam.position.z)}
   if(ob.mode==='race')raceCrew(r,st.race.res,rp.t);
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
-  podStep(r,ob.mode==='race'&&ob.cap&&ob.cap.podium?ob.cap:null);
   if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
   obQual(ts);
   if(ob.mode==='hot'&&car&&car===ob.hot)grainStep(car,F.lat,v,ob.play?dt*ob.speed:0,ob.hsl||0,ts);
@@ -9603,7 +9633,7 @@ function obFrame(ts){
 }
 $('#obsnd').onclick=()=>{ob.mute=!ob.mute;localStorage.setItem('obmute',ob.mute?'1':'0');if(!ob.mute)sndInit();if(ob.mute)sndSet(false,0,0,0,0);obSnd()};
 $('#obbox').onclick=()=>{const H=ob.hs;if(!H)return;if(H.ph==='garage'||H.ph==='parked')H.go=true;else if(H.ph==='out'||H.ph==='cool'||H.ph==='fly')H.box=!H.box;if(H.ph==='garage')H.w=99;hotBtn()};
-$('#obplay').onclick=()=>{ob.play=!ob.play;$('#obplay').textContent=ob.play?'Pause':'Play'};
+$('#obplay').onclick=()=>{if(ob.cap?.podium&&ob.cap.pt>=ob.cap.dur)ob.cap.pt=0;ob.play=!ob.play;$('#obplay').textContent=ob.play?'Pause':'Play'};
 $('#obcam').onchange=e=>{ob.view=e.target.value;ob.viewSaved=null;ob.tv=null;ob.f&&(ob.f.cy=null);if(ob.view!=='free')localStorage.setItem('obview',ob.view);$('#obtv').hidden=ob.view!=='tv'};
 {const v=localStorage.getItem('obview');if(v&&v!=='free'&&[...$('#obcam').options].some(o=>o.value===v)){ob.view=v;$('#obcam').value=v}}
 // a qualifying run from the garage: out of the garage and down the pit lane at the limit, an out lap, timed flying laps,
@@ -11938,86 +11968,324 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
   return podiumClip(dressReel(out.sort((a,b)=>a.t0-b.t0),res,6),res);
 }
 /* ---------- the podium ----------
-   The highlights end where a Grand Prix does: on the podium over the pit lane, the top three on their steps in their team kit. They wave to the
-   crowd; the trophies are handed out third, second, then the winner, each lifted overhead; then the champagne, shaken and sprayed over each other.
-   Shot as TV does it, from a crane out over the pit lane: wide on the three, in on the winner with the trophy, then wide again for the spray.
-   Drawn on the rostrum built into the pit building, or a stand-alone one beside the start line where the circuit has no pit building */
-function podiumClip(list,res,c){const top=res.order.filter(x=>!x.out).slice(0,3);if(!top.length||(c&&!top.includes(c)))return list;
-  const nm=x=>x.name.split(' ').pop(),txt=`${top[0].name} wins for ${top[0].team}`+(top[1]?`, ${nm(top[1])} second`:'')+(top[2]?` and ${nm(top[2])} third`:'')+'.';
-  return [...list,{t0:rp.end,dur:22,podium:1,follow:(c||top[0]).id,top:top.map(x=>x.id),cap:'Podium',e:{lap:res.laps,t:rp.end,type:'pod',id:top[0].id,txt}}]}
-function podDriver(t){const T=THREE,suit=kitCol(t,0),suit2=kitCol(t,1),dark='#17191f',P=[],G=new T.Group();
-  const add=(g,c,x,y,z,rx=0)=>{g.rotateX(rx);g.translate(x,y,z);P.push({g,c})};
-  const skin=['#d9a77f','#b07a52','#e7bc97','#7a4e33'][Math.floor(Math.random()*4)];
-  for(const sx of[-1,1]){add(new T.CylinderGeometry(.085,.075,.86,8),suit,sx*.11,.47,0);add(new T.BoxGeometry(.14,.09,.27),dark,sx*.11,.045,.04)}
-  add(new T.CylinderGeometry(.2,.165,.64,10),suit,0,1.2,0);add(new T.BoxGeometry(.34,.06,.25),suit2,0,.9,0); /* (the overalls, a team-colour band at the waist) */
-  add(new T.BoxGeometry(.18,.18,.03),'#ffffff',0,1.27,.17);add(new T.CylinderGeometry(.075,.085,.12,8),suit2,0,1.53,0); /* (a sponsor patch, the collar) */
-  add(new T.SphereGeometry(.115,12,9),skin,0,1.66,0);add(new T.SphereGeometry(.122,12,7,0,Math.PI*2,0,Math.PI*.5),suit2,0,1.69,0);add(new T.BoxGeometry(.2,.022,.12),suit2,0,1.69,.12); /* (the team cap) */
-  G.add(new T.Mesh(mergeCol(P),crewMat()));
-  G.userData.arms=[-1,1].map(sx=>{const A=new T.Group(),Q=[];A.position.set(sx*.255,1.44,0);
-    Q.push({g:new T.CylinderGeometry(.055,.045,.6,8).translate(0,-.3,0),c:suit},{g:new T.SphereGeometry(.05,8,6).translate(0,-.63,0),c:skin});
-    A.add(new T.Mesh(mergeCol(Q),crewMat()));const H=new T.Group();H.position.set(0,-.66,0);A.add(H);A.userData.hand=H;G.add(A);return A});
-  return G}
-function podItems(){const T=THREE,gold=new T.MeshLambertMaterial({color:0xe2b64a,emissive:0x3a2a08}),glass=new T.MeshLambertMaterial({color:0x1f4d2a}),foil=new T.MeshLambertMaterial({color:0xd9c27a});
-  const trophy=s=>{const g=new T.Group();g.add(new T.Mesh(new T.CylinderGeometry(.055,.07,.07,10).translate(0,-.03,0),new T.MeshLambertMaterial({color:0x22252b})));
-    g.add(new T.Mesh(new T.CylinderGeometry(.018,.03,.16*s,8).translate(0,-.14*s,0),gold));g.add(new T.Mesh(new T.CylinderGeometry(.06*s,.11*s,.2*s,14,1,true).rotateX(Math.PI).translate(0,-.31*s,0),gold));return g};
-  const bottle=()=>{const g=new T.Group();g.add(new T.Mesh(new T.CylinderGeometry(.045,.045,.22,10).translate(0,-.11,0),glass));g.add(new T.Mesh(new T.CylinderGeometry(.016,.044,.12,10).rotateX(Math.PI).translate(0,-.28,0),foil));return g};
-  return{trophy,bottle}}
-function podBuild(r,cap){const T=THREE,res=st.race.res,G=new T.Group();G.name='podium';
-  let P=ob.podium;
-  if(!P){ /* (no rostrum on a pit building: a stand-alone one at the side of the start line, facing the track) */
-    const sd=ob.pitSd||1,o=obPos(r,0,sd*18),c0=obPos(r,0,0),out=new T.Vector3(c0.x-o.x,0,c0.z-o.z).normalize(),side=new T.Vector3(o.dx,0,o.dz).normalize(),ink=new T.MeshLambertMaterial({color:0x191e26}),base=new T.Vector3(o.x,tH(o.x,-o.z),o.z);
-    const steps=[[1,0,1.2,0xfac750],[2,-1.74,.86,0xcfdae5],[3,1.74,.67,0xdc9166]].map(([p,x,h,tr])=>{const at=base.clone().addScaledVector(side,x);
-      const b=new T.Mesh(new T.BoxGeometry(1.7,h,1.96),ink);b.position.copy(at).setY(at.y+h/2);b.rotation.y=Math.atan2(side.x,side.z)-Math.PI/2;G.add(b);
-      const tm=new T.Mesh(new T.BoxGeometry(1.7,.075,1.96),new T.MeshLambertMaterial({color:tr}));tm.position.copy(at).setY(at.y+h+.037);tm.rotation.y=b.rotation.y;G.add(tm);
-      return{p,at:at.clone().setY(at.y+h+.075)}});
-    const back=new T.Mesh(new T.BoxGeometry(9.6,4.5,.3),new T.MeshLambertMaterial({color:0x10151d}));back.position.copy(base).addScaledVector(out,-1.6).setY(base.y+2.25);back.rotation.y=Math.atan2(side.x,side.z)-Math.PI/2;G.add(back);
-    P={steps,out,side,built:false}}
-  const I=podItems(),D=[];
-  cap.top.forEach((id,k)=>{const c=res.cars[id],t=TEAMS.find(x=>x.name===c.team)||TEAMS[0],sp=P.steps.find(x=>x.p===k+1),m=podDriver(t);
-    m.position.copy(sp.at);m.rotation.y=Math.atan2(P.out.x,P.out.z);G.add(m);
-    const tr=I.trophy(k?.85:1),bt=I.bottle();m.userData.arms[1].userData.hand.add(tr);m.userData.arms[0].userData.hand.add(bt);tr.visible=bt.visible=false;
-    D.push({m,k,tr,bt,ph:Math.random()*6})});
-  /* the spray: drops in the world, thrown from the bottle's neck, falling under gravity */
-  const N=700,pos=new Float32Array(N*3).fill(-1e4),pts=new T.Points(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(pos,3)),new T.PointsMaterial({color:0xfff6d8,size:.07,transparent:true,opacity:.8,depthWrite:false}));
-  pts.frustumCulled=false;pts.userData.noShadow=1;G.add(pts);
-  const W={G,P,D,pts,pos,vel:new Float32Array(N*3),age:new Float32Array(N).fill(9),next:0,N,cap};ob.scene.add(G);return W}
-function podStep(r,cap){const W=ob.podG;
-  $('#onboard').classList.toggle('pod',!!cap);
-  if(!cap){if(W)W.G.visible=false;return}
-  {const el=$('#obtv');if(el.textContent!=='Podium')el.textContent='Podium'}
-  if(!W||W.G.parent!==ob.scene||W.cap!==cap){if(W&&W.G.parent)W.G.parent.remove(W.G);ob.podG=podBuild(r,cap)}
-  const Z=ob.podG,T=THREE,t=cap.pt||0,dt=Math.min(.05,Math.max(0,t-(Z.t??t)));Z.t=t;Z.G.visible=true;
-  const ease=(a,b,x)=>{const u=clamp((x-a)/(b-a),0,1);return u*u*(3-2*u)};
-  /* the drivers: a wave to the crowd, the trophies (third, second, the winner), then the champagne */
-  const spray=[];
-  for(const d of Z.D){const [L,R]=d.m.userData.arms,k=d.k,tg=[8,6.5,5][k],up=ease(tg,tg+.8,t)*(1-ease(tg+2.8,tg+3.4,t)),wave=ease(.8,1.6,t)*(1-ease(4.2,4.8,t)),ch=ease(11.2,12,t);
-    d.tr.visible=t>tg&&t<tg+3.4;d.bt.visible=t>10.2;
-    const sh=t>10.4&&t<11.4?Math.sin(t*40+d.ph)*.18:0; /* (shaking the bottle) */
-    R.rotation.set(-Math.PI*.95*up-(1-up)*(wave*(2.6+.25*Math.sin(t*6+d.ph))),0,(1-up)*wave*.25);
-    L.rotation.set(-Math.PI*.95*up*(k?.6:1)-(t>10.2?(1-ch)*.9+ch*1.95:0)+sh,0,-(t>10.2?.1:0));
-    if(t>12&&t<20.5)spray.push({d,L});
-    d.m.position.y=d.m.userData.y0??(d.m.userData.y0=d.m.position.y);if(up>.5&&k===0)d.m.position.y=d.m.userData.y0+.12*Math.abs(Math.sin(t*5))} /* (the winner jumps) */
-  /* the champagne: about 300 drops a second from each bottle, out along its neck, the winner turning to spray the other two */
-  const {pos,vel,age,N}=Z,Vx=new T.Vector3(),Vd=new T.Vector3(),Qw=new T.Quaternion();
-  for(const {d,L} of spray){const b=d.bt;b.updateWorldMatrix(true,false);Vx.set(0,-.36,0).applyMatrix4(b.matrixWorld);Qw.setFromRotationMatrix(b.matrixWorld);Vd.set(0,-1,0).applyQuaternion(Qw).normalize();
-    {const O=Z.P.out,C=Z.P.steps.find(x=>x.p===1).at,turn=ease(12,12.6,t);let a=Math.atan2(O.x,O.z);
-      if(d.k){const dx=C.x-d.m.position.x,dz=C.z-d.m.position.z,l=Math.hypot(dx,dz)||1,x=dx/l*.8+O.x*.45,z=dz/l*.8+O.z*.45;a+=turn*((Math.atan2(x,z)-a+3*Math.PI)%(2*Math.PI)-Math.PI)} /* (second and third turn in to spray the winner) */
-      else a+=turn*1.05*Math.sin((t-12)*1.1); /* (the winner sweeps from one to the other) */
-      d.m.rotation.y=a}
-    for(let q=Math.round(260*dt);q>0;q--){const j=Z.next=(Z.next+1)%N,sp=7.5+Math.random()*2.5;age[j]=0;pos[j*3]=Vx.x;pos[j*3+1]=Vx.y;pos[j*3+2]=Vx.z;
-      vel[j*3]=Vd.x*sp+(Math.random()-.5)*.7;vel[j*3+1]=Vd.y*sp+(Math.random()-.5)*.7;vel[j*3+2]=Vd.z*sp+(Math.random()-.5)*.7}}
-  for(let j=0;j<N;j++){if(age[j]>.75){if(pos[j*3+1]>-1e3)pos[j*3+1]=-1e4;continue}age[j]+=dt;vel[j*3+1]-=9.8*dt;pos[j*3]+=vel[j*3]*dt;pos[j*3+1]+=vel[j*3+1]*dt;pos[j*3+2]+=vel[j*3+2]*dt}
-  Z.pts.geometry.attributes.position.needsUpdate=true;
-  /* the camera: a crane out over the pit lane. Wide on the three, sliding across; in on the winner and the trophy; then wide for the spray */
-  const P=Z.P,C=P.steps.find(x=>x.p===1).at,O=P.out,S=P.side,cam=ob.cam,at=new T.Vector3(),eye=new T.Vector3();
-  const shot=t<7.6?0:t<11?1:2,u=shot===0?t/7.6:shot===1?(t-7.6)/3.4:(t-11)/11;
-  if(shot===0){eye.copy(C).addScaledVector(O,15).addScaledVector(S,-4+8*ease(0,1,u)).setY(C.y+1.2);at.copy(C).setY(C.y+1.1);cam.fov=30}
-  else if(shot===1){eye.copy(C).addScaledVector(O,6.5-1.2*u).addScaledVector(S,1.2).setY(C.y+1.4);at.copy(C).setY(C.y+1.75);cam.fov=34}
-  else{eye.copy(C).addScaledVector(O,12+5*u).addScaledVector(S,2.5-3*u).setY(C.y+2.2+1.5*u);at.copy(C).setY(C.y+1.2);cam.fov=40}
-  cam.position.copy(eye);cam.up.set(0,1,0);cam.lookAt(at);cam.updateProjectionMatrix();
-  if(ob.sky)ob.sky.position.copy(cam.position);
-  if(ob.sun){ob.sun.target.position.copy(C);ob.sun.position.set(C.x+ob.sunDir.x*500,C.y+ob.sunDir.y*500,C.z+ob.sunDir.z*500)}
-  if(ob.flood)ob.flood.position.set(C.x,C.y+13,C.z)}
+   A separate broadcast pass in rostrum-local metres. Race vehicles, fences,
+   cockpit overlays and post-finish simulation never enter the ceremony shot. */
+function podiumClip(list,res,c){
+  const top=res.order.filter(x=>!x.out).slice(0,3);
+  if(!top.length||(c&&!top.includes(c)))return list;
+  const txt=top.map((x,k)=>`${k+1}. ${x.name} · ${x.team}`).join('   ');
+  return [...list,{t0:rp.end,dur:16,podium:1,follow:(c||top[0]).id,top:top.map(x=>x.id),cap:'Podium',e:{lap:res.laps,t:rp.end,type:'pod',id:top[0].id,txt}}]
+}
+const podMetal=['#ffd279','#c5d9ed','#f5a577'];
+function podMesh(parent,geo,mat,x=0,y=0,z=0){
+  const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);parent.add(m);return m
+}
+function podPanel(g,w,h,x,y,z,map){
+  return podMesh(g,new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map}),x,y,z)
+}
+function podStage(W){
+  const T=THREE,{scene,D}=W;
+  const wall=canvasTex(2048,1024,(c,w,h)=>{
+    const grad=c.createRadialGradient(w/2,450,40,w/2,500,930);
+    grad.addColorStop(0,'#374258');grad.addColorStop(.55,'#141c2b');grad.addColorStop(1,'#060911');
+    c.fillStyle=grad;c.fillRect(0,0,w,h);
+    c.fillStyle='#ffffff08';
+    for(let y=0;y<h;y+=48)for(let x=y%96?48:0;x<w;x+=96)c.fillRect(x,y,48,48);
+    for(const s of [-1,1]){
+      c.save();c.translate(w/2,0);c.scale(s,1);
+      for(let i=0;i<28;i++){
+        c.strokeStyle=i===4||i===9?'#ffe6a3':i===7?'#bf853e':i<10?'#f4c67b70':'#ffda822b';
+        c.lineWidth=i===7?12:i===4?4:1.5;
+        c.beginPath();c.moveTo(180+i*18,-40);c.bezierCurveTo(860+i*16,420,420+i*20,670,1070,800+i*22);c.stroke()
+      }
+      c.restore()
+    }
+    c.fillStyle='#ffdb87';c.fillRect(0,748,w,3);c.fillRect(0,759,w,1);
+    const fade=c.createLinearGradient(0,0,0,130);fade.addColorStop(0,'#080c14');fade.addColorStop(1,'#080c1400');
+    c.fillStyle=fade;c.fillRect(0,0,w,130)
+  });
+  podPanel(scene,15.5,6.5,0,2,-1.3,wall);
+  const floor=new T.MeshPhongMaterial({color:0x101421,specular:0x080a10,shininess:38});
+  podMesh(scene,new T.BoxGeometry(24,.12,24),floor,0,-.06,2);
+  const edge=new T.MeshBasicMaterial({color:0xffe0a0});
+  for(const s of [-1,1])for(let j=0;j<3;j++){
+    const rail=podMesh(scene,new T.BoxGeometry(.018,.012,8),edge,s*(3.65+j*.11),.005,2.5);
+    rail.rotation.y=-s*.36
+  }
+  const shade=canvasTex(128,128,c=>{
+    const g=c.createRadialGradient(64,64,5,64,64,64);g.addColorStop(0,'#010308df');g.addColorStop(1,'#01030800');
+    c.fillStyle=g;c.fillRect(0,0,128,128)
+  });
+  for(const {c,k,x,h} of D){
+    const metal=podMetal[k],trim=new T.MeshBasicMaterial({color:metal});
+    podMesh(scene,new T.BoxGeometry(1.71,h-.05,1.68),floor,x,h/2-.025);
+    podMesh(scene,new T.BoxGeometry(1.71,.05,1.68),trim,x,h-.025);
+    const shadow=podMesh(scene,new T.PlaneGeometry(1.12,.65),new T.MeshBasicMaterial({map:shade,transparent:true,depthWrite:false}),x,h+.002,0);
+    shadow.rotation.x=-Math.PI/2;
+    const face=canvasTex(768,320,(a,w,b)=>{
+      a.fillStyle='#0e1320';a.fillRect(0,0,w,b);
+      a.fillStyle=metal;a.textAlign='center';a.font='italic 900 155px Arial';a.fillText(k+1,w/2,132);
+      a.fillStyle='#ffffff';a.font='900 82px Arial';a.fillText(c.name.split(' ').pop().toUpperCase(),w/2,222,w-36);
+      a.fillStyle='#b8c8de';a.font='bold 49px Arial';a.fillText(c.team.toUpperCase(),w/2,288,w-40)
+    });
+    podPanel(scene,1.7,.67,x,h-.39,.843,face)
+  }
+  scene.add(new T.HemisphereLight(0xfafcff,0x7d8cae,.64));
+  for(const [x,y,z,col,power] of [[3,5,4,0xffebd0,.84],[-4,3,2,0xbbdcff,.42],[1,4,-3,0xffc45a,.95]]){
+    const l=new T.DirectionalLight(col,power);l.position.set(x,y,z);scene.add(l)
+  }
+}
+// Sewn panels, helmet and gloves share a small set of merged meshes.
+// The upper body can turn towards the other steps with both feet planted.
+function podDriver(c){
+  const T=THREE,team=TEAMS.find(t=>t.name===c.team)||TEAMS[0],suit=kitCol(team),trim=kitCol(team,1),
+    ink='#121722',white='#f2f4fa',accent=team.col||trim,root=new T.Group(),body=new T.Group(),head=new T.Group();
+  const cloth=new T.MeshPhongMaterial({vertexColors:true,shininess:18,specular:0x0b0d11});
+  let parts=[];
+  const part=(g,col,x,y,z)=>parts.push({g:g.translate(x,y,z),c:col});
+  const oval=(col,x,y,z,a,b,d)=>part(new T.SphereGeometry(1,18,12).scale(a,b,d),col,x,y,z);
+  const band=(col,x,y,z,top,bottom,len,ratio=1)=>part(new T.CylinderGeometry(top,bottom,len,20).scale(1,1,ratio),col,x,y,z);
+  const sew=(parent,mat=cloth)=>{const m=podMesh(parent,mergeCol(parts),mat);parts=[];return m};
+  for(const s of [-1,1]){
+
+    const leg=new T.Group();root.add(leg);leg.position.set(s*.155,.09,0);leg.rotation.z=s*.055;
+    oval(ink,0,-.027,.048,.107,.063,.177);
+    oval(trim,0,.003,.05,.1,.052,.164);
+    band(suit,0,.405,0,.108,.078,.81,1.13);
+    oval(suit,0,.36,.025,.095,.122,.095);
+    band(trim,0,.08,0,.085,.083,.068,1.14);
+    band(accent,0,.13,0,.086,.084,.023,1.14);
+    part(new T.BoxGeometry(.024,.58,.062).rotateZ(s*.035),trim,s*.094,.47,.02);
+    sew(leg)
+  }
+  body.position.y=.92;root.add(body);
+  oval(suit,0,-.012,0,.207,.135,.14);
+  band(suit,0,.274,0,.241,.177,.506,.67);
+  oval(suit,0,.506,0,.252,.094,.155);
+  band(trim,0,.043,0,.196,.19,.071,.78);
+  band(white,0,.079,0,.196,.195,.009,.74);
+  band(trim,0,.578,0,.116,.12,.084);
+  for(const s of [-1,1]){
+    oval(trim,s*.204,.51,0,.103,.083,.132);
+    part(new T.BoxGeometry(.048,.456,.071).rotateZ(-s*.13),trim,s*.181,.301,.073);
+    part(new T.BoxGeometry(.018,.416,.024).rotateZ(-s*.13),accent,s*.15,.305,.111);
+    for(let j=0;j<3;j++)part(new T.BoxGeometry(.077,.011,.012),j===0?accent:white,s*.092,.427-j*.022,.143)
+  }
+  part(new T.BoxGeometry(.009,.43,.018),ink,0,.302,.135);
+  sew(body);
+  const badge=canvasTex(256,96,a=>{
+    a.fillStyle=ink;a.fillRect(0,0,256,96);a.fillStyle=white;a.textAlign='center';
+    a.font='italic 900 77px Arial';a.fillText(c.code,128,76,235)
+  });
+  podPanel(body,.197,.074,0,.27,.154,badge);
+  body.add(head);head.position.y=.734;
+  const shell=helmCol(c.code,accent);
+  oval(shell,0,.006,0,.154,.166,.161);
+  oval(shell,0,-.067,.035,.149,.091,.163);
+  for(const [y,col,rad,ht] of [[-.104,ink,.15,.025],[-.08,white,.156,.014],[-.058,trim,.16,.024],[.076,white,.145,.018],[.095,accent,.133,.022]])
+    band(col,0,y,.019,rad-.005,rad+.005,ht,1.16);
+  for(const s of [-1,1])oval(ink,s*.149,.012,.008,.012,.033,.033);
+  sew(head,new T.MeshPhongMaterial({vertexColors:true,shininess:48,specular:0x353545}));
+  const visor=canvasTex(256,128,(a,w,h)=>{
+    const g=a.createLinearGradient(0,0,0,h);
+    for(const [p,col] of [[0,'#101321'],[.15,'#81c6e4'],[.28,'#376a91'],[.55,'#101933'],[.85,'#050915'],[1,'#74687b']])g.addColorStop(p,col);
+    a.fillStyle=g;a.fillRect(0,0,w,h);a.fillStyle='#ffffff99';
+    for(let j=0;j<5;j++)a.fillRect(38+j*10,24,6,5)
+  });
+  podMesh(head,new T.CylinderGeometry(.161,.164,.103,40,1,true,-1.48,2.96).scale(1,1,1.17),
+    new T.MeshPhongMaterial({map:visor,shininess:65,specular:0x21242c}),0,.014,.021);
+  const arms=[-1,1].map(s=>{
+    band(suit,0,.5,0,.073,.087,1);oval(suit,0,.05,0,.087,.22,.087);
+    band(trim,0,.29,0,.084,.089,.16);band(accent,0,.4,0,.084,.085,.045);
+    const upper=sew(body);
+    oval(suit,0,0,0,.073,.215,.073);band(suit,0,.46,0,.058,.073,.92);
+    band(trim,0,.83,0,.065,.066,.14);band(white,0,.72,0,.065,.065,.04);
+    const fore=sew(body);
+    oval(ink,0,0,0,.068,.082,.06);oval(trim,0,0,.033,.059,.066,.036);
+    oval(ink,-s*.05,-.005,.014,.031,.049,.032);
+    return {s,upper,fore,hand:sew(body)}
+  });
+  return {root,body,head,arms}
+}
+// Turned metal cup with a weighted base, rolled lip and two handles.
+function podProps(d){
+  const T=THREE,cup=d.cup=new T.Group(),bottle=d.bottle=new T.Group();
+  d.body.add(cup,bottle);
+  const reflection=canvasTex(256,128,(a,w,h)=>{
+    const g=a.createLinearGradient(0,0,w,0);
+    for(let j=0;j<=4;j++)for(const [u,col] of [[0,'#e4e1dc'],[.06,'#fff'],[.12,'#fff'],[.25,'#787573'],[.45,'#bfbdb2'],[.65,'#f9f8ee'],[.87,'#999693']])
+      if(j+u<=4)g.addColorStop((j+u)/4,col);
+    a.fillStyle=g;a.fillRect(0,0,w,h)
+  });
+  const metal=new T.MeshPhongMaterial({color:podMetal[d.k],map:reflection,shininess:54,specular:0xcccccc,side:T.DoubleSide});
+  const black=new T.MeshPhongMaterial({color:0x181b24});
+  const lathe=(parent,mat,points)=>podMesh(parent,new T.LatheGeometry(points.map(([x,y])=>new T.Vector2(x,y)),36),mat);
+  lathe(cup,black,[[0,-.064],[.119,-.064],[.119,-.02],[.102,.015],[0,.015]]);
+  lathe(cup,metal,[[.118,-.055],[.12,-.046],[.12,-.038],[.118,-.035]]);
+  lathe(cup,metal,[[.107,.012],[.107,.032],[.055,.054],[.034,.08],[.027,.163],[.044,.178],[.043,.205],[.08,.219],[.118,.26],[.144,.343],[.156,.445],[.172,.481],[.161,.487],[.143,.44],[.109,.305],[0,.24]]);
+  for(const s of [-1,1]){
+    const path=new T.CatmullRomCurve3([[.143,.404],[.224,.421],[.215,.344],[.1,.249]].map(([x,y])=>new T.Vector3(s*x,y,0)));
+    podMesh(cup,new T.TubeGeometry(path,24,.014,8,false),metal)
+  }
+  cup.scale.setScalar(d.k ? .86 : 1.06);
+  lathe(bottle,new T.MeshPhongMaterial({color:0x12472f,shininess:66}),[[0,-.163],[.057,-.163],[.06,.061],[.055,.1],[.024,.155],[.019,.24]]);
+  lathe(bottle,metal,[[.06,.088],[.024,.16],[.024,.22],[.028,.22],[.028,.24]]);
+  lathe(bottle,new T.MeshBasicMaterial({color:0xffedc5}),[[.061,-.104],[.061,.008]]);
+  lathe(bottle,black,[[.062,-.09],[.062,-.058]])
+}
+function podBuild(r,cap){
+  const T=THREE,scene=new T.Scene(),cam=new T.PerspectiveCamera(30,1,.1,45);
+  scene.background=new T.Color(0x080c14);
+  const steps=ob.podium?.steps;
+  const D=cap.top.map((id,k)=>{
+    const c=st.race.res.cars[id],s=steps?.find(v=>v.p===k+1);
+    const half=s?Math.hypot(s.at.x-steps[0].at.x,s.at.z-steps[0].at.z):1.74;
+    const x=[0,-half,half][k];
+    const h=s?1.275+s.at.y-steps[0].at.y:[1.275,.935,.745][k];
+    const d={...podDriver(c),k,x,h,c,phase:k*2.41};
+    podProps(d);scene.add(d.root);d.root.position.set(x,h,0);return d
+  });
+  const W={cap,cam,scene,D};
+  podStage(W);
+  const random=rng(581),count=500;
+  W.bits=new T.InstancedMesh(new T.PlaneGeometry(.032,.073),new T.MeshBasicMaterial({side:T.DoubleSide}),count);
+  W.bits.frustumCulled=false;
+  W.rain=Array.from({length:count},(_,i)=>{
+    W.bits.setColorAt(i,new T.Color([0xffdd87,0xe4a23d,0xfff5cd,0x829cc5][i%4]));
+    return {x:random()*8-4,y:random()*6,z:random()*2.1-1,v:1.1+random()*1.2,a:random()*6}
+  });
+  scene.add(W.bits);
+  const spray=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(D.length*360*3),3));
+  W.foam=new T.Points(spray,new T.PointsMaterial({color:0xfffcea,size:.028,transparent:true,opacity:.86,depthWrite:false}));
+  W.foam.frustumCulled=false;scene.add(W.foam);
+  const panel=$('#obpodium'),title=panel.querySelector('strong');
+  title.textContent=trackName(r);
+  panel.querySelector('ol').replaceChildren(...D.map(({c,k})=>{
+    const li=document.createElement('li'),team=document.createElement('small');
+    li.style.setProperty('--medal',podMetal[k]);team.textContent=c.team;
+    li.append(c.name,team);return li
+  }));
+  return W
+}
+function podClear(){
+  $('#onboard').classList.remove('pod');
+  const W=ob.podG;if(!W)return;
+  $('#obpodium').style.removeProperty('--cut');
+  if($('#obplay').textContent==='Replay')$('#obplay').textContent=ob.play?'Pause':'Play';
+  const resources=new Set();
+  W.scene.traverse(m=>{
+    if(m.geometry)resources.add(m.geometry);
+    if(m.material){resources.add(m.material);if(m.material.map)resources.add(m.material.map)}
+    if(m.isInstancedMesh)m.dispose?.()
+  });
+  resources.forEach(o=>o.dispose());ob.podG=null
+}
+// Solve two rigid segments from each shoulder to its grip. Elbows move
+// outwards and down as the hands come together under the trophy.
+function podReach(a,x,y,z){
+  const T=THREE,s=a.s,S=new T.Vector3(s*.231,.51,0),H=new T.Vector3(x,y,z);
+  const axis=H.clone().sub(S),dist=clamp(axis.length(),.06,.659);axis.normalize();
+  H.copy(S).addScaledVector(axis,dist);
+  const elbow=new T.Vector3(s*.72,-1,-.28);
+  elbow.addScaledVector(axis,-axis.dot(elbow)).normalize().multiplyScalar(Math.sqrt(.33**2-dist**2/4));
+  elbow.add(S).addScaledVector(axis,dist/2);
+  const segment=(m,start,end)=>{
+    const v=end.clone().sub(start);m.position.copy(start);m.scale.y=v.length();
+    m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize())
+  };
+  segment(a.upper,S,elbow);segment(a.fore,elbow,H);a.hand.position.copy(H)
+}
+const podEase=(t,a,b)=>sm((t-a)/(b-a));
+// Bottle pose and the spray both sample this clock. A paused or skipped
+// frame produces the same ballistic arcs as uninterrupted playback.
+function podBottle(d,t,v){
+  const q=t-9.1,shake=Math.sin(q*27+d.phase)*(1-podEase(q,.48,.92));
+  const turn=podEase(q,.25,1.23);
+  v.yaw=turn*(d.k?-Math.sign(d.x)*1.24:1.18*Math.sin((q-.45)*2.17));
+  v.pitch=.36+turn*(1.01+.09*Math.sin(q*5+d.phase))+.15*shake;
+  v.y=.34+.16*turn+.045*shake;v.z=.37+.09*turn;return v
+}
+function podPose(d,t){
+  const {body,head,arms,k,cup,bottle,phase}=d;
+  const start=[5.85,3.57,2.05][k],photo=t>=13.35,toast=t>=9.1&&!photo;
+  const waveTime=t-k*.105,hand=k===2?-1:1;
+  const wave=podEase(waveTime,.05,.57)*(1-podEase(waveTime,1.18,1.83)),breath=Math.sin(3*t+phase);
+  const lift=photo ? .98+.017*breath : podEase(t,start,start+.91)*(1-podEase(t,start+2,start+2.95));
+  cup.visible=!toast;bottle.visible=toast;
+  body.position.y=.92+.009*breath;body.rotation.z=.016*breath;
+  head.rotation.set(-.26*lift+.04*breath,.23*Math.sin(1.75*t+phase),.03*breath);
+  if(toast){
+    const p=podBottle(d,t,{});
+    body.rotation.set(0,p.yaw,0);body.position.y=.92;
+    bottle.position.set(0,p.y,p.z);bottle.rotation.x=p.pitch;
+    for(const a of arms){
+      const u=a.s*.088;
+      podReach(a,a.s*.062,p.y+u*Math.cos(p.pitch),p.z+u*Math.sin(p.pitch))
+    }
+  }else{
+    body.rotation.y=-.06*d.x*(1-lift)+.065*breath;
+    const x=-hand*.255*wave,y=.055+1.05*lift+.014*breath,z=.34-.174*lift+.096*Math.sin(lift*Math.PI);
+    cup.position.set(x,y,z);cup.rotation.z=hand*.21*wave;
+    for(const a of arms){
+      const w=a.s===hand?wave:0;
+      podReach(a,(x+a.s*.094)*(1-w)+hand*(w*(.47+.105*Math.sin(t*9+phase))+.21*Math.sin(w*Math.PI)),y*(1-w)+w*.99,z*(1-w)+w*.155)
+    }
+  }
+}
+function podParticles(W,t){
+  const T=THREE,p={},A=W.foam.geometry.attributes.position;
+  W.foam.visible=t>9.88&&t<13.35;
+  let i=0;
+  if(W.foam.visible)for(const d of W.D)for(let j=0;j<360;j++){
+    const age=((t*1.88+j/360)%1)*.53,born=t-age;
+    if(born<9.88||born>13.13)continue;
+    podBottle(d,born,p);
+    const v=.24+age*(6.4+1.3*Math.sin(j*33)),a=p.pitch+.095*Math.cos(j*7);
+    const z=p.z+v*Math.sin(a),x=age*.72*Math.sin(j*8.25);
+    A.setXYZ(i++,d.x+z*Math.sin(p.yaw)+x*Math.cos(p.yaw),
+      d.h+.92+p.y+v*Math.cos(a)-4.905*age*age,z*Math.cos(p.yaw)-x*Math.sin(p.yaw))
+  }
+  W.foam.geometry.setDrawRange(0,i);A.needsUpdate=true;
+  W.bits.visible=t>6.3;
+  if(!W.bits.visible)return;
+  const m=new T.Object3D();
+  W.rain.forEach(({x,y,z,v,a},j)=>{
+    const h=4.9+y-(t-6.3)*v;
+    m.position.set(x+.26*Math.sin(t*2+a),h<0?h%6+6:h,z);
+    m.rotation.set(t*4+a,a+t*2,t*3+a);m.updateMatrix();W.bits.setMatrixAt(j,m.matrix)
+  });
+  W.bits.instanceMatrix.needsUpdate=true
+}
+function podStep(r,cap){
+  if(ob.podG?.cap!==cap){
+    podClear();ob.podG=podBuild(r,cap);$('#onboard').classList.add('pod');
+    stopPitSound(ob.snd)
+  }
+  const W=ob.podG,t=cap.pt||0,cam=W.cam,aspect=ob.cam.aspect;
+  const canvas=ob.ren.domElement;
+  // Pausing on the final photo should not continually submit frames.
+  if(!ob.play&&W.pausedAt===t&&cam.aspect===aspect&&W.width===canvas.width&&W.height===canvas.height)return;
+  W.pausedAt=ob.play?null:t;W.width=canvas.width;W.height=canvas.height;
+  const close=t>=5.55&&t<9.1,photo=t>=13.35;
+  const panel=$('#obpodium');
+  panel.classList.toggle('winner',close);
+  // Fade between the spray and the posed group photo while props change.
+  const fade=1-podEase(Math.abs(t-13.35),.025,.28);
+  if(fade||W.fade)panel.style.setProperty('--cut',fade);
+  W.fade=fade;
+  for(const d of W.D)podPose(d,t);
+  podParticles(W,t);
+  // Frame by both axes so a portrait display still sees the outside steps.
+  const u=close?podEase(t,5.55,9.1):podEase(t,0,5.55);
+  const height=close?Math.max(2.74-.15*u,1.65/aspect):Math.max(5.66-.21*u,6.47/aspect);
+  const distance=close?6.4:11.8;
+  const pan=close ? .45-.78*u : photo?0:t>=9.1?1.6-3.2*podEase(t,9.1,13.35):-.9+1.56*u;
+  const y=close?3.125:2.12;
+  cam.aspect=aspect;cam.fov=Math.atan(height/(distance*2))*360/Math.PI;
+  cam.position.set(pan,y+(close ? .05 : .55),distance);cam.lookAt(0,y,0);cam.updateProjectionMatrix();
+  ob.ren.render(W.scene,cam);
+  sndSet(ob.play&&!ob.mute,0,0,false,0,0,.67+.33*Number(close||photo),{eng:false,inside:false,others:[]})
+}
 /* a highlights package, dressed as TV cuts one: every other pass seen closing in from the attacker's onboard camera rather than from behind, and
    after the biggest moments (a crash, a pass for the lead or the podium, a move round the outside, a switchback, a pass after a long fight) the
    cockpit replay follows the clip's driver, including when they were defending. */
@@ -12083,7 +12351,7 @@ function reelFor(id){const res=st.race.res,ev=res.ev,c=res.cars[id],out=[],laps=
   /* (no action replays in one driver's package: every moment is seen once, as it happened; and if they finished in the top three, the podium) */
   return podiumClip(dressReel(out.filter(k=>!c.out||k.t0<=c.out.t).sort((a,b)=>a.t0-b.t0),res,0),res,c)}
 function rhlLabel(){try{const v=$('#rhlw').value,L=v===''?reelList():reelFor(+v),m=Math.max(1,Math.round(L.reduce((x,c)=>x+c.dur/(c.slow||1),0)/60));$('#rhl').textContent=`Watch highlights (${L.length} moments, ${m} min)`}catch(e){$('#rhl').textContent='Watch highlights'}}
-function showCap(c){const el=$('#obcap');if(!c){el.hidden=true;ob.cap=null;return}ob.cap=c;const nL=st.race&&st.race.res.laps;el.querySelector('small').textContent=`Lap ${Math.max(1,c.e.lap)}${nL?'/'+nL:''} · ${c.cap}${c.slow?' · slow motion':''}`;el.querySelector('span').textContent=c.e.txt;el.hidden=false}
+function showCap(c){if(ob.podG&&ob.cap!==c)podClear();const el=$('#obcap');if(!c){el.hidden=true;ob.cap=null;return}ob.cap=c;const nL=st.race&&st.race.res.laps;el.querySelector('small').textContent=`Lap ${Math.max(1,c.e.lap)}${nL?'/'+nL:''} · ${c.cap}${c.slow?' · slow motion':''}`;el.querySelector('span').textContent=c.e.txt;el.hidden=false}
 /* ---------- scrubbing through the race onboard ----------
    A timeline over the controls: drag it anywhere in the race; the laps of the car you're riding with are ticked on it, the safety-car periods
    shaded, and that driver's moments marked (passes made in green, places lost in red, stops in white, mistakes and crashes in orange, the
@@ -12166,6 +12434,9 @@ function endReel(done){
     setTimeout(()=>obMsg(''),4000)
   }
 }
+$('#obpodback').onclick=()=>{
+  ob.play=false;$('#obplay').textContent='Play';obSeek(rp.end)
+};
 $('#rhl').onclick=watchReel;$('#rhlw').onchange=rhlLabel;$('#obskip').onclick=reelNext;
 $('#log').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&st.race)watchMoment(st.race.res.ev[+li.dataset.i])});
 $('#log').addEventListener('keydown',e=>{const li=e.target.closest('li[data-i]');if(li&&(e.key==='Enter'||e.key===' ')){e.preventDefault();watchMoment(st.race.res.ev[+li.dataset.i])}});
