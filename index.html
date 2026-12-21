@@ -4285,18 +4285,49 @@ const HELMET_STYLE={
   BEA:'hp77',CAM:'hp77',HUL:'sf3',BOR:'hp77',ALB:'gp7',SAI:'hp77',
   ALO:'hp77',STR:'st5',PER:'sf3',BOT:'st5',OCO:'hp77'
 };
-// Crown height, temple width, chin reach, jaw width, rear aero lip,
-// eyeport half-angle and side rise. Linear dimensions in millimetres.
+// Sections in mm, ordered from crown to neck. The shared vertical paint
+// coordinates keep each livery aligned with its own eyeport and chin.
+const HELMET_ROWS=[0,16,32,46,60,74,86,98,106,110,127,145,166,171,175,181,191,201,211,219,225,229,232,235,238,241,248];
 const HELMET_SHAPES={
-  hp77:{dome:128,width:119,chin:155,jaw:.86,lip:21,eye:1.29,rise:7,vents:'slots'},
-  sf3: {dome:125,width:120,chin:161,jaw:.78,lip:25,eye:1.32,rise:10,vents:'triangles'},
-  gp7: {dome:131,width:118,chin:151,jaw:.90,lip:16,eye:1.26,rise:4,vents:'bar'},
-  st5: {dome:132,width:120,chin:157,jaw:.81,lip:20,eye:1.24,rise:8,vents:'lip'}
+  // HP77: continuous dome, steep rake, broad chin that tucks back under
+  // the intake shelf. The transparent rear lip is a separate fairing.
+  hp77:{
+    eye:1.35,vents:'slots',nape:28,flat:.10,port:-6,
+    height:[130,128,122,113,101,84,67,51,41,36,18,-1,-25,-30,-34,-42,-55,-70,-85,-98,-107,-112,-115,-117,-119,-120,-112],
+    width: [0,25,49,68,84,99,109,115,118,119,121,122,122,122,122,121,120,117,114,111,109,108,108,109,108,104,86],
+    nose:  [0,27,52,72,89,103,115,124,129,131,135,139,143,145,150,152,153,152,149,146,144,143,143,144,143,139,122],
+    back:  [0,31,58,79,97,113,124,132,135,136,140,141,140,139,139,138,135,130,125,120,115,112,111,112,111,107,89]
+  },
+  // ST5: more upright forehead, undercut chin and a projecting lower
+  // splitter. The shoulder of the chin bar folds back into the cheeks.
+  st5:{
+    eye:1.30,vents:'lip',nape:35,flat:.15,port:1,
+    height:[127,125,120,112,102,87,70,52,42,37,18,-1,-24,-29,-34,-41,-53,-68,-84,-97,-104,-109,-112,-114,-116,-117,-109],
+    width: [0,27,53,72,89,103,112,118,120,121,122,122,121,121,121,120,119,115,111,108,106,104,104,105,104,100,83],
+    nose:  [0,28,55,78,97,112,123,131,134,135,137,139,141,142,149,154,155,153,152,154,157,159,158,155,150,141,120],
+    back:  [0,30,58,79,98,114,128,138,142,141,139,140,138,137,136,135,133,127,120,113,109,106,104,105,104,100,84]
+  },
+  // GP-7: rounded temples and crown continue down the back with no
+  // integrated wing. A short round muzzle rolls into a deep base trim.
+  gp7:{
+    eye:1.39,vents:'bar',nape:22,flat:.045,port:-2,
+    height:[132,129,122,111,97,80,63,49,40,35,17,-1,-24,-29,-33,-41,-56,-71,-85,-96,-103,-108,-110,-113,-115,-117,-110],
+    width: [0,26,51,70,87,101,110,115,117,118,120,121,120,120,120,119,118,116,113,110,108,107,107,109,109,105,87],
+    nose:  [0,26,51,70,87,102,114,124,129,131,134,137,139,140,145,148,150,151,150,149,149,149,148,147,144,138,117],
+    back:  [0,30,57,77,96,111,122,131,135,136,140,142,141,141,140,139,136,131,125,119,115,112,111,112,111,107,90]
+  },
+  sf3:{
+    eye:1.32,vents:'triangles',nape:39,flat:.08,port:3,
+    height:[125,123,117,108,97,82,67,51,42,35,18,-1,-24,-29,-34,-41,-55,-70,-85,-98,-106,-110,-113,-115,-117,-118,-109],
+    width: [0,26,51,72,89,102,111,117,119,120,120,120,119,119,118,116,113,108,104,100,98,96,95,96,95,91,76],
+    nose:  [0,27,53,74,91,106,118,126,129,130,133,136,139,140,144,147,153,157,160,161,163,165,162,160,157,150,124],
+    back:  [0,31,58,79,98,115,130,148,145,141,141,140,137,135,133,131,125,120,114,108,105,102,101,102,101,97,82]
+  }
 };
 // Additional fittings visible in the close camera. Reuse a shell wherever
 // the parts match and omit the small fittings on traffic in the distance.
 const HELMET_AERO={
-  LAW:'blade',SAI:'blade',GAS:'blade',BEA:'blade',ALO:'blade',LIN:'blade',
+  NOR:'blade',LAW:'blade',SAI:'blade',GAS:'blade',BEA:'blade',ALO:'blade',LIN:'blade',
   VER:'scoops',HUL:'scoops',PER:'scoops',HAD:'scoops',OCO:'scoops',LEC:'scoops'
 };
 function helmetGeometry(code,low=false){
@@ -4306,24 +4337,8 @@ function helmetGeometry(code,low=false){
   return cache.get(id)
 }
 function helmetShell(style,low,aero){
-  const {dome,width,chin,jaw,lip,eye,rise,vents}=HELMET_SHAPES[style];
+  const {height,width,nose,back,eye,vents,port,nape,flat}=HELMET_SHAPES[style];
   const pos=[],uv=[],idx=[],lensUV=[],n=low?16:64;
-  // Atlas row, height, half-width, front and rear radii. Separate
-  // radii let the chin project while the lower rear clears the HANS collar.
-  // A real shell is an egg, longest front to back: widest at the temples, drawn in towards the neck opening and the chin bar, its lower edge
-  // climbing from the chin to the nape, and the rear lip standing proud at the top of the back.
-  const rows=[
-    [0,dome,0,0,0],[19,dome-3,30,30,36],[37,dome-11,57,58,69],
-    [55,dome-24,79,82,96],[71,86,96,101,115],[85,69,107,113,126],
-    [96,52,113,122,133],[104,42,width-3,127,137],[110,34,width-1,129,139],
-    [115,30,width,130,140],[127,18,width,130,141],[145,-1,width,131,140],
-    [166,-24,width-2,134,137],[171,-28,width-3,137,135],[175,-31,width-4,141,133],
-    [181,-39,width-6,145,130],[191,-55,width-9,chin-8,124],
-    [208,-81,width-15,chin-2,112],[219,-98,width-21,chin,103],
-    [223,-104,width-24,chin+3,99],[227,-109,width-27,chin+5,96],
-    [231,-113,width-30,chin+3,93],[235,-115,width-34,chin-3,90],
-    [241,-116,width-40,chin-14,84],[248,-107,width-48,chin-30,74]
-  ];
   const point=(x,y,z,u,v)=>{
     pos.push(x*.001,y*.001,z*.001);uv.push(u/720,1-v/256)
   };
@@ -4340,67 +4355,79 @@ function helmetShell(style,low,aero){
     }
   }
   function surface(a,j,offset=0){
-    const [r,h,w,f,b]=rows[j],x=Math.sin(a),z=-Math.cos(a);
-    const front=Math.max(0,-z),rear=Math.max(0,z),lower=Math.max(0,Math.min(1,(r-166)/54));
-    const tail=lip*rear**3*Math.max(0,1-Math.abs(r-100)/(r<100?42:12));
-    // Flared chin splitter, relieved behind the cheeks.
-    const flare=style==='st5'?1.25:style==='sf3' ? .35 : .62;
-    const skirt=flare*Math.max(0,1-Math.abs(r-227)/6)*front**2;
-    const ridge=style==='st5'&&r===191?4*front**3:0;
-    const side=Math.abs(x),temple=Math.min(1,Math.max(0,(r-80)/30),Math.max(0,(193-r)/27));
-    const y=h+rise*side**3*temple+lower**2*(52*rear**1.5+30*side**2);
-    const bevel=style==='sf3'?Math.min(1,front*1.65):front**2;
-    const cheek=1-(1-jaw)*bevel*lower;
-    const length=z<0?f*(1+(style==='gp7'?.025:.075)*side**2):b;
-    return [x*(w*cheek+offset+7*skirt),y,z*(length+offset+ridge+6*skirt)+tail]
+    const r=HELMET_ROWS[j],sn=Math.sin(a),cs=Math.cos(a);
+    const front=Math.max(0,cs),rear=Math.max(0,-cs),side=Math.abs(sn);
+    const jaw=Math.max(0,Math.min(1,(r-167)/56));
+    const portBlend=Math.min(1,Math.max(0,(r-60)/50),Math.max(0,(202-r)/31));
+    // Lift the neck opening progressively, without a corner behind the
+    // ear. The front third of the chin stays almost level in front view.
+    const y=height[j]+port*side**3*portBlend+nape*jaw**2*(.5-.5*cs);
+    const relief=Math.max(0,1-Math.abs(r-210+front*19)/6);
+    let w=width[j],depth=cs>0?nose[j]*(1+flat*side**2):back[j];
+    if(style==='hp77'){
+      w-=jaw*front**2*9+side**3*relief*2.6;
+      // Slightly recessed pivot surround and a ridge above the HANS post.
+      w-=3*Math.max(0,1-((Math.abs(a)-1.38)/.34)**2-((r-138)/36)**2);
+      w+=rear*side*Math.max(0,1-Math.abs(r-195)/16)*6
+    }else if(style==='st5'){
+      const fold=Math.max(0,1-Math.abs(r-191+side*14)/8);
+      w+=front*(6*fold-13*jaw)+side*front*Math.max(0,1-Math.abs(r-228)/6)*9;
+      depth+=rear**2*Math.max(0,1-Math.abs(r-101)/13)*8
+    }else if(style==='gp7'){
+      w-=jaw*front**2*6
+    }else{
+      w-=jaw*Math.min(1,front*1.65)*18
+    }
+    return [sn*(w+offset),y,-cs*(depth+offset)]
+  }
+  // Interpolate the long crown spans with a Catmull-Rom spline. Reflect
+  // the first tangent across the pole, leaving a horizontal crown there.
+  // Keep the sharper mould lines around the visor and the chin intact.
+  function mount(u,v,lift=0){
+    const a=u*Math.PI/360,j=HELMET_ROWS.findIndex(row=>row>=v);
+    if(v===HELMET_ROWS[j])return surface(a,j,lift);
+    const t=(v-HELMET_ROWS[j-1])/(HELMET_ROWS[j]-HELMET_ROWS[j-1]);
+    const p=surface(a,j-1,lift),q=surface(a,j,lift);
+    if(j>8)return p.map((x,i)=>x+(q[i]-x)*t);
+    const prev=j===1?[-q[0],q[1],-q[2]]:surface(a,j-2,lift),next=surface(a,j+1,lift);
+    return p.map((x,i)=>{
+      const d=q[i]-x,m=(q[i]-prev[i])*.5,n=(next[i]-x)*.5;
+      return x+t*(m+t*(3*d-2*m-n+t*(m+n-2*d)))
+    })
   }
   // Split the rear meridian for a continuous wrap across the front.
-  const rings=low?[0,2,4,6,8,10,12,14,16,18,20,22,24]:rows.map((_,i)=>i);
+  const rings=low?[0,32,60,86,106,127,166,175,191,211,225,232,241]:
+    HELMET_ROWS.flatMap((r,i)=>i<8?[r,(r+HELMET_ROWS[i+1])*.5]:[r]);
   strip(n,rings.length,false,(t,j)=>{
-    const row=rings[j];
-    point(...surface((2*t-1)*Math.PI,row),720*(1-t),rows[row][0])
+    const v=rings[j];
+    point(...mount(720*t-360,v),720*(1-t),v)
   });
-  // Values outside the optical aperture mark paint and hardware.
+  // lensUV uses (angle, height) on the shield, (2, 0) on painted
+  // surfaces and (3, 100 + edge distance) on the clear spoiler.
   function maskShell(){while(lensUV.length<uv.length)lensUV.push(2,0)}
   maskShell();
   if(!low){
-    // The shield bows across the face and vertically, independently of
-    // the chin bar. Return its edges into the shell behind each pivot.
-    // Each row defines height, paint radius and setback around the ends.
-    const shield=[[34,110,.135],[34,110,.135],[32,113,.095],[28,117,.06],
-      [21,124,.035],[15,130,.015],[9,136,0],[3,142,0],[-3,147,0],
-      [-9,153,.015],[-15,158,.05],[-21,164,.115],[-26,169,.19],
-      [-28,171,.23],[-28,171,.23]];
+    // Fit the curved screen just proud of the eyeport. Its upper and
+    // lower edges terminate at different angles on each hinge carrier.
+    const cut=style==='st5' ? .16 : style==='gp7' ? .12 : .22;
+    const shield=[[110,.15,-2],[110,.15,2],[112,.11,3],[118,.08,3.6],
+      [127,.05,4.1],[136,.02,4.5],[145,0,4.6],[153,.01,4.3],
+      [160,.04,3.9],[166,cut*.55,3.5],[170,cut,3],[171,cut,1.8],[171,cut,-2]];
     strip(48,shield.length,false,(t,j)=>{
-      const [h,r,cut]=shield[j],a=(2*t-1)*(eye-cut);
-      const x=Math.sin(a),side=Math.abs(x),z=-Math.cos(a);
-      const under=t===0||t===1||j===0||j===shield.length-1;
-      const bevel=Math.max(0,(Math.abs(h-3)-26)*.45);
-      const bow=4.5-.004*h*h-bevel;
-      const w=width+(under?-3:bow),depth=under?128:131+bow-.06*h;
-      const y=h+rise*side**3,front=1+(style==='gp7'?.025:.075)*x*x;
-      point(x*w,y,z*depth*front,360-a*360/Math.PI,r);
-      lensUV.push(a/(eye-.19),h)
+      const [v,end,d]=shield[j],a=(2*t-1)*(eye-end);
+      const u=360*a/Math.PI,edge=t===0||t===1;
+      const [x,y,z]=mount(u,v,edge?-2:d);
+      point(x,y,z,360-u,v);
+      lensUV.push(a/(eye-cut),145-v)
     });
     // Machined visor pivots, tear-off pegs and lower restraint anchors.
-    function stud(a,j,radius,lift){
-      const [x,y,z]=surface(a,j),sn=Math.sin(a),cs=Math.cos(a);
+    function stud(a,row,radius,lift){
+      const [x,y,z]=mount(a*360/Math.PI,row),sn=Math.sin(a),cs=Math.cos(a);
       const bevel=[[1,-4,0],[1,lift-1,1],[.87,lift,2],[.62,lift,3],[.48,lift,0],[.25,lift+.4,2],[0,lift+.4,1]];
-      strip(12,bevel.length,true,(t,k)=>{
+      strip(radius>10?20:12,bevel.length,true,(t,k)=>{
         const [r,d,col]=bevel[k],u=Math.cos(2*Math.PI*t)*radius*r,v=Math.sin(2*Math.PI*t)*radius*r;
         metal(x+sn*d+cs*u,y+v,z-cs*d+sn*u,col)
       },true)
-    }
-    for(const s of [-1,1]){
-      stud(s*(eye-.08),11,10.4,8);stud(s*.84,11,3.8,9);stud(s*2.29,17,8,5);
-      stud(s*(eye-.23),12,5.1,7)
-    }
-    // Place fittings on the same interpolated ring profile as the paint.
-    function mount(u,v,lift){
-      const a=u*Math.PI/360,j=rows.findIndex(row=>row[0]>=v);
-      const t=(v-rows[j-1][0])/(rows[j][0]-rows[j-1][0]);
-      const p=surface(a,j-1,lift),q=surface(a,j,lift);
-      return p.map((x,i)=>x+(q[i]-x)*t)
     }
     // A chamfered rim, recessed throat and dark back for each intake.
     function inset(side,u,v,outline,lock=false){
@@ -4412,39 +4439,75 @@ function helmetShell(style,low,aero){
         metal(...mount(side*(u+x*scale),v+y*scale,d),col)
       },side<0)
     }
-    for(const s of [-1,1]){
-      if(vents==='slots'){
-        inset(s,32,184,[[-22,-3],[-8,-3.3],[8,-3],[21,-2],[22,1],[17,3],[1,3.6],[-20,3],[-23,2]]);
-      }else if(vents==='triangles'){
-        inset(s,36,200,[[-12,4],[1,-6],[4,-6],[11,5],[9,6],[-10,6]])
-      }
-      // Ram-air ducts fair into the crown. Paint wraps over each hood.
-      const tall=aero==='scoops',span=tall?18:10,center=tall?62:40;
-      // Duplicate the mouth edge so the black inlet never interpolates
-      // through unrelated atlas regions into the body-coloured hood.
-      const mouth=[0,tall?8:3];
-      const hood=[[0,-2],mouth,mouth,[.06,tall?9:4],[.38,tall?7:3],[1,-2]];
+    // A moulded carrier wraps the ends of the screen. Mount the pivot
+    // above the locking screw and leave the tear-off post on the lens.
+    function carrier(s,u,v,outline){
+      const rings=[[1,-2,1],[1,3,3],[.96,4,0],[.84,5,0],[.48,5.4,0],[0,5.5,0]];
+      strip(outline.length,rings.length,true,(t,j)=>{
+        const [k,d,col]=rings[j],[x,y]=outline[Math.round(t*outline.length)];
+        metal(...mount(s*(u+x*k),v+y*k,d),col)
+      },s<0)
+    }
+    // Taper each forward-facing duct into the dome. Duplicate the edge
+    // of the inlet to keep its black throat separate from the shell paint.
+    function scoop(s,center,span,start,len,h,sweep=0){
+      const mouth=[0,h];
+      const hood=[[0,-1],mouth,mouth,[.08,h+1],[.48,h*.76],[.83,h*.3],[1,-1]];
       strip(10,hood.length,false,(t,j)=>{
-        const [q,h]=hood[j],u=center+Math.cos(t*Math.PI)*span*(1-.25*q);
-        const v=(tall?53:49)-q*(tall?25:15),rise=h*Math.sin(t*Math.PI)-.9;
-        const [x,y,z]=mount(s*u,v,rise*.54);
+        const [q,lift]=hood[j],u=center+sweep*q+Math.cos(t*Math.PI)*span*(1-.2*q);
+        const v=start-q*len,rise=lift*Math.sin(t*Math.PI)-.8;
+        const [x,y,z]=mount(s*u,v,rise*.56);
         if(j<=1)metal(x,y+rise,z,0);
         else point(x,y+rise,z,360-s*u,v)
       },s<0)
     }
+    for(const s of [-1,1]){
+      const pivot=eye*360/Math.PI;
+      if(style==='hp77'){
+        carrier(s,pivot,138,[[-38,-14],[-21,-15],[-8,-24],[0,-26],[8,-24],[12,-18],[14,9],[11,15],[6,17],[-7,17],[-19,23],[-36,25]]);
+        stud(s*eye,125,8.4,9);stud(s*(eye-.04),145,5.6,11);
+        carrier(s,106,171,[[-15,-6],[24,-15],[15,0],[6,11],[0,13],[-7,12],[-12,8]]);
+        stud(s*.93,175,4.7,8);stud(s*1.28,172,3.3,4);
+        inset(s,32,181,[[-20,-3],[-7,-3.3],[9,-3],[21,-2],[22,1],[18,3],[1,4],[-21,4],[-23,2]]);
+        const lift=aero==='scoops'?7:5;
+        scoop(s,34,11,55,26,lift,25);scoop(s,91,12,61,17,lift,26)
+      }else if(style==='st5'){
+        carrier(s,pivot,141,[[-32,-15],[-17,-27],[1,-24],[15,-12],[17,1],[10,12],[-10,25],[-29,24]]);
+        stud(s*(eye-.02),136,9.4,8);stud(s*(eye-.12),153,5.4,7);
+        scoop(s,66,12,52,23,3,26)
+      }else if(style==='gp7'){
+        carrier(s,pivot,139,[[-41,-13],[-31,-22],[-12,-27],[1,-28],[10,-25],[19,-18],[24,-9],[25,2],[23,10],[17,18],[7,23],[-9,26],[-31,24],[-41,18]]);
+        stud(s*eye,130,8,9);stud(s*eye,150,6,8);
+        scoop(s,62,17,58,25,6,24);
+        scoop(s,251,23,75,33,8,-12)
+      }else{
+        stud(s*(eye-.08),145,10.4,8);stud(s*(eye-.23),166,5.1,7);
+        inset(s,36,200,[[-12,4],[1,-6],[4,-6],[11,5],[9,6],[-10,6]]);
+        scoop(s,62,18,53,25,aero==='scoops'?8:4)
+      }
+      stud(s*(eye-.28),152,3.8,9);
+      stud(s*2.08,204,15,7)
+    }
     if(vents==='bar')inset(1,0,184,[[-41,-2],[-20,-3],[0,-3],[20,-3],[41,-2],[40,2],[20,3],[0,3],[-20,3],[-40,2]]);
     if(vents==='triangles'||vents==='lip'){
-      // Shield locking tab and centre pin above the chin splitter.
       inset(1,0,181,[[-10,-10],[10,-10],[9,4],[3,10],[-3,10],[-9,4]],true);
-      stud(0,15,4,9)
+      stud(0,181,4,9)
     }
-    if(aero==='blade'){
-      const fin=[[67,-2],[78,10],[86,17],[91,16],[108,-2]];
-      strip(32,fin.length,false,(t,j)=>{
-        const [v,d]=fin[j],a=(t-.5)*1.88;
-        const [x,y,z]=mount((Math.PI+a)*360/Math.PI,v,d*Math.cos(1.6*a)**2-1);
-        metal(x,y,z,j===2?2:3)
-      })
+    if(aero==='blade'||style==='hp77'){
+      // The wing follows the dome, then curls down over the exhausts.
+      // Split at the same rear seam as the paint so no triangle samples
+      // the front of the atlas. The coating shader adds the clear edge.
+      const extended=aero==='blade',span=extended?1.33:1.05;
+      const fin=[[58,-2],[64,0],[72,3],[80,8],[88,13],[91,15],
+        [95,16],[102,15],[115,12],[133,11],[139,10],[141,8],[141,-2]];
+      maskShell();
+      for(const s of [-1,1])strip(extended?24:16,fin.length,false,(t,j)=>{
+        const [v,d]=fin[j],a=Math.PI-span*t;
+        const lift=d*(extended?1:.6)*(1-t**4)-2*t**10;
+        const r=v+t**2*(142-v)*.39+7*t**3,u=s*a*360/Math.PI;
+        point(...mount(u,r,lift),360-u,r);
+        lensUV.push(3,Math.min((1-t)*60,141-v,v-58)+100)
+      },s>0)
     }
   }
   const g=new THREE.BufferGeometry();
@@ -4809,29 +4872,29 @@ function paintHelmet(c,code,accent){
     c.fillText('8860',rear,204)
   }
   // The distant model reads the same port, gasket and sun strip.
-  const hinge=(eye-.08)*360/Math.PI;
+  const hinge=eye*360/Math.PI;
   const flash={PER:['#00a253',white,red],ANT:['#0ab05f',white,red],
     NOR:[red,'#ffac0a',ink],PIA:[red,'#ffac0a',ink],VER:[red,white,'#3476d7'],
     HAM:[gold,gold,gold],LEC:[white,red,white],RUS:[ink,'#0f88bd',ink],LIN:[navy,red,navy]}[code];
   both(()=>{
     const x=hinge;
-    path(ink,`M-2 107 H${x-20} Q${x+4} 107 ${x+10} 134 Q${x+21} 156 ${x-9} 165 L${x-22} 174 H-2Z`);
+    path(ink,`M-2 107 H${x-25} Q${x-6} 110 ${x+5} 134 Q${x+10} 150 ${x-12} 159 L${x-29} 172 H-2Z`);
     path('#292e39',`M-1 110 H${x-19} L${x+6} 146 ${x-20} 171 H-1Z`);
     path(band,`M-2 109 H${x-23} L${x-7} 126 H-2Z`);
     // Keep the strip blank except for the small colour flashes at the pivot.
-    flash?.forEach((col,i)=>rect(col,x-42+6*i,113,6.1,10));
+    flash?.forEach((col,i)=>rect(col,x-52+6*i,113,6.1,10));
     path('#ffffff8c',`M0 111 H${x-23}`,1);
-    rect('#090c16',-1,127,x-11,41);rect(tint+'3d',-1,127,x-11,41);
+    rect('#090c16',-1,127,x-24,41);rect(tint+'3d',-1,127,x-24,41);
     path('#a6b8cb',`M0 171 H${x-23} L${x-5} 157`,1.1);
     oval(ink,x,145,12,12);oval('#7a8492',x,145,7,7);
-    if(vents==='slots')path(ink,'M11 182 H45 L51 184 43 186 H11Z');
+    if(vents==='slots')path(ink,'M11 179 H45 L51 181 43 184 H11Z');
     if(vents==='triangles')path(ink,'M26 204 L39 195 45 204Z');
     if(vents==='bar')rect(ink,-1,182,41,4);
     if(vents==='lip')path('#272932','M-1 182 L90 175 46 187 -1 189Z M-1 222 L99 209 68 222 -1 227Z');
     // Rear exhaust ports and the rubber neck seal.
     path('#050915','M280 106 L331 103 326 110 282 112Z');
     path('#b0b9c0','M281 106 L331 103',1);
-    rect('#343640',-1,232,362,2);rect('#0e1016',-1,234,362,15)
+    rect('#22252b',-1,230,362,2);rect('#070810',-1,232,362,17)
   });
   ['#070911','#323743','#bcc4cf','#626a75'].forEach((col,i)=>rect(col,-360+i*24,250,24,6));
   c.restore()
@@ -4856,6 +4919,14 @@ function visorCoating(material,tint){
         float edge=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-9.0;
         float aa=clamp(fwidth(edge)*0.6,0.32,1.8);
         float lens=1.0-smoothstep(-aa,aa,edge);
+        // A clear fairing borrows the paint directly underneath, with
+        // a pale bevel and stronger grazing reflections at its edges.
+        if(vLens.y>90.){
+          float rim=1.-smoothstep(1.,3.,vLens.y-100.);
+          float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.7,.79,.9),.07+.42*rim+.33*grazing*grazing);
+          roughnessFactor=.13;
+        }
         float seal=1.0-smoothstep(1.6-aa,1.6+aa,edge);
         vec3 eyeDir=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
         float facing=clamp(dot(eyeDir,normal),0.,1.);
@@ -4900,7 +4971,7 @@ function visorCoating(material,tint){
         #endif
         #include <tonemapping_fragment>`)
   };
-  material.customProgramCacheKey=()=>'helmet-visor-v3'
+  material.customProgramCacheKey=()=>'helmet-visor-v4'
 }
 function helmetFinish(code,accent){
   const cache=carKit.helmets||(carKit.helmets=new Map()),id=HELM[code]?code:code+accent;

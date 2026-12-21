@@ -231,12 +231,33 @@ window.checkPaint=()=>{
         helmetGeometry('VER').userData.helmetStyle==='sf3'&&
         helmetGeometry('BOT').userData.helmetStyle==='st5'&&
         helmetGeometry('ALB').userData.helmetStyle==='gp7','Incorrect chin profiles');
+  // Sample the painted centreline of the actual mesh, excluding the
+  // optics and hardware. These three profiles have different chin arcs.
+  const reach=(code,row,low)=>{
+    const {position,uv,lensUV}=helmetGeometry(code,low).attributes;
+    for(let i=0;i<uv.count;i++){
+      if(uv.getX(i)===.5&&uv.getY(i)===1-row/256&&lensUV.getX(i)===2)
+        return -position.getZ(i)*1000
+    }
+    throw Error('Missing chin section for '+code)
+  };
+  for(const low of [false,true]){
+    const lip=code=>reach(code,225,low)-reach(code,191,low);
+    check(lip('NOR')< -6&&lip('BOT')>1&&Math.abs(lip('ALB'))<2,
+          'Helmet chin profiles have lost their distinct contours')
+  }
   for(const g of carKit.helmetGeometries.values()){
     g.computeBoundingBox();
     const size=g.boundingBox.getSize(new THREE.Vector3());
     check(size.x>.22&&size.x<.28&&size.y>.22&&size.y<.27&&size.z>.27&&size.z<.35,
           'Helmet dimensions outside cockpit envelope');
     const {uv,lensUV}=g.attributes;
+    check(g.index.count/3<=(g.userData.low?400:10000),'Excessive helmet mesh detail');
+    for(let i=0;i<g.index.count;i+=3){
+      if(lensUV.getX(g.index.getX(i))!==3)continue;
+      const a=uv.getX(g.index.getX(i)),b=uv.getX(g.index.getX(i+1)),c=uv.getX(g.index.getX(i+2));
+      check(Math.max(a,b,c)-Math.min(a,b,c)<.1,'Spoiler spans the rear paint seam')
+    }
     check(lensUV.count===uv.count&&lensUV.array.every(Number.isFinite)&&
           lensUV.array.some((x,i)=>i%2===0&&Math.abs(x)<1)===!g.userData.low,
           'Invalid visor coordinates or detail level');
@@ -260,7 +281,7 @@ window.checkVisor=()=>{
   const sample=tilt=>{
     m.rotation.set(tilt,Math.PI,0);
     // Keep the same point on the visor in the middle of the frame.
-    m.position.y=.1395*Math.sin(tilt);
+    m.position.y=.1436*Math.sin(tilt);
     r.render(scene,cam);
     if(r.info.render.calls!==1)throw Error('Extra visor draw call');
     const pixel=new Uint8Array(4);
