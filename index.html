@@ -2212,13 +2212,25 @@ function simRace(r,S,M,seed,full){
      it: from the front, track position, and a soft start for the launch; from the back, an offset start on the hard to run long in clean air while
      the others stop. Team-mates are often split, and every car's stops move a lap or two with how its tyres are going */
   const SEQ=wT?plans:(()=>{const K=['S','M','H'],o=[];for(const a of K)for(const b of K){if(a!==b)o.push([a,b]);for(const c3 of K)if(new Set([a,b,c3]).size>1)o.push([a,b,c3])}return o})();
-  const cuC={};for(const x of new Set(SEQ.flat())){const ty=TY[x],A=new Float64Array(laps+1);for(let n=1;n<=laps;n++)A[n]=A[n-1]+(ty.off+ty.deg*(n-1)+0.0035*Math.max(0,n-1-ty.life))*r.lap;cuC[x]=A}
+  /* what a stint costs, as the race below drives it (setPace): each compound's pace and how fast it wears, worn harder on a heavy fuel load (so the
+     softer tyre is better late in the race, when the car is light), its cliff past its life, and on the opening lap the hard is slow to warm
+     while the soft gets away best. A stop costs the pit lane, the out-lap warm-up and track position: the seconds lost stuck behind slower cars
+     on coming out, from how hard passing is here (about 5 s at Monaco, where nobody gets by, 1.3 at Silverstone). Against that, each stop has a
+     chance of falling under a safety car or a VSC in the last ten laps before it, when coming in early costs about half as much */
+  const PF=S.Q.reduce((a,q)=>a+(q.pf||0),0),tpS=1+7*Math.exp(-PF/2.5),hSC=0.012,stopC=S.pitLoss+0.006*r.lap+tpS;
+  const dF=l=>1+0.3*Math.max(0,laps-l)/laps,
+    stG=(x,a,n,g0=0)=>{const ty=TY[x];let T=0;for(let j=0;j<n;j++){const g=g0+j;T+=ty.off+ty.deg*g*dF(a+j)+0.0035*Math.max(0,g-ty.life)}return T*r.lap+(a===0&&!g0&&n>0?(x==='H'?0.012:x==='S'?-0.003:0)*r.lap:0)};
+  const cuC={};for(const x of new Set(SEQ.flat())){const A=[];for(let a=0;a<laps;a++){const ty=TY[x],B=new Float64Array(laps-a+1);for(let n=1;n<=laps-a;n++){const g=n-1;B[n]=B[n-1]+(ty.off+ty.deg*g*dF(a+g)+0.0035*Math.max(0,g-ty.life))*r.lap}if(a===0)for(let n=1;n<=laps;n++)B[n]+=(x==='H'?0.012:x==='S'?-0.003:0)*r.lap;A.push(B)}cuC[x]=A}
+  const scG=n=>(1-Math.pow(1-hSC,Math.min(10,n)))*0.45*S.pitLoss;
   const STR=SEQ.map(p=>{let best=null;const k=p.length,C=p.map(x=>cuC[x]);
-    if(k===1)best={T:C[0][laps],e:[]};else if(k===2){for(let e1=5;e1<=laps-5;e1++){const T=C[0][e1]+C[1][laps-e1];if(!best||T<best.T)best={T,e:[e1]}}}
-    else for(let e1=5;e1<=laps-10;e1++)for(let e2=e1+5;e2<=laps-5;e2++){const T=C[0][e1]+C[1][e2-e1]+C[2][laps-e2];if(!best||T<best.T)best={T,e:[e1,e2]}}
-    return best&&{p,e:best.e,T:best.T+(k-1)*(S.pitLoss+0.006*r.lap)}}).filter(Boolean).sort((a,b)=>a.T-b.T);
+    if(k===1)best={T:C[0][0][laps],e:[]};else if(k===2){for(let e1=5;e1<=laps-5;e1++){const T=C[0][0][e1]+C[1][e1][laps-e1]-scG(e1);if(!best||T<best.T)best={T,e:[e1]}}}
+    else for(let e1=5;e1<=laps-10;e1++)for(let e2=e1+5;e2<=laps-5;e2++){const T=C[0][0][e1]+C[1][e1][e2-e1]+C[2][e2][laps-e2]-scG(e1)-scG(e2-e1);if(!best||T<best.T)best={T,e:[e1,e2]}}
+    return best&&{p,e:best.e,T:best.T+(k-1)*stopC}}).filter(Boolean).sort((a,b)=>a.T-b.T);
   const tmP=new Map();
-  cars.forEach(c=>{let pk=STR[0],bs=1e9;for(const o of STR.slice(0,8)){const k=o.p.join(''),sc0=o.T+gs()*1.2+(c.grid>10&&o.p[0]==='H'?-3:0)+(c.grid<=6&&o.p[0]==='S'?-2:0)+(c.grid<=10&&o.p[0]==='H'?2:0)+(tmP.get(c.team)===k&&rand()<0.4?4:0);if(sc0<bs){bs=sc0;pk=o}}
+  /* each team picks for its car what wins it the most places, not only the quickest on an empty track: near the front, a soft start keeps the
+     places off the line; from the back, a long first stint on the hard runs in clean air while the cars ahead stop, and has the best chance of
+     a safety car to stop under */
+  cars.forEach(c=>{let pk=STR[0],bs=1e9;for(const o of STR.slice(0,10)){const k=o.p.join(''),sc0=o.T+gs()*0.8+(c.grid>10&&o.p[0]==='H'?-2.5:0)+(c.grid<=8&&o.p[0]==='S'?-1:0)+(c.grid<=10&&o.p[0]==='H'?1.5:0)+(tmP.get(c.team)===k&&rand()<0.4?3:0);if(sc0<bs){bs=sc0;pk=o}}
     tmP.set(c.team,pk.p.join(''));const p=pk.p;let prev=0;
     c.plan=p.map((x,i)=>{if(i===p.length-1)return{c:x,end:laps};const e=clamp(Math.round(pk.e[i]+gs()*1.2),prev+4,laps-4);prev=e;return{c:x,end:e}});
     c.strat=(p.length===1?'no stop':p.length===2?'one stop':'two stops')+' ('+p.join('-')+')';
@@ -2230,7 +2242,18 @@ function simRace(r,S,M,seed,full){
     c.zf=1;c.fbT=-1e9;c.sdM=null;c.rjS=null;c.yBy=null;c.prN=0;c.prT=-1e9;c.cov=-1;c.covDec=-1;c.mv='';c.mvK=-1;c.mvL=null;c.sw=null;c.exB=-1;c.exP=-1;c.exS=-1;c.exT=-1e9;c.flat=0;c.tl=0;c.delL=-1;c.pen=0;c.penAll=0;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[];c.flats=[]}});
   cars_=cars;const pole=cars.find(c=>c.grid===1);log(0,-T0,`Lights out. ${pole.name} starts from pole.`,'start',pole.id);
   const lapOf=c=>Math.max(1,Math.floor(c.s/Lr)+1);
-  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*c.age+0.0035*Math.max(0,c.age-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+0.0022*c.flat)}; /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
+  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*c.age*dF(lap-1)+0.0035*Math.max(0,c.age-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat)}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
+  /* a safety car or a VSC: the stop costs about half as much (0.45 of the pit loss behind the SC, 0.6 under the VSC), so the strategist works
+     out the rest of the race both ways: staying out on the plan it has, or stopping now and running the best of what's left (one more set to the
+     flag, or two with a stop between), still using two dry compounds. It stops if that comes out quicker, track position included (the cars
+     around it mostly stop too, so half the usual cost). A car with no stop left takes a free one on fresh tyres if that wins the time back */
+  const scCall=(c,lap)=>{const rem=laps-lap;if(lap<=2||rem<4||c.inc)return null;const disc=(sc.mode==='VSC'?0.6:0.45)*S.pitLoss+0.006*r.lap+0.5*tpS,used=new Set(c.stints.map(q=>q.c));
+    let A=0;{let a=lap;for(let k=c.stint;k<c.plan.length;k++){const e=k===c.plan.length-1?laps:clamp(c.plan[k].end,a+1,laps),n=e-a;A+=stG(c.plan[k].c,a,n,k===c.stint?c.age:0);if(k>c.stint)A+=stopC;a=e}}
+    let B=1e9,P=null;const D=['S','M','H'];
+    for(const f of D){const u1=new Set(used).add(f);if(u1.size>=2){const T=stG(f,lap,rem);if(T<B){B=T;P=[{c:f,end:laps}]}}
+      if(rem>=12)for(const f2 of D){if(f2===f||new Set(u1).add(f2).size<2)continue;for(let e=lap+5;e<=laps-5;e++){const T=stG(f,lap,e-lap)+stopC+stG(f2,e,laps-e);if(T<B){B=T;P=[{c:f,end:e},{c:f2,end:laps}]}}}}
+    if(!P||disc+B>=A-0.5)return null;
+    c.plan=c.plan.slice(0,c.stint+1);c.plan[c.stint].end=lap;c.plan.push(...P);return P};
   /* run-off on the outside of each corner, from the barrier plan the 3D view builds: at the apex (room to go straight on) and on the exit (room to
      run wide past the white line rather than into a wall) */
   const roO=k=>r.C[k].ang>0?S.wallR:S.wallL,roMin=(k,a,b)=>{const R=roO(k);if(!R)return 0;let m=1e9;for(let j=a;j<=b;j++)m=Math.min(m,R[((j%N)+N)%N]);return m};
@@ -2242,11 +2265,11 @@ function simRace(r,S,M,seed,full){
      the car ahead, and the car is carried out past the exit kerb. All four wheels past the white line is a breach of track limits: the lap time is
      deleted, the third brings the black-and-white flag, the fourth a five-second penalty (served at the next stop, or added to the race time) */
   const errAt=(c,k,fe,fx,x)=>{const C=r.C[k],xs=((c.s%Lr)+Lr)%Lr,dA=((cum[C.ap]-xs)%Lr+Lr)%Lr,dX=((cum[C.i1]-cum[C.ap])%Lr+Lr)%Lr;
-    c.err={k,fe,fx,sA:c.s+(dA>Lr/2?0:dA),Lx:Math.max(90,dX+60),...x}}; /* (from the braking point to the apex, then the exit and the run back up to speed) */
+    c.err={k,fe,fx,sA:c.s+(dA>Lr/2?0:dA),Lx:Math.max(90,dX+60)+(x.Lx2||0),...x}}; /* (from the braking point to the apex, then the exit and the run back up to speed: off line and on the dirty side of the road, with the marbles on its tyres, longer after a real mistake) */
   const mistake=(c,kind,k,q,lap,t)=>{const u=rand(),sev=kind==='lock'?(u<0.6?0.12+0.3*rand():u<0.92?0.42+0.33*rand():0.75+0.25*rand()):0.15+0.75*rand();
     let how=kind;if(kind==='lock'&&sev>0.8&&q.roA>=5&&q.roX>=4)how='straight';else if(q.roX>=3&&rand()<(kind==='lock'?(sev-0.4)*1.1:0.08+0.32*sev))how='off';
-    const lk=how!=='wide',fe=how==='straight'?0.8:lk?1-0.04*sev:1,fx=how==='straight'?0.33+0.1*rand():how==='off'?1-(0.16+0.16*sev):lk?1-(0.05+0.34*sev):1-(0.06+0.14*sev);
-    errAt(c,k,fe,fx,{how,sev,small:sev<0.35?1:0});const side=r.C[k].ang>0?'front-left':'front-right';
+    const lk=how!=='wide',fe=how==='straight'?0.78:lk?1-0.06*sev:1,fx=how==='straight'?0.25+0.1*rand():how==='off'?1-(0.24+0.22*sev):lk?1-(0.04+0.5*sev):1-(0.1+0.22*sev);
+    errAt(c,k,fe,fx,{how,sev,small:sev<0.35?1:0,Lx2:how==='wide'?40:60});const side=r.C[k].ang>0?'front-left':'front-right';
     let fl=0;if(lk&&sev>0.55&&rand()<(sev-0.55)*1.2){fl=clamp(sev*(0.5+0.6*rand()),0.2,1);c.flat=Math.max(c.flat,fl)}
     const off=how==='off'||how==='straight';if(off){c.tl++;c.delL=lap}
     if(!full)return;c.lks.push([t,k,sev,how]);if(fl)c.flats.push([t,fl,1e9]);
@@ -2395,12 +2418,12 @@ function simRace(r,S,M,seed,full){
       if(A&&!nt&&(c.s>sT1||t>c.react+1.5)){const tg=(ad-CL)/Math.max(c.v,10);if(pw[i]&&c.v>45){if(tg<.60){c.tow=clamp(1-tg/.60,0,1)*clamp((ad-CL+1)/4,0,1);vt*=1+.03*c.tow}}else if(!pw[i])vt*=1-0.025*(c.v>55?1:c.v>35?0.6:0.25)*clamp(1-tg/1.2,0,1)}
       if(c.err){const d=c.s-c.err.sA;if(d<0)vt*=c.err.fe;else if(d<c.err.Lx){const u=d/c.err.Lx;vt*=c.err.fx+(1-c.err.fx)*u*u}else c.err=null} /* (into the corner, then out of it and back up to speed: see mistake) */
       if(zone[i]>=0&&zone[i]===c.zk)vt=Math.min(vt*c.zf,lim); // no two corners driven quite alike
-      if(c.dive>=0&&zone[i]===c.dive)vt=Math.min(vt*(c.late?1.08:1.05),lim); // later on the brakes, but never past the grip there is
+      if(c.dive>=0&&zone[i]===c.dive)vt=c.mv==='out'?vt*0.982:Math.min(vt*(c.late?1.08:1.05),lim); // later on the brakes, but never past the grip there is (round the outside: the long way, off the line, on the dirty side)
       /* the price of a move. Covering the inside: a tighter line in, slower through and out of the corner. Setting up a better exit: in
          slower, a little further back, then on the power earlier and up into the tow. A dive up the inside (later on the brakes) runs wide and
          slower out of the corner, the opening for a switchback */
-      if(c.cov>=0&&zone[i]===c.cov)vt*=0.988;if(c.exS>=0&&zone[i]===c.exS)vt*=0.985;
-      if(zone[i]<0){if(c.exB>c.s)vt*=1.015;if(c.exP>c.s)vt*=0.99}
+      if(c.cov>=0&&zone[i]===c.cov)vt*=0.972;if(c.exS>=0&&zone[i]===c.exS)vt*=0.985;
+      if(zone[i]<0){if(c.exB>c.s)vt*=1.015;if(c.exP>c.s)vt*=0.982}
       if(c.yieldK>=0&&zone[i]===c.yieldK)vt*=c.sw&&c.sw.k===c.yieldK&&((i-r.C[c.yieldK].ap+N)%N)<N/2?1:0.965; /* (a switchback: in later, but on the power from the apex) */if(c.back>=0&&zone[i]===c.back)vt*=0.975;
       // Lift progressively in a passing window. Keep pace through a bottleneck
       // and hold the lift until the faster car's rear wheels have cleared.
@@ -2575,7 +2598,8 @@ function simRace(r,S,M,seed,full){
       const keP=Math.round((c.s+toPe-cum[pe])/Lr); /* which pass of the pit entry this is: the lap count can tick over on the run to it, and a second call there would come too late to brake for it */
       if(c.st==='run'&&toPe<450&&c.decided!==keP&&c.s>0&&(c.decided=keP,toPe>Math.max(0,c.v*c.v-S.pr[c.ti].vIn**2)/36+15)){const can=c.stint<c.plan.length-1&&lap<laps,vA=Lr/r.lap,live=o=>o!==c&&!o.out&&!o.fin&&o.st==='run';
         let why=null,tgt=null;
-        if(can&&sc&&pl.end-lap<=7&&lap>2)why='sc'; /* a cheap stop under the safety car */
+        if(sc&&!wT&&(T=>T&&(why='sc'))(scCall(c,lap))); /* a cheap stop under the safety car or VSC, when it wins time on the rest of the race */
+        else if(can&&sc&&wT&&pl.end-lap<=7&&lap>2)why='sc';
         else if(can&&c.age>TY[c.tyre].life+6&&laps-lap>6)why='worn';
         /* a bad flat spot: the vibration costs time every lap and can shake the car apart, so the stop comes forward, or one is added */
         else if(c.flat>0.8&&laps-lap>4&&(can?pl.end-lap<=14:laps-lap>10&&c.flat>0.8)){why='flat';if(!can){const rem=laps-lap,f=wT||(rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H');pl.end=lap;c.plan.push({c:f,end:laps})}}
@@ -2623,7 +2647,7 @@ function simRace(r,S,M,seed,full){
       if(!dz[i]&&c.drsZ){c.drsZ=false;if(c.drsOn){c.drsL=t;if(full)c.drsI[c.drsI.length-1][1]=t}c.drsOn=false}
       // entering a corner's braking zone: mistakes, and the moment a pass is made or abandoned
       const zk=zone[i];if(zk!==c.zk){const prev=c.zk;c.zk=zk;
-        if(prev>=0){if(c.covDec===prev)c.covDec=-1;if(c.dive===prev&&c.mv==='in')c.exP=c.s+100;if(c.cov===prev){c.cov=-1;c.exP=c.s+90}if(c.exS===prev){c.exS=-1;c.exB=c.s+140;c.exT=t}
+        if(prev>=0){if(c.covDec===prev)c.covDec=-1;if(c.dive===prev&&c.mv==='in')c.exP=c.s+120;if(c.cov===prev){c.cov=-1;c.exP=c.s+120}if(c.exS===prev){c.exS=-1;c.exB=c.s+140;c.exT=t}
           if(c.sw&&c.sw.k===prev)c.exB=c.s+130;if(c.mvK===prev){c.mvK=-1;c.mv=''}
           if(c.dive===prev)c.dive=-1;if(c.yieldK===prev)c.yieldK=-1;if(c.back===prev)c.back=-1;}
         if(zk>=0&&t>c.react+1){const q=Q[zk],nt=neutral()||c.yellow,l1=lap===1&&zk<3;
@@ -2707,7 +2731,7 @@ function simRace(r,S,M,seed,full){
   let fl=null;cars.forEach(c=>c.lt.forEach(l=>{if(!l.neutral&&!l.del&&l.lap>1&&(!fl||l.t<fl.t))fl={c,t:l.t,lap:l.lap}}));
   if(full){cars.forEach(c=>{c.rs=Float64Array.from(c.rs);c.rv=Float32Array.from(c.rv);c.shifts=recordShifts(c,rec,scs)});rec.sc=Float64Array.from(rec.sc);
     if(fl)log(fl.lap,fl.c.E[fl.lap],`Fastest lap: ${fl.c.name}, ${fmtLap(fl.t)}.`,'fl',fl.c.id);log(laps,Tf,`${order[0].name} wins for ${order[0].team}.`,'win',order[0].id);ev.sort((a,b)=>a.t-b.t)}
-  return{laps,cars,order,ot,ev,pos,Tf,fl,scs,ncp,S,rec,strat:STR.slice(0,3).map(o=>({p:o.p,e:o.e,T:o.T-STR[0].T}))};
+  return{laps,cars,order,ot,ev,pos,Tf,fl,scs,ncp,S,rec,strat:STR.slice(0,8).map(o=>({p:o.p,e:o.e,T:o.T-STR[0].T}))};
 }
 // the hotspot average: 40 more races, on background threads so the page stays smooth (or here, a race at a time, if it can't)
 /* blue flags in a race: how far a lapped car's giving way has gone, from 0 when first shown blue to 1 after about three flags (12 s on):
@@ -11169,9 +11193,9 @@ function limitMoments(r,q,rnd,cost){q=q*(1+1.2*WXG.w)+0.3*WXG.w; /* (a wet road:
     // each from the car's yaw (snapSim): the size picked here, how it builds, swings back and settles the car's own
     const j0=ty==='exit'?C.ap+1+Math.round(rnd()*3):ty==='entry'?C.b+Math.round(Math.max(4,C.ap-C.b)*(0.3+0.2*rnd())):ty==='push'?C.ap-4:C.ap-2+Math.round(rnd()*6),v0=r.v[wr(j0)],
       R=snapResp(v0,ty,ty==='push'?0.4+0.7*A:Math.min(snapCap(v0)*(ty==='exit'?1:0.8),ty==='exit'?0.035+0.04*A:ty==='entry'?0.022+0.026*A:0.016+0.018*A)),
-      cs=ty==='exit'?0.35:ty==='entry'?0.15:0; /* (a lift while it's caught, a little time lost) */
+      cs=ty==='exit'?0.5:ty==='entry'?0.25:0.08; /* (a lift while it's caught: time lost, on the power late out of the corner) */
     E.push({t0:tAt(j0)%r.T[N],R,turn:Math.sign(r.rl.kr[C.ap])||-o,o:o*Math.min(1,1.6/Math.max(R.ym,1e-6))}); /* (played from the lap's clock: momAt) */
-    if(cost)overT(j0,R.y.length*R.dt,(j,t)=>{const x=snapAt(R.sl,R.dt,t),y=snapAt(R.y,R.dt,t);dip(j,ty==='push'?0.02*Math.max(0,y):cs*Math.abs(x))})
+    if(cost)overT(j0,R.y.length*R.dt,(j,t)=>{const x=snapAt(R.sl,R.dt,t),y=snapAt(R.y,R.dt,t);dip(j,ty==='push'?0.04*Math.max(0,y):cs*Math.abs(x))})
     mo.push({k:C.k,ty,a:A})}}
   return{sl,lat,mf,mo,E,T:r.T}}
 // the pole lap: the lap model's own speeds and time, the car still moving around under the driver at the limit
@@ -11209,14 +11233,14 @@ function drvLap(r,dv,v0){
   for(let m=0;m<nm&&big.length;m++){const C=pick();if(used.has(C.k))continue;used.add(C.k);const hv=C.drop>18,ro=runOff(r,C),es=(ob.escC||[]).some(x=>x.k===C.k)&&ob.escR===r,ty=(()=>{const W=hv?[['lock',3],['early',2],['wide',2],['snap',1]]:[['wide',2],['snap',1],['early',1]];
       if(ro>3.5)W.push(['off',2]);if(es&&hv)W.push(['esc',2]);let s=0;for(const x of W)s+=x[1];let u=rnd()*s;for(const x of W){u-=x[1];if(u<=0)return x[0]}return W[0][0]})();
     const dip=(c,h,f)=>{for(let j=Math.floor(c-3*h);j<=c+3*h;j++){const i=wr(j);mf[i]=Math.min(mf[i],1-f*bell(j,c,h));if(i===0)mf[N]=mf[0]}};
-    if(ty==='lock'){dip(C.ap+1,4,0.13)}
+    if(ty==='lock'){dip(C.ap+1,4.5,0.18)}
     else if(ty==='early'){for(let j=C.b-6;j<=C.ap;j++){const i=wr(j);mf[i]=Math.min(mf[i],vp[wr(j+4)]/Math.max(1,vp[i]))}}
-    else if(ty==='wide'){const c=C.ap+(C.e-C.ap)*0.55,h=Math.max(5,(C.e-C.ap)/3);dip(c,h,0.07)}
+    else if(ty==='wide'){const c=C.ap+(C.e-C.ap)*0.55,h=Math.max(5,(C.e-C.ap)/3);dip(c,h,0.1)}
     // off: carried out past the kerb on the exit, all four wheels in the run-off, a lift and back on: track limits, the lap is deleted
-    else if(ty==='off'){const h=Math.max(5,(C.to-C.ap)/2),c=C.to,X=Math.min(ro-0.3,2.6+rnd()*3);dip(c,h*1.2,0.14+0.06*rnd());SL.push({C,ty,X,ro})}
+    else if(ty==='off'){const h=Math.max(5,(C.to-C.ap)/2),c=C.to,X=Math.min(ro-0.3,2.6+rnd()*3);dip(c,h*1.2,0.18+0.06*rnd());SL.push({C,ty,X,ro})}
     // straight on at a street corner, down the escape road (hotStep drives that); if there is no room to stop in it, it's a lock-up after all
-    else if(ty==='esc'){dip(C.ap+1,4,0.13)}
-    else{dip(C.ap+3,3,0.12);addB(lat,C.ap+3,4,C.out*0.8);const v0=r.v[wr(C.ap+2)];ME.push({t0:r.T[wr(C.ap)],turn:Math.sign(r.rl.kr[wr(C.ap)])||-C.out,R:snapResp(v0,'exit',Math.min(snapCap(v0),0.06+0.035*rnd())),o:0})} // a big snap: as big as can be caught at that speed, from the car's yaw (snapSim)
+    else if(ty==='esc'){dip(C.ap+1,4.5,0.18)}
+    else{dip(C.ap+3,3,0.15);addB(lat,C.ap+3,4,C.out*0.8);const v0=r.v[wr(C.ap+2)];ME.push({t0:r.T[wr(C.ap)],turn:Math.sign(r.rl.kr[wr(C.ap)])||-C.out,R:snapResp(v0,'exit',Math.min(snapCap(v0),0.06+0.035*rnd())),o:0})} // a big snap: as big as can be caught at that speed, from the car's yaw (snapSim)
     if(ty!=='off'&&ty!=='snap')SL.push({C,ty,ro});ev.push({k:C.k,ty})}
   // and the moments at the limit, which cost a little where they happen
   const MO=limitMoments(r,q,rnd,true);MO.E.push(...ME);for(let i=0;i<=N;i++){sl[i]+=MO.sl[i];lat[i]+=MO.lat[i];mf[i]=Math.min(mf[i],MO.mf[i])}
