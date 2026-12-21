@@ -505,7 +505,7 @@ body:has(.obopen){overflow:hidden}
       <div class="tab" id="tab-race" hidden>
         <div><h2 class="big" id="rtitle">Race</h2><p class="sub" id="rsub"></p></div>
         <div class="rp"><button class="btn go" id="rplay">Play</button><select id="rspeed" aria-label="Replay speed"><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="150">150×</option></select><input type="range" id="rlap" min="1" max="50" value="1" aria-label="Jump to lap"><output id="rlapv">Lap 1</output></div>
-        <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rhl">Watch highlights</button><select id="rhlw" aria-label="Whose highlights"><option value="">Whole race</option></select><button class="btn" id="rnew">Run another race</button></div>
+        <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rhl">Watch highlights</button><select id="rhlw" aria-label="Whose highlights"><option value="">Whole race</option></select><button class="btn" id="rpod">Watch podium</button><button class="btn" id="rnew">Run another race</button></div>
         <div class="stats" id="rstats"></div>
         <section><h2>Where the overtakes happen</h2><p class="sub" id="hotsub"></p><div id="hot"></div></section>
         <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n">Overtakes</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
@@ -2765,6 +2765,7 @@ function renderRace(){
   ob.bkT=null;
   const{res,S}=st.race,r=st.track,w=res.order[0],city=st.city||'Street';
   {const sel=$('#rhlw'),v=sel.value;sel.innerHTML='<option value="">Whole race</option>'+res.order.map(c=>`<option value="${c.id}">${c.out?'DNF':'P'+c.pos} · ${esc(c.name)}</option>`).join('');sel.value=res.cars[+v]&&v!==''?v:'';rhlLabel()}
+  $('#rpod').disabled=!res.order.some(c=>!c.out);
   $('#rtitle').textContent=`${w.name} wins the ${st.G.real?st.G.real.gp.replace(/ GP.*/,''):city} Grand Prix`;
   $('#rsub').textContent=`${res.laps} laps · ${(res.laps*r.L/1000).toFixed(1)} km · ${fmtRace(res.Tf)} · simulated with the 2026 grid`;
   const nOT=res.ot.length,nDRS=res.ot.filter(o=>o.drs).length,stops=res.cars.reduce((s,c)=>s+c.stops,0),outs=res.cars.filter(c=>c.out).length;
@@ -12397,6 +12398,8 @@ function sbMoment(d){const M=(ob.sb||{}).M||[];let m=null;if(d>0)m=M.find(x=>x.t
   $('#obplap').onclick=()=>sbLapJump(-1);$('#obnlap').onclick=()=>sbLapJump(1);$('#obb10').onclick=()=>obSeek(rp.t-10);$('#obf10').onclick=()=>obSeek(rp.t+10);
   $('#obpev').onclick=()=>sbMoment(-1);$('#obnev').onclick=()=>sbMoment(1)}
 function startClip(c){
+  // A second skip can arrive before the first podium frame hides the controls.
+  $('#obskip').hidden=!ob.reel||!!c.podium;
   c.pt=0;rp.t=clamp(c.t0,PRE,rp.end);ob.bkT=null;ob.last=0;rp.ui=-Infinity;
   radCut();clearTimeout(ob.tvLt);$('#obtvlt').hidden=true;
   ob.follow=c.follow;$('#obwho').value=String(c.follow);ob.tv=null;ob.f=null;showCap(c);sbUI(true);
@@ -12406,20 +12409,25 @@ function highlightView(view){
   ob.view=view;$('#obcam').value=view;$('#obtv').hidden=view!=='tv';ob.tv=null
 }
 async function watchMoment(e){const c=clipFor(e);if(!c)return;ob.reel=null;$('#obskip').hidden=true;rp.t=c.t0;highlightView('tv');await openOnboard(c.follow);startClip(c);ob.play=true;$('#obplay').textContent='Pause'}
-async function watchReel(){
+function watchReel(){
   if(!st.race)return;
   const v=$('#rhlw').value,driver=v===''?null:st.race.res.cars[+v];
-  const list=driver?reelFor(driver.id):reelList();
+  return playReel(driver?reelFor(driver.id):reelList(),driver)
+}
+function watchPodium(){
+  if(st.race)return playReel(podiumClip([],st.race.res))
+}
+async function playReel(list,driver=null){
   if(!list.length)return;
   // Set the initial camera once so a manual choice carries across clips.
   highlightView(driver?'cockpit':'tv');
-  ob.reel={list,driver,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';
+  const reel=ob.reel={list,driver,i:0,speed:ob.speed};ob.speed=1;$('#obspd').value='1';
   rp.t=list[0].t0;await openOnboard(list[0].follow);
-  if(!ob.reel)return;
-  startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause';$('#obskip').hidden=false
+  if(ob.reel!==reel||!ob.open)return;
+  startClip(list[0]);ob.play=true;$('#obplay').textContent='Pause'
 }
 function reelNext(){
-  const R=ob.reel;if(!R)return;
+  const R=ob.reel;if(!R||ob.cap?.podium)return;
   if(++R.i>=R.list.length){endReel(true);return}
   startClip(R.list[R.i]);ob.play=true;$('#obplay').textContent='Pause';
 }
@@ -12437,7 +12445,7 @@ function endReel(done){
 $('#obpodback').onclick=()=>{
   ob.play=false;$('#obplay').textContent='Play';obSeek(rp.end)
 };
-$('#rhl').onclick=watchReel;$('#rhlw').onchange=rhlLabel;$('#obskip').onclick=reelNext;
+$('#rpod').onclick=watchPodium;$('#rhl').onclick=watchReel;$('#rhlw').onchange=rhlLabel;$('#obskip').onclick=reelNext;
 $('#log').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&st.race)watchMoment(st.race.res.ev[+li.dataset.i])});
 $('#log').addEventListener('keydown',e=>{const li=e.target.closest('li[data-i]');if(li&&(e.key==='Enter'||e.key===' ')){e.preventDefault();watchMoment(st.race.res.ev[+li.dataset.i])}});
 $('#lapchart').addEventListener('click',e=>{const d=e.target.closest('circle[data-i]');if(d&&st.race)watchMoment(st.race.res.ev[+d.dataset.i])});

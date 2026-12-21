@@ -16,7 +16,7 @@ THREE = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
 
 # Only the test page gets this fixture and manual frame clock.
 PROBE = """
-window.startReplay=async()=>{
+window.prepareRace=async()=>{
   const r=st.track,S=raceSetup(r),res=await simRaceBg(r,S,getMatch(),42);
   st.race={S,res};renderRace();
   const elements=[];
@@ -29,7 +29,15 @@ window.startReplay=async()=>{
   }
   const get=cache.get.bind(cache);
   cache.get=k=>k.startsWith('v8:city:')?{elements,lu:1,far:1,furn:[],pt2:1,hw:[],rd:[]}:get(k);
-  rp.t=4;ob.mute=true;localStorage.setItem('obtime','day');
+  ob.mute=true;localStorage.setItem('obtime','day');
+  setTab('race');
+  return res.order.filter(c=>!c.out).slice(0,3).map(c=>c.name)
+};
+window.directPodium=()=>ob.podG&&ob.play&&ob.cap?.pt>0&&ob.reel?.list.length===1;
+window.startReplay=async()=>{
+  closeOnboard();setTab('circuit');
+  const res=st.race.res;
+  rp.t=4;
   await openOnboard(res.cars.find(c=>c.grid===10).id);
   cancelAnimationFrame(ob.raf);clearTimeout(ob.idleT);
   if(!ob.ren)throw Error($('#obmsg').textContent);
@@ -269,6 +277,12 @@ window.checkPodium=()=>{
   check(ob.play&&cap.pt<.1&&!W.foam.visible&&!W.bits.visible,'Replay kept celebration effects');
   $('#obpodback').click();tick();
   check(!ob.play&&!ob.podG&&!$('#onboard').classList.contains('pod')&&ob.f,'Did not restore race after ceremony');
+  // A double click before the next animation frame must not skip the ceremony.
+  ob.reel={list:[finish,cap],i:0,speed:1};
+  startClip(finish);
+  $('#obskip').click();$('#obskip').click();
+  check(ob.cap===cap&&$('#obskip').hidden,'Skipped past the podium');
+  $('#obpodback').click();tick();
   return cap.top
 };
 window.checkHotGears=()=>{
@@ -587,6 +601,14 @@ def run():
                 page.route(url, lambda r: r.continue_())
         page.route(PAGE, lambda r: r.fulfill(body=html, content_type="text/html"))
         page.goto(PAGE + "#c=au-1953")
+        top = page.evaluate("prepareRace()")
+        page.select_option("#rhlw", index=4)
+        page.get_by_role("button", name="Watch podium", exact=True).click()
+        page.wait_for_function("directPodium()", timeout=90000)
+        labels = page.locator("#obpodium li").all_text_contents()
+        assert len(labels) == len(top) and all(label.startswith(name) for label, name in zip(labels, top))
+        assert page.locator("#obskip").is_hidden()
+        print("Direct podium", labels, flush=True)
         page.evaluate("startReplay()")
         page.wait_for_function("cityReady()", timeout=90000)
         day = page.evaluate("frame('tcam')")

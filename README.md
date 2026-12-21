@@ -415,6 +415,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - A replay jump reconstructs up to two seconds of car movement before showing the first frame. Full replays, individual moments and both highlights reels use the same steering, braking, suspension, car spacing and incident paths. Pausing holds the car positions and the TV camera clock.
 - While a highlight plays, the app prepares the next clip one driver or physics step at a time. It keeps those positions separate from the visible cars. Skipping ahead finishes any remaining steps before the camera cuts.
 - Watch any race moment: click an entry in the race log, an overtake marker on the map (⇄ with the number of passes at that corner) or a dot on the lap chart. The replay jumps to just before it and plays it on the TV cameras.
+- Select **Watch podium** on the Race tab to go straight to the ceremony for the top finishers. This works with any driver selected.
 - Watch highlights: the race cut as a TV highlights package, about 4 to 6 minutes and 20 to 30 moments, played back to back with captions (the button says how many and how long). Next moment skips ahead. It covers:
   - the start, through the first corners, and the first-lap scramble;
   - every crash and collision, a retirement from the points, spins and the front-runners' lock-ups;
