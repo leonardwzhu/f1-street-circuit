@@ -238,10 +238,27 @@ window.checkSteering=()=>{
   u.sa=initial;u.rackRate=rate;u.handwheel=initial*RACK.ratio;steerUprights(u);tick();
   return true
 };
+function checkRacewear(H,team,driver){
+  const id=team+':'+driver;
+  const fabric=H.hand.getObjectByName('glove back').material;
+  if(fabric.userData.racewear!==id||!fabric.map.isCanvasTexture)
+    throw Error('Wrong driver gloves for '+id);
+  for(const part of [H.hand,H.cuff,H.sleeve])part.traverse(m=>{
+    if(!m.isMesh)return;
+    const {position,uv,normal}=m.geometry.attributes;
+    if(m.material!==fabric||position.count!==uv.count||!uv.array.every(x=>x>=0&&x<=1)||
+       !normal.array.every(Number.isFinite)||!position.array.every(Number.isFinite))
+      throw Error('Invalid '+m.name+' for '+id)
+  });
+  return fabric
+}
 window.checkGestures=()=>{
   const check=(ok,msg)=>{if(!ok)throw Error(msg)};
   const U=ob.wheel.userData,m=U.car,u=m.userData,L=U.hands[0],R=U.hands[1];
   const tick=(dt,changes={})=>wheelUpdate(m,true,dt,{gear:5,kv:190,v:53,acc:0,rpm:11000,...changes});
+  const driver=u.helmet.material.userData.driver;
+  const cloth=checkRacewear(L,u.liv,driver);
+  check(checkRacewear(R,u.liv,driver)===cloth,'Gloves should share the same fabric');
   const finger=H=>H.hand.getObjectByName('glove finger').geometry.attributes.position.array;
   const raised={};
   tick(0,{cut:true,flag:'BLUE'});
@@ -290,6 +307,7 @@ window.checkGestures=()=>{
         raised[ty]=Math.max(...finger(L));
         u.helmet.visible=true;gestDraw(m,0,true);
         check(u.arm.visible&&finger(u.gestureHand).every((v,k)=>v===finger(L)[k]),'Camera pose mismatch');
+        check(checkRacewear(u.gestureHand,u.liv,driver)===cloth,'Different gloves in external camera');
         u.helmet.visible=false;gestDraw(m,0,true);
         check(!u.arm.visible,'Duplicate cockpit glove')
       }
@@ -314,7 +332,13 @@ window.checkPodium=()=>{
   const W=ob.podG;
   check(W?.cap===cap&&ob.play&&rp.t===rp.end,'Failed to enter ceremony at race end');
   for(const d of W.D){
-    const helmet=ob.cars[d.c.id].userData.helmet;
+    const {helmet,liv}=ob.cars[d.c.id].userData;
+    check(d.torso.material.map.name==='Suit '+liv+':'+d.c.code,'Wrong suit for '+d.c.code);
+    for(const a of d.arms){
+      checkRacewear(a.H,liv,d.c.code);
+      check(a.upper.material.map?.isCanvasTexture&&a.upper.geometry.attributes.uv.array.every(u=>u>=0&&u<=1),
+            'Missing or distorted sleeve texture for '+d.c.code)
+    }
     check(d.head.children.some(m=>m.geometry===helmetGeometry(d.c.code)&&m.material===helmet.material),
           'Different podium paint for '+d.c.code)
   }
@@ -333,7 +357,12 @@ window.checkPodium=()=>{
       check(d.cup.visible&&!d.bottle.visible,'Missing trophy in group photo')
     }
   }
-  obSize();cap.pt=7;tick();
+  obSize();cap.pt=1;tick();
+  const wave=W.D[0].arms[1].H;
+  const extent=()=>Math.max(...wave.hand.getObjectByName('glove finger').geometry.attributes.position.array);
+  const open=extent();
+  cap.pt=7;tick();
+  check(open>extent()+.02,'Podium hand did not close on trophy');
   check(W.D[0].cup.position.y>1&&W.bits.visible&&ob.ren.info.render.triangles>0,'Missing winner shot');
   cap.pt=11;tick();
   const foam=W.foam.geometry.attributes.position.array.slice();
@@ -447,6 +476,8 @@ window.checkDriverPaint=()=>{
     ob.lapBy=k;hotInit();
     const code=TEAMS[ob.gTeam].d[k][1],c=st.race.res.cars.find(c=>c.code===code);
     const other=ob.cars[c.id].userData;
+    wheelUpdate(ob.hot,true,0,{cut:true,gear:1,kv:0,v:0,acc:0,rpm:4000});
+    for(const H of ob.wheel.userData.hands)checkRacewear(H,u.liv,code);
     if(u.helmet.geometry!==helmetGeometry(code,u.low))throw Error('Wrong hot lap helmet for '+code);
     if(!['shell','helmet','tcam'].every(part=>u[part].material===other[part].material))
       throw Error('Hot lap and race liveries disagree for '+code);

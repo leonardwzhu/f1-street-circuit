@@ -4606,63 +4606,194 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow&&!o.userData.unsprung)ch.add(o)});ch.position.y=CARLIFT;g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g}
 /* ---------- the steering wheel in the cockpit view: it turns with the car, its lights, screen, paddles and buttons work ---------- */
-// A wrist frame shared by the cockpit and external cameras. Local +Y runs
-// from wrist to knuckles, +Z faces the back of the glove, +X the thumb.
-function driverGlove(side,liv){
+// Unbranded racewear, separate from the garage uniforms. Colours run
+// from the suit through the side insert, piping, glove and knuckles.
+const RACEWEAR={
+  MER:['#13171c','#252d34','#14dfca','#161b20','#13cbbb'],
+  FER:['#cc0919','#870e1a','#f3f4f7','#d00a18','#f6f5f2'],
+  RBR:['#0c1b43','#08132d','#ed1d39','#111e47','#ea2035'],
+  MCL:['#ff7804','#151619','#ffa02b','#ed6800','#121418'],
+  RB: ['#f3f5fa','#1732ce','#ed2536','#e9eef6','#2348df'],
+  ALP:['#0b2259','#ff92c8','#36a5ed','#10254c','#f890c3'],
+  HAA:['#eceff2','#17181d','#eb1d32','#191a1e','#ef2030'],
+  AUD:['#191a1d','#989fa7','#ff321c','#17181a','#ff321c'],
+  WIL:['#10214c','#1851d4','#39ceff','#102148','#2faeff'],
+  AST:['#005649','#003a35','#d0fa23','#004838','#c9ef30'],
+  CAD:['#101116','#454753','#e1e2e6','#141519','#ebeef5'],
+  F1: ['#c11324','#19191f','#f0f2f5','#141419','#e10619']
+};
+function driverKit(team,code){
+  const [suit,panel,trim,glove,knuckle]=RACEWEAR[team]||RACEWEAR.F1;
+  // Personal piping, inspired by the driver's helmet.
+  const edge=({NOR:'#daff16',PIA:'#ffee49',HAM:'#ffe423',LEC:'#f7f7f7',
+    VER:'#ff822e',HAD:'#ffe734',RUS:'#60ceff',ANT:'#f3f7ff'})[code]||trim;
+  return {team,code,suit,panel,trim,glove,knuckle,edge,mark:String(NUM[code]||code||'')}
+}
+function kitPainter(c){
+  const box=(col,x,y,w,h)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
+  const path=(col,shape,width=0)=>{
+    const p=new Path2D(shape);
+    if(width){c.strokeStyle=col;c.lineWidth=width;c.stroke(p)}
+    else{c.fillStyle=col;c.fill(p)}
+  };
+  const mark=(text,x,y,h,w)=>{
+    c.font='italic 900 '+h+'px Arial,sans-serif';c.textAlign='center';c.textBaseline='middle';
+    c.lineWidth=h*.14;c.strokeStyle='#090c13';c.strokeText(text,x,y,w);
+    c.fillStyle='#fafaff';c.fillText(text,x,y,w)
+  };
+  const stitch=(shape,col='#ffffff87')=>{
+    c.setLineDash([3,2]);path(col,shape,1.4);c.setLineDash([])
+  };
+  const weave=()=>{
+    // Broken diagonal twill with a subtle variation along the warp.
+    for(let i=0;i<512;i+=4){
+      box('#0000000e',i,0,1,512);box('#ffffff09',0,i,512,1)
+    }
+    c.beginPath();
+    for(let x=-512;x<512;x+=5){c.moveTo(x,0);c.lineTo(x+512,512)}
+    c.strokeStyle='#00000017';c.lineWidth=1;c.stroke()
+  };
+  return {box,path,mark,stitch,weave}
+}
+// The back of the hand, fingers, gauntlet and sleeve share one atlas.
+// Flexing moves vertices but keeps the cloth coordinates on each joint.
+function gloveMap(kit){
+  const {suit,panel,trim,glove,knuckle,edge}=kit,ink='#11151b';
+  return canvasTex(512,512,c=>{
+    const {box,path,mark,stitch,weave}=kitPainter(c);
+    box(glove,0,0,512,512);
+    // Heat-resistant grip pads on the palm and reinforced thumb web.
+    for(const flip of [false,true]){
+      c.save();if(flip){c.translate(256,0);c.scale(-1,1)}
+      path(ink,'M0 0 H57 L76 65 L53 138 L66 214 H0Z');
+      for(let i=0;i<11;i++)path('#434751','M0 '+(16+i*16)+' l38 -8 l10 6',3);
+      path(knuckle,'M62 0 H122 L113 50 L76 146 L79 193 L63 135 L86 55Z');
+      path(edge,'M62 10 L73 63 L59 136 L70 188',4);
+      stitch('M69 12 L79 64 L66 135 L75 180');
+      path('#050911a8','M80 12 H128 V35 L99 49 L84 39Z');
+      path(edge,'M99 53 L116 48 L95 113 L86 124Z');
+      stitch('M83 155 L128 172');
+      c.restore()
+    }
+    // Raised rails protect each metacarpal. Contrast panels differ by
+    // constructor, while the underside stays dark for every driver.
+    for(let i=0;i<4;i++){
+      const x=88+i*24;
+      path('#0000004a',`M${x} 30 l4 71 l9 12 l4 -85 Z`);
+      stitch(`M${x+4} 32 l5 63`,'#ffffff4d')
+    }
+    const sweep=({FER:'M78 68 L128 97 L178 68 L159 111 L128 127 L97 111Z',
+      MCL:'M81 128 L176 51 L162 89 L86 148Z',RBR:'M86 60 L128 118 L170 60 L145 135 L111 135Z',
+      MER:'M85 112 L128 128 L171 112 L128 142Z',AST:'M91 64 L128 109 L165 64 L128 125Z',
+      WIL:'M82 115 L178 61 L159 92 L81 132Z'})[kit.team];
+    if(sweep){path(knuckle,sweep);path(edge,sweep,2)}
+    // Flexible finger joints, external seams and silicone grip strips.
+    for(const x of [256,384]){
+      box(glove,x,0,128,212);
+      for(const y of [68,141]){
+        box(ink,x,y,128,14);box(knuckle,x+12,y-8,104,7);
+        box('#ffffff66',x,y+12,128,2)
+      }
+      for(const a of [x+9,x+112]){
+        box(knuckle,a,0,7,212);stitch('M'+a+' 0 v212')
+      }
+      path(knuckle,'M'+(x+26)+' 10 h76 l-16 35 h-44Z');
+      box(edge,x+40,172,48,5);
+      for(const start of [x,x+97]){
+        box(ink,start,0,31,212);
+        for(let y=9;y<205;y+=13)box('#383c45',start,y,31,4)
+      }
+    }
+    // A close-fitting elastic wrist, stitched tab, and longer fireproof cuff.
+    box(glove,0,212,512,132);box(ink,0,215,512,16);
+    for(let y=216;y<231;y+=3)box('#474952',0,y,512,1);
+    box(edge,0,232,512,3);box(knuckle,0,319,512,11);
+    box(ink,0,330,512,14);
+    for(const x of [0,256,512]){
+      c.save();c.translate(x,0);
+      for(const s of [-1,1]){
+        c.save();c.scale(s,1);
+        path(knuckle,'M44 241 H82 L132 298 V322 H100Z');
+        path(edge,'M47 259 L87 315 H74Z');
+        stitch('M56 241 L113 315');
+        c.restore()
+      }
+      const inkPrint=['MCL','RB'].includes(kit.team)?'#11141a':'#f8f8f7';
+      racePatch(c,0,261,83,29,inkPrint,kit.team==='MER'?1:2);
+      mark(kit.mark,0,296,24,62);c.restore()
+    }
+    stitch('M0 239 H512');stitch('M0 334 H512');
+    // Tapered sleeve inserts and a stretch panel inside the elbow.
+    box(suit,0,344,512,168);
+    for(const x of [0,256,512]){
+      c.save();c.translate(x,0);
+      path(panel,'M-61 344 L2 344 L66 512 H-28Z');
+      racePatch(c,87,413,74,26,['RB','HAA','MCL'].includes(kit.team)?ink:'#eeeeef',0);
+      path(trim,'M10 344 L74 512',8);
+      stitch('M21 344 L84 512');
+      c.restore()
+    }
+    for(const y of [363,381,455,485])path('#05071326','M0 '+y+' q120 14 256 0 t256 0',4);
+    weave()
+  })
+}
+function driverGlove(side,liv,code){
   const T=THREE,hand=new T.Group(),skin=new T.Group(),thumb=new T.Group();
   hand.add(skin);skin.scale.x=-side;skin.add(thumb);
-  const fabric=new T.MeshStandardMaterial({roughness:.86,vertexColors:true});
   const panels=[],fingers=[];
-  // Loft a set of sections in millimetres. Each part is one indexed mesh,
-  // including all of its contrasting panels, piping and reinforcement.
-  function loft(parent,name,rings,n,colour){
-    const p=[],ids=[],roles=[],back=name==='glove back';
+  function paint(key,driver){
+    const fabrics=carKit.fabrics||(carKit.fabrics=new Map()),id=key+':'+(driver||'');
+    if(!fabrics.has(id)){
+      const map=gloveMap(driverKit(key,driver));
+      map.name='Racewear '+id;
+      const mat=new T.MeshStandardMaterial({map,color:0xbababa,roughness:.93});
+      mat.userData.racewear=id;fabrics.set(id,mat)
+    }
+    for(const m of panels)m.material=fabrics.get(id);
+  }
+  // Close the join down the inside seam without interpolating across the
+  // texture boundary. The fingers reuse this layout in every pose.
+  function smooth(g,n){
+    g.computeVertexNormals();
+    const a=g.attributes.normal;
+    for(let i=0;i<a.count;i+=n+1){
+      const x=a.getX(i)+a.getX(i+n),y=a.getY(i)+a.getY(i+n),z=a.getZ(i)+a.getZ(i+n);
+      const d=Math.hypot(x,y,z)||1;
+      a.setXYZ(i,x/d,y/d,z/d);a.setXYZ(i+n,x/d,y/d,z/d)
+    }
+  }
+  function loft(parent,name,rings,n,tile){
+    const p=[],ids=[],uv=[],back=name==='glove back',arm=name==='gauntlet'||name==='race suit sleeve';
+    const [left,top,right,bottom]=tile;
     for(let i=0;i<rings.length;i++){
       const [y,w,d,x=0,z=0]=rings[i];
-      for(let j=0;j<n;j++){
-        const a=j*2*Math.PI/n,u=Math.cos(a),v=Math.sin(a);
+      const t=(y-rings[0][0])/(rings.at(-1)[0]-rings[0][0]);
+      for(let j=0;j<=n;j++){
+        const a=j*2*Math.PI/n+(arm?1:-1)*Math.PI/2,u=Math.cos(a),v=Math.sin(a);
         const chevron=back?Math.max(0,6-2*Math.abs(i-6))*Math.abs(u):0;
         const pad=back&&v>0&&i>=13&&i<=16?2.7*Math.cos(4*Math.PI*u):0;
-        p.push((x+w*u)*.001,(y+chevron)*.001,(z+d*v+pad)*.001);
-        roles.push(colour(i,j,u,v));
-        const k=i*n+j,b=i*n+(j+1)%n;
-        if(i)ids.push(k-n,k,b-n,b-n,k,b)
+        const fold=arm?Math.sin(a*2+i*1.3)*(name==='gauntlet'?1:2.1):0;
+        p.push((x+w*u)*.001,(y+chevron+fold)*.001,(z+d*v+pad)*.001);
+        uv.push((left+(right-left)*j/n)/512,1-(top+(bottom-top)*t)/512);
+        const k=i*(n+1)+j;
+        if(i&&j<n)ids.push(k-n-1,k,k-n,k-n,k,k+1)
       }
     }
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(p,3));
-    g.setAttribute('color',new T.BufferAttribute(new Float32Array(p.length),3));
-    g.setIndex(ids);g.computeVertexNormals();
-    const m=new T.Mesh(g,fabric);m.name=name;parent.add(m);
-    panels.push({attr:g.attributes.color,roles});return g
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    g.setIndex(ids);smooth(g,n);
+    const m=new T.Mesh(g,null);m.name=name;parent.add(m);
+    panels.push(m);return g
   }
-  // Panel colours follow the race suit, with charcoal grip material and
-  // light stitching on both dark and light liveries.
-  const paint=key=>{
-    const [base,accent]=LIVS[key]?.kit||LIV[key]||LIV.F1;
-    const palette=[0x171a20,0x30333b,accent,base,0xe6e9ee,0x07090e].map(c=>new T.Color(c));
-    palette[2].multiplyScalar(.49);palette[3].multiplyScalar(.54);
-    for(const {attr,roles} of panels){
-      roles.forEach((role,i)=>palette[role].toArray(attr.array,3*i));attr.needsUpdate=true
-    }
-  };
   loft(skin,'glove back',[
     [-12,15,13],[-6,24,20],[3,26,19],[13,29,18],[19,32,17],[23,34,17],
     [28,35,17],[31,36,17],[35,37,17],[40,38,17],[47,39,17],[53,40,16],
     [56,40,16],[59,40,17],[67,39,16],[71,38,14],[76,33,10],[78,24,3],[79,0,0]
-  ],32,(i,j,u,v)=>{
-    if(v<-.3)return i>10?5:0;
-    if(Math.abs(v)<.1)return 4;
-    if(i>=12)return i===12?5:i===13?2:i<16?0:1;
-    if(v>.3&&i>=5&&i<=9){
-      if(i===6)return 4;
-      if(i===7)return 0
-    }
-    return v>.3?2:3
-  });
+  ],32,[2,210,254,2]);
   // Round the web between the thumb and index finger.
   loft(skin,'thumb web',[[4,0,0,15,-5],[13,11,10,19,-6],[26,16,14,23,-8],
-    [36,14,11,24,-7],[46,0,0,21,-5]],16,(i,j,u,v)=>v<0?0:2);
+    [36,14,11,24,-7],[46,0,0,21,-5]],16,[387,210,509,2]);
   const lengths=[61,75,81,76],widths=[8.4,9.4,9.9,9.5],roots=[60,67,70,68];
   const stations=[0,.12,.24,.34,.39,.43,.49,.58,.65,.70,.74,.81,.89,.95,.99,1];
   for(let k=0;k<4;k++){
@@ -4670,8 +4801,7 @@ function driverGlove(side,liv){
       const r=widths[k]*[1.05,1.05,1,.96,1.02,1.01,.91,.91,.86,.9,.88,.84,.82,.68,.36,0][i];
       return [lengths[k]*t,r,r]
     });
-    const g=loft(skin,'glove finger',rings,12,(i,j,u,v)=>
-      v<-.2?0:j===0||j===6?1:i===4||i===9?0:i===5?4:i<13?2:3);
+    const g=loft(skin,'glove finger',rings,12,[258,210,382,2]);
     // Bounds cover both the straight and curled poses.
     g.boundingSphere=new T.Sphere(new T.Vector3(0,.085,0),.115);
     fingers.push({g,rings})
@@ -4692,18 +4822,18 @@ function driverGlove(side,liv){
         const a=(.57+1.11*clamp((t-.31)/.17,0,1)+1.03*clamp((t-.62)/.16,0,1))*curl+.08;
         const c=Math.cos(a),b=Math.sin(a),ds=s-last;last=s;
         x+=ds*spread;y+=ds*c;z-=ds*b;
-        for(let j=0;j<12;j++){
-          const u=r*Math.cos(j*Math.PI/6),v=r*Math.sin(j*Math.PI/6);
-          pos.setXYZ(i*12+j,(x+u)*.001,(y+v*b)*.001,(z+v*c)*.001)
+        for(let j=0;j<=12;j++){
+          const u=r*Math.sin(j*Math.PI/6),v=-r*Math.cos(j*Math.PI/6);
+          pos.setXYZ(i*13+j,(x+u)*.001,(y+v*b)*.001,(z+v*c)*.001)
         }
       }
-      pos.needsUpdate=true;g.computeVertexNormals()
+      pos.needsUpdate=true;smooth(g,12)
     }
   }
   thumb.position.set(.023,.027,-.009);
   loft(thumb,'glove thumb',[[0,11,11],[8,13,12],[18,12,11],[26,11,10],[29,11,10],
     [32,10,10],[42,9.8,9.4],[49,9,9],[53,7,7],[56,0,0]],16,
-    (i,j,u,v)=>v<-.3?0:i===3?1:i===4?4:i>=8?3:2);
+    [387,210,509,2]);
   const up=new T.Vector3(0,1,0),local=new T.Vector3(),reach=new T.Vector3(),inverse=new T.Quaternion();
   function aim(target,amount,fist){
     if(fist)local.set(-.012,.036,-.043);else local.set(.045,.031,-.016);
@@ -4718,22 +4848,23 @@ function driverGlove(side,liv){
   const cuff=new T.Group();
   loft(cuff,'gauntlet',[
     [-10,18,17],[-3,25,22],[5,27,25],[12,29,26],[16,29,27],[18,30,28],
-    [22,30,28],[32,32,29],[34,32,29],[37,31,29],[48,34,31],[51,35,32],
-    [55,35,32],[59,36,33],[63,36,33],[63,28,26]
-  ],24,(i,j)=>i===4||i===11?4:i>=5&&i<=8?0:i>12?1:j%12===0?3:2);
+    [22,30,28],[32,32,29],[40,32,30],[50,34,31],[61,35,32],[73,36,33],
+    [80,37,34],[84,38,35],[87,38,35],[87,31,28]
+  ],28,[2,214,510,341]);
   const sleeve=new T.Group();
-  loft(sleeve,'race suit sleeve',[[0,28,26],[80,30,29],[125,32,29],[155,31,28],
-    [220,34,31],[285,34,33],[355,36,33],[430,35,34],[520,37,35],[1000,40,38]],24,
-    (i,j)=>i===2?0:j%12===0?4:j%12<3?2:3);
+  loft(sleeve,'race suit sleeve',[[0,29,27],[78,31,29],[120,32,29],[133,35,32],
+    [151,34,31],[190,39,36],[203,37,34],[265,40,37],[330,38,36],
+    [435,41,39],[530,43,40],[720,43,41],[810,44,41],[860,41,39],
+    [894,45,41],[1000,44,42]],24,[2,346,510,510]);
   const dir=new T.Vector3();
   function arm(wrist,elbow){
     dir.subVectors(elbow,wrist);
     const len=dir.length();dir.normalize();
-    cuff.position.copy(wrist);cuff.quaternion.setFromUnitVectors(up,dir);
-    sleeve.position.copy(wrist).addScaledVector(dir,.042);
-    sleeve.quaternion.copy(cuff.quaternion);sleeve.scale.y=Math.max(.001,len-.042)
+    cuff.position.copy(wrist);cuff.quaternion.setFromUnitVectors(up,dir);cuff.rotateY(side*.66);
+    sleeve.position.copy(wrist).addScaledVector(dir,.062);
+    sleeve.quaternion.copy(cuff.quaternion);sleeve.scale.y=Math.max(.001,len-.062)
   }
-  paint(liv);flex(1);
+  paint(liv,code);flex(1);
   return {hand,cuff,sleeve,paint,flex,aim,arm}
 }
 function wheelMake(){
@@ -4911,12 +5042,13 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,.674,-.712),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
   const W=ob.wheel,U=W.userData,ck=ob.ckpit;if(ob.wScene&&ob.scene)ob.wScene.environment=ob.scene.environment;W.visible=!!(on&&car);if(ck)ck.visible=W.visible&&!ob.wTcam;if(!W.visible)return;
   const ch=car.userData.ch;
-  const change=U.car!==car;
+  const driver=car.userData.helmet.material.userData.driver;
+  const change=U.car!==car||U.driver!==driver;
   if(change){U.bb=56;U.bbT=0;U.soc=.8;U.draw=0;U.gear=0}
   if(st2.cut||change){
     for(const button of Object.values(U.B))button.position.z=button.userData.z;
     U.padT.fill(0);U.press=null;U.lastDrs=st2.drs;U.lastPit=!!st2.pit;U.bbRoll.rotation.y=(U.bb-56)*-.9}
-  if(change){U.car=car;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.hands.forEach(H=>H.paint(car.userData.liv));wheelFace(U,new T.Color(A).getStyle());
+  if(change){U.car=car;U.driver=driver;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.hands.forEach(H=>H.paint(car.userData.liv,driver));wheelFace(U,new T.Color(A).getStyle());
     // the cockpit round the driver: the tub's sides rising either side, padded along the top, and the front edge of the opening
     if(!ob.ckpit){const g=new T.Group(),mB=new T.MeshStandardMaterial({color:0x222222,roughness:.4,metalness:.3}),mP=new T.MeshStandardMaterial({color:0x0e0e10,roughness:.95});
       [-1,1].forEach(sd=>{const sh=new T.Shape();[[.05,.45],[.05,.81],[-.2,.79],[-.55,.735],[-.95,.69],[-.95,.45]].forEach(([z,y],k)=>k?sh.lineTo(-z,y):sh.moveTo(-z,y));
@@ -10129,6 +10261,7 @@ function hotInit(){
   if(u?.shell&&ob.gTeam!=null){
     const code=hotDriverCode();
     u.shell.material=livMat(u.liv,code);u.helmet.geometry=helmetGeometry(code,u.low);
+    u.gestureHand?.paint(u.liv,code);
     u.helmet.material=helmetFinish(code,LIV[u.liv][1]);u.tcam.material=cameraPaint(code)
   }
   pitSignals([],0);ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=null;hotBtn()}
@@ -10862,7 +10995,7 @@ function gestDraw(m,dt,ok){
   if(!hm?.visible){if(u.arm)u.arm.visible=false;return}
   const T=THREE;
   if(!u.arm){
-    const g=new T.Group(),H=driverGlove(-1,u.liv);
+    const g=new T.Group(),H=driverGlove(-1,u.liv,hm.material.userData.driver);
     g.name='driver gesture';g.add(H.hand,H.cuff,H.sleeve);
     g.position.copy(hm.position);(hm.parent||m).add(g);u.arm=g;u.gestureHand=H
   }
@@ -12519,65 +12652,354 @@ function podStage(W){
     const l=new T.DirectionalLight(col,power);l.position.set(x,y,z);scene.add(l)
   }
 }
-// Sewn panels, helmet and gloves share a small set of merged meshes.
-// The upper body can turn towards the other steps with both feet planted.
+// Small woven insignia and print blocks stand in for commercial marks.
+// The local coordinates allow the same shapes on straps, sleeves and chest.
+function racePatch(c,x,y,w,h,color,style=0){
+  c.save();c.translate(x,y);c.scale(w/100,h/50);
+  c.fillStyle=color;
+  const shapes=[
+    'M-48 13 L-32 -14 H-24 L-39 13 Z M-35 13 L-20 -14 H-7 L-22 13 Z M-17 13 L-2 -14 H48 L32 13 Z',
+    'M-45 -17 H-28 L0 8 L28 -17 H45 L3 20 H-3 Z M-16 -17 H16 L0 -2 Z',
+    'M-47 -17 H43 L50 -6 H-14 L-20 1 H39 L30 10 H-28 L-36 18 H-50 L-42 7 H-47 L-38 -5 Z',
+    'M0 -24 L48 -15 L39 9 L0 24 L-39 9 L-48 -15 Z'
+  ];
+  c.fill(new Path2D(shapes[style]));c.restore()
+}
+function racePrint(c,x,y,w,h,col,text){
+  c.save();c.translate(x,y);
+  c.font='italic 900 60px Arial,sans-serif';c.textAlign='center';c.textBaseline='middle';
+  c.fillStyle=col;c.scale(w/Math.max(1,c.measureText(text).width),h/44);
+  c.fillText(text,0,0);c.restore()
+}
+function raceFlag(c,code,x,y){
+  const r='#ee2136',w='white',b='#143884',g='#009a54',gold='#ffd23c';
+  c.save();c.translate(x,y);c.scale(.48,.74);
+  const bands=(colors,vertical=false)=>colors.forEach((col,i)=>{
+    const n=colors.length;c.fillStyle=col;
+    if(vertical)c.fillRect(-20+40*i/n,-14,40/n+.2,28);
+    else c.fillRect(-20,-14+28*i/n,40,28/n+.2)
+  });
+  const fill=(col,shape)=>{c.fillStyle=col;c.fill(new Path2D(shape))};
+  const cross=()=>{
+    fill(w,'M-20 -14 H-14 L20 10 V14 H14 L-20 -10Z M20 -14 H14 L-20 10 V14 H-14 L20 -10Z M-20 -5 H-5 V-14 H5 V-5 H20 V5 H5 V14 H-5 V5 H-20Z');
+    fill(r,'M-20 -3 H-3 V-14 H3 V-3 H20 V3 H3 V14 H-3 V3 H-20Z')
+  };
+  const dot=(col,a,h,size)=>{c.fillStyle=col;c.beginPath();c.arc(a,h,size,0,2*Math.PI);c.fill()};
+  switch(code){
+    case 'VER':bands([r,w,b]);break;
+    case 'ANT':bands([g,w,r],true);break;
+    case 'PER':bands([g,w,r],true);dot('#92672a',0,0,3);break;
+    case 'LEC':bands([r,w]);break;
+    case 'HAD':case 'GAS':bands([b,w,r],true);break;
+    case 'COL':bands(['#73c6ef',w,'#73c6ef']);dot(gold,0,0,3);break;
+    case 'HUL':bands(['black',r,gold]);break;
+    case 'SAI':case 'ALO':bands([r,gold,gold,r]);break;
+    case 'BOT':bands([w]);fill(b,'M-20 -3 H-9 V-14 H-3 V-3 H20 V3 H-3 V14 H-9 V3 H-20Z');break;
+    case 'ALB':bands([r,w,b,b,w,r]);break;
+    case 'BOR':case 'CAM':bands([g]);fill(gold,'M-17 0 L0 -11 L17 0 L0 11Z');dot(b,0,0,6);break;
+    case 'PIA':case 'LAW':
+      bands([b]);c.save();c.translate(-10,-7);c.scale(.5,.5);cross();c.restore();
+      for(const [a,h] of [[10,-8],[5,0],[16,-1],[10,8]])dot(code==='PIA'?w:r,a,h,2);
+      if(code==='PIA')dot(w,-10,7,3);break;
+    case 'STR':bands([r,w,w,r],true);
+      fill(r,'M0 -10 L3 -4 L6 -6 L5 0 L9 -2 L7 4 L1 6 L0 10 L-1 6 L-7 4 L-9 -2 L-5 0 L-6 -6 L-3 -4Z');break;
+    case 'RUS':case 'NOR':case 'HAM':case 'BEA':case 'LIN':bands([b]);cross();break
+  }
+  c.strokeStyle='#090e17';c.lineWidth=3;c.strokeRect(-20,-14,40,28);
+  c.strokeStyle='#fcfcfc';c.lineWidth=1.5;c.strokeRect(-20,-14,40,28);
+  c.restore()
+}
+function suitMap(kit,name){
+  const {team,code,suit,panel,trim}=kit,ink='#10131b',white='#f7f8fb',gold='#ffcf23';
+  const map=canvasTex(1024,1024,c=>{
+    c.scale(2,2);
+    const {box,path,stitch,weave}=kitPainter(c);
+    box(suit,0,0,512,512);
+    const chest=['HAA','RB'].includes(team)?ink:white;
+    const patch=(x,y,w,h,col,i)=>racePatch(c,x,y,w,h,col,i);
+    // Use factory towns for lettering in place of sponsor names.
+    const town=({MER:'BRACKLEY',FER:'MARANELLO',RBR:'MILTON KEYNES',MCL:'WOKING',RB:'FAENZA',
+      ALP:'ENSTONE',HAA:'KANNAPOLIS',AUD:'HINWIL',WIL:'GROVE',AST:'SILVERSTONE',CAD:'FISHERS'})[team]||'RACING';
+    const print=(x,y,w,h,col,text=town)=>racePrint(c,x,y,w,h,col,text);
+    const disc=(x,y,rx,ry,col)=>{
+      c.fillStyle=col;c.beginPath();c.ellipse(x,y,rx,ry,0,0,2*Math.PI);c.fill()
+    };
+    for(const s of [-1,1]){
+      c.save();c.translate(256,0);c.scale(s,1);
+      // Underarm gusset and the team-specific yoke and rib panels.
+      path(panel,'M100 6 H152 L165 488 H70 L67 391 L82 227 L96 168 Z');
+      switch(team){
+        case 'FER':
+          path(white,'M0 0 H130 L110 94 L60 107 L0 106Z');
+          path('#891720','M81 192 L111 129 L145 428 H93 L74 386Z');
+          path(white,'M100 133 L82 215 L66 374',3);break;
+        case 'MER':
+          path('#24272c','M58 0 H155 L132 393 H82 L69 321 L95 177Z');
+          for(let i=0;i<3;i++)path(white,`M${53+i*9} 0 l24 54 l12 11`,4.5);
+          path(trim,'M90 129 Q85 286 62 393',3.2);
+          path('#007675','M94 124 L84 341 L70 389Z');break;
+        case 'RBR':
+          path('#163b92','M36 0 H164 L114 95 L80 187 L70 385 L57 400 L74 211 L66 90Z');
+          path(trim,'M21 9 L93 30 L112 107 L97 125 L73 42Z');
+          path(white,'M17 8 L81 30 L97 72',2.5);
+          path(trim,'M80 253 L70 398 L62 401Z');break;
+        case 'MCL':
+          path(panel,'M37 0 H159 L92 122 L78 32 L33 13Z M100 143 L73 374 L52 390 L76 227Z');
+          path('#f5a327','M22 4 L84 29',3);
+          path(ink,'M97 170 Q71 212 66 284',2);break;
+        case 'RB':
+          path(panel,'M72 0 H158 L134 97 L109 190 L61 249 L90 181 L58 202 L88 117Z');
+          path(trim,'M72 2 L104 116 L80 184 L92 115Z');
+          path('#294ed5','M0 334 L64 273 L85 213 L75 290 L0 387Z');break;
+        case 'ALP':
+          path(panel,'M0 0 H124 L95 65 L51 78 L0 67 Z M80 204 L116 158 L76 394 L48 392Z');
+          path(trim,'M89 100 L77 204 L56 266 L69 217Z');break;
+        case 'WIL':
+          path(panel,'M0 0 H160 L86 117 L46 54 H0 Z M84 198 L54 373 L72 345Z');
+          path(trim,'M26 14 L79 72 L95 127',3);break;
+        case 'HAA':
+          path('#17191b','M55 0 H156 L105 184 L86 106Z M0 362 L57 321 L80 226 L108 464 H0Z');
+          path(trim,'M50 0 L86 94 L77 37Z M14 357 L59 307 L92 214 L63 331Z');break;
+        case 'AUD':
+          path('#484b4f','M22 0 H139 L105 324 L78 295 L89 166 L66 60Z');
+          path(trim,'M38 0 L98 66 L104 136 L73 83Z M62 387 L86 273 L77 390Z');break;
+        case 'AST':
+          path('#004239','M62 0 H137 L87 354 L53 393 L84 176Z');
+          path(trim,'M19 18 L88 38 L98 57 M89 164 L69 393',2.5);break;
+        case 'CAD':
+          path('#32343a','M30 0 H145 L91 132 L78 48Z M91 194 L131 193 L95 440 L63 386Z');
+          path(panel,'M58 0 L86 24 L93 71Z M81 286 L67 393 L76 391Z');break
+      }
+      stitch('M28 13 Q77 32 87 125 L79 236 L62 383','#ffffff58');
+      stitch('M32 16 Q80 36 90 123 L82 236 L65 383','#05091170');
+      // Sewn-in rescue tabs lie flat over the shoulder.
+      path('#050a154a','M42 10 L66 21 L83 59 L54 51Z');
+      path(team==='FER'?white:suit,'M42 7 L65 17 L81 54 L53 48Z');
+      path(trim,'M46 15 L66 22',3);
+      stitch('M46 15 L62 21 L73 46 L55 41Z');
+      for(let k=0;k<4;k++)stitch(`M${63+k*4} 228 l-13 122`,'#13182049');
+      for(let k=0;k<3;k++){
+        c.save();c.translate(0,14*k);
+        path('#00000020','M18 340 Q58 326 80 304 L68 325Z');
+        path('#ffffff20','M29 340 L72 316',2);c.restore()
+      }
+      c.restore()
+    }
+    // Covered front zip and cloth pull. The large prints are split
+    // across the closure and the small patches follow the chest curve.
+    box('#05081245',254,8,4,390);stitch('M251 9 V392','#05081188');
+    stitch('M260 9 V392','#ffffff70');
+    box(ink,252,26,8,22);box('#aab1ba',254,29,4,13);
+    const contrast=team==='FER'||team==='MCL'?ink:chest;
+    patch(219,77,26,30,contrast,2);
+    print(218,team==='FER'?96:106,41,11,contrast,'GRAND PRIX');
+    print(218,128,31,11,team==='FER'?white:contrast,'RACING');
+    print(294,128,33,14,team==='FER'?white:contrast,NUM[code]?code+' '+kit.mark:code);
+    if(team==='FER'){
+      // Italian tricolour, round chest patch and yellow shield.
+      path(gold,'M284 53 H306 V83 L295 98 L284 83Z');
+      box('#008a46',284,53,7,5);box(white,291,53,8,5);box(suit,299,53,7,5);
+      disc(256,180,18,33,white);disc(256,180,16,29,'#207dd6');
+      patch(256,179,24,30,white,0);
+      disc(256,251,19,34,white);disc(256,251,17,31,gold);
+      patch(256,251,24,36,'#cb1420',1);
+      print(256,310,78,19,white)
+    }else if(team==='RBR'||team==='RB'){
+      patch(294,79,31,37,team==='RB'?panel:white,0);
+      disc(256,211,25,49,gold);
+      for(const s of [-1,1]){
+        c.save();c.translate(256,0);c.scale(s,1);
+        path('#ee203d','M2 210 L29 182 L66 188 L43 201 L61 208 L29 215 L7 240 L15 217Z');
+        c.restore()
+      }
+      print(256,289,team==='RB'?88:122,28,team==='RB'?panel:white);print(256,328,62,14,contrast,'MOTORSPORT')
+    }else if(team==='MCL'){
+      patch(295,78,41,35,ink,2);
+      print(256,174,99,26,ink);
+      path('#dc1c20','M260 207 H242 C213 207 213 284 242 284Z');
+      path('#ffbd1d','M265 207 H270 C299 207 299 284 270 284 H247Z');
+      print(256,313,76,17,ink,'MOTORSPORT')
+    }else{
+      const color=team==='ALP'?panel:team==='MER'?trim:contrast;
+      patch(294,79,33,36,color,team==='CAD'?3:1);
+      if(team==='MER'){
+        disc(293,78,14,26,white);disc(293,78,12,22,suit);
+        patch(293,76,20,29,white,1);
+        path(trim,'M252 152 Q218 211 252 219 Q278 221 262 155 L256 198Z');
+        print(256,258,121,32,white);print(256,306,62,18,white,'MOTORSPORT')
+      }else if(team==='AUD'){
+        for(let i=0;i<4;i++)path(white,`M${218+i*18} 202 l8 -40 h14 l-8 40Z`);
+        patch(256,246,64,48,trim,0);print(256,296,95,22,white)
+      }else if(team==='AST'){
+        patch(256,176,84,55,white,1);print(256,242,121,33,white);print(256,303,68,19,white,'MOTORSPORT')
+      }else if(team==='ALP'){
+        box(panel,203,173,106,85);print(256,214,91,49,'#0f387d',code);
+        print(256,300,80,22,white)
+      }else if(team==='HAA'){
+        patch(256,197,67,82,trim,2);print(256,280,93,30,ink)
+      }else{
+        patch(256,179,67,51,contrast,team==='WIL'?1:3);
+        print(256,244,104,27,white);print(256,297,70,17,white,'MOTORSPORT')
+      }
+    }
+    box('#12152255',255,51,1.4,341);
+    // Name, national flag and race number on the lower fastening.
+    box('#00000048',0,391,512,66);box(team==='HAA'?ink:suit,0,395,512,55);
+    stitch('M0 399 H512','#ffffff64');stitch('M0 444 H512','#080a0e8c');
+    for(const x of [178,319]){box(suit,x,389,14,69);stitch('M'+(x+4)+' 392 v62')}
+    raceFlag(c,code,215,420);
+    c.textAlign='center';c.textBaseline='middle';c.fillStyle=team==='HAA'?white:contrast;
+    c.font='italic 800 22px Arial';
+    c.fillText((name||code).split(' ').at(-1).toUpperCase(),256,422,54);
+    if(NUM[code]){c.font='italic 900 29px Arial';c.fillText(NUM[code],302,421,21)}
+    weave()
+  });
+  map.name='Suit '+team+':'+code;return map
+}
+// Front centre is u=.5. Use the same unwrapped fabric coordinates on
+// the torso and upper sleeves, with the join under the arm or at the back.
+function suitSection(rows,n,arm=false){
+  const p=[],uv=[],idx=[];
+  for(let i=0;i<rows.length;i++){
+    const [y,w,d,wrinkle=0]=rows[i];
+    for(let j=0;j<=n;j++){
+      const t=j/n,a=2*Math.PI*(t-.5),k=i*(n+1)+j;
+      const fold=wrinkle*Math.sin(a*3+i*.9),bunch=wrinkle*Math.sin(a*5-i*1.1);
+      const x=(w+fold)*Math.sin(a),z=(d+fold*.65)*Math.cos(a);
+      // Flatten the breast slightly and leave room over the shoulder blades.
+      p.push(x,y+bunch*(arm?2:.9),z*(arm?1:1+.19*Math.sin(a)**2));
+      uv.push(t,arm?(y+.16)/1.4:(y+.06)/.65);
+      if(i&&j<n)idx.push(k-n-1,k-n,k,k-n,k+1,k)
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);g.computeVertexNormals();return g
+}
+function suitTorso(){
+  return suitSection([
+    [-.018,.201,.138],[0,.20,.139],[.014,.196,.143],[.022,.19,.141],
+    [.078,.181,.133],[.09,.183,.136],[.099,.188,.14],[.114,.194,.143,.004],
+    [.128,.19,.137,.005],[.143,.192,.14,.006],[.162,.187,.133,.006],
+    [.188,.185,.135,.003],[.216,.184,.132,.003],[.26,.186,.138,.002],
+    [.33,.197,.145],[.393,.206,.149],[.452,.211,.14],[.49,.219,.129],
+    [.516,.222,.12],[.54,.203,.112],[.562,.157,.106],[.588,.1,.087]
+  ],64)
+}
+function suitUpper(){
+  return suitSection([
+    [-.158,.006,.007],[-.13,.039,.04],[-.078,.059,.061],[0,.065,.069],
+    [.055,.067,.069,.004],[.085,.062,.067,.004],[.11,.067,.071,.003],
+    [.138,.065,.067,.004],[.182,.069,.071,.003],[.245,.066,.069,.002],
+    [.38,.07,.076],[.59,.074,.078],[.78,.078,.081],[.92,.081,.082],
+    [1,.08,.083],[1.09,.074,.076],[1.17,.055,.063],[1.22,.029,.033],[1.24,0,0]
+  ],32,true)
+}
+// Sleeve graphics wrap around the upper arm. Both sides use the
+// same fabric pattern with the outside stripe on the appropriate seam.
+function sleeveMap(kit,side){
+  const {team,suit,panel,trim}=kit;
+  return canvasTex(256,256,c=>{
+    c.scale(.5,.5);
+    const {box,path,stitch,weave}=kitPainter(c);
+    const yoke=({FER:'#f4f4f4',MCL:panel,ALP:panel,HAA:panel,AUD:'#45494d',RB:panel,WIL:panel})[team]||suit;
+    box(suit,0,0,512,512);
+    const shoulder=({FER:158,MCL:117,ALP:152,HAA:132,AUD:120,RB:136,WIL:148})[team]||65;
+    box(yoke,0,0,512,shoulder);
+    box(trim,0,shoulder,512,team==='FER'?3:6);
+    c.save();c.translate(256,0);c.scale(side,1);
+    path(panel,'M-256 0 H-118 L-109 291 L-72 447 H-256 Z');
+    path(trim,'M-111 188 L-83 395',4);
+    if(team==='MER')for(const x of [45,70,95])box('#f6f8fb',x,0,13,137);
+    if(team==='RBR')path('#264ea1','M8 0 L135 67 L189 465 L144 425 L109 95Z');
+    if(team==='CAD')box(panel,143,0,9,512);
+    c.restore();
+    const ink=['RB','HAA','MCL'].includes(team)?'#111523':'#f6f6fa';
+    for(const x of [237,256+side*108]){
+      racePatch(c,x,194,68,55,ink,team==='RBR'?0:1);
+      racePrint(c,x,238,92,19,ink,x===237?'RACING':'SPORT');
+      racePrint(c,x,291,80,18,ink,x===237?kit.code:'GP '+kit.mark);
+      racePatch(c,x,344,48,35,trim,3)
+    }
+    stitch('M0 390 H512');
+    for(let y=398;y<475;y+=9)box('#00000026',0,y,512,3);
+    weave()
+  })
+}
+// The two leg tubes open into half-ellipses above the inseam, meeting
+// down the front and back of the suit underneath the belt.
+function suitLeg(side,base,panel,trim){
+  const rows=[ // height, distance from centre, width, depth, hip blend
+    [.164,.128,.065,.071],[.186,.128,.079,.084],[.204,.127,.073,.08],
+    [.232,.126,.079,.088],[.249,.125,.076,.085],[.358,.118,.087,.1],
+    [.423,.114,.084,.093],[.454,.113,.089,.104],[.469,.113,.087,.102],
+    [.493,.112,.093,.109],[.518,.112,.094,.106],[.544,.111,.09,.101],
+    [.567,.11,.094,.106],[.657,.107,.099,.113],[.747,.103,.103,.124],
+    [.788,.104,.104,.134,.37],[.846,.102,.102,.139,.77],
+    [.89,.1,.1,.136,1],[.935,.096,.096,.13,1]
+  ];
+  const n=48,p=[],idx=[],cols=[];
+  const colours=[base,panel,trim].map(x=>new THREE.Color(x).multiplyScalar(.87));
+  for(let i=0;i<rows.length;i++){
+    const [h,x,w,d,blend=0]=rows[i];
+    for(let j=0;j<=n;j++){
+      const a=j/n*Math.PI,b=2*a,k=p.length/3;
+      const outer=Math.abs(j-n/2),stripe=outer===4?2:outer<4?1:0;
+      const fold=(i<5||i>=6&&i<=12)?.005*Math.sin(2*b+i):0;
+      const knee=.013*Math.max(0,1-Math.abs(h-.5)/.16);
+      p.push(side*((x-w*Math.cos(b))*(1-blend)+2*w*Math.sin(a)*blend),
+        h+fold,knee+d*(Math.sin(b)*(1-blend)+Math.cos(a)*blend));
+      colours[stripe].toArray(cols,3*k);
+      if(!i||j===n)continue;
+      const prev=k-n-1;
+      if(side>0)idx.push(prev,prev+1,k,k,prev+1,k+1);
+      else idx.push(prev,k,prev+1,k,k+1,prev+1)
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
+  g.setIndex(idx);g.computeVertexNormals();return g
+}
 function podDriver(c){
-  const T=THREE,team=TEAMS.find(t=>t.name===c.team)||TEAMS[0],suit=kitCol(team),trim=kitCol(team,1),
-    ink='#121722',white='#f2f4fa',accent=team.col||trim,root=new T.Group(),body=new T.Group(),head=new T.Group();
-  const cloth=new T.MeshPhongMaterial({vertexColors:true,shininess:18,specular:0x0b0d11});
+  const T=THREE,team=TEAMS.find(t=>t.name===c.team)||TEAMS[0],kit=driverKit(team.id,c.code),
+    {suit,panel,trim,glove}=kit,ink='#101218',root=new T.Group(),body=new T.Group(),head=new T.Group();
+  const cloth=new T.MeshPhongMaterial({vertexColors:true,shininess:8,specular:0x08090b});
   let parts=[];
   const part=(g,col,x,y,z)=>parts.push({g:g.translate(x,y,z),c:col});
   const oval=(col,x,y,z,a,b,d)=>part(new T.SphereGeometry(1,18,12).scale(a,b,d),col,x,y,z);
-  const band=(col,x,y,z,top,bottom,len,ratio=1)=>part(new T.CylinderGeometry(top,bottom,len,20).scale(1,1,ratio),col,x,y,z);
-  const sew=(parent,mat=cloth)=>{const m=podMesh(parent,mergeCol(parts),mat);parts=[];return m};
+  const band=(col,x,y,z,top,bottom,len,ratio=1)=>part(new T.CylinderGeometry(top,bottom,len,24).scale(1,1,ratio),col,x,y,z);
+  const sew=parent=>{const m=podMesh(parent,mergeCol(parts),cloth);parts=[];return m};
   for(const s of [-1,1]){
-
-    const leg=new T.Group();root.add(leg);leg.position.set(s*.155,.09,0);leg.rotation.z=s*.055;
-    oval(ink,0,-.027,.048,.107,.063,.177);
-    oval(trim,0,.003,.05,.1,.052,.164);
-    band(suit,0,.405,0,.108,.078,.81,1.13);
-    oval(suit,0,.36,.025,.095,.122,.095);
-    band(trim,0,.08,0,.085,.083,.068,1.14);
-    band(accent,0,.13,0,.086,.084,.023,1.14);
-    part(new T.BoxGeometry(.024,.58,.062).rotateZ(s*.035),trim,s*.094,.47,.02);
+    const leg=new T.Group();root.add(leg);leg.position.set(s*.129,.09,0);leg.rotation.z=s*.037;
+    // Slim driving boots with a rounded heel, ankle closure and dark sole.
+    oval(ink,0,-.055,.048,.086,.032,.155);
+    oval(glove,0,-.025,.048,.085,.052,.15);
+    band(glove,0,.035,0,.072,.078,.126,1.12);
+    band(trim,0,.067,0,.075,.076,.018,1.15);
+    podMesh(root,suitLeg(s,suit,panel,trim),cloth);
     sew(leg)
   }
   body.position.y=.92;root.add(body);
-  oval(suit,0,-.012,0,.207,.135,.14);
-  band(suit,0,.274,0,.241,.177,.506,.67);
-  oval(suit,0,.506,0,.252,.094,.155);
-  band(trim,0,.043,0,.196,.19,.071,.78);
-  band(white,0,.079,0,.196,.195,.009,.74);
-  band(trim,0,.578,0,.116,.12,.084);
-  for(const s of [-1,1]){
-    oval(trim,s*.204,.51,0,.103,.083,.132);
-    part(new T.BoxGeometry(.048,.456,.071).rotateZ(-s*.13),trim,s*.181,.301,.073);
-    part(new T.BoxGeometry(.018,.416,.024).rotateZ(-s*.13),accent,s*.15,.305,.111);
-    for(let j=0;j<3;j++)part(new T.BoxGeometry(.077,.011,.012),j===0?accent:white,s*.092,.427-j*.022,.143)
-  }
-  part(new T.BoxGeometry(.009,.43,.018),ink,0,.302,.135);
+  const collar=team.id==='FER'?'#f4f5f6':suit;
+  band(collar,0,.584,0,.107,.121,.093,.92);
+  band(trim,0,.623,0,.11,.11,.007,.93);
+  part(new T.BoxGeometry(.066,.035,.013),collar,.01,.595,.106);
+  part(new T.BoxGeometry(.004,.03,.014),trim,.041,.595,.107);
   sew(body);
-  const badge=canvasTex(256,96,a=>{
-    a.fillStyle=ink;a.fillRect(0,0,256,96);a.fillStyle=white;a.textAlign='center';
-    a.font='italic 900 77px Arial';a.fillText(c.code,128,76,235)
-  });
-  podPanel(body,.197,.074,0,.27,.154,badge);
+  const torso=podMesh(body,suitTorso(),new T.MeshStandardMaterial({map:suitMap(kit,c.name),roughness:.95}));
   body.add(head);head.position.y=.734;
-  // In-car models face -Z. The podium audience is on the +Z side.
-  const helmet=podMesh(head,helmetGeometry(c.code),helmetFinish(c.code,accent));
+  const helmet=podMesh(head,helmetGeometry(c.code),helmetFinish(c.code,team.col));
   helmet.rotation.y=Math.PI;helmet.scale.setScalar(1.23);
   const arms=[-1,1].map(s=>{
-    band(suit,0,.5,0,.073,.087,1);oval(suit,0,.05,0,.087,.22,.087);
-    band(trim,0,.29,0,.084,.089,.16);band(accent,0,.4,0,.084,.085,.045);
-    const upper=sew(body);
-    oval(suit,0,0,0,.073,.215,.073);band(suit,0,.46,0,.058,.073,.92);
-    band(trim,0,.83,0,.065,.066,.14);band(white,0,.72,0,.065,.065,.04);
-    const fore=sew(body);
-    oval(ink,0,0,0,.068,.082,.06);oval(trim,0,0,.033,.059,.066,.036);
-    oval(ink,-s*.05,-.005,.014,.031,.049,.032);
-    return {s,upper,fore,hand:sew(body)}
+    const upper=podMesh(body,suitUpper(),new T.MeshStandardMaterial({map:sleeveMap(kit,s),roughness:.95}));
+    const H=driverGlove(-s,team.id,c.code);
+    H.hand.scale.setScalar(1.28);H.cuff.scale.setScalar(1.28);
+    H.sleeve.scale.set(1.47,1,1.47);body.add(H.hand,H.cuff,H.sleeve);
+    return {s,upper,H}
   });
-  return {root,body,head,arms}
+  return {root,body,head,arms,torso}
 }
 // Turned metal cup with a weighted base, rolled lip and two handles.
 function podProps(d){
@@ -12648,25 +13070,35 @@ function podClear(){
   W.scene.traverse(m=>{
     if(m.geometry?.userData.helmetStyle)return; // also used by the grid and qualifying cars
     if(m.geometry)resources.add(m.geometry);
-    if(m.material){resources.add(m.material);if(m.material.map)resources.add(m.material.map)}
+    if(m.material&&!m.material.userData.racewear){resources.add(m.material);if(m.material.map)resources.add(m.material.map)}
     if(m.isInstancedMesh)m.dispose?.()
   });
   resources.forEach(o=>o.dispose());ob.podG=null
 }
 // Solve two rigid segments from each shoulder to its grip. Elbows move
 // outwards and down as the hands come together under the trophy.
-function podReach(a,x,y,z){
-  const T=THREE,s=a.s,S=new T.Vector3(s*.231,.51,0),H=new T.Vector3(x,y,z);
+function podReach(a,x,y,z,wave=0){
+  const T=THREE,s=a.s,S=new T.Vector3(s*.203,.5,0),H=new T.Vector3(x+s*.034*(1-wave),y-.049,z);
   const axis=H.clone().sub(S),dist=clamp(axis.length(),.06,.659);axis.normalize();
   H.copy(S).addScaledVector(axis,dist);
   const elbow=new T.Vector3(s*.72,-1,-.28);
   elbow.addScaledVector(axis,-axis.dot(elbow)).normalize().multiplyScalar(Math.sqrt(.33**2-dist**2/4));
   elbow.add(S).addScaledVector(axis,dist/2);
-  const segment=(m,start,end)=>{
-    const v=end.clone().sub(start);m.position.copy(start);m.scale.y=v.length();
-    m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize())
-  };
-  segment(a.upper,S,elbow);segment(a.fore,elbow,H);a.hand.position.copy(H)
+  // Align the sleeve from elbow to shoulder, keeping the outer patch
+  // facing out as the arm rises. The same pose works on a replay seek.
+  const axisY=S.clone().sub(elbow);
+  a.upper.position.copy(elbow);a.upper.scale.y=axisY.length();axisY.normalize();
+  const axisX=new T.Vector3(axisY.y,-axisY.x,0);
+  if(axisX.lengthSq()<1e-12)axisX.set(1,0,0);
+  axisX.normalize();
+  a.upper.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(axisX,axisY,axisX.clone().cross(axisY)));
+  // The wrist sits below the fingers on the cup. Turn an open palm
+  // toward the crowd while the other hand keeps its grip.
+  const glove=a.H;
+  glove.hand.position.copy(H);
+  glove.hand.rotation.set(-.15*wave,s*Math.PI*(.5+.5*wave),-s*.15*wave,'YXZ');
+  glove.flex(1.16-1.12*wave);glove.aim(null,1,wave<.5);
+  glove.arm(H,elbow)
 }
 const podEase=(t,a,b)=>sm((t-a)/(b-a));
 // Bottle pose and the spray both sample this clock. A paused or skipped
@@ -12701,7 +13133,7 @@ function podPose(d,t){
     cup.position.set(x,y,z);cup.rotation.z=hand*.21*wave;
     for(const a of arms){
       const w=a.s===hand?wave:0;
-      podReach(a,(x+a.s*.094)*(1-w)+hand*(w*(.47+.105*Math.sin(t*9+phase))+.21*Math.sin(w*Math.PI)),y*(1-w)+w*.99,z*(1-w)+w*.155)
+      podReach(a,(x+a.s*.094)*(1-w)+hand*(w*(.47+.105*Math.sin(t*9+phase))+.21*Math.sin(w*Math.PI)),y*(1-w)+w*.99,z*(1-w)+w*.155,w)
     }
   }
 }
