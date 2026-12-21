@@ -4263,19 +4263,19 @@ function carTyre(){if(carKit.cty)return carKit.cty;const T=THREE,L=tyreLathe(0.3
   return carKit.cty={g:L.g,distant:tyreLathe(0.337,0.36,0.19,false,16).g,blur:b,R:0.337,W:0.36}}
 function tyreMat(c){const K=carKit.tyMat||(carKit.tyMat={});return K[c]||(K[c]=new THREE.MeshStandardMaterial({map:tyreTex((TY[c]||TY.S).col),roughness:0.62,metalness:0,side:THREE.DoubleSide}))}
 // Helmet paint follows the driver across constructors, sessions and camera cuts.
-// Shell, secondary panel, pinstripe and visor tint. Regular designs, no sponsors.
+// Each driver's 2026 race helmet: its main colour, the visor's sun strip, a keyline colour and the visor's tint. Their own designs, no sponsors.
 const HELM={
-  ANT:['#f9fcff','#113a98','#ffef22','#407fe6'], RUS:['#169dec','#101a4a','#62f9ed','#ff993f'],
-  LEC:['#ec1729','#fffafa','#851326','#736cfa'], HAM:['#ffe600','#e21729','#5d287e','#ff7e35'],
-  VER:['#fffdf3','#152467','#ff591c','#ff9350'], HAD:['#fafcff','#162864','#ffe130','#7499ff'],
-  NOR:['#dcff00','#10131a','#519adb','#65c6ed'], PIA:['#eaff16','#142355','#ff3334','#ea737a'],
-  LAW:['#ed1960','#151c47','#f7fcff','#ea605e'], LIN:['#132664','#fa3025','#ffce23','#73ccff'],
-  GAS:['#f4f7fc','#153fc1','#ff86bf','#538eff'], COL:['#6fcafa','#fdfdff','#173290','#ffa94a'],
-  BEA:['#ffed16','#121a31','#ed293e','#8d9ef4'], CAM:['#ffda14','#11984e','#0e3298','#5abeec'],
-  HUL:['#e0ff00','#14171d','#fafbfd','#9ddaff'], BOR:['#11af46','#ffec13','#123dc4','#479bfe'],
-  ALB:['#fa393a','#75ddff','#192990','#6f80ff'], SAI:['#d41123','#ffcd11','#11192e','#ff6333'],
-  ALO:['#157de3','#ffdf00','#fa2324','#ff993f'], STR:['#f8fbfb','#004e47','#b5ff21','#55d9ae'],
-  PER:['#fdfa27','#182a79','#ef318e','#f66d59'], BOT:['#f8fcff','#009ee4','#152861','#60aff1']
+  ANT:['#eef1f4','#fbfcff','#2459c8','#3f7fe8'], RUS:['#4aaae6','#0c1220','#10204a','#3f7fe8'],
+  LEC:['#fbfcff','#fbfcff','#8fd3f5','#56606e'], HAM:['#f4d317','#fbfcff','#e0251c','#e0506a'],
+  VER:['#f8f8f6','#fbfcff','#2041a6','#3f8fe8'], HAD:['#1b2b7e','#fbfcff','#b8f03a','#3f7fe8'],
+  NOR:['#d6f51e','#fbfcff','#121416','#e0b040'], PIA:['#1b2a57','#fbfcff','#d4f02a','#e0506a'],
+  LAW:['#f8f6f8','#fbfcff','#f25cb4','#e86a9a'], LIN:['#fbfcff','#fbfcff','#1b2a63','#3f7fe8'],
+  GAS:['#84d2f0','#15171b','#fbfcff','#3f7fe8'], COL:['#fbfcff','#121418','#f472b6','#4a6fe8'],
+  BEA:['#2346a9','#fbfcff','#d6ef22','#56606e'], CAM:['#ffda14','#11984e','#0e3298','#5abeec'],
+  HUL:['#dfe2e6','#fbfcff','#16181c','#4a5566'], BOR:['#fbfcff','#fbfcff','#169a4b','#d88aa8'],
+  ALB:['#e8ebee','#fbfcff','#16181c','#4a5566'], SAI:['#e01b22','#7fc8f0','#1f4db3','#ef7a6a'],
+  ALO:['#e6ee2b','#0f6b5a','#2b7fd2','#3f7fe8'], STR:['#0e1011','#127a66','#20a68b','#4a5566'],
+  PER:['#16181b','#15171b','#c9f21f','#3f7fe8'], BOT:['#1b1e23','#15171b','#7cc5f4','#4a5566']
 };
 // Styling references, not a record of supplier contracts. Use the HP77
 // silhouette as the default for a guest driver without a known profile.
@@ -4445,189 +4445,154 @@ function paintHelmet(c,code,accent){
   const cross=(col,x,y,w,h,b)=>{
     c.fillStyle=col;c.fillRect(x-b/2,y-h/2,b,h);c.fillRect(x-w/2,y-b/2,w,b)
   };
-  // Separate crown artwork, side sweeps and lower shell for each driver.
+  // Each driver's 2026 race helmet as it is: the same colours, laid out over the shell the same way, with the same patterns, and no sponsor
+  // marks. The map is polar: the crown in the middle, the front up, the back down, about a millimetre of shell to a pixel. Most designs are
+  // drawn once and mirrored to both sides. The angle a runs from the front (0) round to the back (pi), r from the crown down to the rim.
+  const P=(a,r)=>[r*Math.sin(a),-r*Math.cos(a)];
+  const poly=(col,pts,w=0)=>{
+    c.beginPath();pts.forEach(([a,r],i)=>{const [x,y]=P(a,r);i?c.lineTo(x,y):c.moveTo(x,y)});
+    if(w){c.strokeStyle=col;c.lineWidth=w;c.stroke()}else{c.closePath();c.fillStyle=col;c.fill()}
+  };
+  // a band between two edges from angle a0 to a1, each edge at r+t*cos(a): t<0 lowers it towards the back
+  const band=(col,a0,a1,r0,r1,t0=0,t1=0)=>{
+    const pts=[],n=64;
+    for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;pts.push([a,r0+t0*Math.cos(a)])}
+    for(let i=n;i>=0;i--){const a=a0+(a1-a0)*i/n;pts.push([a,r1+t1*Math.cos(a)])}
+    poly(col,pts)
+  };
+  const ring=(col,r0,r1,t0=0,t1=0)=>band(col,-Math.PI,Math.PI,r0,r1,t0,t1);
+  // a smooth line or shape through polar points
+  const curve=(col,pts,w=0)=>{
+    const q=pts.map(([a,r])=>P(a,r));c.beginPath();c.moveTo(...q[0]);
+    for(let i=1;i<q.length-1;i++)c.quadraticCurveTo(q[i][0],q[i][1],(q[i][0]+q[i+1][0])/2,(q[i][1]+q[i+1][1])/2);
+    c.lineTo(...q[q.length-1]);
+    if(w){c.strokeStyle=col;c.lineWidth=w;c.stroke()}else{c.closePath();c.fillStyle=col;c.fill()}
+  };
+  let seed=0;for(const ch of code||'')seed=seed*31+ch.charCodeAt(0);
+  const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
+  const carbon=(a,b)=>{for(let y=-256;y<256;y+=4)for(let x=-256;x<256;x+=4){c.fillStyle=((x+y)/4&1)?a:b;c.fillRect(x,y,4,4)}};
+  const spiral=(col,x,y,R,turns,w,dir=1)=>{
+    c.beginPath();for(let t=0;t<=turns*2*Math.PI;t+=.2){const r=R*(1-t/(turns*2*Math.PI+1.5));c.lineTo(x+dir*r*Math.cos(t),y+r*Math.sin(t))}
+    c.strokeStyle=col;c.lineWidth=w;c.stroke()
+  };
+  const ostar=(col,x,y,r,w)=>{c.beginPath();for(let i=0;i<10;i++){const a=Math.PI*i/5,l=r*(i%2?.42:1);c.lineTo(x+Math.sin(a)*l,y-Math.cos(a)*l)}c.closePath();c.strokeStyle=col;c.lineWidth=w;c.stroke()};
+  const sun=(col,a,r,R)=>{const [x,y]=P(a,r);disc(x,y,R,col)};
   switch(code){
-    case 'ANT':
-      ribbon(155,panel,65,-11);ribbon(196,line,11,-11);ribbon(205,red,4,-11);
-      slash(panel);wings(panel,line);stripe(0,46,white);stripe(-15,15,'#00a35b');stripe(15,15,red);
-      both(()=>path(line,'M25 -103 L108 -55 L85 -51 L60 29 L62 -63 Z'));break;
-    case 'RUS':
-      ribbon(161,panel,62,13);ribbon(118,line,6,13);
+    case 'NOR': // fluorescent yellow under a black labyrinth of thick, looping meanders
+      c.strokeStyle='#121416';c.lineWidth=7;c.lineCap='butt';
+      for(let y=-250;y<250;y+=22)for(let x=-250;x<250;x+=22){
+        if(x*x+y*y>242*242)continue;c.beginPath();
+        if(rnd()<.5){c.arc(x,y,11,0,Math.PI/2);c.moveTo(x+22,y+11);c.arc(x+22,y+22,11,-Math.PI/2,Math.PI,true)}
+        else{c.arc(x+22,y,11,Math.PI/2,Math.PI);c.moveTo(x+11,y+22);c.arc(x,y+22,11,-Math.PI/2,0)}
+        c.stroke()}
+      c.lineCap='round';break;
+    case 'PIA': // papaya-red crown and face, navy sides streaked with blue, a fluorescent chin, the Australian flag by the ear
+      ring('#f04a2c',0,72);band('#f04a2c',-1.35,1.35,0,152);
       both(()=>{
-        path(panel,'M0 -112 L82 -82 L39 -79 L124 -28 L80 -13 L108 49 L0 112 L0 87 L69 36 L48 -9 L74 -25 Z');
-        path(line,'M6 -94 L84 -32 L48 -43 L78 -25 L28 -2 L64 35 L0 77',5);
-        path(white,'M123 -26 L155 -28 L96 5 L135 66 L100 40 L80 -12 Z')
+        for(let i=0;i<7;i++)curve('#3d7fe0',[[1.55+i*.17,90+i*4],[1.75+i*.17,150],[1.9+i*.17,205]],2.4);
+        band('#d4f02a',.95,2.1,150,160);
+        c.save();const [x,y]=P(1.78,112);c.translate(x,y);c.rotate(-.2);
+        c.fillStyle='#1d2a6b';c.fillRect(-20,-12,40,24);
+        c.fillStyle=white;c.fillRect(-20,-1.8,18,3.6);c.fillRect(-12.8,-12,3.6,12);c.fillStyle=red;c.fillRect(-20,-1,18,2);c.fillRect(-12,-12,2,12);
+        for(const [sx,sy,sr] of [[-11,7,3],[9,-6,2],[14,1,2],[8,7,2.4],[4,-1,1.5]])star(sx,sy,sr,white);c.restore()
       });
-      // Union flag on the crown, framed in the two blues.
-      c.save();c.beginPath();c.rect(-37,-21,74,42);c.clip();
-      c.fillStyle=panel;c.fillRect(-37,-21,74,42);
-      for(const [col,w] of [[white,9],[red,4]])path(col,'M-37 -21 L37 21 M-37 21 L37 -21',w);
-      cross(white,0,0,74,42,15);cross(red,0,0,74,42,8);c.restore();
-      both(()=>path(line,'M147 -19 L173 7 L132 84 L165 9 Z'));break;
-    case 'LEC':
-      ribbon(168,panel,35,-8);ribbon(192,line,6,-8);ribbon(102,panel,8,4);
+      band('#d4f02a',-1.05,1.05,170,214);ring('#f04a2c',212,226);break;
+    case 'LAW': // white over pink, both covered in koru spirals, navy at the back of each side round a yellow sun
+      ring('#f25cb4',158,226,0,-12);
+      for(let k=0;k<44;k++){const a=(rnd()-.5)*6.3,r=20+rnd()*200;const [x,y]=P(a,r);const low=r>158-12*Math.cos(a);
+        spiral(low?'#ffd1ea':'#f25cb4',x,y,10+rnd()*9,1.7,2.6,rnd()<.5?1:-1)}
+      both(()=>{band('#1b2355',1.5,2.75,104,206);sun('#f5c21a',1.62,132,24)});break;
+    case 'LIN': // white and sky blue with a fluorescent sweep, navy on the crown's front and the back of the sides, a red-orange rim
+      band('#1b2a63',-.55,.55,0,92);
+      both(()=>{curve('#79cdee',[[.2,95],[.8,80],[1.4,100],[2.2,130],[2.9,150]],30);curve('#d7f230',[[.55,60],[1.1,55],[1.7,70],[2.4,100],[3.1,110]],12);
+        band('#1b2a63',1.65,2.7,150,205);sun('#f5c21a',1.72,128,20)});
+      band('#6ccbf0',-1.1,1.1,168,214);ring('#f3532e',212,226);break;
+    case 'PER': // carbon fibre, with a fluorescent lime brow and chin and lime sweeps along the sides
+      carbon('#1b1e22','#141619');
+      band('#c9f21f',-1.2,1.2,0,104,0,0);band('#c9f21f',-1.15,1.15,168,224);
       both(()=>{
-        path(white,'M0 -96 L85 -60 L41 -67 L115 -16 L88 -13 L55 64 L18 93 L54 2 L14 -65 L0 -73 Z');
-        path(line,'M8 -51 L40 2 L3 80 L13 12 Z')
-      });
-      stripe(0,6,white);
-      both(()=>{
-        path(white,'M11 -51 L36 2 L9 62 L19 13 Z',2);
-        path(line,'M9 -99 L88 -63 L48 -67 L112 -22',3)
-      });
-      both(()=>{path(line,'M147 -26 L167 -1 L129 90 L150 11 Z');path(panel,'M156 -25 L153 4 L111 99 L144 12 Z')});break;
-    case 'HAM':
-      ribbon(157,panel,38,-9);ribbon(181,white,4,-9);ribbon(186,line,5,-9);
-      both(()=>{
-        for(let i=0;i<3;i++){
-          c.save();c.translate(i*16,0);
-          path([panel,line,panel][i],'M13 -95 Q104 -35 66 35 L28 83 L55 24 Q77 -22 13 -95');c.restore()
-        }
-        star(33,-11,8,panel);star(28,10,6,panel);star(20,26,5,panel)
-      });
-      star(0,-27,9,panel);
-      both(()=>{
-        path(line,'M7 -95 C99 -28 59 44 14 86 C50 32 80 -16 7 -95');
-        path(panel,'M18 -98 C115 -20 56 59 24 80',2);
-        path('#ffae00','M2 -89 Q62 -32 39 17 L34 -6 Z')
-      });
-      both(()=>path(panel,'M121 -67 Q183 38 45 103 Q143 45 121 -67'));break;
-    case 'VER':
-      ribbon(150,panel,62,-7);ribbon(113,line,9,-7);ribbon(191,red,13,-7);
-      wings(panel,line);
-      both(()=>{disc(145,16,26,gold);path(red,'M110 34 L119 -14 L153 -20 L171 5 L145 0 L128 44 Z')});
-      // Angular orange mane flanking the white centre of the crown.
-      both(()=>{
-        path(line,'M0 -74 L32 -63 L57 -68 L47 -44 L67 -12 L46 -25 L57 22 L36 4 L39 43 L24 33 L0 74 L0 39 L16 24 L21 -27 L0 -39 Z');
-        path(panel,'M3 -21 L35 -32 L25 -11 L14 -10 Z M0 7 L15 5 L0 19 Z M0 32 L16 23 L7 42 L0 45 Z');
-        path(line,'M7 -20 L24 -23 L15 -16 Z M4 -28 L29 -41 L14 -24 Z M5 -9 L18 -7 L13 3 Z M22 -5 L35 -20 L22 19 L11 23 Z');
-        path(white,'M23 -52 L45 -60 L32 -40 Z M29 5 L45 -15 L32 15 Z');
-        path(panel,'M0 -77 L36 -67 L69 -75 L54 -45 L76 1 L55 -15 L63 33 L39 20 L43 52 L28 43 L0 83',2);
-        path(line,'M0 59 L38 25 L27 62 L18 56 L0 76 Z')
+        for(const [o,col,w] of [[0,'#fbfcff',26],[0,'#c9f21f',20],[22,'#c9f21f',8]])curve(col,[[1.05,108+o],[1.6,122+o],[2.3,140+o],[2.9,150+o]],w);
+        curve('#121416',[[1.1,110],[1.6,124],[2.3,142]],3)
       });break;
-    case 'HAD':
-      ribbon(163,panel,41,8);ribbon(189,line,9,8);slash(panel);wings(red,line);
-      both(()=>path(panel,'M0 -70 L45 -39 L3 -26 L53 0 L6 23 L35 50 L0 68 L10 46 L0 25 Z'));
-      stripe(0,12,line);
-      both(()=>{path(red,'M7 -80 L58 -39 L28 -25 L66 0 L19 40',4);
-        path(line,'M62 -50 L92 -10 L57 23 L75 -8 Z')});break;
-    case 'NOR':
-      ribbon(160,panel,56,8);
-      // Fluid, asymmetric black shapes on fluorescent yellow.
-      path(panel,'M-124 -37 C-74 -158 1 -30 64 -88 C130 -130 157 -8 82 53 C40 89 13 56 55 21 C125 -40 25 -51 -6 -5 C-46 62 -81 24 -46 -11 C-25 -35 -51 -74 -124 -37');
-      path(panel,'M-103 -21 C-82 -54 -72 -3 -87 17 C-115 57 -55 68 -31 42 C42 -39 64 -6 22 30 C-36 77 11 137 88 71 C17 172 -175 105 -103 -21');
-      path(base,'M-82 -74 C-28 -111 24 -28 78 -79 C20 13 -17 -80 -82 -74');
-      path(panel,'M-102 41 C-70 97 -43 58 -14 26 C-4 15 4 26 -9 38 C-61 108 -92 85 -102 41');
-      path(base,'M-11 -50 Q57 -68 74 -43 Q89 -25 68 -27 Q38 -56 -11 -50');
-      path(base,'M-59 84 Q-24 101 4 56 Q-14 122 -59 84');
-      disc(-42,-8,7,base);disc(8,13,5,panel);disc(-66,78,12,base);
-      both(()=>{path(base,'M139 -27 Q182 45 74 104 Q151 48 139 -27');disc(148,54,9,base)});break;
-    case 'PIA':
-      ribbon(155,panel,54,6);ribbon(192,line,11,6);
-      slash(panel);wings(panel,white);
-      both(()=>path(line,'M0 -88 L70 -49 L47 -45 L65 39 L0 90 L29 34 L15 -48 Z'));
-      both(()=>{path('#60c3ff','M165 -22 L153 54 L111 93 L144 42 Z');star(141,11,13,white,7)});
-      both(()=>{path(panel,'M0 -92 L78 -50 L53 -45 L72 39 L0 97',4);
-        path(white,'M0 -100 L84 -51 L59 -41 L78 39 L8 95',2)});
-      for(const [x,y,r] of [[0,-35,13],[-18,-2,10],[19,6,11],[0,38,14],[8,14,5]])star(x,y,r,panel,7);break;
-    case 'LAW':
-      ribbon(165,panel,56,6);ribbon(129,line,7,6);
-      slash(white);slash(panel,10);
-      both(()=>path(white,'M-1 -71 L52 -27 L21 -32 L56 7 L0 81 L23 6 L0 -19 Z'));
-      both(()=>{for(const [x,y] of [[148,-17],[126,15],[150,41],[145,8]]){star(x,y,13,white);star(x,y,9,red)}});break;
-    case 'LIN':
-      ribbon(160,white,62);ribbon(165,panel,31);ribbon(192,line,10);
-      c.save();c.beginPath();c.arc(0,0,106,0,Math.PI*2);c.clip();
-      for(const [col,w] of [[white,16],[panel,8]])path(col,'M-118 -72 L118 72 M-118 72 L118 -72',w);
-      cross(white,0,0,220,220,37);cross(panel,0,0,220,220,21);c.restore();
-      wings(base,line);break;
-    case 'GAS':
-      ribbon(156,panel,46,8);ribbon(191,line,21,-3);
-      slash(panel);wings(panel,line);
-      both(()=>path(red,'M6 -91 L42 -81 L25 -31 L54 19 L0 90 L24 15 L6 -6 Z'));
-      stripe(0,12,panel);break;
-    case 'COL':
-      ribbon(155,line,42,6);ribbon(186,'#ff87c2',19,6);
-      wings(panel,line);stripe(0,54,panel);
-      star(0,0,43,gold,16);disc(0,0,19,'#ffce33');
-      for(const x of [-26,0,26])star(x,-72,10,gold);break;
-    case 'BEA':
-      ribbon(160,panel,55,7);ribbon(196,line,8,7);slash(panel);
-      both(()=>{path(panel,'M12 -89 L62 -65 L23 4 L64 85 L21 60 L1 15 Z');
-        path(line,'M23 6 L61 -49 L28 6 L50 45 Z')});
-      wings(panel,white);
-      both(()=>{path(white,'M108 74 L168 -20 M123 -16 L148 68',10);path(line,'M108 74 L168 -20 M123 -16 L148 68',5)});break;
+    case 'BOT': // dark carbon, wreathed in blue, sky-blue and grey flames
+      carbon('#1d2025','#16181c');
+      for(let k=0;k<26;k++){
+        const col=['#2e86de','#7cc5f4','#596069'][k%3];let a=(rnd()-.5)*6.2,r=80+rnd()*140;const pts=[];
+        for(let s=0;s<5;s++){pts.push([a,r]);a+=(rnd()-.5)*.5;r-=10+rnd()*18}
+        curve(col,pts,6+rnd()*6)
+      }
+      both(()=>curve('#7cc5f4',[[.3,70],[1.0,96],[1.6,170],[2.4,200]],2));break;
+    case 'SAI': // red, with a royal-blue crown and chin and the Spanish flag's yellow on each side
+      ring('#1f4db3',0,112,0,10);ring('#7fc8f0',112,116,10,10);
+      both(()=>{band('#ffc31f',1.2,1.85,118,192);band('#e01b22',1.2,1.85,140,150);band('#e01b22',1.2,1.85,170,176)});
+      band('#2346a8',-1.15,1.15,184,214);ring('#1b2340',214,226);break;
+    case 'ALB': // silver, broken up by sharp black shards
+      both(()=>{
+        poly('#16181c',[[.5,62],[1.05,92],[.92,108],[1.55,118],[1.38,100],[2.0,92],[1.6,80],[1.1,74]]);
+        poly('#16181c',[[1.8,150],[2.3,130],[2.25,152],[2.8,160],[2.5,175],[2.0,190],[2.1,170]]);
+        poly('#16181c',[[.95,182],[1.35,170],[1.25,196],[1.7,205],[1.2,214]]);
+        poly('#3a3f47',[[2.4,60],[2.9,70],[2.7,95]])
+      });
+      poly('#1b2450',[[0,8],[.6,40],[0,30],[-.6,40]]);ring('#2a2e35',214,226);break;
+    case 'GAS': // baby blue under white, wave-like lines, a white keyline round the side panel
+      for(let R=26;R<226;R+=12){const ph=rnd()*6;const pts=[];for(let i=0;i<=96;i++){const a=-Math.PI+i*Math.PI/48;pts.push([a,R+3.5*Math.sin(a*7+ph)])}poly('#eaf8ff',pts,1.8)}
+      both(()=>curve('#fbfcff',[[.4,100],[1.3,112],[1.6,170],[2.6,196]],3));ring('#5fb3da',214,226);break;
+    case 'COL': // a pink, sky-blue and white mosaic on the crown, white sides cut by black, pink and Argentine sky-blue diagonal stripes
+      for(let k=0;k<90;k++){const a=rnd()*6.3,r=rnd()*88,s=10+rnd()*12;const [x,y]=P(a,r);c.fillStyle=['#f472b6','#78c6ee','#fbfcff','#f9a8d4'][k%4];c.beginPath();c.moveTo(x,y-s);c.lineTo(x+s,y+s*.6);c.lineTo(x-s,y+s*.6);c.fill()}
+      ring('#f472b6',90,95);
+      ring('#121418',98,104);
+      both(()=>{for(const [o,col,w] of [[0,'#121418',20],[.16,'#f472b6',11],[.3,'#78c6ee',13],[.4,'#fbfcff',6],[.5,'#78c6ee',13],[.7,'#121418',18],[.88,'#f472b6',8]])curve(col,[[.75+o,104],[1.2+o,160],[1.55+o,226]],w)});
+      ring('#121418',206,226);ring('#f472b6',206,210);break;
+    case 'HUL': // silver over white with fine black pinstripes and outlined stars, a red flash on the chin
+      ring('#b5bac1',0,112,0,14);ring('#16181c',112,114,14,14);
+      both(()=>{curve('#16181c',[[.35,84],[1.1,96],[1.9,110],[2.8,118]],2);curve('#16181c',[[1.0,180],[1.8,170],[2.7,175]],2);
+        for(const [a,r,s] of [[1.35,178,22],[2.15,145,14],[1.9,200,10]]){const [x,y]=P(a,r);ostar('#16181c',x,y,s,2.6)}});
+      band('#d8232a',-.25,.25,172,214);break;
+    case 'BOR': // white, a yellow brow, broad green sides, and Brazil's yellow and green round the rim
+      band('#f6d21c',-.8,.8,0,66);
+      both(()=>{band('#169a4b',.8,Math.PI,116,196);band('#172a5e',.6,1.25,108,116)});
+      ring('#f6d21c',200,210);ring('#169a4b',210,226);break;
+    case 'BEA': // royal blue with a broad fluorescent stripe from the brow down and round the back, edged in white
+      both(()=>{curve('#fbfcff',[[.2,30],[.7,60],[1.4,118],[2.2,160],[2.9,190]],40);curve('#d6ef22',[[.2,30],[.7,60],[1.4,118],[2.2,160],[2.9,190]],31)});
+      ring('#18265c',196,226,-8);break;
+    case 'ALO': // a sky-blue crown over fluorescent yellow, red and white pinstripes between, blue low on the back of the sides
+      ring('#2b7fd2',0,128,0,-22);ring('#e8322b',128,133,-22,-22);ring('#fbfcff',133,137,-22,-22);
+      both(()=>band('#2b7fd2',1.5,2.95,176,212));ring('#1d5fa8',214,226);break;
+    case 'STR': // gloss black with a fine teal line and a lime flick
+      ring('#20a68b',176,179,-10,-10);both(()=>curve('#b6f03c',[[1.9,180],[2.3,170],[2.6,176]],4));break;
+    case 'HAM': // yellow traced with thin red circuit lines and small red stars
+      both(()=>{
+        for(const pts of [[[.15,62],[.55,62],[.85,96],[1.65,96]],[[.75,178],[1.2,178],[1.45,198],[2.4,198]],[[1.75,122],[2.25,140],[2.95,140]],[[.3,200],[.7,200],[.95,214]],[[2.0,60],[2.6,70],[2.6,100]],[[.4,30],[.9,40],[1.2,70]],[[1.3,150],[1.6,150],[1.8,165],[2.1,165]],[[2.5,110],[2.9,110],[3.0,125]],[[.6,120],[.9,128],[1.0,160]]]){
+          poly('#e0251c',pts,2.2);const [x,y]=P(...pts[pts.length-1]);disc(x,y,3.4,'#e0251c')}
+        for(const [a,r] of [[1.95,170],[2.15,182],[2.35,170]]){const [x,y]=P(a,r);star(x,y,5,'#e0251c')}
+      });break;
+    case 'LEC': // red above, white below, the line between them falling to the back, edged in baby blue
+      ring('#e2131b',0,166,-26,-26);ring('#fbfcff',166,170,-26,-26);ring('#8fd3f5',172,176,-26,-26);ring('#8fd3f5',190,192,-26,-26);
+      both(()=>curve('#8fd3f5',[[.6,200],[1.2,196],[1.6,214]],3));break;
+    case 'VER': // white, a red crown and chin, royal blue round the lower sides and back, a yellow sun behind the visor's hinge
+      ring('#d81f26',0,58);band('#d81f26',-.85,.85,168,224);
+      both(()=>{band('#2041a6',.55,Math.PI,150,208);sun('#f5c518',1.6,118,26)});ring('#172058',208,226);break;
+    case 'HAD': // deep blue with a violet nebula on the crown, a fluorescent lime chin and lime sweeps along the sides
+      for(let k=0;k<7;k++){const [x,y]=P(rnd()*6.3,rnd()*95),R=40+rnd()*40,g=c.createRadialGradient(x,y,0,x,y,R);
+        g.addColorStop(0,k%2?'rgba(193,59,208,.75)':'rgba(123,63,224,.8)');g.addColorStop(1,'rgba(123,63,224,0)');c.fillStyle=g;c.fillRect(x-R,y-R,2*R,2*R)}
+      both(()=>{curve('#b8f03a',[[.5,40],[1.0,70],[1.7,100],[2.6,130]],7);curve('#b8f03a',[[1.25,175],[1.9,168],[2.6,180]],9);sun('#f5c518',1.72,122,22)});
+      band('#b8f03a',-1.15,1.15,168,222);ring('#101433',214,226);break;
+    case 'RUS': // sky blue with black blocks high on the sides, navy outlines and a black chin rim
+      both(()=>{band('#0c1220',.45,1.35,42,102);poly('#10204a',[[1.5,110],[2.2,110],[2.2,170],[2.8,170]],3);poly('#10204a',[[.9,185],[1.4,185],[1.6,205]],3)});
+      band('#0c1220',-1.1,1.1,204,224);break;
+    case 'ANT': // silver with a royal-blue brow and chin outlined in orange, the Italian colours sweeping round the lower back
+      band('#2459c8',-.6,.6,0,72);band('#2459c8',-1.2,1.2,170,226);
+      both(()=>{curve('#f2562c',[[.62,0],[.62,75],[1.3,100],[2.3,110]],5);band('#e8312c',2.2,Math.PI,100,190);
+        band('#1ea84b',1.1,2.5,160,176);band('#fbfcff',1.1,2.5,176,190);band('#e8312c',1.1,2.5,190,204)});break;
+    // No race helmet of this driver's to draw from: a design in the Brazilian colours
     case 'CAM':
       ribbon(163,panel,54,-8);ribbon(155,line,15,-8);ribbon(193,line,7,-8);
       wings(panel,white);disc(0,-2,68,panel);
       path(base,'M0 -51 L65 -2 L0 47 L-65 -2 Z');disc(0,-2,32,line);
-      path(white,'M-29 -11 Q-6 -14 26 13',5);star(1,6,7,white);break;
-    case 'HUL':
-      ribbon(165,panel,55,-8);ribbon(198,red,7,-8);
-      both(()=>{
-        path(panel,'M23 -104 L96 -41 L66 -42 L107 56 L41 96 L61 44 L19 -7 L49 -9 Z');
-        path(line,'M63 -31 L92 52 L49 82 L75 52 Z')
-      });
-      stripe(0,23,panel);stripe(0,6,base);
-      both(()=>{for(let j=0;j<4;j++)path(base,`M${138+j*9} -32 l-22 99`,4)});break;
-    case 'BOR':
-      ribbon(161,line,48,-14);ribbon(195,panel,11,-14);slash(panel);wings(line,white);
-      both(()=>path(panel,'M0 -104 L68 -18 L0 95 L0 62 L46 -18 L0 -73 Z'));
-      disc(0,-14,37,line);star(0,-14,22,white);break;
-    case 'ALB':
-      ribbon(157,panel,60,8);ribbon(186,line,9,8);
-      both(()=>path(line,'M54 -107 L111 -35 L69 -4 L113 51 L40 99 L75 41 L38 -10 L76 -38 Z'));
-      stripe(0,59,white);stripe(0,37,line);
-      disc(0,0,43,panel);star(0,0,33,white);star(0,0,22,base);break;
-    case 'SAI':
-      ribbon(155,line,56,-15);ribbon(161,base,27,-15);ribbon(161,panel,13,-15);
-      wings(line,panel);stripe(0,32,line);stripe(0,21,panel);
-      star(0,-7,63,white);star(0,-7,53,line);star(0,-7,34,panel);break;
-    case 'ALO':
-      ribbon(145,line,60,-4);ribbon(145,panel,31,-4);ribbon(189,white,7,-4);
-      wings(white,panel);cross(panel,0,-4,98,139,13);
-      both(()=>{path(panel,'M8 -10 L17 -22 L14 -11 L23 -11 L10 -2 Z M8 2 L18 12 L12 10 L11 19 L5 5 Z');
-        path(line,'M17 -94 Q110 0 24 82',4);path(panel,'M23 -94 Q120 0 30 82',4)});
-      for(const [x,y] of [[-49,-4],[49,-4],[0,-73],[0,65]])disc(x,y,12,panel);
-      break;
-    case 'STR':
-      ribbon(167,panel,69,6);ribbon(125,line,7,6);stripe(0,47,panel);stripe(0,9,line);
-      wings(panel,line);disc(0,0,62,white);
-      both(()=>path(panel,'M0 -53 L13 -26 L25 -35 L19 -3 L40 -19 L38 -7 L56 -5 L35 16 L39 23 L5 21 L3 47 L0 47 Z'));break;
-    case 'PER':
-      ribbon(159,panel,57,8);ribbon(193,line,13,8);slash(panel);
-      stripe(0,59,white);stripe(-20,19,'#008651');stripe(20,19,red);
-      both(()=>path(panel,'M37 -96 L88 -39 L49 -9 L109 60 L34 99 L66 65 L34 0 L58 -38 Z'));break;
-    case 'BOT':
-      ribbon(162,panel,34,8);ribbon(189,line,9,8);
-      both(()=>{for(let j=0;j<6;j++)disc(119+j*3,65-j*18,7-j*.7,line)});
-      for(let j=0;j<8;j++){
-        c.save();c.rotate(j*Math.PI/4);
-        path(panel,'M0 0 Q98 -36 12 -110 Q65 -35 0 0');c.restore()
-      }
-      disc(0,0,32,white);cross(line,0,0,54,54,12);break;
+      path(white,'M-29 -11 Q-6 -14 26 13',5);star(1,6,7,white);
+      both(()=>path(line,'M0 -78 Q103 -60 65 47 L30 87',5));break;
     default:ribbon(128,panel,36);wings(panel,line)
   }
-  // Keylines follow the artwork around the temples. A narrow outline
-  // keeps race numbers legible against both light and dark panels.
-  both(()=>{
-    switch(code){
-      case 'ANT':path(panel,'M27 -98 L111 -55 L89 -50 L65 27',3);break;
-      case 'LAW':path(panel,'M0 -80 L64 -25 L39 -29 L62 7 L0 91',3);break;
-      case 'LIN':path(line,'M5 -112 L83 -86 L113 -19 L94 43',3);break;
-      case 'GAS':path(panel,'M12 -96 L50 -85 L33 -34 L60 19 L7 91',4);break;
-      case 'COL':path(line,'M32 -88 L32 84',2);path(gold,'M37 -86 L37 84',2);break;
-      case 'BEA':path(line,'M15 -96 L69 -65 L31 4 L71 89',3);break;
-      case 'CAM':path(line,'M0 -78 Q103 -60 65 47 L30 87',5);break;
-      case 'HUL':path(panel,'M28 -90 L97 -42 L76 -36 L112 58',3);break;
-      case 'BOR':path(white,'M0 -92 L57 -18 L0 80',3);break;
-      case 'ALB':path(white,'M50 -97 L103 -36 L61 -4 L105 51 L41 94',3);break;
-      case 'SAI':path(panel,'M33 -85 L93 -35 L57 47 L24 88',4);break;
-      case 'STR':path(panel,'M16 -68 Q105 -41 55 40 L26 75',4);break;
-      case 'PER':path(line,'M35 -95 L83 -40 L44 -11 L99 58 L34 93',4);break;
-      case 'BOT':path(line,'M26 -78 Q102 7 14 89',2);break
-    }
-  });
   if(NUM[code])for(const s of [-1,1]){
     c.save();c.rotate(-s*1.15);c.translate(0,156);
     c.transform(1.31,0,-.14,1,0,0);c.font='900 25px Arial,sans-serif';
