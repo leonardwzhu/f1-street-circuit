@@ -4397,6 +4397,12 @@ function wheelFace(U,acc){
   });
   U.ftex.needsUpdate=true
 }
+/* from the T-cam the wheel and the driver's hands are seen down in the cockpit. The car's bodywork has no opening cut in it there, so the wheel is
+   drawn over it, as in the cockpit view; but the helmet and the halo, which are in front of it, still hide it: they alone are drawn into the
+   depth buffer first, unseen */
+function wheelMask(car){const u=car.userData,S=ob.scene,bg=S.background;for(const o of[u.helmet,u.halo])if(o)o.traverse(x=>x.layers.enable(1));
+  wheelMask.m=wheelMask.m||new THREE.MeshBasicMaterial({colorWrite:false});
+  ob.cam.layers.set(1);S.background=null;S.overrideMaterial=wheelMask.m;ob.ren.render(S,ob.cam);S.overrideMaterial=null;S.background=bg;ob.cam.layers.set(0)}
 function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
   const T=THREE;
   if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
@@ -9560,7 +9566,7 @@ function obFrame(ts){
     ob.cam.up.set(0,1,0);ob.cam.position.set(q.x,q.y+2.7,q.z);ob.cam.lookAt(car.position.x,car.position.y+0.3,car.position.z);ob.cam.fov=64;ob.cam.near=0.25}
   if(ob.mode==='hot'&&car){carDetail(car);ob.pylon?.update();ob.showBoards?.()}
   for(const e of ob.list||[])if(e.m.visible)carDetail(e.m);
-  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}treeCull(car);ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n ? .7 : .88;ob.wDir.intensity=n ? .43 : .58;ob.ren.autoClear=false;if(!ob.wTcam)ob.ren.clearDepth();ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
+  ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}treeCull(car);ob.ren.render(ob.scene,ob.cam);if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n ? .7 : .88;ob.wDir.intensity=n ? .43 : .58;ob.ren.autoClear=false;ob.ren.clearDepth();if(ob.wTcam&&car)wheelMask(car);ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   const grip=ayMax(v,0)/g,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?Math.max(clamp((load-0.93)/0.07,0,1),clamp(Math.abs(car&&car.userData.slide||0)*22-0.1,0,1)):0;
   let crowd=0;for(const [a,b] of ob.stands||[]){const d=Math.min(...[a,b].map(x=>Math.abs((((x-i)%N)+N+N/2)%N-N/2)));const inside=(((i-a)%N)+N)%N<=(((b-a)%N)+N)%N;crowd=Math.max(crowd,inside?1:clamp(1-d*DS/90,0,1))}
   if(ob.view==='tv')crowd=Math.max(crowd,0.35);
