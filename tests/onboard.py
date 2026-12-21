@@ -204,14 +204,15 @@ window.checkPaint=()=>{
           'Wrong qualifying bodywork for '+c.code);
     check(rival?.userData.helmet.material===helmet.material,'Wrong qualifying paint for '+c.code);
     const near=helmetGeometry(c.code),far=helmetGeometry(c.code,true);
-    profiles.add(near);
+    profiles.add(near.userData.helmetStyle);
     check(near.userData.helmetStyle===HELMET_STYLE[c.code]&&
           far.userData.helmetStyle===near.userData.helmetStyle&&far.index.count<near.index.count,
           'Wrong helmet profile or detail level for '+c.code);
     for(const mesh of [helmet,rival.userData.helmet]){
       check(mesh.geometry===(mesh.geometry.userData.low?far:near),'Wrong helmet for '+c.code)
     }
-    const a=map.image.getContext('2d').getImageData(188,188,136,136).data;
+    check(map.image.width===1024&&map.image.height===512,'Invalid helmet atlas');
+    const a=map.image.getContext('2d').getImageData(0,0,1024,96).data;
     const colours=new Map(),shape=[];
     for(let j=0;j<a.length;j+=4*5){
       const rgb=a[j]*65536+a[j+1]*256+a[j+2];
@@ -222,6 +223,14 @@ window.checkPaint=()=>{
   }
   check(crowns.size===cars.length,'Drivers share a crown design');
   check(profiles.size===4&&helmetGeometry('guest')===helmetGeometry('HAM'),'Missing helmet profiles');
+  check(helmetGeometry('LAW')===helmetGeometry('SAI')&&
+        helmetGeometry('LAW').index.count>helmetGeometry('HAM').index.count&&
+        helmetGeometry('LAW',true)===helmetGeometry('HAM',true),
+        'Rear blade detail or shared traffic mesh missing');
+  check(helmetGeometry('VER')===helmetGeometry('HAD')&&
+        helmetGeometry('VER').userData.helmetStyle==='sf3'&&
+        helmetGeometry('BOT').userData.helmetStyle==='st5'&&
+        helmetGeometry('ALB').userData.helmetStyle==='gp7','Incorrect chin profiles');
   for(const g of carKit.helmetGeometries.values()){
     g.computeBoundingBox();
     const size=g.boundingBox.getSize(new THREE.Vector3());
@@ -256,13 +265,23 @@ window.checkVisor=()=>{
     if(r.info.render.calls!==1)throw Error('Extra visor draw call');
     const pixel=new Uint8Array(4);
     r.readRenderTargetPixels(target,64,64,1,1,pixel);
-    return pixel[0]+pixel[1]+pixel[2]
+    return pixel
   };
   try{
     r.setRenderTarget(target);
-    const bright=sample(-.17),dark=sample(.32);
+    const brightness=([r,g,b])=>r+g+b;
+    const bright=brightness(sample(-.17)),dark=brightness(sample(.32));
     if(Math.abs(bright-dark)<25)throw Error('Visor highlight did not move');
-    return {bright,dark}
+    // Switching drivers must replace the shader tint, even when they
+    // share a compiled program and the camera angle has not changed.
+    const tint=code=>{
+      m.geometry=helmetGeometry(code);m.material=helmetFinish(code);
+      const [r,,b]=sample(-.17);
+      return r-b
+    };
+    const bronze=tint('HAM'),blue=tint('VER');
+    if(bronze<20||blue>-20)throw Error('Incorrect visor tints '+[bronze,blue]);
+    return {bright,dark,bronze,blue}
   }finally{r.setRenderTarget(previous);target.dispose()}
 };
 window.checkSteering=()=>{
