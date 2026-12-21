@@ -378,7 +378,9 @@ window.checkRace = async () => {
       const frame=hotStep(r,step);
       if(run.ph!=='fly')break;
       tfStep(r,step,{fi:frame.fi,lat:frame.p.la,v:frame.v});
-      check(Math.abs(frame.p.la)<.25,'Traffic forced flyer off line');
+      // A car caught in a braking zone or a run of corners holds its side there rather than
+      // stopping, so the flyer may steer round it: never more than a car's width off its line.
+      check(Math.abs(frame.p.la)<3.5,'Traffic forced flyer off line');
       for(const e of ob.tf){
         const d=((e.fi-frame.fi+1.5*N)%N-.5*N)*DS;
         if(e.g>=0&&d<0)passes++;
@@ -395,7 +397,9 @@ window.checkRace = async () => {
     return run.last
   }
   const clean=trafficLap(0),trafficLoss=trafficLap(6)-clean;
-  check(Math.abs(trafficLoss)<.02,'Lost '+trafficLoss+'s in qualifying traffic');
+  // Six cars on in-laps cost a flying lap almost nothing: they make way on the straights and in
+  // flat-out kinks, and one caught in a corner complex holds its side while the flyer goes round.
+  check(Math.abs(trafficLoss)<.1,'Lost '+trafficLoss+'s in qualifying traffic');
 
   // Two flyers catch the onboard car across the timing line. Keep the
   // speeds and available road constant to isolate the passing decisions.
@@ -432,25 +436,35 @@ window.checkRace = async () => {
       check(Math.abs(slow.lat-f.lat)>2.25,'Failed to leave a lane');
   }
   check(gap(slow,second)<=-10,'Second flyer held up');
-  // A short pull-off before a single-file sector. Stop fully clear,
-  // let both flyers through at full pace, then rejoin under power.
+  // A short pull-off before a single-file sector, too short to let both
+  // flyers by on the move. Slow to walking pace (or stop) only inside it,
+  // right over against the edge, let both through at full pace, then
+  // rejoin under power once the second is by.
   road.rl.rmL.fill(-1);road.rl.rmR.fill(1);road.rl.rmR.fill(4,90,119);
   const yielding=car(100,false),train=[car(52,true),car(30,true)];
   ob.tf=train;
-  let stopped=0,station;
+  let held=0;
   for(let j=0;j<300;j++){
     const v=yielding.v;
     tfStep(road,dt,{act:yielding});
     check(v-yielding.v<1,'Sudden stop while yielding');
-    if(yielding.v===0){
-      station??=yielding.fi;
-      check(station===yielding.fi&&station<119&&yielding.lat>2.65,'Unsafe stopping place');
-      stopped++
+    if(yielding.v<3){
+      check(yielding.fi<119&&yielding.lat>2.65,'Unsafe place to wait');
+      held++
     }
     for(const e of train)check(e.v>59.99&&Math.abs(e.lat)<.05,'Disrupted a following flyer');
-    if(stopped&&gap(yielding,train[1])>0)check(!yielding.v,'Left before second flyer')
+    if(held&&gap(yielding,train[1])>0)check(yielding.fi<119&&yielding.lat>2.65,'Left before second flyer')
   }
-  check(stopped>30&&yielding.v>5&&!yielding.side,'Did not wait and rejoin');
+  check(held>30&&yielding.v>5&&!yielding.side,'Did not wait and rejoin');
+  // Slow cars never make way for each other: three on cool-down laps
+  // close together keep their own line and pace.
+  road.rl.rmL.fill(-4);road.rl.rmR.fill(4);
+  const coolers=[car(200,false),car(196,false),car(192,false)];
+  ob.tf=coolers.slice(1);
+  for(let j=0;j<60;j++){
+    tfStep(road,dt,{act:coolers[0]});
+    for(const e of coolers)check(!e.yp&&!e.side&&e.v>34,'Slow car made way for another slow car')
+  }
 
   // In a pinch there is no passing lane. When room opens only on
   // one side, the onboard flyer must contribute to the separation.
