@@ -53,6 +53,36 @@ window.frame=(view,play=false)=>{
     cars:ob.list.length,position:ob.cam.position.toArray(),fov:ob.cam.fov,
     gear:ob.f.gear,wheelGear:ob.wheel?.userData.gear,triangles:ob.ren.info.render.triangles};
 };
+window.checkDriverCam=()=>{
+  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const select=$('#obcam'),saved=ob.view,time=rp.t;
+  const choose=v=>{select.value=v;select.dispatchEvent(new Event('change'));window.frame(ob.view)};
+  rp.t=12;choose('driver');
+  const D=ob.driverSeat,U=ob.wheel.userData,u=ob.cars[ob.follow].userData;
+  check(ob.f.cam==='driver'&&D?.seat.visible&&D.hub.visible,'Driver camera unavailable');
+  check(D.head.material===u.helmet.material&&D.head.geometry===u.helmet.geometry&&u.helmet.visible,
+        'Driver camera lost the selected helmet');
+  check(U.rot.rotation.z===u.handwheel&&U.ang===u.handwheel,'Driver camera has separate steering');
+  const yaw=D.head.rotation.y;
+  check(Math.abs(yaw)>.01&&Math.abs(yaw-ob.f.hy)<1e-6,'Helmet did not follow the look into the corner');
+  const fits=(m,x,y,z)=>{
+    const p=m.localToWorld(new THREE.Vector3(x,y,z)).project(ob.cam);
+    return Math.abs(p.x)<1&&Math.abs(p.y)<1&&Math.abs(p.z)<1
+  };
+  for(const aspect of [390/844,844/390,16/9]){
+    ob.cam.aspect=aspect;window.frame('driver');
+    check(fits(D.head,0,.116,0)&&fits(D.head,0,-.11,-.12)&&
+          fits(U.rot,0,-.08,0)&&U.hands.every(h=>fits(h.hand,0,0,0)),
+          'Driver camera cropped helmet or wheel at '+aspect);
+    check(D.head.rotation.y===yaw&&rp.t===12,'Paused helmet drifted')
+  }
+  obSize();choose('cockpit');
+  check(!D.seat.visible&&!D.hub.visible&&!u.helmet.visible&&ob.f.hy===yaw,
+        'Driver camera leaked into cockpit');
+  rp.t=time;choose(saved);
+  check(u.helmet.visible&&!D.seat.visible,'Exterior helmet was not restored');
+  return {driver:U.driver,yaw}
+};
 window.checkWalls=()=>{
   const r=st.track,{rows}=ob.walls;
   let impacts=0,open=0,tested=0;
@@ -569,6 +599,10 @@ window.checkHighlights=async()=>{
     $('#obcam').value='tcam';$('#obcam').dispatchEvent(new Event('change'));
     reelNext();tickFrame();
     check(ob.f.cam==='tcam'&&ob.follow===pass.follow,'Clip reset camera selection');
+    $('#obcam').value='driver';$('#obcam').dispatchEvent(new Event('change'));
+    reelNext();tickFrame();
+    check(ob.f.cam==='driver'&&ob.driverSeat.seat.visible&&ob.follow===pass.follow,
+          'Driver camera lost between highlights');
     endReel(true);
     check($('#obmsg').textContent.includes(res.cars[pass.follow].overtakes+' overtake'),
           'Missing driver summary');
@@ -740,6 +774,7 @@ def run():
         print("T-cam", day, flush=True)
         assert day["cars"] == 22 and day["gear"] > 1 and day["triangles"] > 0
         assert 0 < day["visible"] < day["groups"]
+        print("Driver cam", page.evaluate("checkDriverCam()"), flush=True)
         print("Walls", page.evaluate("checkWalls()"), flush=True)
         print("Paint", page.evaluate("checkPaint()"), flush=True)
         print("Visor", page.evaluate("checkVisor()"), flush=True)
