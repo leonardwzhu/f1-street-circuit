@@ -85,7 +85,7 @@ window.checkDriverCam=()=>{
 };
 window.checkWalls=()=>{
   const r=st.track,{rows}=ob.walls;
-  let impacts=0,open=0,tested=0;
+  let impacts=0,open=0,tested=0,clear=0;
   for(let i=0;i<r.N;i++){
     let expected=0;
     for(const side of [0,1]){
@@ -102,11 +102,23 @@ window.checkWalls=()=>{
       tested++
     }
     if(rows[i].length!==expected)throw Error('Wrong collision faces at '+i);
-    const a=rlPos(r,i),b=wallKeep(r,a,Math.atan2(-a.dx,-a.dz),i);
-    if(Math.hypot(a.x-b.x,a.z-b.z)>.1)throw Error('Racing line ran through a barrier at '+i)
+    // Inspect the raw pose before carPose can shorten a slide or move
+    // the car. Include points between the planner's quarter stations.
+    for(let j=0;j<8;j++){
+      const fi=i+j/8,[lo,hi]=rlBounds(r,fi);
+      for(const [lat,xo] of [[0,0],[-100,0],[100,0],[lo,-1.5],[hi,1.5]]){
+        const p=rlPos(r,fi,lat,xo);
+        for(const slip of [-.12,0,.12]){
+          const yaw=Math.atan2(-p.dx,-p.dz)+slip;
+          if(wallKeep(r,p,yaw,fi)!==p)
+            throw Error('Wall correction at '+[fi,lat,xo,slip].join(', '));
+          clear++
+        }
+      }
+    }
   }
   if(!open||!impacts)throw Error('Missing pit opening or impact protection');
-  return {tested,open,impacts}
+  return {tested,open,impacts,clear}
 };
 window.checkPaint=()=>{
   const check=(ok,msg)=>{if(!ok)throw new Error(msg)};

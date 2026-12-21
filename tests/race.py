@@ -110,6 +110,31 @@ window.checkRace = async () => {
       'Runoff outside site limits or across pit lane');
   }
   if(!street)check(Math.max(...S.roL,...S.roR)>25,'Missing deep runoff on permanent track');
+  // The same extra metre of slip must still be possible in open run-off.
+  // A pressure move on the kerb must not receive it on a walled street.
+  let openRunout=0,closeWalls=0;
+  for(let m=0;m<4*N;m++){
+    const fi=m/4,at=lineAt(N,fi),[lo,hi]=rlBounds(r,fi);
+    for(const sd of [-1,1]){
+      const edge=sd>0?hi:lo,wall=sd>0?at(r.rl.wallHi):at(r.rl.wallLo);
+      const p=rlPos(r,fi,edge,sd),shift=p.o-at(r.rl.off)-edge;
+      check(Number.isFinite(shift)&&sd*shift>=-1e-6&&sd*(edge+shift-wall)<1e-6,
+        'Combined traffic and slide outside wall clearance at '+fi);
+      if(sd*(wall-edge)>1.5){
+        check(Math.abs(shift-sd)<1e-6,'Open run-off lost at '+fi);
+        openRunout++
+      }else if(sd*(wall-edge)<.5)closeWalls++
+    }
+  }
+  check(street?closeWalls>0:openRunout>0,'Missing narrow or open sections');
+  // Elevation may load after the race has been calculated. A bridge
+  // replaces the wide verge with a barrier close to the road.
+  if(!street){
+    const bridge={...r,rl:{...r.rl},el:{ev:new Uint8Array(N).fill(1)}};
+    const limits=rlRoom(bridge);
+    check(limits.wallHi.some((x,i)=>x<r.rl.wallHi[i]-2),
+      'Kept open run-off after bridge data arrived')
+  }
   check(S.PS.every((open,i)=>!open||S.passRun[i]>=Math.max(45,1.35*S.vA[i])),
     'Straight pass allowed too close to a narrowing');
   const tight=S.Q.filter(q=>!q.twoWide);
@@ -248,6 +273,18 @@ window.checkRace = async () => {
       }
     }
   }
+  // Reconstruct the protective faces without WebGL. Test the pose the
+  // steering and grip model produced, before the contact fallback runs.
+  const edgeOf=trackEdge(r),rows=Array.from({length:N},()=>[]);
+  for(const sd of [-1,1]){
+    const face=sd>0?S.wallL:S.wallR;
+    const {X,Z}=edgeOf(i=>sd*(r.Wd[i]/2+face[i]));
+    for(let i=0;i<N;i++){
+      const j=(i+1)%N;
+      rows[i].push(wallSegment({x:X[i],z:Z[i]},{x:X[j],z:Z[j]}))
+    }
+  }
+  ob.walls={r,rows};
   // Include two later overtakes where available, after seeking away from the start.
   const passes=res.ot.filter(o=>o.t>130);
   const starts=[-T0-1,...passes.slice(0,2).map(o=>o.t-4)];
@@ -256,10 +293,14 @@ window.checkRace = async () => {
     for(let j=0;j<(start<0?3600:240);j++){
       rp.t=start+j*dt;
       const {list}=raceTraffic(r,res,dt);
-      for(const {c,s,p,m} of list){
+      for(const {c,s,p,m,drawFi} of list){
         const last=prev.get(c),back=m.userData.back;
         check(Number.isFinite(p.x+p.z+back),c.code+' invalid pose');
         const racing=s.state==='run'&&!s.inc;
+        if(racing&&!s.launch&&s.cl==null){
+          const yaw=Math.atan2(-p.dx,-p.dz)+clamp(m.userData.yaw||0,-.12,.12);
+          check(wallKeep(r,p,yaw,drawFi)===p,c.code+' needed wall correction at '+rp.t)
+        }
         if(last?.racing&&racing){
           const travel=s.sd-last.sd-back+last.back;
           check(travel>=-1e-6,c.code+' reversed at '+rp.t);
@@ -278,6 +319,7 @@ window.checkRace = async () => {
   }
   check(maxCorrection<=10*dt+1e-6,'Instant spacing correction');
   check(contacts===0,contacts+' possible overlaps');
+  ob.walls=null;
   ob.play=false;
   const paused=()=>raceTraffic(r,res,dt).list.map(e=>[e.c.id,e.p.x,e.p.z]);
   check(JSON.stringify(paused())===JSON.stringify(paused()),'Paused pose changed');
