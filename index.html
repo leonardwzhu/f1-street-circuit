@@ -3886,7 +3886,6 @@ function carParts(){ // shared geometries for wheels, halo, flap
   const hp=new T.CatmullRomCurve3([[-.33,.69,.06],[-.32,.9,-.15],[-.22,.965,-.44],[0,.975,-.55],[.22,.965,-.44],[.32,.9,-.15],[.33,.69,.06]].map(a=>new T.Vector3(...a)));
   const pil=new T.CatmullRomCurve3([[0,.975,-.55],[0,.86,-.8],[0,.66,-.98]].map(a=>new T.Vector3(...a)));
   carKit.halo=mergeCol([{g:new T.TubeGeometry(hp,24,.03,6),c:'#1c1d22'},{g:new T.TubeGeometry(pil,8,.03,6),c:'#1c1d22'}]);
-  carKit.helmet=new T.SphereGeometry(.125,14,10);
   const f=new T.BoxGeometry(1.02,.02,.2);f.translate(0,0,-.1);carKit.flap=f;
   carKit.mat=new T.MeshPhysicalMaterial({vertexColors:true,metalness:0.3,roughness:0.34,envMapIntensity:1.1,clearcoat:0.6,clearcoatRoughness:0.08});carKit.wmat=new T.MeshStandardMaterial({vertexColors:true,metalness:0.05,roughness:0.85});
   carKit.numTex={};
@@ -3920,9 +3919,6 @@ function carGLB(){ // [{name,t,mat,geo}] for the body and the four wheels (each 
   }catch(e){console.warn('car model',e);carKit.glb=null}
   return carKit.glb}
 function carGCol(name,key){const[B,A]=LIV[key]||LIV.F1;return name==='body'?B:name==='Livery Colour 2'?A:{Grey:0x2c2d31,black:0x0e0e10,dark:0x1c1d20,tyre:0x19191b,rims:0x3a3d43,'mirror.001':0xb5b8be,exhaust:0x8c8e94,backlight:0xff2a1a}[name]??0x222222}
-/* each driver's helmet in their own main colour (team-mates differ), so you can tell who is in the car */
-const HELM={VER:'#1e3f9a',HAD:'#f2f2f2',NOR:'#d9f20a',PIA:'#1a1a1a',LEC:'#f5f5f5',HAM:'#f6d400',RUS:'#1c1c1c',ANT:'#e6007e',ALB:'#1a3a8a',SAI:'#e10600',ALO:'#1e5bc6',STR:'#f2f2f2',GAS:'#f2f2f2',COL:'#79c6ef',LAW:'#111111',LIN:'#ff6a00',BEA:'#e10600',CAM:'#f2c200',HUL:'#f2f2f2',BOR:'#00a36c',PER:'#1e3f9a',BOT:'#2aa4e0'};
-function helmCol(code,A){return HELM[code]||A}
 function carGPiece(nm,key){ // one vertex-coloured geometry for the body or halo in a livery, or a wheel: one draw each
   const c=carKit.gp||(carKit.gp={}),k=nm+(/^w/.test(nm)?'':key);if(c[k])return c[k];
   const ps=carGLB().filter(q=>q.name===nm&&q.mat!=='tyre type colour'&&q.mat!=='backlight'&&q.mat!=='tyre');if(!ps.length)return c[k]=null;const L=LIVS[key]||LIVS.F1,lv=q=>q.mat==='body'||q.mat==='Livery Colour 2';
@@ -4007,7 +4003,7 @@ function carMesh(key,code,tyre){
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
   g.add(new T.Mesh(carBody(key),carKit.mat));
   const halo=new T.Mesh(carKit.halo,carKit.mat);g.add(halo);
-  const helmet=new T.Mesh(carKit.helmet,helmetFinish(code,A));helmet.position.set(0,.83,-.12);helmet.scale.set(1,.95,1.15);g.add(helmet);
+  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,.83,-.12);g.add(helmet);
   const fp=new T.Group();fp.position.set(0,1.075,2.65);const fl=new T.Mesh(carKit.flap,new T.MeshPhongMaterial({color:A,shininess:40}));fp.add(fl);fp.rotation.x=-.6;g.add(fp);
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col,map:carKit.bandTex,alphaTest:.5,side:T.DoubleSide});
   g.userData={fw:[],spin:[],halo,helmet,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key};
@@ -4067,20 +4063,508 @@ function carKitModel(){ // shared pieces the model lacks: suspension arms, and t
 function carTyre(){if(carKit.cty)return carKit.cty;const T=THREE,L=tyreLathe(0.337,0.36,0.19,false),b=new T.CylinderGeometry(0.192,0.192,0.345,40,1,false);b.rotateZ(Math.PI/2);
   return carKit.cty={g:L.g,distant:tyreLathe(0.337,0.36,0.19,false,16).g,blur:b,R:0.337,W:0.36}}
 function tyreMat(c){const K=carKit.tyMat||(carKit.tyMat={});return K[c]||(K[c]=new THREE.MeshStandardMaterial({map:tyreTex((TY[c]||TY.S).col),roughness:0.62,metalness:0,side:THREE.DoubleSide}))}
-function helmetFinish(code,accent){
-  const cache=carKit.helmets||(carKit.helmets=new Map()),id=code+accent;
-  if(cache.has(id))return cache.get(id);
-  const map=canvasTex(256,128,(x,w,h)=>{
-    x.fillStyle=helmCol(code,accent);x.fillRect(0,0,w,h);
-    for(const [y,line,colour] of [[40,13,'#161922'],[40,8,accent],[35,2,'#fafafa'],[77,10,'#131720'],[81,3,accent]]){
-      x.beginPath();x.lineWidth=line;x.strokeStyle=colour;
-      for(let i=0;i<=w;i++)x.lineTo(i,y+8*Math.sin(i*Math.PI*4/w));
-      x.stroke();
+// Helmet paint follows the driver across constructors, sessions and camera cuts.
+// Shell, secondary panel, pinstripe and visor tint. Regular designs, no sponsors.
+const HELM={
+  ANT:['#f9fcff','#113a98','#ffef22','#407fe6'], RUS:['#169dec','#101a4a','#62f9ed','#ff993f'],
+  LEC:['#ec1729','#fffafa','#851326','#736cfa'], HAM:['#ffe600','#e21729','#5d287e','#ff7e35'],
+  VER:['#fffdf3','#152467','#ff591c','#ff9350'], HAD:['#fafcff','#162864','#ffe130','#7499ff'],
+  NOR:['#dcff00','#10131a','#519adb','#65c6ed'], PIA:['#eaff16','#142355','#ff3334','#ea737a'],
+  LAW:['#ed1960','#151c47','#f7fcff','#ea605e'], LIN:['#132664','#fa3025','#ffce23','#73ccff'],
+  GAS:['#f4f7fc','#153fc1','#ff86bf','#538eff'], COL:['#6fcafa','#fdfdff','#173290','#ffa94a'],
+  BEA:['#ffed16','#121a31','#ed293e','#8d9ef4'], CAM:['#ffda14','#11984e','#0e3298','#5abeec'],
+  HUL:['#e0ff00','#14171d','#fafbfd','#9ddaff'], BOR:['#11af46','#ffec13','#123dc4','#479bfe'],
+  ALB:['#fa393a','#75ddff','#192990','#6f80ff'], SAI:['#d41123','#ffcd11','#11192e','#ff6333'],
+  ALO:['#157de3','#ffdf00','#fa2324','#ff993f'], STR:['#f8fbfb','#004e47','#b5ff21','#55d9ae'],
+  PER:['#fdfa27','#182a79','#ef318e','#f66d59'], BOT:['#f8fcff','#009ee4','#152861','#60aff1']
+};
+// Styling references, not a record of supplier contracts. Use the HP77
+// silhouette as the default for a guest driver without a known profile.
+const HELMET_STYLE={
+  ANT:'hp77',RUS:'hp77',LEC:'hp77',HAM:'hp77',VER:'sf3',HAD:'hp77',
+  NOR:'hp77',PIA:'hp77',LAW:'gp7',LIN:'hp77',GAS:'hp77',COL:'hp77',
+  BEA:'hp77',CAM:'hp77',HUL:'sf3',BOR:'hp77',ALB:'hp77',SAI:'hp77',
+  ALO:'hp77',STR:'st5',PER:'sf3',BOT:'st5'
+};
+// Crown height, temple width, chin reach, jaw width, rear aero lip,
+// eyeport half-angle and side rise. Linear dimensions in millimetres.
+const HELMET_SHAPES={
+  hp77:{dome:128,width:119,chin:158,jaw:.83,lip:17,eye:1.28,rise:7},
+  sf3: {dome:123,width:121,chin:163,jaw:.79,lip:23,eye:1.32,rise:10},
+  gp7: {dome:133,width:118,chin:150,jaw:.89,lip:10,eye:1.26,rise:4},
+  st5: {dome:126,width:120,chin:160,jaw:.76,lip:16,eye:1.23,rise:9}
+};
+function helmetGeometry(code,low=false){
+  const style=HELMET_STYLE[code]||'hp77',id=style+(low?'-far':'');
+  const cache=carKit.helmetGeometries||(carKit.helmetGeometries=new Map());
+  if(!cache.has(id))cache.set(id,helmetShell(style,low));
+  return cache.get(id)
+}
+function helmetShell(style,low){
+  const shape=HELMET_SHAPES[style],{dome,width,chin,jaw,lip,eye,rise}=shape;
+  const pos=[],uv=[],idx=[],lensUV=[],n=low?16:64;
+  // Texture radius, height, half-width, front and rear radii. Separate
+  // radii let the chin project while the lower rear clears the HANS collar.
+  const rows=[
+    [0,dome,0,0,0],[19,dome-3,30,28,35],[37,dome-11,56,54,67],
+    [55,dome-24,78,76,93],[71,86,96,96,112],[85,69,107,110,123],
+    [96,52,114,122,131],[104,42,width-2,129,135],[110,34,width,130,137],
+    [115,30,width,128,138],[127,18,width,128,139],[145,-1,width,129,139],
+    [166,-24,width-1,131,137],[171,-28,width-1,135,136],[175,-31,width,141,135],
+    [181,-39,width,145,133],[191,-55,width-1,chin-7,129],
+    [208,-81,width-4,chin-2,119],[219,-98,width-8,chin,111],
+    [223,-104,width-9,chin+4,108],[227,-109,width-10,chin+6,106],
+    [231,-113,width-12,chin+4,104],[235,-115,width-15,chin-2,101],
+    [241,-116,width-23,chin-13,94],[248,-107,width-32,chin-29,82]
+  ];
+  const point=(x,y,z,u,v)=>{
+    pos.push(x*.001,y*.001,z*.001);uv.push(u/512,1-v/512)
+  };
+  // All the fittings use the same atlas and draw call as the shell.
+  const metal=(x,y,z,t)=>point(x,y,z,12+t*24,12);
+  function strip(steps,levels,closed,vertex,reverse=false){
+    const start=pos.length/3,count=closed?steps:steps+1;
+    for(let j=0;j<levels;j++)for(let i=0;i<count;i++){
+      vertex(i/steps,j);
+      if(!j||i===steps)continue;
+      const a=start+j*count+i,b=a+(i+1===count?1-count:1);
+      if(reverse)idx.push(a-count,a,b-count,b-count,a,b);
+      else idx.push(a-count,b-count,a,b-count,b,a)
     }
-    x.fillStyle='#242832';x.fillRect(0,90,w,38);
+  }
+  function surface(a,j,offset=0){
+    const [r,h,w,f,b]=rows[j],x=Math.sin(a),z=-Math.cos(a);
+    const front=Math.max(0,-z),rear=Math.max(0,z),lower=Math.max(0,Math.min(1,(r-166)/54));
+    const tail=lip*rear**3*Math.max(0,1-Math.abs(r-96)/(r<96?37:11));
+    // Flared chin splitter, relieved behind the cheeks.
+    const skirt=Math.max(0,1-Math.abs(r-227)/6)*front**2;
+    const side=Math.abs(x),temple=Math.min(1,Math.max(0,(r-80)/30),Math.max(0,(193-r)/27));
+    const y=h+rise*side**3*temple+lower**2*(35*rear+8*side**2);
+    const cheek=1-(1-jaw)*front**2*lower;
+    const length=z<0?f*(1+(style==='gp7'?.025:.075)*side**2):b;
+    return [x*(w*cheek+offset+7*skirt),y,z*(length+offset+6*skirt)+tail]
+  }
+  function shellPoint(a,j,offset){
+    const r=rows[j][0];
+    point(...surface(a,j,offset),256+r*Math.sin(a),256-r*Math.cos(a))
+  }
+  const rings=low?[0,2,4,6,8,10,12,14,16,18,20,22,24]:rows.map((_,i)=>i);
+  strip(n,rings.length,true,(t,j)=>shellPoint(2*Math.PI*t,rings[j],0));
+  // Values outside the optical aperture mark paint and hardware.
+  function maskShell(){while(lensUV.length<uv.length)lensUV.push(2,0)}
+  maskShell();
+  if(!low){
+    // The shield bows across the face and vertically, independently of
+    // the chin bar. Return its edges into the shell behind each pivot.
+    // Each row defines height, paint radius and setback around the ends.
+    const shield=[[34,110,.135],[34,110,.135],[32,113,.095],[28,117,.06],
+      [21,124,.035],[15,130,.015],[9,136,0],[3,142,0],[-3,147,0],
+      [-9,153,.015],[-15,158,.05],[-21,164,.115],[-26,169,.19],
+      [-28,171,.23],[-28,171,.23]];
+    strip(48,shield.length,false,(t,j)=>{
+      const [h,r,cut]=shield[j],a=(2*t-1)*(eye-cut);
+      const x=Math.sin(a),side=Math.abs(x),z=-Math.cos(a);
+      const under=t===0||t===1||j===0||j===shield.length-1;
+      const bevel=Math.max(0,(Math.abs(h-3)-26)*.45);
+      const bow=10-.007*h*h-bevel;
+      const w=width+(under?-4:bow),depth=under?126:129.5+bow-.072*h;
+      const y=h+rise*side**3,front=1+(style==='gp7'?.025:.075)*x*x;
+      point(x*w,y,z*depth*front,256+r*x,256+r*z);
+      lensUV.push(a/(eye-.19),h)
+    });
+    // Machined visor pivots, tear-off pegs and lower restraint anchors.
+    function stud(a,j,radius,lift){
+      const [x,y,z]=surface(a,j),sn=Math.sin(a),cs=Math.cos(a);
+      const bevel=[[1,-4,0],[1,lift-1,1],[.87,lift,2],[.62,lift,3],[.48,lift,0],[.25,lift+.4,2],[0,lift+.4,1]];
+      strip(12,bevel.length,true,(t,k)=>{
+        const [r,d,col]=bevel[k],u=Math.cos(2*Math.PI*t)*radius*r,v=Math.sin(2*Math.PI*t)*radius*r;
+        metal(x+sn*d+cs*u,y+v,z-cs*d+sn*u,col)
+      },true)
+    }
+    for(const s of [-1,1]){
+      stud(s*(eye-.08),11,9.4,12);stud(s*.84,11,2.8,13);stud(s*1.98,17,9,5);
+      // Small ram-air scoops sit above the brow, open toward the nose.
+      const cx=style==='sf3'?46:style==='gp7'?29:37;
+      const hood=[[0,0,0],[0,.78,0],[.12,1,3],[.38,.88,1],[1,0,1]];
+      strip(8,hood.length,false,(t,j)=>{
+        const [q,h,tone]=hood[j],x=cx+Math.cos(t*Math.PI)*9,z=-80+q*33;
+        const y=dome-3-.0039*x*x-.0046*z*z;
+        metal(s*x,y+Math.sin(t*Math.PI)*h*7-(h?0:5),z,tone)
+      },s<0)
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  maskShell();
+  g.setAttribute('lensUV',new THREE.Float32BufferAttribute(lensUV,2));
+  g.setIndex(idx);g.computeVertexNormals();
+  for(let i=0;i<n;i++)g.attributes.normal.setXYZ(i,0,1,0);
+  g.userData.helmetStyle=style;g.userData.low=low;
+  return g
+}
+function paintHelmet(c,code,accent){
+  const white='#fbfcff',ink='#0a101d',red='#ed182f',gold='#e5af46';
+  const [base,panel,line]=HELM[code]||[accent||'#dadde1',ink,white];
+  c.translate(256,256);c.fillStyle=base;c.fillRect(-256,-256,512,512);
+  c.lineJoin='round';c.lineCap='round';
+  const path=(col,shape,width=0)=>{
+    const p=new Path2D(shape);
+    if(width){c.strokeStyle=col;c.lineWidth=width;c.stroke(p)}
+    else{c.fillStyle=col;c.fill(p)}
+  };
+  const both=draw=>{for(const s of [1,-1]){c.save();c.scale(s,1);draw();c.restore()}};
+  const disc=(x,y,r,col)=>{c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill()};
+  const star=(x,y,r,col,n=5)=>{
+    c.fillStyle=col;c.beginPath();
+    for(let i=0;i<2*n;i++){
+      const a=Math.PI*i/n,l=r*(i%2?.46:1);c.lineTo(x+Math.sin(a)*l,y-Math.cos(a)*l)
+    }
+    c.closePath();c.fill()
+  };
+  const ribbon=(radius,col,size,tilt=0)=>{
+    c.beginPath();c.strokeStyle=col;c.lineWidth=size;
+    for(let j=0;j<=96;j++){
+      const a=j*Math.PI/48,r=radius+tilt*Math.cos(a);
+      c.lineTo(r*Math.sin(a),-r*Math.cos(a))
+    }
+    c.stroke()
+  };
+  const stripe=(x,w,col)=>{c.fillStyle=col;c.fillRect(x-w/2,-220,w,445)};
+  const slash=(col,offset=0)=>{
+    c.save();c.translate(0,offset);
+    both(()=>path(col,'M20 -104 L133 -51 Q190 -25 163 78 L139 129 L149 30 L65 -24 L112 -33 Z'));c.restore()
+  };
+  const wings=(col,detail)=>{
+    both(()=>{
+      path(col,'M15 100 Q105 70 121 -32 L168 -26 L135 0 L198 -8 L124 53 L163 42 Q116 94 15 100');
+      path(detail,'M36 92 Q108 71 142 20 L90 65 L124 17 Q108 64 36 92')
+    })
+  };
+  const cross=(col,x,y,w,h,b)=>{
+    c.fillStyle=col;c.fillRect(x-b/2,y-h/2,b,h);c.fillRect(x-w/2,y-b/2,w,b)
+  };
+  // Separate crown artwork, side sweeps and lower shell for each driver.
+  switch(code){
+    case 'ANT':
+      ribbon(155,panel,65,-11);ribbon(196,line,11,-11);ribbon(205,red,4,-11);
+      slash(panel);wings(panel,line);stripe(0,46,white);stripe(-15,15,'#00a35b');stripe(15,15,red);
+      both(()=>path(line,'M25 -103 L108 -55 L85 -51 L60 29 L62 -63 Z'));break;
+    case 'RUS':
+      ribbon(161,panel,62,13);ribbon(118,line,6,13);
+      both(()=>{
+        path(panel,'M0 -112 L82 -82 L39 -79 L124 -28 L80 -13 L108 49 L0 112 L0 87 L69 36 L48 -9 L74 -25 Z');
+        path(line,'M6 -94 L84 -32 L48 -43 L78 -25 L28 -2 L64 35 L0 77',5);
+        path(white,'M123 -26 L155 -28 L96 5 L135 66 L100 40 L80 -12 Z')
+      });
+      // Union flag on the crown, framed in the two blues.
+      c.save();c.beginPath();c.rect(-37,-21,74,42);c.clip();
+      c.fillStyle=panel;c.fillRect(-37,-21,74,42);
+      for(const [col,w] of [[white,9],[red,4]])path(col,'M-37 -21 L37 21 M-37 21 L37 -21',w);
+      cross(white,0,0,74,42,15);cross(red,0,0,74,42,8);c.restore();
+      both(()=>path(line,'M147 -19 L173 7 L132 84 L165 9 Z'));break;
+    case 'LEC':
+      ribbon(168,panel,35,-8);ribbon(192,line,6,-8);ribbon(102,panel,8,4);
+      both(()=>{
+        path(white,'M0 -96 L85 -60 L41 -67 L115 -16 L88 -13 L55 64 L18 93 L54 2 L14 -65 L0 -73 Z');
+        path(line,'M8 -51 L40 2 L3 80 L13 12 Z')
+      });
+      stripe(0,6,white);
+      both(()=>{
+        path(white,'M11 -51 L36 2 L9 62 L19 13 Z',2);
+        path(line,'M9 -99 L88 -63 L48 -67 L112 -22',3)
+      });
+      both(()=>{path(line,'M147 -26 L167 -1 L129 90 L150 11 Z');path(panel,'M156 -25 L153 4 L111 99 L144 12 Z')});break;
+    case 'HAM':
+      ribbon(157,panel,38,-9);ribbon(181,white,4,-9);ribbon(186,line,5,-9);
+      both(()=>{
+        for(let i=0;i<3;i++){
+          c.save();c.translate(i*16,0);
+          path([panel,line,panel][i],'M13 -95 Q104 -35 66 35 L28 83 L55 24 Q77 -22 13 -95');c.restore()
+        }
+        star(33,-11,8,panel);star(28,10,6,panel);star(20,26,5,panel)
+      });
+      star(0,-27,9,panel);
+      both(()=>{
+        path(line,'M7 -95 C99 -28 59 44 14 86 C50 32 80 -16 7 -95');
+        path(panel,'M18 -98 C115 -20 56 59 24 80',2);
+        path('#ffae00','M2 -89 Q62 -32 39 17 L34 -6 Z')
+      });
+      both(()=>path(panel,'M121 -67 Q183 38 45 103 Q143 45 121 -67'));break;
+    case 'VER':
+      ribbon(150,panel,62,-7);ribbon(113,line,9,-7);ribbon(191,red,13,-7);
+      wings(panel,line);
+      both(()=>{disc(145,16,26,gold);path(red,'M110 34 L119 -14 L153 -20 L171 5 L145 0 L128 44 Z')});
+      // Angular orange mane flanking the white centre of the crown.
+      both(()=>{
+        path(line,'M0 -74 L32 -63 L57 -68 L47 -44 L67 -12 L46 -25 L57 22 L36 4 L39 43 L24 33 L0 74 L0 39 L16 24 L21 -27 L0 -39 Z');
+        path(panel,'M3 -21 L35 -32 L25 -11 L14 -10 Z M0 7 L15 5 L0 19 Z M0 32 L16 23 L7 42 L0 45 Z');
+        path(line,'M7 -20 L24 -23 L15 -16 Z M4 -28 L29 -41 L14 -24 Z M5 -9 L18 -7 L13 3 Z M22 -5 L35 -20 L22 19 L11 23 Z');
+        path(white,'M23 -52 L45 -60 L32 -40 Z M29 5 L45 -15 L32 15 Z');
+        path(panel,'M0 -77 L36 -67 L69 -75 L54 -45 L76 1 L55 -15 L63 33 L39 20 L43 52 L28 43 L0 83',2);
+        path(line,'M0 59 L38 25 L27 62 L18 56 L0 76 Z')
+      });break;
+    case 'HAD':
+      ribbon(163,panel,41,8);ribbon(189,line,9,8);slash(panel);wings(red,line);
+      both(()=>path(panel,'M0 -70 L45 -39 L3 -26 L53 0 L6 23 L35 50 L0 68 L10 46 L0 25 Z'));
+      stripe(0,12,line);
+      both(()=>{path(red,'M7 -80 L58 -39 L28 -25 L66 0 L19 40',4);
+        path(line,'M62 -50 L92 -10 L57 23 L75 -8 Z')});break;
+    case 'NOR':
+      ribbon(160,panel,56,8);
+      // Fluid, asymmetric black shapes on fluorescent yellow.
+      path(panel,'M-124 -37 C-74 -158 1 -30 64 -88 C130 -130 157 -8 82 53 C40 89 13 56 55 21 C125 -40 25 -51 -6 -5 C-46 62 -81 24 -46 -11 C-25 -35 -51 -74 -124 -37');
+      path(panel,'M-103 -21 C-82 -54 -72 -3 -87 17 C-115 57 -55 68 -31 42 C42 -39 64 -6 22 30 C-36 77 11 137 88 71 C17 172 -175 105 -103 -21');
+      path(base,'M-82 -74 C-28 -111 24 -28 78 -79 C20 13 -17 -80 -82 -74');
+      path(panel,'M-102 41 C-70 97 -43 58 -14 26 C-4 15 4 26 -9 38 C-61 108 -92 85 -102 41');
+      path(base,'M-11 -50 Q57 -68 74 -43 Q89 -25 68 -27 Q38 -56 -11 -50');
+      path(base,'M-59 84 Q-24 101 4 56 Q-14 122 -59 84');
+      disc(-42,-8,7,base);disc(8,13,5,panel);disc(-66,78,12,base);
+      both(()=>{path(base,'M139 -27 Q182 45 74 104 Q151 48 139 -27');disc(148,54,9,base)});break;
+    case 'PIA':
+      ribbon(155,panel,54,6);ribbon(192,line,11,6);
+      slash(panel);wings(panel,white);
+      both(()=>path(line,'M0 -88 L70 -49 L47 -45 L65 39 L0 90 L29 34 L15 -48 Z'));
+      both(()=>{path('#60c3ff','M165 -22 L153 54 L111 93 L144 42 Z');star(141,11,13,white,7)});
+      both(()=>{path(panel,'M0 -92 L78 -50 L53 -45 L72 39 L0 97',4);
+        path(white,'M0 -100 L84 -51 L59 -41 L78 39 L8 95',2)});
+      for(const [x,y,r] of [[0,-35,13],[-18,-2,10],[19,6,11],[0,38,14],[8,14,5]])star(x,y,r,panel,7);break;
+    case 'LAW':
+      ribbon(165,panel,56,6);ribbon(129,line,7,6);
+      slash(white);slash(panel,10);
+      both(()=>path(white,'M-1 -71 L52 -27 L21 -32 L56 7 L0 81 L23 6 L0 -19 Z'));
+      both(()=>{for(const [x,y] of [[148,-17],[126,15],[150,41],[145,8]]){star(x,y,13,white);star(x,y,9,red)}});break;
+    case 'LIN':
+      ribbon(160,white,62);ribbon(165,panel,31);ribbon(192,line,10);
+      c.save();c.beginPath();c.arc(0,0,106,0,Math.PI*2);c.clip();
+      for(const [col,w] of [[white,16],[panel,8]])path(col,'M-118 -72 L118 72 M-118 72 L118 -72',w);
+      cross(white,0,0,220,220,37);cross(panel,0,0,220,220,21);c.restore();
+      wings(base,line);break;
+    case 'GAS':
+      ribbon(156,panel,46,8);ribbon(191,line,21,-3);
+      slash(panel);wings(panel,line);
+      both(()=>path(red,'M6 -91 L42 -81 L25 -31 L54 19 L0 90 L24 15 L6 -6 Z'));
+      stripe(0,12,panel);break;
+    case 'COL':
+      ribbon(155,line,42,6);ribbon(186,'#ff87c2',19,6);
+      wings(panel,line);stripe(0,54,panel);
+      star(0,0,43,gold,16);disc(0,0,19,'#ffce33');
+      for(const x of [-26,0,26])star(x,-72,10,gold);break;
+    case 'BEA':
+      ribbon(160,panel,55,7);ribbon(196,line,8,7);slash(panel);
+      both(()=>{path(panel,'M12 -89 L62 -65 L23 4 L64 85 L21 60 L1 15 Z');
+        path(line,'M23 6 L61 -49 L28 6 L50 45 Z')});
+      wings(panel,white);
+      both(()=>{path(white,'M108 74 L168 -20 M123 -16 L148 68',10);path(line,'M108 74 L168 -20 M123 -16 L148 68',5)});break;
+    case 'CAM':
+      ribbon(163,panel,54,-8);ribbon(155,line,15,-8);ribbon(193,line,7,-8);
+      wings(panel,white);disc(0,-2,68,panel);
+      path(base,'M0 -51 L65 -2 L0 47 L-65 -2 Z');disc(0,-2,32,line);
+      path(white,'M-29 -11 Q-6 -14 26 13',5);star(1,6,7,white);break;
+    case 'HUL':
+      ribbon(165,panel,55,-8);ribbon(198,red,7,-8);
+      both(()=>{
+        path(panel,'M23 -104 L96 -41 L66 -42 L107 56 L41 96 L61 44 L19 -7 L49 -9 Z');
+        path(line,'M63 -31 L92 52 L49 82 L75 52 Z')
+      });
+      stripe(0,23,panel);stripe(0,6,base);
+      both(()=>{for(let j=0;j<4;j++)path(base,`M${138+j*9} -32 l-22 99`,4)});break;
+    case 'BOR':
+      ribbon(161,line,48,-14);ribbon(195,panel,11,-14);slash(panel);wings(line,white);
+      both(()=>path(panel,'M0 -104 L68 -18 L0 95 L0 62 L46 -18 L0 -73 Z'));
+      disc(0,-14,37,line);star(0,-14,22,white);break;
+    case 'ALB':
+      ribbon(157,panel,60,8);ribbon(186,line,9,8);
+      both(()=>path(line,'M54 -107 L111 -35 L69 -4 L113 51 L40 99 L75 41 L38 -10 L76 -38 Z'));
+      stripe(0,59,white);stripe(0,37,line);
+      disc(0,0,43,panel);star(0,0,33,white);star(0,0,22,base);break;
+    case 'SAI':
+      ribbon(155,line,56,-15);ribbon(161,base,27,-15);ribbon(161,panel,13,-15);
+      wings(line,panel);stripe(0,32,line);stripe(0,21,panel);
+      star(0,-7,63,white);star(0,-7,53,line);star(0,-7,34,panel);break;
+    case 'ALO':
+      ribbon(145,line,60,-4);ribbon(145,panel,31,-4);ribbon(189,white,7,-4);
+      wings(white,panel);cross(panel,0,-4,98,139,13);
+      both(()=>{path(panel,'M8 -10 L17 -22 L14 -11 L23 -11 L10 -2 Z M8 2 L18 12 L12 10 L11 19 L5 5 Z');
+        path(line,'M17 -94 Q110 0 24 82',4);path(panel,'M23 -94 Q120 0 30 82',4)});
+      for(const [x,y] of [[-49,-4],[49,-4],[0,-73],[0,65]])disc(x,y,12,panel);
+      break;
+    case 'STR':
+      ribbon(167,panel,69,6);ribbon(125,line,7,6);stripe(0,47,panel);stripe(0,9,line);
+      wings(panel,line);disc(0,0,62,white);
+      both(()=>path(panel,'M0 -53 L13 -26 L25 -35 L19 -3 L40 -19 L38 -7 L56 -5 L35 16 L39 23 L5 21 L3 47 L0 47 Z'));break;
+    case 'PER':
+      ribbon(159,panel,57,8);ribbon(193,line,13,8);slash(panel);
+      stripe(0,59,white);stripe(-20,19,'#008651');stripe(20,19,red);
+      both(()=>path(panel,'M37 -96 L88 -39 L49 -9 L109 60 L34 99 L66 65 L34 0 L58 -38 Z'));break;
+    case 'BOT':
+      ribbon(162,panel,34,8);ribbon(189,line,9,8);
+      both(()=>{for(let j=0;j<6;j++)disc(119+j*3,65-j*18,7-j*.7,line)});
+      for(let j=0;j<8;j++){
+        c.save();c.rotate(j*Math.PI/4);
+        path(panel,'M0 0 Q98 -36 12 -110 Q65 -35 0 0');c.restore()
+      }
+      disc(0,0,32,white);cross(line,0,0,54,54,12);break;
+    default:ribbon(128,panel,36);wings(panel,line)
+  }
+  // Keylines follow the artwork around the temples. A narrow outline
+  // keeps race numbers legible against both light and dark panels.
+  both(()=>{
+    switch(code){
+      case 'ANT':path(panel,'M27 -98 L111 -55 L89 -50 L65 27',3);break;
+      case 'LAW':path(panel,'M0 -80 L64 -25 L39 -29 L62 7 L0 91',3);break;
+      case 'LIN':path(line,'M5 -112 L83 -86 L113 -19 L94 43',3);break;
+      case 'GAS':path(panel,'M12 -96 L50 -85 L33 -34 L60 19 L7 91',4);break;
+      case 'COL':path(line,'M32 -88 L32 84',2);path(gold,'M37 -86 L37 84',2);break;
+      case 'BEA':path(line,'M15 -96 L69 -65 L31 4 L71 89',3);break;
+      case 'CAM':path(line,'M0 -78 Q103 -60 65 47 L30 87',5);break;
+      case 'HUL':path(panel,'M28 -90 L97 -42 L76 -36 L112 58',3);break;
+      case 'BOR':path(white,'M0 -92 L57 -18 L0 80',3);break;
+      case 'ALB':path(white,'M50 -97 L103 -36 L61 -4 L105 51 L41 94',3);break;
+      case 'SAI':path(panel,'M33 -85 L93 -35 L57 47 L24 88',4);break;
+      case 'STR':path(panel,'M16 -68 Q105 -41 55 40 L26 75',4);break;
+      case 'PER':path(line,'M35 -95 L83 -40 L44 -11 L99 58 L34 93',4);break;
+      case 'BOT':path(line,'M26 -78 Q102 7 14 89',2);break
+    }
   });
-  const m=new THREE.MeshStandardMaterial({map,roughness:0.24,metalness:0.13});
-  cache.set(id,m);return m;
+  if(NUM[code])for(const s of [-1,1]){
+    c.save();c.rotate(-s*1.15);c.translate(0,156);
+    c.transform(1.31,0,-.14,1,0,0);c.font='900 25px Arial,sans-serif';
+    c.textAlign='center';c.textBaseline='middle';
+    c.strokeStyle=white;c.lineWidth=5;c.strokeText(NUM[code],0,0);
+    c.strokeStyle=ink;c.lineWidth=3;c.strokeText(NUM[code],0,0);
+    c.fillStyle=white;c.fillText(NUM[code],0,0);c.restore()
+  }
+  // The number faces the rear camera. A short code covers unassigned
+  // numbers, including drivers promoted into a custom grid.
+  if(code){
+    c.save();c.translate(0,144);c.scale(1.45,1);c.transform(1,0,-.14,1,0,0);
+    c.textAlign='center';c.textBaseline='middle';c.font='900 47px Arial,sans-serif';
+    const n=NUM[code]||code;
+    c.strokeStyle=white;c.lineWidth=9;c.strokeText(n,0,0,80);
+    c.strokeStyle=ink;c.lineWidth=6;c.strokeText(n,0,0,80);
+    c.fillStyle=base;c.fillText(n,0,0,80);c.restore()
+  }
+  // Fine keylines on the base and around the cheek panels.
+  const style=HELMET_STYLE[code]||'hp77',eye=HELMET_SHAPES[style].eye;
+  ribbon(216,ink,2);ribbon(219,white,1.5);ribbon(222,panel,4);
+  ribbon(239,ink,27);ribbon(226,line,2);ribbon(229,'#444857',1.5);
+  c.setLineDash([2,3]);ribbon(233,'#353943',3);c.setLineDash([]);
+  // Recessed intake grilles. The slots follow the curvature of the chin.
+  both(()=>{
+    path('#09111eb0','M163 -94 L181 -81 L196 -54 L199 -32 L187 -51 Z');
+    for(let i=0;i<3;i++){
+      const x=173+i*6,y=-83+12*i;
+      path(ink,`M${x} ${y} l10 3 l5 10 l-11 -5 Z`)
+    }
+    const intake=style==='hp77'?'M3 -181 L33 -178 L48 -182 L40 -200 L5 -206 Z':
+      style==='sf3'?'M3 -185 L47 -179 L30 -204 L5 -211 Z':
+      style==='gp7'?'M2 -185 L25 -185 L31 -200 L3 -203 Z':'M6 -182 L46 -181 L49 -195 L17 -208 Z';
+    path('#ffffffad',intake,2);path(ink,intake);
+    c.save();c.clip(new Path2D(intake));
+    for(let x=0;x<56;x+=4)path('#454b56',`M${x} -181 l-10 -35`,1);
+    for(let i=0;i<3;i++)path('#7c8490',`M3 ${-185-i*7} l45 5`,1.3);
+    c.restore();
+    // Exhaust ducts below the rear aero lip.
+    path('#111829','M32 88 L58 76 L55 86 L31 96 Z');
+    path('#ffffffad','M32 88 L58 76',1.5);
+    for(let i=0;i<2;i++){
+      const x=16+i*34,y=-95+i*12;
+      disc(x,y,4,'#ffffff99');disc(x,y,3.3,ink)
+    }
+  });
+  // The seal, reinforced sun strip and iridescent lens use the same
+  // angular coordinates as the moulded visor and its two pivot pins.
+  c.lineCap='butt';
+  const arc=(r,w,a,color)=>{
+    c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.arc(0,0,r,-Math.PI/2-a,-Math.PI/2+a);c.stroke()
+  };
+  arc(141,68,eye-.15,ink);
+  both(()=>{
+    c.save();c.rotate(eye-.15);
+    path(ink,'M-2 -107 L5 -107 Q14 -109 18 -127 L24 -146 Q24 -158 11 -167 L-1 -175 Z');
+    c.restore()
+  });
+  arc(119,18,eye-.13,panel);
+  arc(110,2,eye-.15,line);arc(126,1.5,eye-.13,'#444a53');
+  // A smoked backing also covers the low-detail model. The close-up
+  // highlight comes entirely from reflected light on the curved shield.
+  arc(148,39,eye-.19,'#111824');
+  arc(170,1.5,eye-.21,'#49515b');
+  both(()=>{
+    const a=eye-.08;
+    disc(145*Math.sin(a),-145*Math.cos(a),13,ink);
+    disc(145*Math.sin(a),-145*Math.cos(a),8,'#5b646f')
+  });
+  // A small unused corner of the disc holds four hardware swatches.
+  ['#070911','#323743','#aeb4be','#646a78'].forEach((col,i)=>{
+    c.fillStyle=col;c.fillRect(-256+i*24,-256,24,24)
+  })
+}
+// One draw for shell and visor. Only the curved shield carries lens
+// coordinates. The distant mesh uses the smoked base colour alone.
+function visorCoating(material,tint){
+  const colour=new THREE.Color(tint);
+  material.onBeforeCompile=sh=>{
+    sh.uniforms.visorTint={value:colour};
+    sh.vertexShader='attribute vec2 lensUV; varying vec2 vLens;\n'+sh.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n vLens=lensUV;');
+    sh.fragmentShader='varying vec2 vLens; uniform vec3 visorTint;\n'+sh.fragmentShader
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        // Rounded aperture in shield space. Narrow the outer corners
+        // above the tear-off posts and sweep the lower edge up to the hinge.
+        float u=abs(vLens.x);
+        float y=vLens.y;
+        float upper=16.0-2.5*u*u;
+        float lower=-22.0+10.0*pow(u,4.0)+2.2*exp(-20.0*u*u);
+        vec2 q=vec2((u-1.0)*120.0,max(y-upper,lower-y))+vec2(9.0);
+        float edge=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-9.0;
+        float aa=clamp(fwidth(edge)*0.6,0.32,1.8);
+        float lens=1.0-smoothstep(-aa,aa,edge);
+        float seal=1.0-smoothstep(1.6-aa,1.6+aa,edge);
+        vec3 eyeDir=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
+        float facing=clamp(dot(eyeDir,normal),0.,1.);
+        // A thin mirror coating loses saturation at glancing angles.
+        vec3 film=mix(visorTint,vec3(.75,.81,.89),.16+.48*pow(1.-facing,2.));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.016,.023),seal);
+        diffuseColor.rgb=mix(diffuseColor.rgb,film*.55,lens);
+        roughnessFactor=mix(roughnessFactor,.105,lens);
+        metalnessFactor=mix(metalnessFactor,.94,lens);`)
+      .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+        // The shell has subdued reflections. The mirror coating returns
+        // the full environment while retaining the same direct lighting.
+        reflectedLight.indirectSpecular *= 1.0 + .9*lens;`)
+      .replace('#include <tonemapping_fragment>',`
+        // On track the physical material samples the scene's day/night
+        // environment. Without a probe, reflect a simple studio instead.
+        #ifndef USE_ENVMAP
+          if(lens>0.0){
+            vec3 ray=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
+            float ceiling=smoothstep(-.54,.46,ray.y);
+            float key=(1.-smoothstep(.036,.105,abs(ray.y-.32)))*smoothstep(.35,.74,ray.z);
+            float fill=(1.-smoothstep(.05,.12,abs(ray.z+.25)))*smoothstep(-.68,.05,ray.y);
+            float panel=smoothstep(.62,.69,ray.x)*(1.-smoothstep(.77,.92,ray.x))
+              *smoothstep(-.9,-.18,ray.y)*smoothstep(-.1,.42,ray.z);
+            float bounce=1.-smoothstep(.08,.37,abs(ray.y+.62));
+            float fresnel=pow(1.-facing,5.);
+            gl_FragColor.rgb+=lens*(film*(.042+.30*ceiling+.072*bounce)+
+              mix(film,vec3(1.),.24+fresnel*.65)*(.50*key+.33*fill+.26*panel));
+          }
+        #endif
+        #include <tonemapping_fragment>`)
+  };
+  material.customProgramCacheKey=()=>'helmet-visor-v1'
+}
+function helmetFinish(code,accent){
+  const cache=carKit.helmets||(carKit.helmets=new Map()),id=HELM[code]?code:code+accent;
+  if(!cache.has(id)){
+    const map=canvasTex(512,512,c=>paintHelmet(c,code,accent));
+    map.name='Helmet '+(code||'guest');
+    const material=new THREE.MeshStandardMaterial({map,roughness:.31,metalness:.08,envMapIntensity:.55});
+    visorCoating(material,HELM[code]?.[3]||'#86bbec');
+    material.userData.driver=code;cache.set(id,material)
+  }
+  return cache.get(id)
 }
 function cameraPaint(code){
   const T=THREE;
@@ -4092,9 +4576,7 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1,parts=carGLB();
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col});
   const halo=new T.Group();g.add(halo); // the model's halo, split off its body: hidden in the cockpit view
-  const helmet=new T.Mesh(carKit.helmet,helmetFinish(code,A));helmet.position.set(0,.81,-.12);helmet.scale.set(1,.95,1.15);g.add(helmet);
-  // the visor: a dark band across the front of the helmet
-  {if(!carKit.visor){carKit.visor=new T.SphereGeometry(.128,14,4,1.5*Math.PI-.95,1.9,1.12,.42);carKit.visorM=new T.MeshStandardMaterial({color:0x263a53,roughness:0.12,metalness:0.82})}helmet.add(new T.Mesh(carKit.visor,carKit.visorM))}
+  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,.81,-.12);g.add(helmet);
   const wm=carKit.wm||(carKit.wm={});if(!wm[key]){const L=LIVS[key]||LIVS.F1,paint=wingPaint(key,L);wm[key]=[
     new T.MeshStandardMaterial({color:L.rw,roughness:.4,metalness:.2}),
     new T.MeshStandardMaterial({map:paint,emissiveMap:paint,emissive:0x282828,roughness:.4,metalness:.16})]}
@@ -4629,11 +5111,11 @@ function wallKeep(r,p,yaw,fi){
 }
 // Select detail after camera placement, including the first frame of a replay seek.
 function carDetail(m){
-  /* beyond 60 m the small parts (tyre bands, visor, number, rear light: none over 120 triangles) aren't drawn: too small to see, a draw call each */
+  /* beyond 60 m the small parts (tyre bands, number, rear light: none over 120 triangles) aren't drawn: too small to see, a draw call each */
   const u=m.userData;
   const d2=m.position.distanceToSquared(ob.cam.position),far=d2>(u.far?55:65)**2;
   const low=d2>(u.low?21:27)**2;
-  if(u.tyM&&low!==u.low){u.low=low;const tyres=carTyre();for(const t of u.tyM)t.geometry=low?tyres.distant:tyres.g}
+  if(u.tyM&&low!==u.low){u.low=low;u.helmet.geometry=helmetGeometry(u.helmet.material.userData.driver,low);const tyres=carTyre();for(const t of u.tyM)t.geometry=low?tyres.distant:tyres.g}
   if(u.far!==far){u.far=far;if(!u.small){u.small=[];m.traverse(o=>{if(!o.isMesh||o===u.helmet||o.userData.noShadow||u.rims?.includes(o))return;for(let a=o;a;a=a.parent)if(a.name==='crew screen')return;
     const g=o.geometry,t=(g.index?g.index.count:g.attributes.position.count)/3;if(t<=120)u.small.push(o)})}for(const o of u.small)o.visible=!far}
 }
@@ -9646,7 +10128,8 @@ function hotInit(){
   const u=ob.hot?.userData;
   if(u?.shell&&ob.gTeam!=null){
     const code=hotDriverCode();
-    u.shell.material=livMat(u.liv,code);u.helmet.material=helmetFinish(code,LIV[u.liv][1]);u.tcam.material=cameraPaint(code)
+    u.shell.material=livMat(u.liv,code);u.helmet.geometry=helmetGeometry(code,u.low);
+    u.helmet.material=helmetFinish(code,LIV[u.liv][1]);u.tcam.material=cameraPaint(code)
   }
   pitSignals([],0);ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=null;hotBtn()}
 function hotLegs(r,kG0,bx=0){
@@ -12080,21 +12563,9 @@ function podDriver(c){
   });
   podPanel(body,.197,.074,0,.27,.154,badge);
   body.add(head);head.position.y=.734;
-  const shell=helmCol(c.code,accent);
-  oval(shell,0,.006,0,.154,.166,.161);
-  oval(shell,0,-.067,.035,.149,.091,.163);
-  for(const [y,col,rad,ht] of [[-.104,ink,.15,.025],[-.08,white,.156,.014],[-.058,trim,.16,.024],[.076,white,.145,.018],[.095,accent,.133,.022]])
-    band(col,0,y,.019,rad-.005,rad+.005,ht,1.16);
-  for(const s of [-1,1])oval(ink,s*.149,.012,.008,.012,.033,.033);
-  sew(head,new T.MeshPhongMaterial({vertexColors:true,shininess:48,specular:0x353545}));
-  const visor=canvasTex(256,128,(a,w,h)=>{
-    const g=a.createLinearGradient(0,0,0,h);
-    for(const [p,col] of [[0,'#101321'],[.15,'#81c6e4'],[.28,'#376a91'],[.55,'#101933'],[.85,'#050915'],[1,'#74687b']])g.addColorStop(p,col);
-    a.fillStyle=g;a.fillRect(0,0,w,h);a.fillStyle='#ffffff99';
-    for(let j=0;j<5;j++)a.fillRect(38+j*10,24,6,5)
-  });
-  podMesh(head,new T.CylinderGeometry(.161,.164,.103,40,1,true,-1.48,2.96).scale(1,1,1.17),
-    new T.MeshPhongMaterial({map:visor,shininess:65,specular:0x21242c}),0,.014,.021);
+  // In-car models face -Z. The podium audience is on the +Z side.
+  const helmet=podMesh(head,helmetGeometry(c.code),helmetFinish(c.code,accent));
+  helmet.rotation.y=Math.PI;helmet.scale.setScalar(1.23);
   const arms=[-1,1].map(s=>{
     band(suit,0,.5,0,.073,.087,1);oval(suit,0,.05,0,.087,.22,.087);
     band(trim,0,.29,0,.084,.089,.16);band(accent,0,.4,0,.084,.085,.045);
@@ -12175,6 +12646,7 @@ function podClear(){
   if($('#obplay').textContent==='Replay')$('#obplay').textContent=ob.play?'Pause':'Play';
   const resources=new Set();
   W.scene.traverse(m=>{
+    if(m.geometry?.userData.helmetStyle)return; // also used by the grid and qualifying cars
     if(m.geometry)resources.add(m.geometry);
     if(m.material){resources.add(m.material);if(m.material.map)resources.add(m.material.map)}
     if(m.isInstancedMesh)m.dispose?.()

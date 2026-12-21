@@ -140,12 +140,76 @@ window.checkPaint=()=>{
   check(patterns.size===TEAMS.length,'Constructors have identical rear wing paint');
   check(new Set(cars.map(u=>u.shell.material)).size===cars.length,
         'Team-mates share the same driver markings');
+  // Compare the crown without the race numbers. A colour swap on the
+  // same paint template should not count as two driver designs.
+  const crowns=new Set(),profiles=new Set();
+  for(const c of st.race.res.cars){
+    const helmet=ob.cars[c.id].userData.helmet;
+    const rival=ob.tfM.find(m=>m.userData.code===c.code);
+    const map=helmet.material.map;
+    check(HELM[c.code]&&map?.name==='Helmet '+c.code,'Missing paint for '+c.code);
+    check(rival?.userData.helmet.material===helmet.material,'Wrong qualifying paint for '+c.code);
+    const near=helmetGeometry(c.code),far=helmetGeometry(c.code,true);
+    profiles.add(near);
+    check(near.userData.helmetStyle===HELMET_STYLE[c.code]&&
+          far.userData.helmetStyle===near.userData.helmetStyle&&far.index.count<near.index.count,
+          'Wrong helmet profile or detail level for '+c.code);
+    for(const mesh of [helmet,rival.userData.helmet]){
+      check(mesh.geometry===(mesh.geometry.userData.low?far:near),'Wrong helmet for '+c.code)
+    }
+    const a=map.image.getContext('2d').getImageData(188,188,136,136).data;
+    const colours=new Map(),shape=[];
+    for(let j=0;j<a.length;j+=4*5){
+      const rgb=a[j]*65536+a[j+1]*256+a[j+2];
+      if(!colours.has(rgb))colours.set(rgb,colours.size);
+      shape.push(colours.get(rgb))
+    }
+    crowns.add(shape.join(','))
+  }
+  check(crowns.size===cars.length,'Drivers share a crown design');
+  check(profiles.size===4&&helmetGeometry('guest')===helmetGeometry('HAM'),'Missing helmet profiles');
+  for(const g of carKit.helmetGeometries.values()){
+    g.computeBoundingBox();
+    const size=g.boundingBox.getSize(new THREE.Vector3());
+    check(size.x>.22&&size.x<.28&&size.y>.22&&size.y<.27&&size.z>.27&&size.z<.35,
+          'Helmet dimensions outside cockpit envelope');
+    const {uv,lensUV}=g.attributes;
+    check(lensUV.count===uv.count&&lensUV.array.every(Number.isFinite)&&
+          lensUV.array.some((x,i)=>i%2===0&&Math.abs(x)<1)===!g.userData.low,
+          'Invalid visor coordinates or detail level');
+    check(uv.array.every(v=>v>=0&&v<=1)&&g.attributes.normal.array.every(Number.isFinite),
+          'Invalid helmet projection')
+  }
   const start=obPos(st.track,0,0);
   check(ob.lights.length===5&&ob.lights.every(l=>{
     const normal=l.getWorldDirection(new THREE.Vector3());
     return normal.x*start.dx+normal.z*start.dz<-.99;
   }),'The five banks of start lights must face the grid');
-  return {teams:new Set(wings).size,cars:cars.length};
+  return {teams:new Set(wings).size,cars:cars.length,helmets:crowns.size,profiles:profiles.size};
+};
+// Without scene lights an ordinary painted stripe stays black. Check the
+// studio reflection moves across a fixed sample in the centre of the lens.
+window.checkVisor=()=>{
+  const T=THREE,r=ob.ren,scene=new T.Scene(),cam=new T.OrthographicCamera(-.16,.16,.16,-.16,.1,2);
+  const target=new T.WebGLRenderTarget(128,128),previous=r.getRenderTarget();
+  const m=new T.Mesh(helmetGeometry('NOR'),helmetFinish('NOR'));
+  scene.add(m);cam.position.z=1;
+  const sample=tilt=>{
+    m.rotation.set(tilt,Math.PI,0);
+    // Keep the same point on the visor in the middle of the frame.
+    m.position.y=.1395*Math.sin(tilt);
+    r.render(scene,cam);
+    if(r.info.render.calls!==1)throw Error('Extra visor draw call');
+    const pixel=new Uint8Array(4);
+    r.readRenderTargetPixels(target,64,64,1,1,pixel);
+    return pixel[0]+pixel[1]+pixel[2]
+  };
+  try{
+    r.setRenderTarget(target);
+    const bright=sample(-.17),dark=sample(.32);
+    if(Math.abs(bright-dark)<25)throw Error('Visor highlight did not move');
+    return {bright,dark}
+  }finally{r.setRenderTarget(previous);target.dispose()}
 };
 window.checkSteering=()=>{
   const W=ob.wheel.userData,m=W.car,u=m.userData;
@@ -249,6 +313,11 @@ window.checkPodium=()=>{
   startClip(finish);ob.view='cockpit';rp.t=rp.end;ob.play=true;tick();
   const W=ob.podG;
   check(W?.cap===cap&&ob.play&&rp.t===rp.end,'Failed to enter ceremony at race end');
+  for(const d of W.D){
+    const helmet=ob.cars[d.c.id].userData.helmet;
+    check(d.head.children.some(m=>m.geometry===helmetGeometry(d.c.code)&&m.material===helmet.material),
+          'Different podium paint for '+d.c.code)
+  }
   check(['#tower','#obcap','.obtop','.hud','#obscrub'].every(s=>!$(s).getClientRects().length),
         'Race UI covers ceremony');
   ob.play=false;
@@ -378,6 +447,7 @@ window.checkDriverPaint=()=>{
     ob.lapBy=k;hotInit();
     const code=TEAMS[ob.gTeam].d[k][1],c=st.race.res.cars.find(c=>c.code===code);
     const other=ob.cars[c.id].userData;
+    if(u.helmet.geometry!==helmetGeometry(code,u.low))throw Error('Wrong hot lap helmet for '+code);
     if(!['shell','helmet','tcam'].every(part=>u[part].material===other[part].material))
       throw Error('Hot lap and race liveries disagree for '+code);
   }
@@ -617,6 +687,7 @@ def run():
         assert 0 < day["visible"] < day["groups"]
         print("Walls", page.evaluate("checkWalls()"), flush=True)
         print("Paint", page.evaluate("checkPaint()"), flush=True)
+        print("Visor", page.evaluate("checkVisor()"), flush=True)
         for width, height in [(800, 520), (390, 844), (844, 390)]:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_function("""() => {
