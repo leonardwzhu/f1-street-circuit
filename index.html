@@ -4382,7 +4382,7 @@ function carMesh(key,code,tyre){
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
   g.add(new T.Mesh(carBody(key),carKit.mat));
   const halo=new T.Mesh(carKit.halo,carKit.mat);g.add(halo);
-  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,HEAD.y+.02,HEAD.z);g.add(helmet);const drv=driverBody(key,HEAD.y+.02);g.add(drv);
+  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,HEAD.y+.02,HEAD.z);g.add(helmet);const drv=driverBody(key,HEAD.y+.02,code);g.add(drv);
   const fp=new T.Group();fp.position.set(0,1.075,2.65);const fl=new T.Mesh(carKit.flap,new T.MeshPhongMaterial({color:A,shininess:40}));fp.add(fl);fp.rotation.x=-.6;g.add(fp);
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col,map:carKit.bandTex,alphaTest:.5,side:T.DoubleSide});
   g.userData={fw:[],spin:[],halo,helmet,hp0:helmet.position.clone(),drv,flap:fp,flapA:-.6,band:bandMat,tyre:tyre||'S',liv:key};
@@ -5185,13 +5185,14 @@ function driverBodyGeo(liv){
   const ball=(P,p,sc,c,rx=0,w=10,h=7)=>{const g=new T.SphereGeometry(1,w,h).scale(...sc);if(rx)g.rotateX(rx);g.translate(p.x,p.y,p.z);P.push({g,c})};
   const box=(P,p,sz,c,rx=0)=>{const g=new T.BoxGeometry(...sz);if(rx)g.rotateX(rx);g.translate(p.x,p.y,p.z);P.push({g,c})};
   const carbon='#141519',pad='#1b1c21',strap='#24262c';
-  // torso lying back along (0,.84,.54), from the hips low in the tub to the base of the neck 18 cm below the eyes
-  ball(A,V(0,.385,-.195),[.17,.27,.11],K.suit,.57,12,9);
-  ball(A,U(0,.585,-.05),[.15,.045,.075],K.suit);
+  /* the race suit, as on the podium: the same torso and its fabric (suitMap) lying back along (0,.84,.54), the hips low in the tub and the base
+     of the neck under the helmet; the shoulders and upper arms in the suit's sleeves (sleeveMap), one fabric a side. Textured, so in pieces of
+     their own (TS); the rest takes the suit's colours in its vertices */
+  const TS=[[],[]],TT=seatedTorso(.57,.135+D,-.378);
   for(const s of[-1,1]){
-    const W=WHEEL.y,sh=U(s*.168,.553,-.075),el=V(s*.235,W-.15,-.38),wr=V(s*.15,W-.029,-.655);
-    ball(A,sh,[.072,.064,.074],K.suit);
-    limb(A,sh,el,.05,.042,K.suit);ball(A,el,[.042,.042,.042],K.suit,0,8,6);
+    const W=WHEEL.y,sh=U(s*.168,.553,-.075),el=V(s*.235,W-.15,-.38),wr=V(s*.15,W-.029,-.655),L=TS[s>0?1:0];
+    L.push(new T.SphereGeometry(1,12,9).scale(.072,.064,.074).translate(sh.x,sh.y,sh.z));
+    L.push(sleeveTube(sh,el,.05,.042,.97,.38));L.push(new T.SphereGeometry(1,8,6).scale(.042,.042,.042).translate(el.x,el.y,el.z));
     // harness shoulder straps, the HANS's prongs over them
     limb(A,U(s*.075,.6,-.12),V(s*.062,.44,-.29),.013,.013,strap,5);
     limb(A,U(s*.085,.6,-.07),U(s*.08,.535,-.17),.017,.015,carbon,6);
@@ -5211,12 +5212,35 @@ function driverBodyGeo(liv){
   box(A,U(0,.655,.075),[.3,.11,.07],pad);
   // the wheel, as it looks from outside: a dark block with its grips
   box(B,V(0,WHEEL.y,WHEEL.z),[.235,.115,.03],'#16171b',-.38);
-  return cache[liv]={A:mergeCol(A),B:mergeCol(B)}
+  return cache[liv]={A:mergeCol(A),B:mergeCol(B),T:TT,S:TS.map(mergeUV)}
 }
-function driverBody(liv,y){
-  const T=THREE,G=driverBodyGeo(liv),M=carKit.drvM||(carKit.drvM=new T.MeshStandardMaterial({vertexColors:true,roughness:.8,metalness:0}));
+/* the podium's race suit worn in the car: its torso, from the hips to the collar, lying back by lean, the base of its neck moved to (ty,tz) */
+function seatedTorso(lean,ty,tz){return suitTorso().rotateY(Math.PI).rotateX(lean).translate(0,ty,tz)}
+/* a sleeve from a to b, its fabric (sleeveMap) running from height va at a to vb at b: the shoulder's yoke at the top of the map, the cuff low */
+function sleeveTube(a,b,r0,r1,va,vb){const T=THREE,d=b.clone().sub(a),g=new T.CylinderGeometry(r1,r0,d.length(),12,3,true),uv=g.attributes.uv;
+  for(let i=0;i<uv.count;i++)uv.setY(i,va+(vb-va)*uv.getY(i));
+  g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())));
+  return g.translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2)}
+function mergeUV(list){ // geometries with uvs -> one indexed geometry (position, normal, uv)
+  const T=THREE,P=[],Nn=[],UV=[],I=[];let o=0;
+  for(const g of list){if(!g.attributes.normal)g.computeVertexNormals();const pa=g.attributes.position,na=g.attributes.normal,ua=g.attributes.uv;
+    for(let i=0;i<pa.count;i++){P.push(pa.getX(i),pa.getY(i),pa.getZ(i));Nn.push(na.getX(i),na.getY(i),na.getZ(i));UV.push(ua.getX(i),ua.getY(i))}
+    if(g.index)for(let i=0;i<g.index.count;i++)I.push(g.index.getX(i)+o);else for(let i=0;i<pa.count;i++)I.push(i+o);o+=pa.count}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('normal',new T.Float32BufferAttribute(Nn,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));g.setIndex(I);return g}
+/* a driver's race suit as materials: the torso (their name and number on it, as on the podium) and the two sleeves. res: the torso's texture
+   size, 512 for the cars on track (seen from outside, from no nearer than a camera on the car) and 1024 for the driver's own camera */
+function suitMats(liv,code,res=512){const c=carKit.suitM||(carKit.suitM=new Map()),id=liv+':'+(code||'')+':'+res;
+  if(!c.has(id)){const T=THREE,k=driverKit(liv,code),mk=map=>new T.MeshStandardMaterial({map,roughness:.9,metalness:0,side:T.DoubleSide});
+    c.set(id,{t:mk(suitMap(k,NAME_OF[code]||code||'',res)),s:[mk(sleeveMap(k,-1)),mk(sleeveMap(k,1))]})}
+  return c.get(id)}
+function driverBody(liv,y,code){
+  const T=THREE,G=driverBodyGeo(liv),M=carKit.drvM||(carKit.drvM=new T.MeshStandardMaterial({vertexColors:true,roughness:.8,metalness:0})),m=suitMats(liv,code);
   const g=new T.Group(),A=new T.Mesh(G.A,M),B=new T.Mesh(G.B,M);g.add(A,B);g.position.y=y-HEAD.y;g.name='driver';
-  g.userData={A,B,liv,set(l){if(l===g.userData.liv)return;const q=driverBodyGeo(l);A.geometry=q.A;B.geometry=q.B;g.userData.liv=l}};return g
+  /* the suit's pieces ride on the body (A): hidden with it where a camera in the cockpit draws the driver itself */
+  const Ts=new T.Mesh(G.T,m.t),S=G.S.map((q,i)=>new T.Mesh(q,m.s[i]));A.add(Ts,...S);
+  g.userData={A,B,liv,code,set(l,cd){const d=g.userData,lc=l!==d.liv;if(lc){const q=driverBodyGeo(l);A.geometry=q.A;B.geometry=q.B;d.liv=l}
+    if(lc||cd!==undefined&&cd!==d.code){d.code=cd??d.code;const n=suitMats(d.liv,d.code);Ts.material=n.t;S.forEach((x,i)=>x.material=n.s[i])}}};return g
 }
 /* the head under g: nodding forward under braking and back a touch under power, tilted into a corner against the load, as a driver
    holds it: a few degrees at most */
@@ -5231,7 +5255,7 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1,parts=carGLB();
   const bandMat=new T.MeshLambertMaterial({color:TY[tyre||'S'].col});
   const halo=new T.Group();g.add(halo); // the model's halo, split off its body: hidden in the cockpit view
-  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,HEAD.y,HEAD.z);g.add(helmet);const drv=driverBody(key,HEAD.y);g.add(drv);
+  const helmet=new T.Mesh(helmetGeometry(code),helmetFinish(code,A));helmet.position.set(0,HEAD.y,HEAD.z);g.add(helmet);const drv=driverBody(key,HEAD.y,code);g.add(drv);
   const wm=carKit.wm||(carKit.wm={});if(!wm[key]){const L=LIVS[key]||LIVS.F1,paint=wingPaint(key,L);wm[key]=[
     new T.MeshStandardMaterial({color:L.rw,roughness:.4,metalness:.2}),
     new T.MeshStandardMaterial({map:paint,emissiveMap:paint,emissive:0x282828,roughness:.4,metalness:.16})]}
@@ -5724,7 +5748,7 @@ function driverSeat(helmet){
     oval('#15161a',s*.19,.737,-.087,.065,.093,.168);
     tube('#44464b',[s*.235,.70,-.65],[s*.235,.789,-.262],.004);
     // Upper suit panels, harness webbing, adjusters and stitching.
-    clothParts.push(new T.SphereGeometry(1,20,14).scale(.082,.087,.129).translate(s*.135,.633+DY,-.183));
+    clothParts.push(new T.SphereGeometry(1,20,14).scale(.082,.087,.129).translate(s*.135,.633+DY,-.183)); /* (the shoulder, in the sleeve's fabric) */
     const a=-s*.19;
     box(dark,s*.111,.605+DY,-.303,.052,.204,.015,a);
     for(const k of [-1,1])box('#5a5b61',s*.111+k*.021,.605+DY,-.312,.0015,.193,.002,a);
@@ -5733,10 +5757,13 @@ function driverSeat(helmet){
     box('#d7d6dc',s*.122,.676+DY,-.314,.026,.008,.002,a)
   }
   seat.add(new T.Mesh(mergeCol(parts),new T.MeshStandardMaterial({vertexColors:true,roughness:.82})));
+  /* the race suit, as on the podium (suitMap): its torso sitting up a little more than the body on the cars outside, the chest just behind the
+     harness and the base of the neck in the HANS collar; the shoulders and upper arms in its sleeves (sleeveMap). driverView dresses it in the
+     driver's own suit */
   const cloth=new T.MeshStandardMaterial({roughness:.93});
-  clothParts.push(new T.SphereGeometry(1,32,18).scale(.215,.164,.169).translate(0,.561+DY,-.147));
-  seat.add(new T.Mesh(mergeCol(clothParts.map(g=>({g,c:0xffffff}))),cloth));
-  const sleeve=new T.SphereGeometry(1,20,14).scale(.069,.5,.069);
+  const torso=new T.Mesh(seatedTorso(.2,.104+DY+.01,-.273),cloth);seat.add(torso);
+  const shoulders=clothParts.map(g=>{const m=new T.Mesh(g,cloth);seat.add(m);return m});
+  const sleeve=new T.SphereGeometry(1,20,14).scale(.069,.5,.069).rotateX(Math.PI); /* (the top of its fabric, the yoke, at the shoulder) */
   const arms=[-1,1].map(()=>{
     const arm=new T.Mesh(sleeve,cloth);
     seat.add(arm);return arm
@@ -5758,7 +5785,7 @@ function driverSeat(helmet){
   const hub=new T.Mesh(mergeCol(hardware),new T.MeshStandardMaterial({vertexColors:true,roughness:.42,metalness:.55}));
   ob.wheel.userData.rot.add(hub);
   ob.wScene.add(seat);
-  return {seat,hub,head,cloth,arms,up:new T.Vector3(0,1,0),reach:new T.Vector3()}
+  return {seat,hub,head,cloth,torso,shoulders,arms,up:new T.Vector3(0,1,0),reach:new T.Vector3()}
 }
 function driverView(car,F){
   const u=car.userData,H=u.helmet,W=ob.wheel.userData;
@@ -5770,8 +5797,9 @@ function driverView(car,F){
   D.head.position.z+=clamp(F.lon*.003,-.018,.008);
   D.head.rotation.set(clamp(F.lon*.014,-.085,.03),F.hy+H.rotation.y,
     clamp(-F.lat*.015,-.085,.085),'YXZ');
-  if(D.team!==u.liv){
-    D.team=u.liv;D.cloth.color.set(driverKit(u.liv,W.driver).suit)
+  if(D.team!==u.liv+':'+W.driver){ /* (dressed in the driver's own suit: their name and number on it, as on the podium) */
+    D.team=u.liv+':'+W.driver;const m=suitMats(u.liv,W.driver,1024);D.torso.material=m.t;
+    D.shoulders.forEach((x,i)=>x.material=m.s[i]);D.arms.forEach((x,i)=>x.material=m.s[i])
   }
   D.arms.forEach((arm,i)=>{
     const v=D.reach.copy(W.hands[i].elbow).applyMatrix4(ob.wLocal);
@@ -11122,7 +11150,7 @@ function hotInit(){
     const code=hotDriverCode();
     u.shell.material=livMat(u.liv,code);u.helmet.geometry=helmetGeometry(code,u.low);
     u.gestureHand?.paint(u.liv,code);
-    u.helmet.material=helmetFinish(code,LIV[u.liv][1]);u.tcam.material=cameraPaint(code);u.drv?.userData.set(u.liv)
+    u.helmet.material=helmetFinish(code,LIV[u.liv][1]);u.tcam.material=cameraPaint(code);u.drv?.userData.set(u.liv,code)
   }
   pitSignals([],0);ob.hP=ob.hOff=null;ob.hs={start:ob.startAs||'garage',ph:'garage',w:0,n:0,best:null,last:null,box:false,go:false,leg:null,v:0,s:0};ob.hv=null;hotBtn()}
 function hotLegs(r,kG0,bx=0){
@@ -13642,10 +13670,10 @@ function raceFlag(c,code,x,y){
   c.strokeStyle='#fcfcfc';c.lineWidth=1.5;c.strokeRect(-20,-14,40,28);
   c.restore()
 }
-function suitMap(kit,name){
+function suitMap(kit,name,res=1024){ // res: the texture's size (the layout is drawn at 512 and scaled)
   const {team,code,suit,panel,trim}=kit,ink='#10131b',white='#f7f8fb',gold='#ffcf23';
-  const map=canvasTex(1024,1024,c=>{
-    c.scale(2,2);
+  const map=canvasTex(res,res,c=>{
+    c.scale(res/512,res/512);
     const {box,path,stitch,weave}=kitPainter(c);
     box(suit,0,0,512,512);
     const chest=['HAA','RB'].includes(team)?ink:white;
