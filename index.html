@@ -518,9 +518,10 @@ body:has(.obopen){overflow:hidden}
         <div><h2 class="big" id="mtitle">Track match</h2><p class="sub" id="msub"></p></div>
         <div class="scroll"><table class="cmp" id="mcmp"></table></div>
         <section><h2>Closest calendar circuits</h2><div id="msim"></div></section>
-        <section><h2>Cars that suit it</h2><p class="note">Expected gap per lap on this circuit: season pace from 2026 constructors' points, adjusted for poles, wins and fastest laps at the closest matches.</p><div id="mcars"></div></section>
+        <section><h2>Cars that suit it</h2><p class="note">Expected gap per lap on this circuit: each car's median qualifying gap to the quickest over the 2026 season, scaled to this lap, adjusted for poles, wins and fastest laps at the closest matches. Points don't measure pace: they pile up for the front-runners and are nil for most of the back.</p><div id="mcars"></div></section>
+        <section><h2>Expected driver order</h2><p class="note">Each driver's pace on this circuit: their car's, plus half their average 2026 qualifying gap to their team-mate (so the two of them average the car), a little better where they won, took pole or set the fastest lap at the closest matches. Head-to-heads are qualifying sessions won and lost against their team-mate over the season, and races finished ahead and behind. In the race a driver who out-raced their team-mate more than they out-qualified them is up to about 0.07 s a lap quicker on Sundays.</p><div id="mdord"></div></section>
         <section><h2>Drivers who like this kind of track</h2><p class="note">2026 poles, wins and fastest laps at <span id="mref"></span>, weighted by match.</p><div id="mdrv"></div></section>
-        <p class="note">Data: 2026 pole, fastest lap and winner for rounds 1–21 and the Qatar winner, plus standings after Qatar, from <a href="https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship">the 2026 season page</a>, <a href="https://www.formula1.com/en/results/2026/races">formula1.com results</a> and <a href="https://www.racefans.net/2026/11/29/2026-qatar-grand-prix-race-result-and-championship-points/">RaceFans</a>. Circuit figures and pole-lap speeds are approximate public figures. Teams don't publish car telemetry, so suitability is inferred from results, not measured. Team colours are approximate.</p>
+        <p class="note">Data: 2026 pole, fastest lap and winner for rounds 1–21, the Qatar winner and Abu Dhabi; final 2026 standings (<a href="https://www.crash.net/f1/results/1112212/1/formula-1-2026-final-world-championship-standings">Crash.net</a>); each team's median qualifying gap (<a href="https://www.autosport.com/f1/news/the-first-loser-ferraris-2026-campaign-deserves-more-nuance/10879905/">Autosport</a>); team-mates' average qualifying gaps (<a href="https://www.the-race.com/formula-1/how-f1-2026-team-mates-are-comparing-in-qualifying/">The Race</a>) and head-to-heads (<a href="https://whenstherace.com/f1-head-to-head/">When's the Race</a>); and <a href="https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship">the 2026 season page</a>, <a href="https://www.formula1.com/en/results/2026/races">formula1.com results</a> and <a href="https://www.racefans.net/2026/11/29/2026-qatar-grand-prix-race-result-and-championship-points/">RaceFans</a>. Circuit figures and pole-lap speeds are approximate public figures. Teams don't publish car telemetry, so suitability is inferred from results, not measured. Team colours are approximate.</p>
       </div>
       <p class="note">Street data © OpenStreetMap contributors (ODbL), via Overpass. The 3D city from OpenFreeMap vector tiles (© OpenMapTiles, data © OpenStreetMap contributors). Map tiles © Esri. No API keys needed. Widths come from OSM lane and width tags or road class, and lap times from a simplified F1 car model: a fun estimate, not an FIA homologation.</p>
     </aside>
@@ -1875,18 +1876,24 @@ savedUI();
 $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$('#copy').textContent='Copied'}catch(e){$('#copy').textContent='Copy failed'}setTimeout(()=>$('#copy').textContent='Copy link',1500)};
 
 /* ---------- 2026 grid & calendar (published results; see note in the Track match tab) ---------- */
+/* pts: final 2026 points. q: the car's median qualifying gap to the quickest car over the season (s), the truest measure of what the car can do
+   (Autosport's table of median qualifying gaps, Mercedes the reference). Each driver: [name, code, points, average qualifying gap to their
+   team-mate (s, + slower), qualifying head-to-head as [won, lost], race head-to-head as [ahead, behind] (both finished)] (The Race's season
+   averages; When's the Race's head-to-heads after Abu Dhabi). Bearman's races against Câmara were too few to count.
+   Câmara only raced the last three rounds, so his gap to Bearman (0.68 s) comes from three sessions */
 const TEAMS=[
- {id:'MER',name:'Mercedes',col:'#27f4d2',pts:709,d:[['Kimi Antonelli','ANT',427],['George Russell','RUS',282]]},
- {id:'FER',name:'Ferrari',col:'#e8002d',pts:531,d:[['Charles Leclerc','LEC',256],['Lewis Hamilton','HAM',275]]},
- {id:'RBR',name:'Red Bull',col:'#3671c6',pts:456,d:[['Max Verstappen','VER',316],['Isack Hadjar','HAD',126]]},
- {id:'MCL',name:'McLaren',col:'#ff8000',pts:456,d:[['Lando Norris','NOR',274],['Oscar Piastri','PIA',182]]},
- {id:'RB',name:'Racing Bulls',col:'#6692ff',pts:116,d:[['Liam Lawson','LAW',91],['Arvid Lindblad','LIN',38]]},
- {id:'ALP',name:'Alpine',col:'#ff87bc',pts:87,d:[['Pierre Gasly','GAS',52],['Franco Colapinto','COL',35]]},
- {id:'HAA',name:'Haas',col:'#9ea4a8',pts:31,d:[['Oliver Bearman','BEA',23],['Rafael Câmara','CAM',null]]},
- {id:'AUD',name:'Audi',col:'#5b636b',pts:29,d:[['Nico Hülkenberg','HUL',null],['Gabriel Bortoleto','BOR',null]]},
- {id:'WIL',name:'Williams',col:'#1868db',pts:16,d:[['Alexander Albon','ALB',null],['Carlos Sainz','SAI',null]]},
- {id:'AST',name:'Aston Martin',col:'#229971',pts:7,d:[['Fernando Alonso','ALO',null],['Lance Stroll','STR',null]]},
- {id:'CAD',name:'Cadillac',col:'#c9a227',pts:0,d:[['Sergio Pérez','PER',null],['Valtteri Bottas','BOT',null]]}];
+ {id:'MER',name:'Mercedes',col:'#27f4d2',pts:736,q:0,d:[['Kimi Antonelli','ANT',442,-0.090,[13,10],[15,6]],['George Russell','RUS',294,0.090,[10,13],[6,15]]]},
+ {id:'FER',name:'Ferrari',col:'#e8002d',pts:545,q:0.30,d:[['Charles Leclerc','LEC',262,-0.037,[13,10],[9,11]],['Lewis Hamilton','HAM',283,0.037,[10,13],[11,9]]]},
+ {id:'RBR',name:'Red Bull',col:'#3671c6',pts:485,q:0.35,d:[['Max Verstappen','VER',341,-0.130,[13,6],[15,1]],['Isack Hadjar','HAD',130,0.130,[6,13],[1,15]]]},
+ {id:'MCL',name:'McLaren',col:'#ff8000',pts:484,q:0.40,d:[['Lando Norris','NOR',284,-0.090,[15,8],[11,6]],['Oscar Piastri','PIA',200,0.090,[8,15],[6,11]]]},
+ {id:'RB',name:'Racing Bulls',col:'#6692ff',pts:116,q:1.25,d:[['Liam Lawson','LAW',91,-0.081,[10,10],[11,3]],['Arvid Lindblad','LIN',38,0.081,[10,10],[3,11]]]},
+ {id:'ALP',name:'Alpine',col:'#ff87bc',pts:89,q:1.30,d:[['Pierre Gasly','GAS',54,-0.291,[18,5],[11,8]],['Franco Colapinto','COL',35,0.291,[5,18],[8,11]]]},
+ {id:'HAA',name:'Haas',col:'#9ea4a8',pts:32,q:2.05,d:[['Oliver Bearman','BEA',24,-0.676,[3,0],[0,0]],['Rafael Câmara','CAM',0,0.676,[0,3],[0,0]]]},
+ {id:'AUD',name:'Audi',col:'#5b636b',pts:29,q:1.40,d:[['Nico Hülkenberg','HUL',14,0.045,[13,10],[10,6]],['Gabriel Bortoleto','BOR',15,-0.045,[10,13],[6,10]]]},
+ {id:'WIL',name:'Williams',col:'#1868db',pts:16,q:2.30,d:[['Alexander Albon','ALB',5,0.232,[4,18],[7,7]],['Carlos Sainz','SAI',11,-0.232,[18,4],[7,7]]]},
+ {id:'AST',name:'Aston Martin',col:'#229971',pts:7,q:3.50,d:[['Fernando Alonso','ALO',7,-0.349,[19,2],[4,3]],['Lance Stroll','STR',0,0.349,[2,19],[3,4]]]},
+ {id:'CAD',name:'Cadillac',col:'#c9a227',pts:0,q:3.55,d:[['Sergio Pérez','PER',0,-0.195,[12,11],[7,1]],['Valtteri Bottas','BOT',0,0.195,[11,12],[1,7]]]}];
+const QREF=87; /* the season's typical pole lap (s): the gaps above as a fraction of a lap, so they scale to any circuit */
 /* experience: about how many Grand Prix each driver had started before the 2026 season (approximate counts; a rookie has none). It counts most in the
    wet. A driver who has raced in the rain for years knows where the grip is (off the rubbered-in line, over the painted kerbs or not), how hard the
    tyres can be pushed before they aquaplane, and how to drive in spray they can't see through; a rookie has to find all that out. So in the wet the
@@ -1923,7 +1930,7 @@ const CAL=[
  {gp:'São Paulo GP',c:'Interlagos',len:4.309,t:15,ls:0.95,v:223,st:0,r:['NOR','ANT','NOR']},
  {gp:'Las Vegas GP',c:'Las Vegas',len:6.201,t:17,ls:1.9,v:240,st:1,r:['VER','LAW','VER']},
  {gp:'Qatar GP',c:'Lusail',len:5.419,t:16,ls:1.07,v:246,st:0,r:[null,null,'ANT']},
- {gp:'Abu Dhabi GP',c:'Yas Marina',len:5.281,t:16,ls:1.2,v:231,st:0,r:null}];
+ {gp:'Abu Dhabi GP',c:'Yas Marina',len:5.281,t:16,ls:1.2,v:231,st:0,r:['HAD','VER','VER']}];
 const TY={S:{off:-.0055,deg:.0012,life:16,col:'#e10600',name:'Soft'},M:{off:0,deg:.0006,life:28,col:'#f5c400',name:'Medium'},H:{off:.0045,deg:.0003,life:42,col:'#e4e4ea',name:'Hard'},
   I:{off:0,deg:.0003,life:34,col:'#2fae4e',name:'Intermediate',wet:1},W:{off:0,deg:.0002,life:45,col:'#1f6fd6',name:'Wet',wet:1}}; /* (the wet tyres: their grip is in the weather's, so no pace offset of their own; a cool, wet road is gentle on them) */
 const wxTY=()=>WXG.t==='inter'?'I':WXG.t==='wet'?'W':'S'; // what a qualifying run goes out on
@@ -1945,10 +1952,14 @@ function matchTrack(r){
   ref.forEach(s=>{const w=s.pct/100;s.c.r.forEach((code,i)=>{if(!code)return;const p=[2,1,3][i],t=TEAM_OF[code].id,lab=['pole','fastest lap','win'][i];
     dS[code]=(dS[code]||0)+w*p;tS[t]=(tS[t]||0)+w*p;(dWhy[code]=dWhy[code]||[]).push(lab+' at '+s.c.c);(tWhy[t]=tWhy[t]||new Set()).add(NAME_OF[code].split(' ').pop()+' '+lab+' at '+s.c.c)})});
   const mT=Math.max(1e-9,...Object.values(tS)),mD=Math.max(1e-9,...Object.values(dS));
-  const teams=TEAMS.map(t=>{const base=0.0155*(1-Math.sqrt(t.pts/709)),adj=-0.0015*((tS[t.id]||0)/mT);return{...t,base,adj,off:base+adj,score:tS[t.id]||0,why:[...(tWhy[t.id]||[])]}});
+  /* the car's pace: its median qualifying gap over the season, as a share of the lap, so a car 1.25 s off on an 87 s lap is 1.4% off here too. A
+     touch better (up to 0.13% of the lap, about a tenth) where it won, took pole or set the fastest lap at the circuits most like this one */
+  const teams=TEAMS.map(t=>{const base=t.q/QREF,adj=-0.0015*((tS[t.id]||0)/mT);return{...t,base,adj,off:base+adj,score:tS[t.id]||0,why:[...(tWhy[t.id]||[])]}});
   const minOff=Math.min(...teams.map(t=>t.off));teams.forEach(t=>t.gap=(t.off-minOff)*r.lap);teams.sort((a,b)=>a.off-b.off);
-  const drivers=[];teams.forEach(t=>{const[a,b]=t.d;const pa=a[2],pb=b[2];const sh=pa!=null&&pb!=null&&pa+pb>0?[pa/(pa+pb),pb/(pa+pb)]:[.5,.5];
-    t.d.forEach((d,i)=>drivers.push({name:d[0],code:d[1],pts:d[2],xp:xpOf(d[1]),starts:STARTS[d[1]]||0,team:t,score:dS[d[1]]||0,why:dWhy[d[1]]||[],off:t.off-0.003*(sh[i]-0.5)-0.0008*((dS[d[1]]||0)/mD)}))});
+  /* each driver: the car's pace plus half their average qualifying gap to their team-mate (the two of them averaging the car's median), and a
+     little more (up to 0.08% of the lap) for their own wins, poles and fastest laps at the circuits most like this one */
+  const drivers=[];teams.forEach(t=>t.d.forEach(d=>drivers.push({name:d[0],code:d[1],pts:d[2],h2h:d[4],rh:d[5],tm:d[3],rc:d[5]&&d[5][0]+d[5][1]?-0.0008*(d[5][0]-d[5][1])/(d[5][0]+d[5][1])*Math.min(1,(d[5][0]+d[5][1])/10):0,xp:xpOf(d[1]),starts:STARTS[d[1]]||0,team:t,score:dS[d[1]]||0,why:dWhy[d[1]]||[],
+    off:t.off+(d[3]||0)/2/QREF-0.0008*((dS[d[1]]||0)/mD)})));
   return{me,sims,ref,teams,drivers};
 }
 
@@ -2195,8 +2206,10 @@ function simRace(r,S,M,seed,full){
   const VS=0.25,nV=Math.ceil(130/VS)+2,tb=f=>{const a=new Float64Array(nV);for(let k=0;k<nV;k++)a[k]=f(k*VS);return a},tA=[tb(v=>acc(v,0,0)),tb(v=>acc(v,0,1))],tD=[tb(v=>dec(v,0,0)),tb(v=>dec(v,0,1))],tR=tb(v=>drag(v,0));
   const lu=(T,v)=>{const u=Math.min(Math.max(v,0)/VS,nV-1.001),k=u|0;return T[k]+(T[k+1]-T[k])*(u-k)},accV=(v,d)=>lu(tA[d?1:0],v),decV=(v,d)=>lu(tD[d?1:0],v);
   const cars=M.drivers.map((d,i)=>({id:i,name:d.name,code:d.code,team:d.team.name,col:d.team.col,second:d.team.d[1][1]===d.code,
-    xp:d.xp??0.5,pace:1+d.off+gs()*0.0009+wetPace(d.xp??0.5,WXG.w),cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6})); /* (in the wet, experience: wetPace) */
-  cars.forEach(c=>c.q=r.lap*(c.pace-0.012)*(1+gs()*0.0012));
+    xp:d.xp??0.5,pace:1+d.off+(d.rc||0)+gs()*0.0009+wetPace(d.xp??0.5,WXG.w),cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6})); /* (in the wet, experience: wetPace) */
+  cars.forEach((c,i)=>c.q=r.lap*(c.pace-(M.drivers[i].rc||0)-0.012)*(1+gs()*0.0012)); /* (the grid from qualifying pace: the race head-to-head (rc) is for Sundays only) */
+  /* rc: a driver who beat their team-mate more often in races than their qualifying gap says (racecraft, tyre management, starts) is up to 0.08%
+     of the lap (about 0.07 s) quicker on Sundays, and the other the same slower: Hamilton out-raced Leclerc 11–9 though Leclerc out-qualified him */
   [...cars].sort((a,b)=>a.q-b.q).forEach((c,i)=>c.grid=i+1);
   const wT=WXG.t==='inter'?'I':WXG.t==='wet'?'W':null, /* a wet race: everyone on the wet-weather tyre the road needs (and no need to use two dry compounds) */
     plans=wT?[[wT,wT],[wT,wT],[wT]]:laps<=55?[['M','H'],['H','M'],['S','H'],['M','H'],['S','M','H']]:[['M','H'],['S','M','H'],['S','H','M'],['M','H','S'],['H','M'],['M','M','H']];
@@ -2283,7 +2296,7 @@ function simRace(r,S,M,seed,full){
     if(off&&c.tl>=4){c.pen+=5;c.penAll+=5;log(lap,t,`${c.name} gets a five-second time penalty for track limits.`,'pen',c.id,{pen:5})}};
   let t=-T0,sc=null,scCar=null,Tf=null,restart=0,lastFin=null,conf=[],stp=0;
   const leader=()=>{let b=null;for(const c of cars)if(!c.out&&(!b||c.s>b.s))b=c;return b};
-  const deploy=(lap,tt,why,pSC)=>{if(sc||Tf!=null)return;const isSC=rand()<pSC;sc={mode:isSC?'SC':'VSC',t0:tt,on:tt+2+rand()*3,l0:lap,why,end:0};
+  const deploy=(lap,tt,why,pSC)=>{if(sc||Tf!=null)return;const u=rand(),isSC=lap<=1||u<pSC; /* (on the opening lap, with the field still bunched behind the start, race control sends out the safety car itself, not a VSC) */sc={mode:isSC?'SC':'VSC',t0:tt,on:tt+2+rand()*3,l0:lap,why,end:0};
     for(const c of cars){
       c.vscTarget=null;c.att=null;c.blue=false;
       if(full&&c.drsOn&&c.drsI.length)c.drsI[c.drsI.length-1][1]=tt;
@@ -2747,7 +2760,7 @@ function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO
   rng,idxOfS,trkGeo,`const wrapPi=${wrapPi},BODY=${JSON.stringify(BODY)};`,incidentRoom,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,profAt,pitFollow,pitReleaseClear,blueEsc,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
 // what a background thread needs to run a race: the parts of the track, the grid and the setup the simulation reads (no functions, no map layers)
 function raceMsg(r,S,M){const SS={...S};delete SS.dbg;return{rr:{N:r.N,L:r.L,lap:r.lap,C:r.C.map(c=>({ang:c.ang,i0:c.i0,ap:c.ap,i1:c.i1}))},
-  MM:{drivers:M.drivers.map(d=>({name:d.name,code:d.code,off:d.off,xp:d.xp,team:{name:d.team.name,col:d.team.col,d:d.team.d}}))},SS}}
+  MM:{drivers:M.drivers.map(d=>({name:d.name,code:d.code,off:d.off,rc:d.rc,xp:d.xp,team:{name:d.team.name,col:d.team.col,d:d.team.d}}))},SS}}
 /* the race itself, simulated on a background thread so the page doesn't freeze while it runs (null where a thread can't be had: then it runs here) */
 function simRaceBg(r,S,M,seed){return new Promise(res=>{let w=null,url=null;const done=x=>{if(w)w.terminate();if(url)URL.revokeObjectURL(url);res(x)};
   try{url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'}));w=new Worker(url);const{rr,MM,SS}=raceMsg(r,S,M);
@@ -3293,7 +3306,7 @@ function carAt(c,tau){
     if(I.P){const P=I.P,x=tau-I.t0;let q;
       if(I.kind!=='spin'&&I.gone!=null&&tau>=I.gone){o.fi=null;o.state='out';o.p=mapPt(r,fi,I.side*edge);return o}
       if(x<P.T)q=trAt(P,x);else if(I.R&&tau>=I.t2){if(tau-I.t2>=I.R.T)continue;q=trAt(I.R,tau-I.t2)}else if(I.kind==='spin'&&(I.rec||I.t3!=null&&tau>=I.t3))continue;else q=trAt(P,P.T);
-      o.fi=((q.fi%N)+N)%N;o.cl=q.lat;o.clE=x<P.T?trAt(P,P.T).lat:q.lat;o.yaw=q.yaw;o.spin=q.fl&2?1:0;o.dust=q.fl&1?1:0;o.lockF=q.fl&4?1:0;o.inc=I.kind;
+      o.fi=((q.fi%N)+N)%N;o.cl=q.lat;o.clE=x<P.T?trAt(P,P.T).lat:q.lat;o.incU=x<P.T?x/Math.max(P.T,0.01):1;o.yaw=q.yaw;o.spin=q.fl&2?1:0;o.dust=q.fl&1?1:0;o.lockF=q.fl&4?1:0;o.inc=I.kind;
       /* a wrecked car left where it would block the road: the marshals push it to the side, along the barrier. They start 12 s after it stops
          and have it clear by 20 s, when the race stops treating it as in the way (simRace's blk), so no car is drawn held up behind a wreck the race
          has already let it past. "In the way" is the race's own test, on the room a car really has there (narrower than the road at a hairpin) */
@@ -3392,7 +3405,9 @@ function renderMatch(){
   $('#mcmp').innerHTML=`<thead><tr><th></th>${cols.map(c=>`<th>${esc(c.n)}</th>`).join('')}</tr></thead><tbody>${rowsT.map(([l,f])=>`<tr><th>${l}</th>${cols.map(c=>`<td>${esc(f(c))}</td>`).join('')}</tr>`).join('')}</tbody>`;
   const mxs=M.sims[0].pct||1;
   $('#msim').innerHTML=M.sims.slice(0,8).map(s=>`<div class="hrow"><b>${s.pct}%</b><span class="hn">${esc(s.c.c)} <small class="tm">${esc(s.c.gp)}</small></span><output></output><span class="hb"><i style="width:${s.pct/mxs*100}%"></i></span><small>${s.c.r&&s.c.r[2]?'2026 winner: '+esc(NAME_OF[s.c.r[2]]):'Not raced yet in 2026'}</small></div>`).join('');
-  $('#mcars').innerHTML=M.teams.map((t,i)=>`<div class="hrow"><b>${i+1}</b><span class="hn"><span class="chip" style="--c:${t.col}"></span>${esc(t.name)}</span><output>${i?'+'+t.gap.toFixed(2)+' s':'Fastest'}</output><span class="hb"><i style="width:${Math.max(4,100-t.gap/(M.teams[M.teams.length-1].gap||1)*92)}%;background:${t.col}"></i></span><small>${t.pts} points this season${t.why.length?' · '+esc(listJoin(t.why.slice(0,3))):''}</small></div>`).join('');
+  $('#mcars').innerHTML=M.teams.map((t,i)=>`<div class="hrow"><b>${i+1}</b><span class="hn"><span class="chip" style="--c:${t.col}"></span>${esc(t.name)}</span><output>${i?'+'+t.gap.toFixed(2)+' s':'Fastest'}</output><span class="hb"><i style="width:${Math.max(4,100-t.gap/(M.teams[M.teams.length-1].gap||1)*92)}%;background:${t.col}"></i></span><small>${t.q?`${t.q.toFixed(2)} s off the quickest car in qualifying (2026 median) · `:'Quickest car in qualifying in 2026 · '}${t.pts} points${t.why.length?' · '+esc(listJoin(t.why.slice(0,3))):''}</small></div>`).join('');
+  {const so=[...M.drivers].sort((a,b)=>a.off-b.off),g=d=>(d.off-so[0].off)*r.lap,gm=g(so[so.length-1])||1;
+    $('#mdord').innerHTML=so.map((d,i)=>`<div class="hrow"><b>${i+1}</b><span class="hn"><span class="chip" style="--c:${d.team.col}"></span>${esc(d.name)} <small class="tm">${esc(d.team.name)}</small></span><output>${i?'+'+g(d).toFixed(2)+' s':'Fastest'}</output><span class="hb"><i style="width:${Math.max(4,100-g(d)/gm*92)}%;background:${d.team.col}"></i></span><small>${d.h2h?`qualifying ${d.h2h[0]}–${d.h2h[1]} against their team-mate, ${Math.abs(d.tm).toFixed(2)} s ${d.tm<0?'quicker':'slower'} on average${d.rh&&d.rh[0]+d.rh[1]?`; races ${d.rh[0]}–${d.rh[1]}`:''} · `:''}${d.pts} points</small></div>`).join('')}
   const dl=M.drivers.filter(d=>d.score>0).sort((a,b)=>b.score-a.score);
   $('#mdrv').innerHTML=dl.length?dl.map(d=>`<div class="hrow"><b><span class="chip" style="--c:${d.team.col}"></span></b><span class="hn">${esc(d.name)} <small class="tm">${esc(d.team.name)}</small></span><output></output><span class="hb"><i style="width:${d.score/dl[0].score*100}%;background:${d.team.col}"></i></span><small>${esc(listJoin(d.why))}</small></div>`).join(''):'<p class="empty">No 2026 poles, wins or fastest laps at the closest matches.</p>';
   $('#mref').textContent=listJoin(M.ref.map(s=>`${s.c.c} (${s.pct}%)`));
@@ -10341,6 +10356,15 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
         u.lg=u.og=u.kx=u.rackRate=u.handwheel=u.wrot=0;u.flapA=-.6;
         u.lfi=u.yawP=u.sa=u.sdir=u.sld=u.grT=null;
       }
+      /* a spin or a crash starts where the car is drawn along the road, not where the race has it: held back behind a car, it was up to a car's length
+         behind where the race had it, often right where the car alongside is drawn, too far for the handover (blendPose) to ease across. Its path
+         keeps that offset and loses it as the slide goes on, so it comes to rest where the race has it: the same spot however the replay got there.
+         (Across the road, the handover eases it, as for any change of path) */
+      if(s.cl!=null){if(reset)u.clO=null;else if(u.clO===undefined||u.clO===null&&u.wasRun){const ok=u.wasRun&&u.lat!=null;
+          u.clO=ok?{b:u.back||0}:0}
+        if(u.clO){const f=1-sm((s.incU??1)/0.85);if(f>0){s.fi=((s.fi-u.clO.b*f/DS)%N+N)%N;s.sd-=u.clO.b*f}}
+        u.wasRun=false}
+      else{u.clO=null;u.wasRun=s.state==='run'&&!s.launch}
       const bk=s.state==='run'&&s.cl==null?m.userData.back||0:0;list.push({c,m,s,D:(((s.sd-bk)%LL)+LL)%LL})}); // where it is on the lap, not how far into the race: a car being lapped is still beside the one lapping it
       /* (and where it is drawn: a car held back behind another is the one behind, so it pulls out alongside to get by, as the race has it) */
     list.sort((a,b)=>b.D-a.D);
@@ -10472,15 +10496,23 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       for(const X of list){if(X===e||(X.s.state!=='run'&&X.s.cl==null)||X.s.launch)continue;const inc=X.s.cl!=null;
         /* how far ahead: for a wreck, where it is drawn; for a car, where the race has it (a car the race already has pulling alongside is
            an emergency now, even if it is still drawn in the other's wake) */
-        let d=inc?((X.D-e.D)%LL+LL)%LL:((X.s.sd-s.sd)%LL+LL)%LL;if(d>LL/2)d-=LL;if((inc?d<=-5.6:d<=-5)||d>v*1.8+12)continue; /* (a wreck stays in the way until the car is a length past it, not just level with it) */
+        let d=inc?((X.D-e.D)%LL+LL)%LL:((X.s.sd-s.sd)%LL+LL)%LL;if(d>LL/2)d-=LL;if((inc?d<=-5.6:d<=-5)||d>v*(inc?4:1.8)+12)continue; /* (a wreck stays in the way until the car is a length past it, not just level with it) */
         const k=Math.floor(X.s.fi)%N;let x0,x1;
         if(inc){const xl=X.s.cl-r.rl.off[k],xE=(X.s.clE??X.s.cl)-r.rl.off[k],y=X.s.yaw||0,he=Math.abs(Math.cos(y))*0.95+Math.abs(Math.sin(y))*2.75;x0=Math.min(xl,xE)-he;x1=Math.max(xl,xE)+he}
         else{const xl=X.m.userData.lat;if(xl==null)continue;const xf=xl+(X.m.userData.lv||0)*0.4;x0=Math.min(xl,xf)-0.95;x1=Math.max(xl,xf)+0.95}
-        const cv=v-(inc?0:(X.s.v||0));if(!inc&&d>6)continue; /* (a car on the move is braked for, as the race has it, not swerved round: only one the race already has this car overlapping, where it must be got out of the way of now) */const ttc=d<=5.6?0:inc?(d-5.6)/Math.max(cv,1):cv>0.3?(d-5.6)/cv:1e9;if(ttc>1.5)continue; /* (a car following another at the same speed, however close, isn't about to hit it: only one closing on it, or one the race has alongside) */
+        const cv=v-(inc?0:(X.s.v||0));if(!inc&&d>6)continue;
+        /* (a wreck is seen in time to get clear of it: at least as long before as moving across to the side it takes at the rate a car can be put across
+           at this speed, and over a second more for the steering to wind on and off. Behind the safety car, slow, that is a good few lengths further back than the second and a half at racing
+           speed; at racing speed the car can be put across quicker, up to 6 m/s, as a real driver swerves round debris) */
+        const vE=Math.min(7,Math.max(1.5+0.07*v,Math.min(6,0.35*v))); /* (a car on the move is braked for, as the race has it, not swerved round: only one the race already has this car overlapping, where it must be got out of the way of now) */const ttc=d<=5.6?0:inc?(d-5.6)/Math.max(cv,1):cv>0.3?(d-5.6)/cv:1e9;if(ttc>(inc?5:1.5))continue; /* (a car following another at the same speed, however close, isn't about to hit it: only one closing on it, or one the race has alongside) */
         const wl=e.want??lat,cl=(x,m)=>x-0.95-m>=x1||x+0.95+m<=x0;if(cl(lat,0.3)&&(!inc||cl(wl,0.3)&&(u.lv||0)*(wl-lat)>=0))continue; /* (already clear, and staying so; beside a car on the move, clear now is enough: the side-by-side spacing below keeps the two apart, and judging by where it would drift left alone made it twitch across and back) */
-        const lo=Math.max(L.rmL[k],L.rmL[Math.floor(s.fi)%N])+0.1,hi=Math.min(L.rmR[k],L.rmR[Math.floor(s.fi)%N])-0.1,up=x1+1.3,dn=x0-1.3;let tg=null;
+        const fE=Math.floor(s.fi)%N,lo=inc?L.rmL[k]+0.1:Math.max(L.rmL[k],L.rmL[fE])+0.1,hi=inc?L.rmR[k]-0.1:Math.min(L.rmR[k],L.rmR[fE])-0.1,up=x1+1.3,dn=x0-1.3;let tg=null;
+        /* (for a wreck, the room where the wreck is: that's where the car must be across by. Where the racing line swings across the road through a
+           corner, the same offset from it is off the road a few lengths back, and asking for room at both left no way round at all until too late;
+           the steering keeps the car on the road where it is meanwhile) */
         const pref=cl(wl,0.3)&&wl>=lo&&wl<=hi?wl:null; /* (the side the steering above has already chosen, when that is clear of it) */
         if(pref!=null)tg=pref;else if(up<=hi&&dn>=lo)tg=Math.abs(up-lat)<=Math.abs(dn-lat)?up:dn;else if(up<=hi)tg=up;else if(dn>=lo)tg=dn;if(tg==null)continue;
+        if(ttc>(inc?Math.max(1.5,Math.abs(tg-lat)/vE+1.3):1.5))continue; /* (a wreck: in time to get across to the side it takes, at the rate a car can be put across at this speed) */
         if(!best||ttc<best.ttc)best={ttc,tg,car:!inc,x0,x1}}
       if(best)e.em=best})}
     // Read the actual closing motion, including through braking. Take up space
@@ -10531,7 +10563,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       u.pOff=null;
       if(u.lat==null||s.state==='grid'){u.lat=e.pair??e.want;u.lv=0;u.la=0;u.sep=0;return}
       if(!ds2)return;
-      const v=Math.max(s.launch?s.lv||0:s.v||0,0),em=e.em,vmax=em?(em.car?Math.min(4,1.5+0.04*v):Math.min(7,1.5+0.07*v)):s.lcg?Math.min(4,1.2+0.06*v):Math.min(2.4,0.3+0.04*v),amax=em?(em.car?10:18):s.lcg?6:4.5; /* (moving across to the other column off the start: as quick as the race has it) */ /* (round a car on the move, which the race has alongside, a firm move across; the hard flick is for a wreck or a spinning car) */let h=ds2; /* (a swerve: up to 7 m/s across, 1.8 g) */
+      const v=Math.max(s.launch?s.lv||0:s.v||0,0),em=e.em,vmax=em?(em.car?Math.min(4,1.5+0.04*v):Math.min(7,Math.max(1.5+0.07*v,Math.min(6,0.35*v)))):s.lcg?Math.min(4,1.2+0.06*v):Math.min(2.4,0.3+0.04*v),amax=em?(em.car?10:18):s.lcg?6:4.5; /* (moving across to the other column off the start: as quick as the race has it) */ /* (round a car on the move, which the race has alongside, a firm move across; the hard flick is for a wreck or a spinning car) */let h=ds2; /* (a swerve: up to 7 m/s across, 1.8 g) */
       if(em){u.emT=0.6;e.want=em.tg}else if(u.emT>0){u.emT-=ds2} /* (and back onto its line without the jerk: it settles at the swerve's rate for a moment after) */
       // aiming inside the road's room as the drawn line smooths it (past it, rlPos rolls the car along the edge)
       /* and ahead: where the room beside the line closes in (the line sweeping out to the kerb, or in to the apex), the driver steers in good time to
@@ -10638,23 +10670,29 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
         /* how hard X must slow (over what the race has it doing) to stay a length behind Y for the next second and a half, Y drawn g metres ahead
            of it (behind, if g < 0); beside it too: two cars side by side into a bend where the road has room for one */
         need=(X,Y,g)=>{const uX=X.m.userData,uY=Y.m.userData,cl=Y.s.cl!=null,bvX=uX.bv||0,sX=X.s.sd,bX=uX.back||0,bvY=cl?0:uY.bv||0,lY=cl?+Y.s.cl:uY.lat||0,bY=cl?0:uY.back||0;let best=-1e9;
-          for(const t of [0.2,0.4,0.7,1,1.5]){
-            const sA=cl?Y.s.sd+(Y.s.v||0)*t*0.5:recAt(Y.c,time+t)[0],sF=recAt(X.c,time+t)[0],gp=g+(sA-Y.s.sd)-(sF-sX)-0.5*bvY*t+bvX*t;
+          const q0=cl?carAt(Y.c,time):null,dY=cl&&q0.sd!=null?Y.s.sd-q0.sd:0; /* (a spin or a crash: where its own path has it, less what it is drawn behind that) */
+          for(const t of [0.2,0.4,0.7,1,1.5]){const q=cl?carAt(Y.c,time+t):null;
+            const sA=cl?(q.sd!=null?q.sd+dY:Y.s.sd+(Y.s.v||0)*t*0.5):recAt(Y.c,time+t)[0],sF=recAt(X.c,time+t)[0],gp=g+(sA-Y.s.sd)-(sF-sX)-0.5*bvY*t+bvX*t;
             if(gp>=6.2)continue;
             // A pass needs usable road all the way through the bend.
             // Leave the extra kerb for a slide or an emergency.
             const fi=idxOfS(res.S,sF-bX-bvX*t),[lo,hi]=rlBounds(r,fi);
             const xE=clamp(go(uX,t),lo,hi)+(X.s.xoAt?.(sF-sX)||0);
-            let xA=lY;
-            if(!cl){
+            /* (a car spinning or crashing: where its own path takes it by then, across the road and turned however far round, so a car beside it on the
+               side it is sliding to drops back in time instead of being drawn into it. Its offset is from the middle of the road, so it's taken off the
+               racing line's offset there, to compare with the other's offset from the line) */
+            let xA,wA=2.5;
+            if(cl){const y=q.cl!=null?q.yaw||0:Y.s.yaw||0;xA=q.cl!=null?q.cl-r.rl.off[Math.floor(q.fi)%N]:lY-r.rl.off[Math.floor(fi)%N];
+              wA=Math.max(2.5,Math.abs(Math.cos(y))*0.95+Math.abs(Math.sin(y))*2.75+1.3)}
+            else{
               const [l,h]=rlBounds(r,idxOfS(res.S,sA-bY));
               xA=clamp(go(uY,t),l,h)+(Y.s.xoAt?.(sA-Y.s.sd)||0)
             }
-            if((cl||hi-lo>=2.6)&&Math.abs(xE-xA)>=2.5)continue;
+            if((cl||hi-lo>=2.6)&&Math.abs(xE-xA)>=wA)continue;
             best=Math.max(best,2*(6.2-gp)/(t*t))}
           return best};
       for(const e of list){e.preA=-1e9;if(reset||!(ds2>0)||e.s.cl!=null||e.s.state!=='run'||e.s.launch)continue;
-        for(const A of R){if(A===e||A.s.launch)continue;const cl=A.s.cl!=null;let g=A.D-e.D;g=((g%LL)+LL)%LL;if(g>LL/2)g-=LL;if(g>45||g<-(cl?0:20))continue;
+        for(const A of R){if(A===e||A.s.launch)continue;const cl=A.s.cl!=null;let g=A.D-e.D;g=((g%LL)+LL)%LL;if(g>LL/2)g-=LL;if(g>45||g<-(cl?4:20))continue; /* (a wreck: while it's still beside the car too) */
           /* who gives way: the one drawn behind, unless the race has it ahead two and a half seconds on, past the corner (by more than a metre and a half, so the two
              don't keep swapping): a car the race has winning the corner up the inside isn't held behind the one it beats, only to surge past it once
              the race has it well clear. The one losing it lifts in time, if it can do so gently (1.5 g over what it's doing) or with no more effort than
@@ -12308,7 +12346,10 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
   }
 }
 function blendPose(u,key,p,dt,sp){ // carried across the gap where a car changes from one path to another (pit road and track), steered across it, eased
-  const P=u.bP;if(P&&dt>0&&key!==u.bKey){const ox=P.x+P.vx*dt-p.x,oz=P.z+P.vz*dt-p.z;if(Math.hypot(ox,oz)<4){u.bOff=offInit(ox,oz,P,p,dt);if(sp>0.5)u.bOff.vs=sp}}u.bKey=key; /* (vs: the car's own speed, for its first frame on the new path) */
+  const P=u.bP;if(P&&dt>0&&key!==u.bKey){const ox=P.x+P.vx*dt-p.x,oz=P.z+P.vz*dt-p.z;if(Math.hypot(ox,oz)<4){u.bOff=offInit(ox,oz,P,p,dt);if(sp>0.5)u.bOff.vs=sp;
+    /* (into a spin or a crash, the race's own path is how the car moves: what it was doing before carries over only a little, or at 280 km/h a few
+       degrees' difference in direction, 8 m/s across, would throw the drawn car three metres off its slide, into the car beside it) */
+    if(key==='incident'){const O=u.bOff,m=Math.hypot(O.wx,O.wz);if(m>2){O.wx*=2/m;O.wz*=2/m}}}}u.bKey=key; /* (vs: the car's own speed, for its first frame on the new path) */
   const p0=p,Q=u.bQ&&u.bQ.k===key?u.bQ:null;u.bQ=dt>0?{x:p0.x,z:p0.z,k:key}:u.bQ;
   if(u.bOff){const O=u.bOff,k=easeOff(O,dt);if(k==null)u.bOff=null;else{p={...p,x:p.x+O.x*k[0]+O.wx*k[2],z:p.z+O.z*k[0]+O.wz*k[2]};p.yo=easeYaw(p0,Q,O,k,dt)}}
   if(dt>0)u.bP={x:p.x,z:p.z,vx:P?(p.x-P.x)/dt:0,vz:P?(p.z-P.z)/dt:0};return p}
