@@ -2081,17 +2081,22 @@ function raceSetup(r){
   // A third file must clear the rest of the grid as well as the
   // straight, and have time to slot in before the first braking zone.
   let threeEnd=Math.min(sT1,sT1e);
-  for(let i=N-1;i>=0&&cum[N]-cum[i]<180;i--)
-    if(RM.rmR[i]-RM.rmL[i]<6)threeEnd=0;
+  let threeStart=-Infinity;
+  for(let i=N-1;i>=0&&cum[N]-cum[i]<180;i--){
+    const sweep=Math.abs(rl.off[(i+1)%N]-rl.off[i])/ds[i];
+    if(RM.rmR[i]-RM.rmL[i]<5.8||sweep>.085){
+      threeStart=cum[i+1]-cum[N]+6;
+      break
+    }
+  }
   for(let i=0;i<N&&cum[i]<threeEnd;i++){
     // Where the racing line cuts across the straight, the nose of an
     // offset car can reach the neighbouring file before its centre does.
     const sweep=Math.abs(rl.off[i+1]-rl.off[i])/ds[i];
     if(RM.rmR[i]-RM.rmL[i]<5.8||sweep>.085)threeEnd=cum[i]
   }
-  if(threeEnd<150)threeEnd=0;
   const gridHalf=r.Wd[0]/5,startHalf=threeEnd?Math.max(gridHalf,2.85):gridHalf;
-  return{...geoS,startHalf,threeEnd,sT1,sT1x,sT1e,cp,base,Q,PS,passRun,yRun,ySd,n,pitLen,pitLoss:tLane-tTrack+2.4,pr,cum,Lr:cum[N],vA:A.v,vB:B.v,aA,aB,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
+  return{...geoS,startHalf,threeStart,threeEnd,sT1,sT1x,sT1e,cp,base,Q,PS,passRun,yRun,ySd,n,pitLen,pitLoss:tLane-tTrack+2.4,pr,cum,Lr:cum[N],vA:A.v,vB:B.v,aA,aB,pw:A.pw,dz,brk,zone,nextK,pg,pe,px,Lp};
 }
 // index (with fraction) along the lap for a distance in metres along the racing line
 function t1End(x,brk,cum){ // two by two out of Turn 1 for a few hundred metres, but single file again before the next braking zone
@@ -2224,6 +2229,22 @@ function startGrip(c,age){
   const grip=startShift(bite,c.lq,age/1.45);
   return startShift(grip,1,(age-1.45)/3.05)
 }
+// The usual stopping-distance check assumes the driver will stay in
+// the same file. During a committed pull-out, also check the gap at the
+// instant the cars will be laterally clear, allowing for steering lag.
+function startLimit(S,c,o,t,dt,gap,nextV,accV){
+  if(c.lyB===o.lyB||o.lyB!==c.lyA||t>=c.lyT0+c.lyT||o.lyT0+o.lyT>t||t-c.react>3.5||
+     c.s>=S.sT1-50||c.s>=S.sT1e-60||nextV<o.v)return -Infinity;
+  const at=h=>startShift(c.lyA,c.lyB,(t+h-.1-c.lyT0)/c.lyT);
+  for(let h=dt;h<=1.25;h+=.05){
+    if(Math.abs(at(h)-o.yP)*S.startHalf<2.45)continue;
+    const pull=(a,u)=>accV(a.v,0)*startGrip(a,t+u-a.react);
+    const a=pull(c,h*.5),b=Math.min(pull(o,h*.5),(nextV-o.v)/dt);
+    const room=gap+(o.v-c.v)*h+.5*(b-a)*h*h-6.65;
+    return c.v+a*dt+Math.min(0,room/(h-dt*.5))
+  }
+  return -Infinity
+}
 function startPlan(S,field,t,inside,full,accV){
   const at=(c,dt)=>startShift(c.lyA,c.lyB,(t+dt-c.lyT0)/c.lyT);
   // Compare progress, not distance modulo the lap. The field straddles
@@ -2232,69 +2253,90 @@ function startPlan(S,field,t,inside,full,accV){
   field.sort((a,b)=>b.s-a.s||a.grid-b.grid);
   const ahead=(c,h)=>c.s+h*c.v+.5*h*h*accV(c.v,0)*startGrip(c,t-c.react+.5*h);
   for(const c of field){
-    if(c.inc||c.fin||c.startMoves>=2||c.v<4.5||t<c.react+.5||t<c.lyT0+c.lyT+.4||c.s>S.sT1-30)continue;
+    if(c.inc||c.fin||c.duel||c.startMoves>=2||c.v<2||t<c.react+.18||t<c.lyT0+c.lyT+.4||c.s>S.sT1-30)continue;
     const home=c.lyB,ag=clamp((c.aggr-.7)/.6,0,1),run=S.sT1-c.s;
     let lead=null,gap=Infinity,rear=null;
     for(const o of field){
       if(o===c||o.inc)continue;
       const d=o.s-c.s;
-      if(d>0&&d<gap&&(Math.abs(o.yP-home)<.86||o.lyB===home)){lead=o;gap=d}
+      // Look past a driver already leaving this file. The next car
+      // may have to follow through the same opening a moment later.
+      if(d>0&&d<gap&&o.lyB===home){lead=o;gap=d}
       if(d< -10&&d> -30&&o.v>c.v+1.2&&o.lyB===inside)rear=o
     }
-    const close=lead?ahead(c,2.5)-ahead(lead,2.5)+7:-Infinity;
-    const stuck=lead&&gap<60&&close>1&&c.v>lead.v+1;
-    const slow=stuck&&t-c.react<3.5&&(lead.lq<.82||c.v-lead.v>5);
+    // Read the launch as soon as the wheels are rolling. A clean
+    // release can catch modest wheelspin just as surely as a clutch bog.
+    const futureGap=lead?ahead(lead,2.5)-ahead(c,2.5):Infinity;
+    const stuck=lead&&gap<60&&futureGap<9&&c.v>lead.v+.65;
+    const slow=stuck&&t-c.react<2.4;
+    if(!slow&&(c.v<4.5||t<c.react+.5))continue;
     const cover=rear&&home!==inside&&c.s>10&&ag>.3&&!c.dfn;
     const attack=home!==inside&&run<340&&gap<36&&ag>.32&&!c.dfn;
     const exit=home===inside&&run<280&&gap>35&&!rear&&!c.dfn;
     if(!stuck&&!cover&&!attack&&!exit&&home!==0)continue;
     let best=null;
     for(const lane of [inside,-inside,0]){
-      if(lane===home||lane===0&&(!slow||S.threeEnd<=0||c.startMoves))continue;
+      if(lane===home||lane===0&&(!slow||S.threeEnd<=0||c.s<S.threeStart||S.threeEnd-c.s<122||c.startMoves))continue;
       if(!stuck&&home!==0&&lane!==(exit?-inside:inside))continue;
       const width=S.startHalf*Math.abs(lane-home);
-      const T=Math.max(Math.sqrt(5.8*width/6),1.875*width/Math.min(5,2.9+.1*c.v));
+      const escape=slow&&lane===0;
+      const T=Math.max(Math.sqrt(5.8*width/(escape?8.5:6)),
+        1.875*width/Math.min(5,2.9+.1*c.v+(escape?.95:0)));
       const end=ahead(c,T+.35);
       if(end>Math.min(S.sT1-10,S.sT1e-55)||lane===0&&end+Math.max(35,c.v)>S.threeEnd)continue;
       // Test the swept path, including a car closing from behind or
       // already moving across. A blocked destination means staying put.
-      let clear=true,free=90;
+      let clear=true,free=90,follow=null;
       for(const o of field){
         if(o===c||Math.abs(o.s-c.s)>100)continue;
         const d=o.s-c.s;
         // Never cross through someone already alongside, even if the
         // speed difference suggests the gap will soon open up.
         if(Math.abs(d)<7.3&&Math.min(home,lane)-.85<o.yP&&o.yP<Math.max(home,lane)+.85){clear=false;break}
+        // On a narrow grid the outside files still need to spread.
+        // A slow car on the staggered row can block the nose of the
+        // moving car even though its final slot would be clear.
+        if(escape&&o.lyB===-home&&d>0&&d<12&&o.lq<.76&&S.wd[0]<12&&t-o.react<.9){
+          clear=false;break
+        }
         if(o.lyB===lane||Math.abs(o.yP-lane)<.85){
           if(Math.abs(d)<7.5||d<0&&d+(o.v-c.v)*(T+.5)> -8){clear=false;break}
-          if(d>0)free=Math.min(free,d)
+          if(d>0&&d<free){
+            free=d;
+            // Two adjacent poor launches can send both followers to
+            // the middle. Queue behind the first mover if there is a
+            // clear car length already, with both at similar speed.
+            follow=escape&&lead.lq<.76&&S.wd[0]/5>=2.45&&o.lyB===0&&
+              o.v>=c.v-1.5&&d+.6*(o.v-c.v)>=6.8?o:null
+          }
         }
         for(let k=1;k<=10;k++){
           const h=(T+.35)*k/10,y=startShift(home,lane,h/T);
           if(Math.abs(y-at(o,h))>.84)continue;
           // The same-file leader stays protected by the launch
           // braking model until the front wing is clear.
-          if(o===lead&&stuck&&o.lyB===home)continue;
+          if(o===follow||o===lead&&stuck&&o.lyB===home)continue;
           const g=ahead(o,h)-ahead(c,h);
           if(g<7.3&&g> -8.5){clear=false;break}
         }
         if(!clear)break
       }
-      if(!clear||free<9+.12*c.v||stuck&&free<gap+4)continue;
+      if(!clear||!follow&&free<9+.12*c.v||stuck&&lane!==0&&free<gap+4)continue;
       const score=Math.min(34,free)*.19-T*1.8+(lane===inside?ag:0)-(lane===0?1.3:0);
-      if(!best||score>best.score)best={lane,T,score}
+      if(!best||score>best.score)best={lane,T,score,follow}
     }
     if(!best)continue;
     const {lane,T}=best,why=stuck?'pass':home===0?'merge':cover?'cover':exit?'exit':'attack';
     if(why==='cover'||why==='attack'||why==='exit')c.dfn++;
+    c.startFollow=best.follow?.id;
     c.startMoves++;c.lyA=home;c.lyB=lane;c.lyT0=t;c.lyT=T;
     if(full)c.lc.push([t,T,home,lane,why,stuck?lead.id:null])
   }
 }
 /* The race, driven: every car on the track at once, a quarter of a second at a time. Each car follows its own speed profile
    (its pace, tyres and fuel), gains a tow behind another on the straights, loses grip in its dirty air in the corners, and opens
-   DRS only when it was within a second at the start of a zone. A pass is set up on the straight (pull out of the tow, get alongside)
-   and decided at the braking point: late braking on the inside, or backing out. Mistakes, spins, crashes, pit stops and the safety
+   DRS only when it was within a second at the start of a zone. A pass is set up on the straight and can stay contested through
+   the exit when both cars have earned room under braking. Mistakes, spins, crashes, pit stops and the safety
    car all happen at a place on the track, so the replay shows them where and when they happened. */
 function simRace(r,S,M,seed,full){
   const rand=rng(seed),gs=()=>gauss(rand),N=r.N,ncp=S.cp.length,n=S.n,laps=clamp(Math.ceil(305000/r.L),20,90);
@@ -2312,7 +2354,7 @@ function simRace(r,S,M,seed,full){
     plans=wT?[[wT,wT],[wT,wT],[wT]]:laps<=55?[['M','H'],['H','M'],['S','H'],['M','H'],['S','M','H']]:[['M','H'],['S','M','H'],['S','H','M'],['M','H','S'],['H','M'],['M','M','H']];
   const cpPos=K=>K===0?0:Math.floor((K-1)/ncp)*Lr+cum[S.cp[(K-1)%ncp]];
   const {sT1,sT1x,sT1e}=S;
-  const ev=[],ot=[],scs=[],rec={t0:-T0,dt:REC,sc:[],mv:[]}; /* (rec.mv: each move of a battle as it is made: [time, attacker, defender, corner, kind, 1 won / 0 lost / -1 lining it up]) */
+  const ev=[],ot=[],scs=[],rec={t0:-T0,dt:REC,sc:[],mv:[],duels:[]}; /* (rec.mv: each move of a battle as it is made: [time, attacker, defender, corner, kind, 1 won / 0 lost / -1 lining it up]) */
   let cars_=null,stLog=false;const log=(lap,t,txt,type,id,x)=>{if(full)ev.push({lap,t,txt,type,id,fi:id!=null&&cars_?cars_[id].i:null,...x})};
   /* strategy: every way of running the race on the dry tyres (one stop or two, at least two compounds), each with its stops put where the tyres'
      wear and the track's own pit loss make it quickest, worked out for this track and this race distance. Each car takes the quickest that suits
@@ -2401,6 +2443,26 @@ function simRace(r,S,M,seed,full){
     }
     log(lap,tt,(isSC?'Safety car':'Virtual safety car')+' deployed: '+why+'.','sc',null,{sc:sc.mode})};
   const outside=k=>r.C[k]?(r.C[k].ang>0?-1:1):1;
+  // An established overlap reserves two lines, with no assigned winner.
+  // Use unwrapped distances so an exit across the lap seam works too.
+  const contest=(c,o,k,side)=>{
+    if(!Q[k].twoWide||c.duel||o.duel||c.blue||o.blue||o.att!=null||
+       c.pitNow||o.pitNow||c.inc||o.inc||o.out||o.st!=='run'||c.yellow||o.yellow)return false;
+    const lo=Math.min(c.s,o.s),hi=Math.max(c.s,o.s);
+    if(hi-lo>5.2||cars.some(x=>x!==c&&x!==o&&!x.out&&x.st==='run'&&x.s>lo-6.5&&x.s<hi+6.5))return false;
+    const C=r.C[k],entry=cum[brk[k]],at=i=>entry+(cum[i]-entry+Lr)%Lr;
+    const lap=Math.round((lo-entry)/Lr)*Lr,exit=lap+at(C.i1);
+    const end=Math.min(exit+65,lap+entry+S.passRun[brk[k]]-10);
+    if(exit<=hi||end<exit)return false;
+    const d={a:c.id,b:o.id,k,side,t0:t,t1:null,apex:Math.min(exit,lap+at(C.ap)),exit,end};
+    c.duel=o.duel=d;
+    c.att=null;c.seq=null;
+    c.cov=o.cov=c.exS=o.exS=-1;
+    c.sdM={id:o.id,sd:side,t};o.sdM={id:c.id,sd:-side,t};
+    c.mvL={id:o.id,kind:side===outside(k)?'out':'in',t,k};
+    if(full)rec.duels.push(d);
+    return true
+  };
   const retire=(c,why,kind,k,P)=>{c.out={lap:lapOf(c),why,t,K:c.K};c.st=kind;c.inc={kind,t0:t,side:k>=0?outside(k):(rand()<0.5?1:-1),gone:null,P:P||null,s0:c.s};c.incs.push(c.inc);c.att=null;c.drsOn=false};
   /* a car losing it: driven through the slide as a rigid body (incPhys), and what happens next follows from where it ends up and how hard it
      hits anything: a crash is a hit into the barrier at more than about 40 km/h (25 km/h for a car that went off with no hope of saving it), or
@@ -2476,10 +2538,32 @@ function simRace(r,S,M,seed,full){
       // Follow its braking until it stops sliding or clears the road.
       const sliding=onR&&t<I.t0+I.P.T;
       blk.push({id:c.id,sliding,x:((c.s%Lr)+Lr)%Lr,v:c.v,he,on:onR,block:sliding||!cleared&&onR&&gap<0})}
+    for(const c of cars){
+      const d=c.duel;if(!d||d.a!==c.id)continue;
+      const o=cars[d.b];
+      if(nt||c.yellow||o.yellow||c.inc||o.inc||c.pitNow||o.pitNow||c.fin||o.fin||
+         c.st!=='run'||o.st!=='run'||Math.abs(c.s-o.s)>CL+2||
+         Math.max(c.s,o.s)>=d.end||t-d.t0>18){
+        d.t1=t;c.duel=o.duel=null
+      }
+    }
     if(t<60&&sT1e>0){
       const field=drv.filter(c=>c.s<sT1e);
       for(const c of field)c.yP=startShift(c.lyA,c.lyB,(t-c.lyT0)/c.lyT);
-      if(!nt&&!blk.length&&sT1>0&&field.some(c=>c.s<sT1))startPlan(S,field,t,-outside(0),full,accV)
+      if(!nt&&!blk.length&&sT1>0&&field.some(c=>c.s<sT1)){
+        startPlan(S,field,t,-outside(0),full,accV);
+        // Protect an established pair before the rest of the field queues.
+        if(Q[0].twoWide&&sT1e>=cum[r.C[0].i1]){
+          for(let j=1;j<field.length;j++){
+            const c=field[j],o=field[j-1];
+            if(c.s<Math.max(0,sT1-115)||o.s>=sT1||c.startRival!=null||o.startRival!=null||
+               Math.abs(c.yP-o.yP)<1.9||c.lyB!==-o.lyB||!c.lyB)continue;
+            if(o.s-c.s<=(c.lyB===outside(0)?1.7:3.6)&&contest(c,o,0,c.lyB)){
+              c.startRival=o.id;o.startRival=c.id
+            }
+          }
+        }
+      }
     }
     drv.sort((a,b)=>t<15?b.s-a.s:b.x-a.x); /* front of the field first round the lap, so a car sees what the one ahead of it is about to do this step, not only what it did the last (that quarter-second lag made a queue into a corner brake harder car by car, down to a crawl at the back) */
     for(const c of drv){
@@ -2490,18 +2574,24 @@ function simRace(r,S,M,seed,full){
       // the cars ahead on the road, nearest first (one lap round)
       let j0=0;while(j0<no&&on[j0].x<=x)j0++;
       for(let q=0;q<no;q++){const o=on[(j0+q)%no];if(o===c)continue;
+        if(c.duel&&c.duel===o.duel&&!nt&&!yN)continue;
         let ex=0;
         if(t<60&&sT1e>0&&!nt&&!yN&&c.s<sT1e&&o.s<sT1e){
           const middle=c.lyB===0||o.lyB===0||(c.lyA===0&&t<c.lyT0+c.lyT)||(o.lyA===0&&t<o.lyT0+o.lyT);
-          const end=middle?S.threeEnd:sT1e,merge=middle?Math.min(155,end):sT1e-sT1x+50;
+          const end=middle?Math.min(S.threeEnd,sT1-42):sT1e;
+          const merge=middle?Math.min(155,Math.max(80,end)):sT1e-sT1x+50;
           // Stagger the front axles before braking, while leaving an
           // established pair space to contest the corner. A tight turn
           // or a third car needs a bigger gap before the apex.
-          const entry=clamp((c.s-sT1+Math.max(110,c.v*2.2))/Math.max(135,c.v*2.2+25),0,1);
+          const run=Math.max(110,c.v*2.2);
           const tight=Math.abs(r.C[0].ang)>75||!Q[0].twoWide||sT1e<cum[r.C[0].ap];
+          const entry=clamp((c.s-sT1+run)/(tight||middle?run-15:run+25),0,1);
           const space=Math.min(clamp((end-c.s)/Math.max(1,merge),0,1),
-            1-entry*(middle?1:tight?.8:.55));
-          if(Math.abs(c.yP-o.yP)>=(middle?.88:1.6)){
+            1-entry*(middle||tight?1:.55));
+          // A follower taking the same gap brakes for the first mover
+          // from the instant it commits, even before the paths meet.
+          const following=c.startFollow===o.id&&o.lyB===0;
+          if(!following&&Math.abs(c.yP-o.yP)>=(middle?.88:1.6)){
             if(space===1)continue;
             ex=(CL+3+.12*c.v)*space
           }
@@ -2543,6 +2633,15 @@ function simRace(r,S,M,seed,full){
       /* the price of a move. Covering the inside: a tighter line in, slower through and out of the corner. Setting up a better exit: in
          slower, a little further back, then on the power earlier and up into the tow. A dive up the inside (later on the brakes) runs wide and
          slower out of the corner, the opening for a switchback */
+      if(c.duel&&!nt&&!yN){
+        // The inside takes the shorter route under braking, then needs a
+        // tighter radius and a slower exit. The outside opens its steering
+        // earlier. Both stay inside their own tyre and braking limits.
+        const d=c.duel,inside=(d.a===c.id?d.side:-d.side)!==outside(d.k);
+        const turn=clamp((c.s-d.apex+45)/60,0,1),out=clamp((c.s-d.exit)/55,0,1);
+        const cost=inside?.032*turn:.021*(1-turn);
+        vt=Math.min(lim,vt*(1-cost*(1-out)))
+      }
       if(c.cov>=0&&zone[i]===c.cov)vt*=0.972;if(c.exS>=0&&zone[i]===c.exS)vt*=0.985;
       if(zone[i]<0){if(c.exB>c.s)vt*=1.015;if(c.exP>c.s)vt*=0.982}
       if(c.yieldK>=0&&zone[i]===c.yieldK)vt*=c.sw&&c.sw.k===c.yieldK&&((i-r.C[c.yieldK].ap+N)%N)<N/2?1:0.965; /* (a switchback: in later, but on the power from the apex) */if(c.back>=0&&zone[i]===c.back)vt*=0.975;
@@ -2589,10 +2688,12 @@ function simRace(r,S,M,seed,full){
           safe=-b*dt+Math.sqrt(b*b*dt*dt+vLp*vLp+2*b*Math.max(0,gapM-1+(vL+vLp)/2*dt));
         // Use the leader's predicted travel for every follower, independent of array order.
         c.leadTravel=(vL+vLp)*0.5*dt;
-        vt=Math.min(vt,Math.max(vLp+(gapM-gmin)/0.55,vLp-(gapM>1?1.5:2.5)),safe)} // close up rather than stack up: a queue doesn't concertina to a stop // and brake in time if the car ahead is slowing harder
+        const follow=Math.min(Math.max(vLp+(gapM-gmin)/0.55,vLp-(gapM>1?1.5:2.5)),safe);
+        const pass=leaving&&ob.id>=0?startLimit(S,c,ob,t,dt,od,vLp,accV):-Infinity;
+        vt=Math.min(vt,Math.max(follow,pass))} // close up rather than stack up: a queue doesn't concertina to a stop // and brake in time if the car ahead is slowing harder
       c.vt=Math.max(0,vt);
     }
-    // decisions: attack, defend, resolve at the braking point
+    // Plan the approach. Established overlaps can run through the exit.
     /* the attacker's plan for the corner, once it knows whether the car ahead has covered the inside: the inside left open, it dives into it;
        covered, it goes round the outside where that can work (two wide through the corner), or it backs out of it to get a better exit and
        a run on the next straight, or now and then tries the inside anyway, too late */
@@ -2606,15 +2707,15 @@ function simRace(r,S,M,seed,full){
       else if(mv!=='exit'&&c.sdM&&c.sdM.id===D.id&&t-c.sdM.t<8&&Math.abs(c.s-D.s)<CL+2&&r.C[k]){mv=c.sdM.sd===-outside(k)?'in':q.twoWide?'out':'exit'}
       if(mv!=='exit'&&r.C[k]){const sd=mv==='in'?-outside(k):outside(k);c.sdM={id:D.id,sd,t};D.sdM={id:c.id,sd:-sd,t}}
       c.mv=mv;if(full)rec.mv.push([t,c.id,D.id,k,mv,-1])};
-    for(const c of on){if(t<c.react||c.fin||nt||c.s<=sT1)continue;const D=c.A;if(c.yellow||c.hold||!D||D.inc||D.out||D.st!=='run'||D.blue||Math.abs(c.s-D.s)>Lr/2)continue;
+    for(const c of on){if(t<c.react||c.fin||nt||c.s<=sT1)continue;const D=c.A;if(c.duel||c.yellow||c.hold||!D||D.duel||D.inc||D.out||D.st!=='run'||D.blue||Math.abs(c.s-D.s)>Lr/2)continue;
       const ia=D.i,kD=nextK[ia];if(kD<0||D.covDec===kD||!(Q[kD].pf>0))continue;const tB=(cum[brk[kD]]-cum[ia]+Lr)%Lr,tg=(c.ad-CL)/Math.max(c.v,10);
       /* the defender's one move: with a car this close behind on the run to a braking zone, it decides once whether to move to the inside, and holds
          that line into the corner. The more aggressive the driver and the bigger the threat (DRS, a move already being lined up), the likelier */
       if(tB<330&&tB>Math.max(30,1.2*D.v)&&(tg<0.5||c.att===D.id)&&c.ad>CL+3){D.covDec=kD;const pc=clamp(0.2+0.5*(D.aggr-0.7)/0.6+(c.att===D.id?0.25:0)+(c.drsOn?0.1:0)-(tg>0.45?0.15:0),0,0.9);
         if(rand()<pc){D.cov=kD;if(full)rec.mv.push([t,c.id,D.id,kD,'cover',-1])}if(c.att===D.id)plan(c,D,kD)}}
-    for(const c of on){if(t<c.react||c.fin)continue;const i=c.i,A=c.att!=null?cars[c.att]:null;
-      if(A){const lp=c.s-A.s>Lr/2,dm=lp?(A.x-c.x+Lr)%Lr:0; /* (lapping: how far up the road it is, round the lap) */if(nt||c.inc||A.inc||A.out||A.st!=='run'||(lp?dm>90&&dm<Lr-CL-3:A.s-c.s>30||c.s-A.s>CL+3)){if(A&&A.blue&&A.blueBy===c.id)A.blue=false;c.att=null}}
-      if(c.att==null&&!c.inc&&!c.blue&&c.ob&&c.ob.id>=0&&!nt&&!c.yellow&&!c.hold&&c.s>sT1){const o=c.ob,gapM=c.od-CL,lapped=c.s-o.s>Lr/2;
+    for(const c of on){if(t<c.react||c.fin||c.duel)continue;const i=c.i,A=c.att!=null?cars[c.att]:null;
+      if(A){const lp=c.s-A.s>Lr/2,dm=lp?(A.x-c.x+Lr)%Lr:0; /* (lapping: how far up the road it is, round the lap) */if(nt||c.inc||A.inc||A.duel||A.out||A.st!=='run'||(lp?dm>90&&dm<Lr-CL-3:A.s-c.s>30||c.s-A.s>CL+3)){if(A&&A.blue&&A.blueBy===c.id)A.blue=false;c.att=null}}
+      if(c.att==null&&!c.inc&&!c.blue&&c.ob&&c.ob.id>=0&&!c.ob.duel&&!nt&&!c.yellow&&!c.hold&&c.s>sT1){const o=c.ob,gapM=c.od-CL,lapped=c.s-o.s>Lr/2;
         const k=nextK[i],toBrk=k>=0?(cum[brk[k]]-cum[i]+Lr)%Lr:1e9,L1=c.s<Lr; /* (L1: the opening lap) */
         if(lapped&&gapM<Math.max(40,1.2*c.v)){c.att=o.id;c.attT=t;if(!o.blue||o.blueBy!==c.id)o.blueT=t;o.blue=true;o.blueBy=c.id} /* (blue flags from about a second behind: the lapped car lifts and lets it by) */
         // No third car piling into an occupied gap, and no dive into a closing exit.
@@ -2767,20 +2868,20 @@ function simRace(r,S,M,seed,full){
       // DRS: open through a zone if this car was within a second of the car ahead at its start
       if(dz[i]&&!c.drsZ){c.drsZ=true;const gt=c.A?(c.ad)/Math.max(c.v,10):9;c.drsOn=lap>=3&&lap>=restart+2&&!neutral()&&gt<1.0&&Tf==null;if(c.drsOn&&full)c.drsI.push([t,t+60])}
       if(!dz[i]&&c.drsZ){c.drsZ=false;if(c.drsOn){c.drsL=t;if(full)c.drsI[c.drsI.length-1][1]=t}c.drsOn=false}
-      // entering a corner's braking zone: mistakes, and the moment a pass is made or abandoned
+      // Braking zone: commit to a line, set up the exit or back out.
       const zk=zone[i];if(zk!==c.zk){const prev=c.zk;c.zk=zk;
         if(prev>=0){if(c.covDec===prev)c.covDec=-1;if(c.dive===prev&&c.mv==='in')c.exP=c.s+120;if(c.cov===prev){c.cov=-1;c.exP=c.s+120}if(c.exS===prev){c.exS=-1;c.exB=c.s+140;c.exT=t}
           if(c.sw&&c.sw.k===prev)c.exB=c.s+130;if(c.mvK===prev){c.mvK=-1;c.mv=''}
           if(c.dive===prev)c.dive=-1;if(c.yieldK===prev)c.yieldK=-1;if(c.back===prev)c.back=-1;}
         if(zk>=0&&t>c.react+1){const q=Q[zk],nt=neutral()||c.yellow,l1=lap===1&&zk<3;
           // In single file leave a little entry space, then prioritise the exit.
-          if(!nt&&!q.twoWide&&c.att==null&&c.A&&c.ad<CL+3+.3*c.v&&c.s>sT1&&Math.abs(c.A.s-c.s)<Lr/2){
+          if(!nt&&!c.duel&&!q.twoWide&&c.att==null&&c.A&&c.ad<CL+3+.3*c.v&&c.s>sT1&&Math.abs(c.A.s-c.s)<Lr/2){
             c.exS=zk;c.exId=c.A.id;
             if(full)rec.mv.push([t,c.id,c.A.id,zk,'exit',0])
           }
           // Only an established overlap on separate lines can turn
           // into a Turn 1 attack. A third driver has to follow the pair.
-          if(!nt&&lap===1&&zk===0&&c.att==null&&q.twoWide&&c.s<sT1e&&c.startRival==null){
+          if(!nt&&!c.duel&&lap===1&&zk===0&&c.att==null&&q.twoWide&&c.s<sT1e&&c.startRival==null){
             let rival=null;
             for(const o of on){
               if(o===c||o.inc||o.s<=c.s||o.s-c.s>=CL-.5)continue;
@@ -2803,7 +2904,13 @@ function simRace(r,S,M,seed,full){
           if(nt)c.att=null;
           // A blue flag pass uses the space ahead, never the right of way of a won dive.
           if(c.att!=null&&c.s-cars[c.att].s<=Lr/2){const A=cars[c.att],rel=c.s-A.s,relL=rel+(c.fbT>t-20?5:0); /* (relL: fighting straight back, a driver brakes later and lunges from a little further back) */
-            if(!q.twoWide&&rel<=0){c.exS=zk;c.exId=A.id;c.att=null;if(full)rec.mv.push([t,c.id,A.id,zk,'exit',0])}
+            const inside=-outside(zk),held=c.sdM&&c.sdM.id===A.id&&t-c.sdM.t<8;
+            const side=held?c.sdM.sd:c.s<sT1e&&c.lyB?c.lyB:
+              A.cov===zk||c.mvK===zk&&c.mv==='out'?-inside:inside;
+            if(q.twoWide&&rel>=-4.5&&rel<=5.2&&contest(c,A,zk,side)){
+              // Order is settled on the road when a whole car gets clear.
+              c.fbT=-1e9
+            }else if(!q.twoWide&&rel<=0){c.exS=zk;c.exId=A.id;c.att=null;if(full)rec.mv.push([t,c.id,A.id,zk,'exit',0])}
             else if(rel>3){A.yieldK=zk;c.att=null}
             else if(relL>(c.late?Math.max(-8,q.rm):q.rm)&&(plan(c,A,zk),c.mv!=='exit')){ /* from further back the longer the braking zone */const pf=Math.max(q.pf,A.err&&!A.err.small&&q.twoWide&&q.wm>=8?0.3:0),p=pf<=0?0:pf*clamp((q.q*1.5+(c.drsOn?0.15*q.fw:0))*(c.late?clamp((A.m/c.m-1)*40,0.15,0.8):(rel+relL)/2>-4.6?0.55+0.45*((rel+relL)/2+4.6)/7.6:Math.max(0.05,0.1+0.45*((rel+relL)/2-q.rm)/Math.max(0.1,-4.6-q.rm)))*c.aggr*(c.late||l1?1:clamp(0.45+110*(A.m/c.m-1),c.lost&&c.lost.id===A.id&&t-c.lost.t<30?0.6:0.3,1.4))*(c.seq&&c.seq.id===A.id&&c.seq.k===zk?1.5:1)*(c.fbT>t-20?2:c.sw&&c.sw.id===A.id?1.5:1)*(l1?1.6:1)*(A.err&&!A.err.small?2:1)*(A.cov===zk?(c.mv==='out'?0.55*q.ofs/0.85:0.3):1.1),0.005,0.95); /* (round the outside: harder, and only where two fit; into an inside that's been covered: rarely) */ /* none where a move can't be made: no braking zone, no run to it, or no room for two (unless the car ahead has run wide) */ // half the time the car ahead covers the inside
               const won=rel>-9&&rand()<p;c.fbT=-1e9; /* (from more than about 9 m back, a car can't get by in one corner: it can try, as a lunge, but the one ahead turns in and keeps it) */if(full)rec.mv.push([t,c.id,A.id,zk,c.mv,won?1:0]);
@@ -2858,6 +2965,7 @@ function simRace(r,S,M,seed,full){
       if(dn.c)log(1,t,`${dn.c.name} gets a poor start and drops from P${dn.c.grid} to P${dn.p}.`,'launch',dn.c.id)}
     if(Tf!=null&&cars.every(c=>c.out||c.fin)&&t>(lastFin||Tf)+12)break;
   }
+  if(full)for(const d of rec.duels)if(d.t1==null)d.t1=t;
   // A late incident can leave the field under yellows at the flag.
   if(sc)scs.push({mode:sc.mode,l0:sc.l0,l1:laps,t0:sc.t0,t1:t});
   // classification
@@ -2884,7 +2992,7 @@ function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
   `let WXG=${JSON.stringify(WXG)};const WXT=${JSON.stringify(WXT)},wxA=${wxA},fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap},wetPace=${wetPace},wetErr=${wetErr};`,
   `const SHIFT_UP=${JSON.stringify(SHIFT_UP)},SHIFT_DOWN=${JSON.stringify(SHIFT_DOWN)};`,selectGear,recordShifts,
-  rng,idxOfS,trkGeo,`const wrapPi=${wrapPi},BODY=${JSON.stringify(BODY)};`,incidentRoom,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,profAt,pitFollow,pitReleaseClear,blueEsc,startShift,startGrip,startPlan,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
+  rng,idxOfS,trkGeo,`const wrapPi=${wrapPi},BODY=${JSON.stringify(BODY)};`,incidentRoom,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,profAt,pitFollow,pitReleaseClear,blueEsc,startShift,startGrip,startLimit,startPlan,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
 // what a background thread needs to run a race: the parts of the track, the grid and the setup the simulation reads (no functions, no map layers)
 function raceMsg(r,S,M){const SS={...S};delete SS.dbg;return{rr:{N:r.N,L:r.L,lap:r.lap,C:r.C.map(c=>({ang:c.ang,i0:c.i0,ap:c.ap,i1:c.i1}))},
   MM:{drivers:M.drivers.map(d=>({name:d.name,code:d.code,off:d.off,rc:d.rc,xp:d.xp,team:{name:d.team.name,col:d.team.col,d:d.team.d}}))},SS}}
@@ -3221,9 +3329,9 @@ function pitProf(R,j0,j1,v0,v1,mono=false){const{ds,kap,vl}=R,m=j1-j0,v=new Floa
 function pitPlan(R,v0,freeAt=0){
   const entry=Math.min(v0,R.vIn),OUT=pitProf(R,R.jb,R.n,0,1e9);
   let IN=pitProf(R,0,R.jb,entry,0,true),TI=IN.t[IN.t.length-1],queue=null;
-  // Allow time for the first car to swing out and the crew to reset.
-  // Otherwise stop the second driver in the inner lane.
-  if(freeAt>0&&TI<freeAt+3.6){
+  // A delayed green can extend the first visit after this car commits
+  // to its approach. Keep the queue available while the box is occupied.
+  if(freeAt>0){
     R=R.stack;
     const j=Math.max(1,R.jb-Math.ceil(15/R.h));
     IN=pitProf(R,0,j,entry,0,true);
@@ -3428,14 +3536,14 @@ function carAt(c,tau){
       if(tau<t0+T+.4)o.lcg=1
     }
     const w=s<0?1:sm((S.sT1e-s)/(S.sT1e-S.sT1x+50));
-    const at=lineAt(N,fi),[lo,hi]=rlBounds(r,fi),f=sm((s+8*(c.grid-1)+6)/38);
-    const approach=Math.max(0,S.sT1-140);
+    const at=lineAt(N,fi),[lo,hi]=rlBounds(r,fi),f=sm((s+8*(c.grid-1)+6)/12);
+    const approach=Math.max(S.sT1*.3,S.sT1-140);
     const bend=sm((s-approach)/(S.sT1+15-approach)),grid=r.Wd[0]/5;
     const width=grid+(S.startHalf-grid)*f;
     const half=Math.min((hi-lo)/2,width+(1.6-width)*bend);
     const mid=clamp(-at(r.rl.off)*(1-bend),lo+half,hi-half);
     o.startLat=tau<=c.react?grid*c.ly0-at(r.rl.off):mid+half*col;o.startRate=half*rate;
-    o.gridPath=s<Math.max(0,Math.min(S.sT1-110,S.sT1x-45))&&tau<30;
+    o.gridPath=s<Math.max(0,Math.min(Math.max(S.sT1*.3,S.sT1-110),S.sT1e-80))&&tau<30;
     if(s<0){o.launch=1;o.gl=at(r.rl.off)+o.startLat;o.lv=v}
     else if(w>0)o.colW=w
   }
@@ -3490,12 +3598,40 @@ function carAt(c,tau){
 function raceOrd(L,ncp){const out=e=>e.s.state==='out'||!!(e.c.out&&e.s.k>=e.c.nv-1);
   return[...L].sort((a,b)=>{const ao=out(a),bo=out(b);if(ao!==bo)return ao?1:-1;return(b.s.k-a.s.k)||(a.c.X[Math.max(a.s.k,0)]-b.c.X[Math.max(b.s.k,0)])||(a.c.grid-b.c.grid)})}
 function raceIvl(A,B,ncp){const k=B.s.k;if(k<0||A.s.k<0)return null;if(A.s.k-k>=ncp)return{laps:Math.floor((A.s.k-k)/ncp)};const ta=A.c.X[k],tb=B.c.X[k];return isNaN(ta)||isNaN(tb)?null:{t:Math.max(0,tb-ta)}}
+// Recorded by the race in time order. Both replay views ease onto the
+// chosen lines before turn-in and rejoin the racing line progressively.
+function eachDuel(res,time,visit){
+  const fights=res.rec?.duels;
+  if(!fights?.length)return;
+  let a=0,b=fights.length;
+  while(a<b){const j=(a+b)>>1;if(fights[j].t0<=time+1.7)a=j+1;else b=j}
+  for(let j=a-1;j>=0&&time-fights[j].t0<20;j--){
+    const d=fights[j];if(time>d.t1+.7)continue;
+    visit(d,sm((time-d.t0+1.7)/1.7)*sm((d.t1+.7-time)/.7))
+  }
+}
+function duelOffset(lo,hi,side){
+  const half=Math.min(1.7,(hi-lo)/2);
+  return clamp(0,lo+half,hi-half)+side*half
+}
 function paint(force){
   if(!st.race)return;const res=st.race.res,tau=rp.t,ncp=res.ncp;
   const now=performance.now();
   if(ob.open&&!force&&now-rp.ui<200)return;
   const S=res.cars.map(c=>({c,...carAt(c,tau)}));
-  if(!ob.open||force)S.forEach(s=>{const m=rp.marks[s.c.id];m.setLatLng(st.G.toLL(s.p));m.setStyle({fillOpacity:s.state==='out'?0.25:1,opacity:s.state==='out'?0.3:1})});
+  if(!ob.open||force){
+    const r=st.track;
+    eachDuel(res,tau,(d,w)=>{
+      for(const id of [d.a,d.b]){
+        const s=S[id];if(!s||s.state!=='run'||s.cl!=null||s.launch)continue;
+        const [lo,hi]=rlBounds(r,s.fi);
+        const lat=lineAt(r.N,s.fi)(r.rl.off)+duelOffset(lo,hi,id===d.a?d.side:-d.side);
+        const p=mapPt(r,s.fi,lat);
+        s.p=[s.p[0]+w*(p[0]-s.p[0]),s.p[1]+w*(p[1]-s.p[1])]
+      }
+    });
+    S.forEach(s=>{const m=rp.marks[s.c.id];m.setLatLng(st.G.toLL(s.p));m.setStyle({fillOpacity:s.state==='out'?0.25:1,opacity:s.state==='out'?0.3:1})});
+  }
   if(!force&&now-rp.ui<200)return;rp.ui=now;
   S.sort((a,b)=>{const ao=a.state==='out'||!!(a.c.out&&a.k>=a.c.nv-1),bo=b.state==='out'||!!(b.c.out&&b.k>=b.c.nv-1);if(ao!==bo)return ao?1:-1;if(ao)return b.c.out.t-a.c.out.t;return(b.k-a.k)||(a.c.X[Math.max(a.k,0)]-b.c.X[Math.max(b.k,0)])||(a.c.grid-b.c.grid)});
   const L0=S[0],lap=clamp(Math.floor(Math.max(L0.k,0)/ncp)+1,1,res.laps);
@@ -10632,6 +10768,25 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       const s=e.s;
       if(s.colW&&s.state==='run'&&s.cl==null)e.want+=(s.startLat-e.want)*s.colW
     }
+    // Reserve a distinct arc for each driver from turn-in through exit.
+    // Start steering before braking, and let the regular traffic controller
+    // keep the established sides if they are already alongside.
+    if(!state.flag)eachDuel(res,time,(d,w)=>{
+      const first=list.find(x=>x.c.id===d.a),second=list.find(x=>x.c.id===d.b);
+      if(!first||!second||first.s.cl!=null||second.s.cl!=null||first.s.launch||second.s.launch)return;
+      // Through a direction change the driver already alongside owns
+      // that side even when a new corner calls it the outside.
+      const diff=first.m.userData.lat-second.m.userData.lat;
+      const held=Math.abs(first.D-second.D)<8.5&&Math.abs(diff)>1;
+      const side=held?Math.sign(diff):d.side;
+      for(const e of [first,second]){
+        const sd=e===first?side:-side;
+        const fi=idxOfS(RS0,e.s.sd-(e.m.userData.back||0)+e.s.v*.45);
+        const [lo,hi]=rlBounds(r,fi);
+        e.want+=w*(duelOffset(lo,hi,sd)-e.want);
+        e.duel=d;e.side=sd
+      }
+    });
     /* a car spinning, stopped or wrecked up the road: the drivers coming see it (the marshals wave yellow) and steer for the side with room,
        a car's width and a margin clear of it, in good time */
     {const L=rlRoom(r),inc=list.filter(e=>e.s.cl!=null&&e.s.inc);if(inc.length)list.forEach(e=>{const s=e.s;if(s.state!=='run'||s.cl!=null||s.launch)return;const v=Math.max(s.v||0,5),rg=Math.max(70,2.8*v);let best=null;
@@ -10644,6 +10799,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
     // seeing it coming: a car closing on another (within 3 s, or already alongside) aims for a line a car's width and a bit to one side of it,
     // and the one ahead gives what room the road doesn't, so the steering below takes them apart in good time instead of being shoved at the last moment
     {const L=rlRoom(r);for(let n=1;n<list.length;n++)for(let q=n-1;q>=0&&list[q].D-list[n].D<=60;q--){const e=list[n],A=list[q],s=e.s;if(s.state!=='run'||A.s.state!=='run'||s.launch||A.s.launch||s.cl!=null||A.s.cl!=null)continue;
+      if(e.duel&&e.duel===A.duel)continue;
       const ue=e.m.userData,ua=A.m.userData;if(ue.lat==null||ua.lat==null)continue;const gp=A.D-e.D,cv=(s.v||0)-(A.s.v||0);
       /* where the race takes the two in the next couple of seconds: a move made under braking puts a car alongside within a second, far quicker
          than the speeds now say, so the cars start easing apart in good time instead of a last-moment swerve or one held back behind the other */
@@ -10661,6 +10817,9 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
     {const L=rlRoom(r);list.forEach(e=>{const s=e.s;e.em=null;if(s.state!=='run'||s.cl!=null||s.launch)return;const u=e.m.userData;if(u.lat==null)return;
       const v=Math.max(s.v||0,1),lat=u.lat;let best=null;
       for(const X of list){if(X===e||(X.s.state!=='run'&&X.s.cl==null)||X.s.launch)continue;const inc=X.s.cl!=null;
+        // A paired driver already has a side. Let the shared clearance
+        // controller widen that gap instead of swerving across the rival.
+        if(!inc&&e.duel&&e.duel===X.duel&&e.side*(lat-X.m.userData.lat)>2.1)continue;
         /* how far ahead: for a wreck, where it is drawn; for a car, where the race has it (a car the race already has pulling alongside is
            an emergency now, even if it is still drawn in the other's wake) */
         let d=inc?((X.D-e.D)%LL+LL)%LL:((X.s.sd-s.sd)%LL+LL)%LL;if(d>LL/2)d-=LL;if((inc?d<=-5.6:d<=-5)||d>v*(inc?4:1.8)+12)continue; /* (a wreck stays in the way until the car is a length past it, not just level with it) */
@@ -10692,7 +10851,8 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       const near=gap<8&&Math.abs(diff)>1.8;
       if(!near&&gap>6.3&&gap-ahead(e,1.35)+ahead(A,1.35)>6.1)continue;
       /* the order across the road is held once they overlap; before that, an attacker going for the other side of the car ahead is let cross behind it */
-      const pl=u.atk&&u.atk.id===A.c.id&&gap>6.5?u.atk.sd:0,side=pl||(Math.abs(diff)>.55?Math.sign(diff):Math.sign(e.want-A.want)||1);
+      const pl=e.duel&&e.duel===A.duel?e.side:u.atk&&u.atk.id===A.c.id&&gap>6.5?u.atk.sd:0;
+      const side=pl||(Math.abs(diff)>.55?Math.sign(diff):Math.sign(e.want-A.want)||1);
       const dS=x=>x.s.sd-(x.m.userData.back||0); /* (the room where the car is drawn: held back behind another, it is some metres short of where the race has it) */
       let [lo,hi]=rlBounds(r,idxOfS(res.S,dS(e)+ahead(e,.65)));
       if(hi-lo<2.6)continue;
@@ -10740,8 +10900,8 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       if(!ds2)return;
       const v=Math.max(s.launch?s.lv||0:s.v||0,0);
       const vmax=em?(em.car?Math.min(4,1.5+.04*v):Math.min(7,Math.max(1.5+.07*v,Math.min(6,.35*v)))):
-        planned||s.lcg?Math.min(5,2.9+.1*v):Math.min(2.4,.3+.04*v);
-      const amax=em?(em.car?10:18):planned?9:s.lcg?6:4.5;
+        planned||s.lcg?Math.min(5,2.9+.1*v):e.duel?Math.min(3.8,.7+.065*v):Math.min(2.4,.3+.04*v);
+      const amax=em?(em.car?10:18):planned?9:s.lcg||e.duel?6:4.5;
       const planV=planned?clamp((s.startLat-prev)/ds2+4*(prev-u.lat),-vmax,vmax):0;
       let h=ds2;
       if(em){u.emT=0.6;e.want=em.tg}else if(u.emT>0){u.emT-=ds2} /* (and back onto its line without the jerk: it settles at the swerve's rate for a moment after) */
@@ -10755,7 +10915,10 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       u.tw=tw;
       // A slide already in progress uses some of the space beside the
       // racing line. Reserve that space before steering away from a rival.
-      for(let m=0;m<=vv*1.6;m+=4){
+      // Under heavy braking the next bend may be several seconds away
+      // even though the current speed puts it inside the lookahead.
+      const travel=e.duel?Math.max(5,recAt(e.c,time+1.6)[0]-s.sd):vv*1.6;
+      for(let m=0;m<=travel;m+=4){
         const at=lineAt(N,m?idxOfS(res.S,sdD+m):here);
         let a=at(L.rmL),b=at(L.rmR),ca=at(L.cpL),cb=at(L.cpR);
         if(m&&u.back){
@@ -10769,7 +10932,14 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
           ca=Math.max(ca,at(L.wallLo)-slip);cb=Math.min(cb,at(L.wallHi)-slip)
         }
         CT.push(Math.min(0,ca+.08),Math.max(0,cb-.08));
-        BT.push(m?Math.max(m/vv,.25):.6,Math.min(0,a+.1),Math.max(0,b-.1))
+        const horizon=e.duel?Math.max(.16,1.6*m/travel):m?Math.max(m/vv,.25):.6;
+        // When the racing line sweeps to a kerb both drivers need to
+        // move across before they get there. Leave a car's width for
+        // the rival even before the pair reaches the kerb.
+        if(e.duel&&time+horizon<=e.duel.t1&&(!em||em.car)&&b-a>=2.6){
+          const reserve=Math.min(3.1,b-a-.2);
+          BT.push(horizon,a+.1+(e.side>0?reserve:0),b-.1-(e.side<0?reserve:0))
+        }else BT.push(horizon,Math.min(0,a+.1),Math.max(0,b-.1))
       }
       let vm2=em?vmax:u.emT>0?Math.max(vmax,Math.abs(u.lv||0)):vmax,am2=em?amax:u.emT>0?9:amax;const kp=em?(em.car?16:30):9,kd=em?(em.car?8:11):6;
       /* where the racing line sweeps across the road into an apex, the room beside it on the inside closes up fast: a car there is moving across
@@ -10864,7 +11034,17 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
             // A pass needs usable road all the way through the bend.
             // Leave the extra kerb for a slide or an emergency.
             const fi=idxOfS(res.S,sF-bX-bvX*t),[lo,hi]=rlBounds(r,fi);
-            const xE=clamp(go(uX,t),lo,hi)+(X.s.xoAt?.(sF-sX)||0);
+            // A side-by-side pair follows two arcs around the same
+            // kerbs. Forecast the changing targets, within steering reach.
+            const paired=!cl&&X.duel&&X.duel===Y.duel&&time+t<X.duel.t1;
+            const offset=(e,u,l,h)=>{
+              const x=go(u,t);
+              if(!paired)return clamp(x,l,h);
+              const target=duelOffset(l,h,e.side);
+              const center=u.lat+(u.lv||0)*t,reach=3*t*t;
+              return clamp(clamp(target,center-reach,center+reach),l,h)
+            };
+            const xE=offset(X,uX,lo,hi)+(X.s.xoAt?.(sF-sX)||0);
             /* (a car spinning or crashing: where its own path takes it by then, across the road and turned however far round, so a car beside it on the
                side it is sliding to drops back in time instead of being drawn into it. Its offset is from the middle of the road, so it's taken off the
                racing line's offset there, to compare with the other's offset from the line) */
@@ -10873,7 +11053,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
               wA=Math.max(2.5,Math.abs(Math.cos(y))*0.95+Math.abs(Math.sin(y))*2.75+1.3)}
             else{
               const [l,h]=rlBounds(r,idxOfS(res.S,sA-bY));
-              xA=clamp(go(uY,t),l,h)+(Y.s.xoAt?.(sA-Y.s.sd)||0)
+              xA=offset(Y,uY,l,h)+(Y.s.xoAt?.(sA-Y.s.sd)||0)
             }
             if((cl||hi-lo>=2.6)&&Math.abs(xE-xA)>=wA)continue;
             best=Math.max(best,2*(6.2-gp)/(t*t))}

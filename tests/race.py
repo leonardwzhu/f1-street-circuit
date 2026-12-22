@@ -38,7 +38,7 @@ window.checkRace = async () => {
   // A poor release directly ahead, with the other grid column occupied.
   // The centre is usable only if the whole path is clear before braking.
   {
-    const grid={startHalf:2.85,sT1:340,sT1e:530,threeEnd:340};
+    const grid={wd:[14],startHalf:2.85,threeStart:-180,sT1:340,sT1e:530,threeEnd:340};
     const driver=(id,s,v,y,lq=1)=>({id,grid:id+1,s,v,react:0,lq,aggr:1.2,
       lyA:y,lyB:y,yP:y,lyT0:-10,lyT:1,lc:[],startMoves:0,dfn:0});
     const chase=(track,extra=[])=>{
@@ -50,7 +50,16 @@ window.checkRace = async () => {
     check(move&&move[3]===0&&move[4]==='pass'&&move[5]===0,'Failed to pull out around slow starter');
     check(!chase({...grid,threeEnd:20}).length,'Started a pass into a closing lane');
     check(!chase(grid,[driver(3,-32,19,0)]).length,'Cut across car closing from behind');
-    const narrow={...grid,startHalf:1.8,threeEnd:0};
+    check(!chase({...grid,threeStart:-20}).length,'Took the centre through a grid pinch');
+    // A second driver may follow a clear car through the same gap.
+    const bogged=driver(0,-6,5,1,.64),first=driver(2,-20,13,1),second=driver(4,-36,14,1);
+    startPlan(grid,[second,first,bogged,driver(1,-13,13,-1),driver(3,-28,13,-1)],1,-1,true,()=>10);
+    check(first.lyB===0&&second.lyB===0,'Queued behind the car the leader just passed');
+    // Two bogged cars in adjacent grid rows leave one shared opening.
+    const a=driver(2,-21,6,1),b=driver(3,-29,6,-1);
+    startPlan(grid,[driver(0,-6,2,1,.65),driver(1,-14,2,-1,.68),a,b],.5,-1,true,()=>10);
+    check(a.lyB===0&&b.lyB===0&&b.startFollow===a.id,'Failed to stagger two pull-outs');
+    const narrow={...grid,wd:[9],startHalf:1.8,threeEnd:0};
     check(!chase(narrow).length,'Squeezed three wide on a narrow straight');
     const clear=driver(2,-21,10,1);
     startPlan(narrow,[clear,driver(0,-6,4,1,.66)],1,-1,true,()=>10);
@@ -173,6 +182,15 @@ window.checkRace = async () => {
   const tight=S.Q.filter(q=>!q.twoWide);
   if(location.hash.includes('mc-1929'))check(tight.length>0,'Missing Monaco bottlenecks');
   check(tight.every(q=>!q.pf&&!q.ofs),'Attack allowed through a single-file corner');
+  const busy=new Map();
+  for(const d of res.rec.duels){
+    check(S.Q[d.k].twoWide&&d.end>=d.exit&&d.exit>=d.apex,'Duel into a closing gap');
+    check(d.a!==d.b&&Math.abs(d.side)===1&&d.t1>=d.t0,'Invalid battle lines');
+    for(const id of [d.a,d.b]){
+      check((busy.get(id)??-Infinity)<=d.t0,'Third driver in an occupied gap');
+      busy.set(id,d.t1)
+    }
+  }
   for(const [,,,k,,won] of res.rec.mv)if(won===1)
     check(S.Q[k].twoWide,'Won a dive without space through the exit');
   // The extra service bays on long straights must preserve a centred stop
@@ -244,10 +262,16 @@ window.checkRace = async () => {
   if(/au-1953|gb-1948/.test(location.hash)){
     const clear=res.cars.some(c=>c.lc.some(([,,from,to,why,id])=>{
       const other=res.cars[id];
-      return why==='pass'&&to===0&&other.lq<.76&&other.ly0===from&&
-        recAt(c,8)[0]>recAt(other,8)[0]+5.6
+      if(why!=='pass'||to!==0||other.lq>=.76||other.ly0!==from||c.lq<.88)return false;
+      // Compare the launch to the same driver accelerating on a clear road.
+      let v=0;
+      for(let t=-T0;t<3.25;t+=res.rec.dt){
+        const h=clamp(t+res.rec.dt-c.react,0,res.rec.dt);
+        v+=acc(v)*startGrip(c,t+res.rec.dt-h*.5-c.react)*h
+      }
+      return recAt(c,3.25)[1]>=v-.5&&recAt(c,4.25)[0]>recAt(other,4.25)[0]+5.6
     }));
-    check(clear,'Nobody got clear of the slow starter');
+    check(clear,'Unnecessary lift behind a slow starter with an open lane');
   }
   for(const c of res.cars){
     const grid=carAt(c,-T0-0.001),launch=carAt(c,c.react);
@@ -338,6 +362,7 @@ window.checkRace = async () => {
   ob.walls={r,rows};
   // Include two later overtakes where available, after seeking away from the start.
   const passes=res.ot.filter(o=>o.t>130);
+  const atApex=new Set(),throughExit=new Set();
   const starts=[-T0-1,...passes.slice(0,2).map(o=>o.t-4)];
   for(const start of starts){
     prev.clear();
@@ -367,10 +392,19 @@ window.checkRace = async () => {
       // Conservative close-contact check in the road's local coordinate frame.
       for(let i=0;i<list.length;i++)for(let k=0;k<i;k++){
         const a=list[i].p,b=list[k].p,x=a.x-b.x,z=a.z-b.z;
-        if(Math.abs(x*a.dx+z*a.dz)<5.3&&Math.abs(x*a.dz-z*a.dx)<1.85)contacts++;
+        const length=Math.abs(x*a.dx+z*a.dz),width=Math.abs(x*a.dz-z*a.dx);
+        if(length<5.3&&width<1.85)contacts++;
+        const d=list[i].duel;
+        if(d&&list[k].duel===d&&length<5.6&&width>=2&&rp.t<=d.t1){
+          const progress=Math.min(list[i].s.sd,list[k].s.sd);
+          if(Math.abs(progress-d.apex)<5)atApex.add(d);
+          if(progress>=d.exit&&atApex.has(d))throughExit.add(d)
+        }
       }
     }
   }
+  if(/au-1953|gb-1948/.test(location.hash))
+    check(throughExit.size>0,'No visible overlap from apex through corner exit');
   check(maxCorrection<=10*dt+1e-6,'Instant spacing correction');
   check(contacts===0,contacts+' possible overlaps');
   ob.walls=null;
