@@ -563,9 +563,10 @@ window.checkPitAudio=async()=>{
       if(!signal.every(Number.isFinite)||!signal.some(x=>Math.abs(x)>.1))throw Error('Invalid pit audio')
     }
     pitAudio(S,w,0,P.sounds,1,true);
-    pitAudio(S,w,.40*P.scale,P.sounds,1);
+    pitAudio(S,w,.35*P.scale,P.sounds,1);
+    pitAudio(S,w,.70*P.scale,P.sounds,1);
     if(S.pitAudio.live.size!==5)throw Error('Expected jack and four guns');
-    pitAudio(S,w,.40*P.scale,P.sounds,1);
+    pitAudio(S,w,.70*P.scale,P.sounds,1);
     if(S.pitAudio.live.size!==5)throw Error('Repeated audio on stationary frame');
     pitAudio(S,w,.12,P.sounds,1);
     if(S.pitAudio.live.size)throw Error('Stale sounds after rewind');
@@ -762,7 +763,7 @@ window.checkHighlights=async()=>{
     raceCrew(r,res,arrival+t);
     return ob.crewP.find(c=>c.G.visible&&c.car===car)
   };
-  const mid=sample(.85*P.scale);
+  const mid=sample(P.pen+1.0*P.scale); // every old wheel off (by 0.85), no new one on yet (from 1.6)
   check(mid&&mid.kit.corners.every(c=>c.hub.visible&&c.used.g.visible&&c.fresh.g.visible),
         'Missing hub, used wheel or replacement');
   check(car.userData.spin.every(s=>!s.visible),'Wheels still attached during swap');
