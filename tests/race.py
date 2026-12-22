@@ -35,6 +35,36 @@ window.checkRace = async () => {
   check(box.gear===1,'Pit limiter in the wrong gear');
   check(engineRPM(1,0,0,-.1)>9500&&engineRPM(1,20,0,.6)>7500,'Missing launch revs');
   check(engineRPM(4,190,0)>engineRPM(5,190,0),'Upshift did not lower revs');
+  // A poor release directly ahead, with the other grid column occupied.
+  // The centre is usable only if the whole path is clear before braking.
+  {
+    const grid={startHalf:2.85,sT1:340,sT1e:530,threeEnd:340};
+    const driver=(id,s,v,y,lq=1)=>({id,grid:id+1,s,v,react:0,lq,aggr:1.2,
+      lyA:y,lyB:y,yP:y,lyT0:-10,lyT:1,lc:[],startMoves:0,dfn:0});
+    const chase=(track,extra=[])=>{
+      const slow=driver(0,-6,4,1,.66),fast=driver(2,-21,10,1);
+      startPlan(track,[fast,slow,driver(1,-13,9,-1),...extra],1,-1,true,()=>10);
+      return fast.lc
+    };
+    const [move]=chase(grid);
+    check(move&&move[3]===0&&move[4]==='pass'&&move[5]===0,'Failed to pull out around slow starter');
+    check(!chase({...grid,threeEnd:20}).length,'Started a pass into a closing lane');
+    check(!chase(grid,[driver(3,-32,19,0)]).length,'Cut across car closing from behind');
+    const narrow={...grid,startHalf:1.8,threeEnd:0};
+    check(!chase(narrow).length,'Squeezed three wide on a narrow straight');
+    const clear=driver(2,-21,10,1);
+    startPlan(narrow,[clear,driver(0,-6,4,1,.66)],1,-1,true,()=>10);
+    check(clear.lc[0]?.[3]===-1,'Ignored an open lane on a narrow straight');
+    const cover=driver(0,40,30,1),closing=driver(1,16,32,-1);
+    startPlan(grid,[cover,closing],4,-1,true,()=>5);
+    check(cover.lc[0]?.[4]==='cover'&&cover.dfn===1,'Failed to defend the inside');
+    const attack=driver(2,90,35,1);
+    startPlan(grid,[attack,driver(0,111,35,1)],5,-1,true,()=>5);
+    check(attack.lc[0]?.[3]===-1&&attack.lc[0][4]==='attack','Missed open inside line');
+    const bog=driver(0,0,0,1,.64);
+    check(startGrip(bog,.25)<startGrip(bog,1.5)&&startGrip(bog,4.5)===1,
+      'Clutch failed to recover progressively');
+  }
   const N=r.N;
   // Measure curvature on the driven path independently of the speed
   // planner, including between stations and across the lap seam.
@@ -206,9 +236,27 @@ window.checkRace = async () => {
   ob.speed=1;
   const dt=1/30,prev=new Map();
   let stops=0,maxCorrection=0,contacts=0;
+  // These starts have a bogged car and room beside it. Check the actual
+  // worker trajectory as well as the decision to leave the grid slot.
+  if(/au-1953|gb-1948/.test(location.hash)){
+    const clear=res.cars.some(c=>c.lc.some(([,,from,to,why,id])=>{
+      const other=res.cars[id];
+      return why==='pass'&&to===0&&other.lq<.76&&other.ly0===from&&
+        recAt(c,8)[0]>recAt(other,8)[0]+5.6
+    }));
+    check(clear,'Nobody got clear of the slow starter');
+  }
   for(const c of res.cars){
     const grid=carAt(c,-T0-0.001),launch=carAt(c,c.react);
     check(grid.fi===launch.fi && launch.v===0,c.code+' moved before reacting');
+    check(Math.abs(grid.startLat-launch.startLat)<1e-6,'Lateral movement before clutch release');
+    let settled=c.react;
+    for(const [t,d,from,to] of c.lc){
+      check(t>=settled&&d>1&&from!==to,'Overlapping start moves');
+      check(to!==0||S.threeEnd>0,'Middle lane unavailable');
+      check(Math.abs(startShift(from,to,.5)-(from+to)/2)<1e-6,'Uneven start steering');
+      settled=t+d
+    }
     const {times,gears}=c.shifts;
     check(raceGear(c,c.react)===1,'Launch in wrong gear');
     for(let i=1;i<times.length;i++){
@@ -302,13 +350,16 @@ window.checkRace = async () => {
           check(wallKeep(r,p,yaw,drawFi)===p,c.code+' needed wall correction at '+rp.t)
         }
         if(last?.racing&&racing){
+          if(s.gridPath&&last.gridPath){
+            check(Math.abs(m.userData.lat-last.lat)<10*dt,c.code+' jumped across grid at '+rp.t)
+          }
           const travel=s.sd-last.sd-back+last.back;
           check(travel>=-1e-6,c.code+' reversed at '+rp.t);
           const jump=Math.hypot(p.x-last.x,p.z-last.z);
           check(jump<4.5,c.code+' excessive world-space movement at '+rp.t);
           maxCorrection=Math.max(maxCorrection,Math.abs(back-last.back));
         }
-        prev.set(c,{sd:s.sd,back,racing,x:p.x,z:p.z});
+        prev.set(c,{sd:s.sd,back,racing,x:p.x,z:p.z,gridPath:s.gridPath,lat:m.userData.lat});
       }
       // Conservative close-contact check in the road's local coordinate frame.
       for(let i=0;i<list.length;i++)for(let k=0;k<i;k++){
