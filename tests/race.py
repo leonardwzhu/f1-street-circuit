@@ -127,9 +127,12 @@ window.checkRace = async () => {
       deltas.sort((a,b)=>a-b);
       if(deltas.length>=6)check(Math.abs(deltas[deltas.length>>1]-18)<1,'VSC delta drift');
     }else if(t1-t0>180&&t1<res.Tf){
-      const distances=res.cars.map(c=>carAt(c,t1-22)).filter(a=>a.state==='run'&&!a.inc)
-        .map(a=>a.sd).sort((a,b)=>b-a);
-      const gaps=distances.slice(1).map((d,i)=>distances[i]-d).sort((a,b)=>a-b);
+      // Measure the train in road order. Lapped cars can sit between
+      // lead-lap cars and the queue can straddle the timing line.
+      const positions=res.cars.map(c=>carAt(c,t1-22)).filter(a=>a.state==='run'&&!a.inc)
+        .map(a=>a.sd%S.Lr).sort((a,b)=>a-b);
+      const gaps=positions.map((d,i)=>(positions[i+1]??positions[0]+S.Lr)-d).sort((a,b)=>a-b);
+      gaps.pop(); // Open track between the tail and the head of the train.
       if(gaps.length>=6)check(gaps[gaps.length>>1]<35,'Safety car failed to collect the field');
     }
   }
