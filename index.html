@@ -3533,7 +3533,7 @@ function pitService(w){
   P.sounds=[[pen+.08*scale,'jack'],[drop,'release'],[down,'drop'],[down+.12*scale,'roll'],[down+.4*scale,'roll'],[w.stop,'launch'],[w.stop+.04,'chirp']];
   wheels.forEach(({loosen,off,seated},i)=>{
     const side=i%2 ? .65 : -.65;
-    P.sounds.push([loosen,'undo',side],[off+.45*scale,'thud',side],[seated-.025,'seat',side],[seated,'tighten',side],[seated+.24,'hiss',side])
+    P.sounds.push([loosen,'undo',side],[off+.45*scale,'thud',side],[seated-.025,'seat',side],[seated-.12,'tighten',side],[seated+.24,'hiss',side])
   });P.sounds.sort((a,b)=>a[0]-b[0]);
   pitServices.set(w,P);return P
 }
@@ -4075,21 +4075,30 @@ function sndBurst(S,at,len,fq,q,g){const ac=S.ac,src=ac.createBufferSource();src
 function pitSample(S,name){
   const bank=S.pitSamples||(S.pitSamples=new Map());
   if(bank.has(name))return bank.get(name);
-  const rate=S.ac.sampleRate,len={undo:.24,tighten:.26,seat:.1,jack:.23,drop:.24,launch:.31,roll:.32,release:.09,thud:.16,chirp:.42,hiss:.3}[name];
+  const rate=S.ac.sampleRate,len={undo:.3,tighten:.34,seat:.1,jack:.23,drop:.24,launch:.31,roll:.32,release:.09,thud:.16,chirp:.42,hiss:.3}[name];
   const buf=S.ac.createBuffer(1,Math.ceil(len*rate),rate),out=buf.getChannelData(0);
   const noise=S.nb.getChannelData(0),tau=2*Math.PI;
-  let phase=0,low=0,hi=0,ph2=0;
+  let phase=0,low=0,hi=0,ph2=0,rot=0,clk=0;const R=[[2650,.0022,1],[5300,.0012,1.6],[1150,.004,.3]].map(([f,d,g])=>({g,c:2*Math.exp(-1/(d*rate))*Math.cos(tau*f/rate),r2:Math.exp(-2/(d*rate)),y1:0,y2:0}));
   for(let i=0;i<out.length;i++){
     const t=i/rate,u=t/len,n=noise[i];low+=.11*(n-low);
     const air=n-low,attack=sm(t/.003),end=sm((len-t)/.03);hi+=.55*(air-hi);
     let v;
     if(name==='undo'||name==='tighten'){
-      /* the gun: an air motor screaming up (or the nut running home and the motor bogging), the impact hammer rattling against the
-         nut at about 50 blows a second while it's loaded, and the exhaust air hissing out of the handle the whole time */
-      const spin=name==='undo'?sm(u*1.9):1-sm(u*1.25),load=name==='undo'?1-sm(u*2.4):sm((u-.2)*2);
-      phase+=tau*(780+2100*spin)/rate;ph2+=tau*(1530+3900*spin)/rate;
-      const blow=Math.exp(-11*((t*(46+12*spin))%1));
-      v=.07*(Math.sin(phase)+.35*Math.sin(2*phase))+.035*Math.sin(ph2)+.13*hi*(.5+.5*spin)+load*blow*(.5*air+.3*Math.sin(phase*.31))
+      /* an F1 wheel gun: a pneumatic impact wrench, its air motor spinning the hammer at up to about 10,000 rpm (170 turns a second) with
+         nothing on it. Under load the hammer strikes the anvil twice a turn, so the blows come a few hundred a second and run together into
+         the gun's harsh, buzzing rasp ("zzzt"); free, the motor screams and the vanes whine. Undo: the nut is hammered loose (a short rasp),
+         then spins off with the motor screaming up, and the trigger's let go. Tighten: the nut runs on free, then hammers home, the rasp
+         rising as it bites, and stops dead. Over it all, the exhaust air blasting out of the handle */
+      const U=name==='undo',tOff=U?.205:.255,trig=t<tOff?1:0;
+      const load=U?1-sm((t-.05)/.025):sm((t-.115)/.02)*trig;
+      const target=trig?(load>.5?95+25*sm(U?1-t/.05:(t-.13)/.12):170):0;
+      rot+=(target-rot)*(1-Math.exp(-1/((target>rot?.012:.035)*rate)));
+      phase+=tau*rot/rate;clk+=2*rot/rate;
+      let x=0;if(clk>=1){clk-=1;x=load*(.75+.5*Math.abs(n))*(U?1:.8+.4*sm((t-.13)/.12))}
+      let ring=0;for(const q of R){const y=q.c*q.y1-q.r2*q.y2+x;q.y2=q.y1;q.y1=y;ring+=q.g*y}
+      const sp=rot/170,vane=Math.sin(6*phase)+.45*Math.sin(12*phase+.6)+.25*Math.sin(18*phase+1.7);
+      const exhaust=hi*(trig?1:Math.exp(-(t-tOff)/.025));
+      v=.05*ring+.085*vane*sp*sp*(1-.55*load)+.05*Math.sin(phase)*sp+.16*exhaust*(.45+.55*sp)+.03*air*load
     }else if(name==='hiss'){
       v=.42*hi*Math.exp(-6*u)*sm(u*14)
     }else if(name==='release'){ /* the jack's release catch letting go: a hard metallic clack */
@@ -4112,7 +4121,7 @@ function pitSample(S,name){
     }
     out[i]=v*attack*end
   }
-  const peak={hiss:.3,release:.6,thud:.7,chirp:.45}[name]; /* (the newer layers are set to a level; their mix is in pitLevel) */
+  const peak={hiss:.3,release:.6,thud:.7,chirp:.45,undo:.95,tighten:.95}[name]; /* (the newer layers are set to a level; their mix is in pitLevel) */
   if(peak){let m=0;for(const x of out)m=Math.max(m,Math.abs(x));if(m>0)for(let i=0;i<out.length;i++)out[i]*=peak/m}
   bank.set(name,buf);return buf
 }
