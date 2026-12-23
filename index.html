@@ -121,6 +121,7 @@ td small.up{color:var(--ok)}td small.dn{color:var(--bad)}
 @media(max-width:520px){.obcap{bottom:262px;font-size:14px}}
 .log li[data-i]{cursor:pointer}.log li[data-i]:hover,.log li[data-i]:focus-visible{background:var(--bg2,rgba(127,127,127,.12))}.log li[data-i] span::after{content:' ▶ Watch';color:var(--mut);font-size:12px;opacity:0}.log li[data-i]:hover span::after,.log li[data-i]:focus-visible span::after{opacity:1}
 .otm{background:#e10600;color:#fff;border:2px solid #fff;border-radius:12px;width:auto!important;height:22px!important;padding:0 7px;display:flex!important;align-items:center;white-space:nowrap;font-weight:800;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:pointer;margin-left:6px!important;margin-top:-30px!important}
+.why{margin:8px 0 0;padding-left:18px;line-height:1.45}.why li{margin:5px 0}.why ul{padding-left:18px}.why .btn{min-height:28px;padding:0 10px;margin-left:6px;font-size:12px}
 .otpop{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}.otpop li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:3px 0;border-bottom:1px solid #ddd}.otpop button{font:inherit;font-weight:700;border:0;background:#e10600;color:#fff;border-radius:4px;padding:3px 8px;cursor:pointer}
 #lapchart circle[data-i]{cursor:pointer}
 .obtop #obst{border-left:4px solid #3b82f6;font-size:15px}.obtvlt{position:absolute;left:24px;bottom:84px;display:flex;align-items:stretch;font:700 15px 'Titillium Web',Arial,sans-serif;color:#fff;text-transform:uppercase;letter-spacing:.03em;transition:opacity .35s,transform .35s;z-index:6;pointer-events:none}.obtvlt b{background:var(--tc,#e10600);padding:6px 10px;font-weight:900}.obtvlt span{background:rgba(16,18,24,.88);padding:6px 12px}.obtvlt i{background:#fff;color:#111;font-style:normal;padding:6px 10px;font-size:12px;display:flex;align-items:center}.obtvlt.out{opacity:0;transform:translateX(-12px)}.onboard:not(.tvmode) .obtvlt{display:none}.obtop #obtv{border-left:4px solid #e10600;text-transform:uppercase;letter-spacing:.04em;font-size:13px}
@@ -509,6 +510,7 @@ body:has(.obopen){overflow:hidden}
         <div class="rp"><button class="btn go" id="rplay">Play</button><select id="rspeed" aria-label="Replay speed"><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="150">150×</option></select><input type="range" id="rlap" min="1" max="50" value="1" aria-label="Jump to lap"><output id="rlapv">Lap 1</output></div>
         <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rhl">Watch highlights</button><select id="rhlw" aria-label="Whose highlights"><option value="">Whole race</option></select><button class="btn" id="rpod">Watch podium</button><button class="btn" id="rnew">Run another race</button></div>
         <div class="stats" id="rstats"></div>
+        <section id="pwsec"><h2>Pick the winner</h2><p class="sub">Choose a driver: the race is run until they win, then you see what had to happen.</p><div class="ctl"><select id="pwsel" aria-label="Driver to win"></select><button class="btn go" id="pwgo">Find a race they win</button></div><div id="pwout"></div></section>
         <section><h2>Where the overtakes happen</h2><p class="sub" id="hotsub"></p><div id="hot"></div></section>
         <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n" title="Passes made on the road, then (smaller) how many times the driver was passed. Places lost in the pits and taken back on track count as passes, so a driver who stops more, or at a bad moment, can make many and still finish where they started.">Overtakes</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
         <section><h2>Lap chart</h2><p class="note">Position every lap. Yellow bands are safety car periods; dashed lines are each team's second driver.</p><div class="fig" id="lapchart" role="img" aria-label="Positions by lap"></div></section>
@@ -2347,11 +2349,17 @@ function simRace(r,S,M,seed,full){
   const VS=0.25,nV=Math.ceil(130/VS)+2,tb=f=>{const a=new Float64Array(nV);for(let k=0;k<nV;k++)a[k]=f(k*VS);return a},tA=[tb(v=>acc(v,0,0)),tb(v=>acc(v,0,1))],tD=[tb(v=>dec(v,0,0)),tb(v=>dec(v,0,1))],tR=tb(v=>drag(v,0));
   const lu=(T,v)=>{const u=Math.min(Math.max(v,0)/VS,nV-1.001),k=u|0;return T[k]+(T[k+1]-T[k])*(u-k)},accV=(v,d)=>lu(tA[d?1:0],v),decV=(v,d)=>lu(tD[d?1:0],v);
   const cars=M.drivers.map((d,i)=>({id:i,name:d.name,code:d.code,team:d.team.name,col:d.team.col,second:d.team.d[1][1]===d.code,
-    xp:d.xp??0.5,pace:1+d.off+(d.rc||0)+gs()*0.0009+wetPace(d.xp??0.5,WXG.w),cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6})); /* (in the wet, experience: wetPace) */
+    xp:d.xp??0.5,pace:1+d.off+(d.rc||0)+gs()*0.0009+wetPace(d.xp??0.5,WXG.w)-(S.luck&&S.luck.id===i?S.luck.dp+0.0018*S.luck.lv:0),cons:0.6+rand()*0.8,aggr:0.7+rand()*0.6})); /* (in the wet, experience: wetPace) */
   cars.forEach((c,i)=>c.q=r.lap*(c.pace-(M.drivers[i].rc||0)-0.012)*(1+gs()*0.0012)); /* (the grid from qualifying pace: the race head-to-head (rc) is for Sundays only) */
   /* rc: a driver who beat their team-mate more often in races than their qualifying gap says (racecraft, tyre management, starts) is up to 0.08%
      of the lap (about 0.07 s) quicker on Sundays, and the other the same slower: Hamilton out-raced Leclerc 11–9 though Leclerc out-qualified him */
   [...cars].sort((a,b)=>a.q-b.q).forEach((c,i)=>c.grid=i+1);
+  /* a race picked for one driver to win (Pick the winner): luck tilted their way, by lv from 0 to 1. Every car quicker than theirs is more likely
+     to make a mistake (up to 3 times), break down (up to 26 times: about one race in four) and have a slow stop; their own driver is on a good
+     day (up to 0.18% quicker than their average), makes fewer mistakes and gets no slow stops. dp, when luck alone was not enough, makes their
+     car itself quicker. These only scale chances the race already rolls for, so a race without a pick rolls exactly the same dice */
+  if(S.luck){const L=S.luck,b=i=>M.drivers[i].off+(M.drivers[i].rc||0),bp=b(L.id)-L.dp;
+    cars.forEach((c,i)=>{if(i===L.id){c.ek=1-0.6*L.lv;c.sk=1-L.lv}else if(b(i)<bp){c.ek=1+2*L.lv;c.fk=1+25*L.lv;c.sk=1+4*L.lv}})}
   const wT=WXG.t==='inter'?'I':WXG.t==='wet'?'W':null, /* a wet race: everyone on the wet-weather tyre the road needs (and no need to use two dry compounds) */
     plans=wT?[[wT,wT],[wT,wT],[wT]]:laps<=55?[['M','H'],['H','M'],['S','H'],['M','H'],['S','M','H']]:[['M','H'],['S','M','H'],['S','H','M'],['M','H','S'],['H','M'],['M','M','H']];
   const cpPos=K=>K===0?0:Math.floor((K-1)/ncp)*Lr+cum[S.cp[(K-1)%ncp]];
@@ -2439,7 +2447,7 @@ function simRace(r,S,M,seed,full){
     errAt(c,k,fe,fx,{how,sev,small:sev<0.35?1:0,Lx2:how==='wide'?40:60});const side=r.C[k].ang>0?'front-left':'front-right';
     let fl=0;if(lk&&sev>0.55&&rand()<(sev-0.55)*1.2){fl=clamp(sev*(0.5+0.6*rand()),0.2,1);c.flat=Math.max(c.flat,fl)}
     const off=how==='off'||how==='straight';if(off){c.tl++;c.delL=lap}
-    if(!full)return;c.lks.push([t,k,sev,how]);if(fl)c.flats.push([t,fl,1e9]);
+    if(full){c.lks.push([t,k,sev,how]);if(fl)c.flats.push([t,fl,1e9])} /* (the rest runs in every race, recorded or not: the same dice, and the same track-limits penalties) */
     const T=`Turn ${k+1}`,tl=off?(c.tl<=2?`: lap time deleted for track limits (${c.tl===1?'first':'second'} warning)`:': track limits again'):'',fs=fl?`, flat-spotting the ${side} tyre`:'';
     if(lk){if(sev>=0.42||off||fl||rand()<0.3)log(lap,t,how==='straight'?`${c.name} locks both fronts into ${T} and goes straight on across the run-off${fs}${tl}.`:sev>=0.75?`${c.name} has a big lock-up into ${T} and runs wide${how==='off'?' off the track':''}${fs}${tl}.`:sev>=0.42?`${c.name} locks up into ${T}, misses the apex and runs wide${how==='off'?' past the kerb':''}${fs}${tl}.`:`${c.name} locks up into ${T}${fs}${tl}.`,'err',c.id,{k,x:'lock',fl,sev})}
     else if(off||sev>0.6)log(lap,t,`${c.name} runs wide at ${T}${off?', all four wheels off the track':''}${tl}.`,'err',c.id,{k,x:'wide',sev});
@@ -2828,7 +2836,7 @@ function simRace(r,S,M,seed,full){
             if(c.st!=='pit')c.age++;
             if(L>=laps&&(Tf==null||tt<Tf)){Tf=tt} // two cars over the line in one step: the earlier crossing is the flag
             if(Tf!=null&&(tt>=Tf||L>=laps)){c.fin=true;c.done=L;c.ft=tt;lastFin=t}
-            else{setPace(c,L+1);if(rand()<0.0002){retire(c,'Mechanical failure','fail',-1);log(L,tt,`${c.name} retires with a mechanical failure.`,'out',c.id);if(rand()<0.5)deploy(L,tt,'stranded car',0.35)}}
+            else{setPace(c,L+1);if(rand()<0.0002*(c.fk||1)){retire(c,'Mechanical failure','fail',-1);log(L,tt,`${c.name} retires with a mechanical failure.`,'out',c.id);if(rand()<0.5)deploy(L,tt,'stranded car',0.35)}}
             if(sc?.inDone&&L>=sc.end&&c===leader())resume(L,tt)}}
         c.K++}
       if(c.fin||c.out)continue;
@@ -2868,7 +2876,7 @@ function simRace(r,S,M,seed,full){
       if(c.pitNow&&c.st==='run'&&c.px!=null&&crossed(c.px,x,cum[pe])){c.pitNow=false;
         // back to the moment it crossed the entry line (this step took it a little past), at the speed it had then
         const ov=((x-cum[pe])%Lr+Lr)%Lr,dd=Math.max(((x-c.px)%Lr+Lr)%Lr,ov,1e-3),vs=Math.max(0,2*dd/dt-c.v),vc=vs+(c.v-vs)*(1-ov/dd);
-        const slow=rand()<0.04?3+rand()*6:0,pen=c.pen,stop=2.2+Math.abs(gs())*0.25+slow+pen;c.pen=0; /* (stationary 2.2 s at best, about 2.4 s typically, as a good F1 crew manages) */ /* (a time penalty is served first: the car sits in the box for it before the crew may touch it) */
+        const slow=rand()<0.04*(c.sk??1)?3+rand()*6:0,pen=c.pen,stop=2.2+Math.abs(gs())*0.25+slow+pen;c.pen=0; /* (stationary 2.2 s at best, about 2.4 s typically, as a good F1 crew manages) */ /* (a time penalty is served first: the car sits in the box for it before the crew may touch it) */
         if(c.flat){c.flat=0;if(full&&c.flats.length)c.flats[c.flats.length-1][2]=t}
         const tin=t-2*ov/Math.max(vc+c.v,1),mate=cars.find(a=>a!==c&&a.ti===c.ti&&a.st==='pit')?.w;
         const freeAt=mate?mate.tin+mate.TI+mate.stop-tin:0,P=pitPlan(S.pr[c.ti],vc,freeAt);
@@ -2957,7 +2965,7 @@ function simRace(r,S,M,seed,full){
           else if(c.fg&&t-c.fg.last>25){const F=c.fg,D=cars[F.id];c.fg=null;if(full&&D&&!D.out&&!c.out&&lap-F.lap0>=3&&D.s>c.s&&!c.pitNow&&!D.pitNow&&c.stops+D.stops===F.ps)log(lap,t,`${D.name} has held off ${c.name} for ${lap-F.lap0} laps${F.n?` (${F.n} attempt${F.n>1?'s':''})`:''}.`,'fight',D.id,{d:c.id})}
           if(c.A&&!nt&&c.s>sT1&&(c.ad-CL)/Math.max(c.v,10)<0.7&&c.A.s-c.s<Lr/2){c.A.prN=Math.min((c.A.prT>t-40?c.A.prN:0)+1,8);c.A.prT=t}
           const pr=c.prT>t-40?c.prN:0;
-          if(!nt&&!c.inc){const pc=0.00003*(1+3*WXG.w*wetErr(c.xp))*(q.w<10?1.8:1)*(q.fast?1.6:1)*(l1?8:1)*(c.dive>=0?2.5:1)*(1.5-c.cons*.5)*(c.age>TY[c.tyre].life?1.6:1),u=rand(),cf=1.5-c.cons*0.5,P0=pc*2.2,
+          if(!nt&&!c.inc){const pc=0.00003*(1+3*WXG.w*wetErr(c.xp))*(q.w<10?1.8:1)*(q.fast?1.6:1)*(l1?8:1)*(c.dive>=0?2.5:1)*(1.5-c.cons*.5)*(c.age>TY[c.tyre].life?1.6:1),u=rand()/(c.ek||1),cf=1.5-c.cons*0.5,P0=pc*2.2,
               /* a lock-up wants a big stop (a lot of speed to scrub, on the brakes hard), cold tyres (the lap out of the pits, the first lap), a full
                  tank, a late dive up the inside, worn tyres, a wet road, pressure from behind, or a flat spot already (the tyre hops on it) */
               Lk=0.0012*clamp((q.dv*3.6-25)/110,0.1,1.6)*(c.age<1&&c.stops?2.4:l1?1.8:1)*(1+0.4*(laps-lap)/laps)*(c.dive===zk?2.6:1)*(c.age>TY[c.tyre].life?1.8:1)*(1+2*WXG.w*wetErr(c.xp))*cf*(1+0.25*pr)*(c.flat>0.3?1.4:1),
@@ -2966,7 +2974,7 @@ function simRace(r,S,M,seed,full){
             if(u<P0){const kd=u<pc?'crash':'spin';c.pend={kind:kd,k:zk,pk:kd==='crash'&&rand()<0.5?'plough':kd==='crash'?'snap':'spin'}}
             else if(u<P0+Lk)mistake(c,'lock',zk,q,lap,t);
             else if(u<P0+Lk+Wd)mistake(c,'wide',zk,q,lap,t);
-             else if(u<P0+Lk+Wd+0.008*cf*(1+0.3*pr)){errAt(c,zk,1,0.95+0.03*rand(),{small:1});if(full&&rand()<0.6)c.slides.push([t,zk,rand()<0.5?1:-1])}}}}
+             else if(u<P0+Lk+Wd+0.008*cf*(1+0.3*pr)){errAt(c,zk,1,0.95+0.03*rand(),{small:1});if(rand()<0.6){const sd=rand()<0.5?1:-1;if(full)c.slides.push([t,zk,sd])}}}}} /* (rolled in every race, drawn or not, so the same seed runs the same race whether it is recorded or not: Pick the winner relies on it) */
     }
     // overtakes: a car that gets a clear car length ahead of one it was behind, on the road (pit stops, spins and lapping don't count)
     {for(const c of cars)c.ok=!c.out&&!c.fin&&c.st==='run'&&!c.inc&&t>c.react&&!rejoining(c)&&!(c.rjS!=null&&t-c.rjS<8);let w=0;for(let k=0;k<conf.length;k++)if(cars[conf[k]].ok)conf[w++]=conf[k];conf.length=w;
@@ -3013,7 +3021,12 @@ function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
   `let WXG=${JSON.stringify(WXG)};const WXT=${JSON.stringify(WXT)},wxA=${wxA},fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap},wetPace=${wetPace},wetErr=${wetErr};`,
   `const SHIFT_UP=${JSON.stringify(SHIFT_UP)},SHIFT_DOWN=${JSON.stringify(SHIFT_DOWN)};`,selectGear,recordShifts,
-  rng,idxOfS,trkGeo,`const wrapPi=${wrapPi},BODY=${JSON.stringify(BODY)};`,incidentRoom,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,profAt,pitFollow,pitReleaseClear,blueEsc,startShift,startGrip,startLimit,startPlan,simRace,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code}}))}`].join('\n')}
+  rng,idxOfS,trkGeo,`const wrapPi=${wrapPi},BODY=${JSON.stringify(BODY)};`,incidentRoom,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,profAt,pitFollow,pitReleaseClear,blueEsc,startShift,startGrip,startLimit,startPlan,simRace,raceSum,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code,sd,sum:raceSum(res)}}))}`].join('\n')}
+/* a race in a few numbers, for comparing many (Pick the winner): who won; each car's grid slot, result, the lap it retired on and why, its place
+   after lap 1, penalties, laps led and its stops (lap, why, seconds stationary); and the safety cars (1 for the car, 0 for the VSC, from and to) */
+function raceSum(res){const p1=res.pos[1]||[];return{w:res.order[0].id,sc:res.scs.map(s=>[s.mode==='SC'?1:0,s.l0,s.l1]),
+  c:res.cars.map(c=>{const ws=[...c.pw.values()];return{g:c.grid,p:c.pos,o:c.out?c.out.lap:0,ow:c.out?c.out.why:'',l1:p1.indexOf(c.id)+1,pen:c.penAll||0,led:c.led||0,
+    st:c.stints.slice(0,-1).map((s,i)=>[s.to,ws[i]?ws[i].why:'',ws[i]?Math.round(ws[i].stop*10)/10:0])}})}}
 // what a background thread needs to run a race: the parts of the track, the grid and the setup the simulation reads (no functions, no map layers)
 function raceMsg(r,S,M){const SS={...S};delete SS.dbg;return{rr:{N:r.N,L:r.L,lap:r.lap,C:r.C.map(c=>({ang:c.ang,i0:c.i0,ap:c.ap,i1:c.i1}))},
   MM:{drivers:M.drivers.map(d=>({name:d.name,code:d.code,off:d.off,rc:d.rc,xp:d.xp,team:{name:d.team.name,col:d.team.col,d:d.team.d}}))},SS}}
@@ -3022,8 +3035,8 @@ function simRaceBg(r,S,M,seed){return new Promise(res=>{let w=null,url=null;cons
   try{url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'}));w=new Worker(url);const{rr,MM,SS}=raceMsg(r,S,M);
     w.onmessage=e=>done(e.data&&e.data.res||null);w.onerror=e=>{e.preventDefault&&e.preventDefault();done(null)};w.postMessage({r:rr,S:SS,M:MM,seeds:[seed],full:1})}catch(e){done(null)}})}
 async function monteCarlo(r,S,M,seed,onProg,alive){
-  const n=S.n,cnt=new Float64Array(n),drs=new Float64Array(n),runs=40,seeds=Array.from({length:runs},(_,i)=>seed*7919+i*104729+11);let tot=0,l1=0,wins={},done=0;
-  const add=x=>{x.ot.forEach(([k,d,lap])=>{if(k<0)return;tot++;if(lap===1){l1++;return}cnt[k]++;if(d)drs[k]++});wins[x.w]=(wins[x.w]||0)+1;done++;onProg&&onProg(done,runs)};
+  const n=S.n,cnt=new Float64Array(n),drs=new Float64Array(n),runs=40,seeds=Array.from({length:runs},(_,i)=>seed*7919+i*104729+11);let tot=0,l1=0,wins={},done=0,sums=[];
+  const add=x=>{if(x.sum)sums.push({sd:x.sd,...x.sum});x.ot.forEach(([k,d,lap])=>{if(k<0)return;tot++;if(lap===1){l1++;return}cnt[k]++;if(d)drs[k]++});wins[x.w]=(wins[x.w]||0)+1;done++;onProg&&onProg(done,runs)};
   let ok=false;
   try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4),{rr,MM,SS}=raceMsg(r,S,M);
     const queue=[];for(let i=0;i<runs;i+=2)queue.push(seeds.slice(i,i+2));
@@ -3031,10 +3044,95 @@ async function monteCarlo(r,S,M,seed,onProg,alive){
       w.onmessage=e=>{e.data.forEach(add);next()};w.onerror=er=>{w.terminate();rej(er)};next()})));
     URL.revokeObjectURL(url);ok=done===runs}catch(e){ok=false}
   if(alive&&!alive())return null;
-  if(!ok){cnt.fill(0);drs.fill(0);tot=0;l1=0;wins={};done=0;let last=performance.now();
-    for(const sd of seeds){if(performance.now()-last>40){await tick();last=performance.now();if(alive&&!alive())return null}const res=simRace(r,S,M,sd,false);add({ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code})}}
-  return{runs,cnt:Array.from(cnt,x=>x/runs),drs:Array.from(drs,x=>x/runs),tot:tot/runs,l1:l1/runs,wins};
+  if(!ok){cnt.fill(0);drs.fill(0);tot=0;l1=0;wins={};done=0;sums=[];let last=performance.now();
+    for(const sd of seeds){if(performance.now()-last>40){await tick();last=performance.now();if(alive&&!alive())return null}const res=simRace(r,S,M,sd,false);add({ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code,sd,sum:raceSum(res)})}}
+  return{runs,cnt:Array.from(cnt,x=>x/runs),drs:Array.from(drs,x=>x/runs),tot:tot/runs,l1:l1/runs,wins,sums};
 }
+/* many races at once on background threads, one at a time per thread (so a search can stop soon after it finds what it wants): each
+   race's summary (raceSum) and seed go to onEach as it finishes. Where threads can't be had, the races run here, between frames */
+async function simBatch(r,S,M,seeds,onEach,alive){const done=new Set(),take=x=>{if(done.has(x.sd))return;done.add(x.sd);onEach({sd:x.sd,...x.sum})};
+  try{const url=URL.createObjectURL(new Blob([raceWorkerSrc()],{type:'text/javascript'})),nw=clamp((navigator.hardwareConcurrency||4)-1,1,4),{rr,MM,SS}=raceMsg(r,S,M),queue=[...seeds];
+    await Promise.all(Array.from({length:nw},()=>new Promise((res,rej)=>{const w=new Worker(url);const next=()=>{if(alive&&!alive()||!queue.length){w.terminate();res();return}w.postMessage({r:rr,S:SS,M:MM,seeds:[queue.shift()]})};
+      w.onmessage=e=>{e.data.forEach(take);next()};w.onerror=er=>{er.preventDefault&&er.preventDefault();w.terminate();rej(er)};next()})));
+    URL.revokeObjectURL(url)}catch(e){}
+  let last=performance.now();
+  for(const sd of seeds){if(alive&&!alive())return;if(done.has(sd))continue;if(performance.now()-last>40){await tick();last=performance.now();if(alive&&!alive())return}
+    take({sd,sum:raceSum(simRace(r,S,M,sd,false))})}}
+/* Pick the winner: find a race the chosen driver wins, then show what had to happen. First the normal races (the 40 behind the overtaking
+   hotspots, or 24 of its own): if they win one, that's the race, no luck needed. If not, more races with the luck tilted their way (S.luck, in
+   simRace), harder in three steps; and if luck alone never does it, their car is made quicker in steps up to the pace of the quickest. The
+   first win found is run again in full, to watch, and set against the normal races */
+async function pickWinner(id){
+  const race=st.race,r=st.track;if(!race||!r)return;const M=getMatch(),S0={...race.S};delete S0.luck;const tok=st.pickTok=(st.pickTok||0)+1,live=()=>st.pickTok===tok&&st.track===r;
+  const out=$('#pwout'),nm=M.drivers[id].name;let n=0;
+  const say=t=>{if(live())out.innerHTML=`<p class="note pwbusy">${esc(t)} <button class="btn" id="pwstop">Stop</button></p>`,$('#pwstop').onclick=()=>{st.pickTok++;out.innerHTML=`<p class="note">Search stopped after ${n} race${n===1?'':'s'}.</p>`;$('#pwgo').disabled=false}};
+  $('#pwgo').disabled=true;
+  const sd0=Math.floor(Math.random()*1e9);let k=0;const seeds=m=>Array.from({length:m},()=>(sd0+(k++)*104729)%2147483647);
+  let base=race.mc&&race.mc.sums&&race.mc.sums.length>=20?race.mc.sums.slice():null;
+  if(!base){base=[];say(`Running normal races to see how ${nm} usually does… 0 of 24`);
+    await simBatch(r,S0,M,seeds(24),x=>{base.push(x);n++;say(`Running normal races to see how ${nm} usually does… ${n} of 24`)},live)}
+  if(!live())return;n=base.length;
+  let found=null,tried=0,luckN=0;const w0=base.find(b=>b.w===id);
+  if(w0)found={sd:w0.sd,luck:null};
+  else{const b=i=>M.drivers[i].off+(M.drivers[i].rc||0),g=Math.max(0,b(id)-Math.min(...M.drivers.map((d,i)=>b(i))));
+    const stages=[{lv:.35,dp:0},{lv:.7,dp:0},{lv:1,dp:0},...(g>1e-4?[1,2,3,4,5,6].map(j=>({lv:1,dp:g*j/6})):[{lv:1,dp:0},{lv:1,dp:0},{lv:1,dp:0}])];
+    for(const[j,sg]of stages.entries()){const L={id,...sg};
+      const msg=()=>sg.dp?`No win yet, even with luck on their side. Trying a quicker car: ${(sg.dp*r.lap).toFixed(2)} s a lap… ${tried} races so far`:`${nm} won none of ${base.length} normal races. Tilting the luck their way (step ${Math.min(j+1,3)} of 3)… ${tried} races so far`;
+      say(msg());
+      await simBatch(r,{...S0,luck:L},M,seeds(12),x=>{tried++;if(!sg.dp)luckN++;n++;if(!found&&x.w===id)found={sd:x.sd,luck:L};say(msg())},()=>live()&&!found);
+      if(found||!live())break}}
+  if(!live())return;$('#pwgo').disabled=false;
+  if(!found){const best=Math.min(...base.map(b=>b.c[id].p));out.innerHTML=`<p class="note">${esc(nm)} didn't win any of ${n} races, even with the luck on their side and their car as quick as the fastest. Their best in a normal race: P${best}.</p>`;return}
+  say(`Found one. Running the race in full…`);
+  const S={...S0};if(found.luck)S.luck=found.luck;
+  let res=await simRaceBg(r,S,M,found.sd);if(!live())return;if(!res)res=simRace(r,S,M,found.sd,true);res.S=S;
+  if(res.order[0].id!==id){out.innerHTML=`<p class="note">That race came out differently when it was run again in full. Please try again.</p>`;return} /* (it can't: a seed runs the same race recorded or not) */
+  st.raceSeed=found.sd;st.race={res,mc:race.mc,S,pick:{id,base,luck:found.luck,tried,luckN}};renderRace();if(st.race.mc)renderHot();else $('#hotsub').textContent='Run another race to see the overtaking hotspots.';
+  $('#pwsec').scrollIntoView({behavior:'smooth',block:'start'})}
+/* what had to happen: the picked race set against the normal ones, for the driver and for each driver who usually finishes ahead of them */
+function pickWhy(){
+  const{res,pick:P}=st.race,r=st.track,M=getMatch(),B=P.base,nB=B.length,me=res.cars[P.id],laps=res.laps;
+  const med=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[(s.length-1)>>1]:0},usual=i=>med(B.map(b=>b.c[i].p)),nm=i=>esc(res.cars[i].name);
+  const watch=f=>{const i=res.ev.findIndex(f);return i>=0&&clipFor(res.ev[i])?` <button class="btn pwev" data-ev="${i}">Watch</button>`:''};
+  const sec=x=>x.toFixed(x<1?2:1)+' s',and=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1],l1=i=>res.pos[1]?res.pos[1].indexOf(i)+1:0,stopLap=c=>c.stints.slice(0,-1).map(s=>s.to);
+  const form=c=>{const d=M.drivers[c.id];return(c.pace-1-d.off-(d.rc||0)-wetPace(d.xp??0.5,WXG.w)+(P.luck&&c.id===P.id?P.luck.dp:0))*r.lap}; /* (the quicker car, where one was needed, is told apart) */ /* how far off their usual pace they were on the day (s a lap, minus is quicker) */
+  const wins=new Map();B.forEach(b=>wins.set(b.w,(wins.get(b.w)||0)+1));const winTxt=[...wins].sort((a,b)=>b[1]-a[1]).map(([i,k])=>`${res.cars[i].code} ${k}`).join(', ');
+  const L=P.luck,pct=k=>k===0?`none of ${nB}`:`${k} of ${nB}`;
+  let head;
+  if(!L){const k=wins.get(P.id)||0;head=`${nm(P.id)} won ${k} of ${nB} normal races here (${Math.round(k/nB*100)}%). This is one of them: no extra luck needed. Winners of those races: ${winTxt}.`}
+  else head=`In ${nB} normal races here ${nm(P.id)} never won (they usually finish P${usual(P.id)}; winners: ${winTxt}). This win came from ${P.tried} more races run with the luck tilted their way: every quicker car more likely to make mistakes, break down and have a slow stop, and ${nm(P.id)} having a clean race on a good day.${L.dp?` Luck alone wasn't enough in ${P.luckN} races, so their car was also made quicker.`:''}`;
+  const li=[];
+  if(L&&L.dp){const want=M.drivers[P.id].off+(M.drivers[P.id].rc||0)-L.dp;let eq=0,bd=1e9;M.drivers.forEach((d,i)=>{const e=Math.abs(d.off+(d.rc||0)-want);if(i!==P.id&&e<bd){bd=e;eq=i}});
+    li.push(`<b>A quicker car.</b> Theirs had to be ${sec(L.dp*r.lap)} a lap quicker than it really is: about as quick as ${nm(eq)}'s.`)}
+  {const f=form(me);li.push(`<b>Their own race.</b> P${me.grid} on the grid (usually P${med(B.map(b=>b.c[P.id].g))}), P${l1(P.id)} after lap 1 (usually P${med(B.map(b=>b.c[P.id].l1||22))}).${f<-0.04?` A good day: ${sec(-f)} a lap quicker than their usual pace.`:f>0.04?` Not their best day: ${sec(f)} a lap off their usual pace.`:''}${(()=>{const e=res.ev.filter(e=>e.type==='err'&&e.id===P.id&&e.sev>=0.42).length;return e?` ${e} big mistake${e>1?'s':''} along the way.`:' No big mistakes.'})()}`)}
+  {const ws=[...me.pw.values()],why=(w,l)=>w.why==='sc'?`a cheap stop under the ${res.scs.find(s=>l>=s.l0-1&&l<=s.l1)?.mode==='VSC'?'VSC':'safety car'}`:w.why==='undercut'?`going for the undercut on ${esc(w.on)}`:w.why==='cover'?`covering ${esc(w.on)}`:w.why==='flat'?'a flat-spotted tyre':w.why==='worn'?'worn tyres':'as planned';
+    li.push(`<b>Strategy.</b> ${me.stops?me.stints.slice(0,-1).map((s,i)=>`${i?'then':'Stopped'} on lap ${s.to} for ${TY[me.stints[i+1].c].name.toLowerCase()}s, ${ws[i]?why(ws[i],s.to):'as planned'}${ws[i]&&ws[i].stop>3.2?` (a slow stop: ${ws[i].stop.toFixed(1)} s)`:''}`).join('; ')+'.':'No stop.'} Planned: ${esc(me.strat||'')}.`)}
+  for(const s of res.scs){const mine=stopLap(me).find(l=>l>=s.l0&&l<=s.l1),hurt=res.cars.filter(c=>c!==me&&!(c.out&&c.out.lap<=s.l1)&&usual(c.id)<usual(P.id)&&stopLap(c).some(l=>l>=s.l0-5&&l<s.l0)&&!stopLap(c).some(l=>l>=s.l0&&l<=s.l1));
+    const base=B.reduce((a,b)=>a+b.sc.filter(x=>x[0]===(s.mode==='SC'?1:0)).length,0)/nB;
+    li.push(`<b>${s.mode==='SC'?'Safety car':'Virtual safety car'}, laps ${s.l0}–${s.l1}.</b>${mine?` ${nm(P.id)} stopped under it, losing less time than a normal stop.`:''}${hurt.length?` ${and(hurt.map(c=>nm(c.id)))} had stopped just before it, so their stop${hurt.length>1?'s':''} cost the full time.`:''} (${base.toFixed(1)} per normal race here.)${watch(e=>e.type==='sc'&&!e.end&&e.lap===s.l0)}`)}
+  // the drivers who usually beat them
+  const riv0=res.cars.filter(c=>c!==me&&usual(c.id)<usual(P.id)).sort((a,b)=>usual(a.id)-usual(b.id)),riv=riv0.slice(0,7);
+  const rl=riv.map(c=>{const i=c.id,u=usual(i),outN=B.filter(b=>b.c[i].o).length,bits=[];
+    if(c.out)return`<li><b>${nm(i)}</b> (usually P${u}): out on lap ${c.out.lap}, ${esc(c.out.why.toLowerCase())}. That happens to them in ${pct(outN)} normal races.${watch(e=>e.type==='out'&&e.id===i)}</li>`;
+    const g1=l1(i)-c.grid;if(g1>=2)bits.push(`losing ${g1} places on the first lap`);
+    const er=res.ev.filter(e=>e.type==='err'&&e.id===i&&e.sev>=0.42),sp=res.ev.filter(e=>e.type==='spin'&&e.id===i);
+    if(sp.length)bits.push(`spinning on lap ${and(sp.map(e=>e.lap))}`);if(er.length)bits.push(`${er.length} big mistake${er.length>1?'s':''} (lap${new Set(er.map(e=>e.lap)).size>1?'s':''} ${and([...new Set(er.map(e=>e.lap))])})`);
+    if(c.penAll)bits.push(`${c.penAll} s of penalties`);
+    {const sl=[...c.pw.values()].map(w=>w.stop-(w.pen||0)).filter(x=>x>3.2);if(sl.length)bits.push(`${sl.length>1?sl.length+' slow stops':'a slow stop'} (${and(sl.map(x=>x.toFixed(1)))} s stationary)`)}
+    const f=form(c);if(f>0.04)bits.push(`an off day, ${sec(f)} a lap slower than usual`);
+    const ev=sp.length?(e=>e.type==='spin'&&e.id===i):er.length?(e=>e.type==='err'&&e.id===i&&e.sev>=0.42):null;
+    return`<li><b>${nm(i)}</b> (usually P${u}): finished P${c.pos}${bits.length?', after '+bits.join(', ')+'.':', beaten on the road.'}${ev?watch(ev):''}</li>`});
+  // how they took the lead for the last time
+  let lead='',lw='';{let Lk=0;for(let l=1;l<res.pos.length;l++)if(res.pos[l][0]===P.id&&res.pos[l-1][0]!==P.id)Lk=l;
+    if(Lk){const pv=res.pos[Lk-1][0],c=res.cars[pv],f=e=>e.type==='ot'&&e.id===P.id&&e.d===pv&&Math.abs(e.lap-Lk)<=1;
+      lead=res.ev.some(f)?(lw=watch(f),`passed ${nm(pv)} for the lead on lap ${Lk}`):c.out&&c.out.lap<=Lk?`inherited the lead on lap ${Lk} when ${nm(pv)} retired`:stopLap(c).some(l=>l>=Lk-1&&l<=Lk)?`took the lead on lap ${Lk} when ${nm(pv)} stopped`:`took the lead from ${nm(pv)} on lap ${Lk}`}
+    else if(res.pos[1]&&res.pos[1][0]===P.id)lead=me.grid===1?'led from pole':`took the lead at the start from P${me.grid}`}
+  const p2=res.order[1],gap=p2&&!p2.out&&p2.done===laps?` and won by ${(p2.ft+(p2.pen||0)-me.ft-(me.pen||0)).toFixed(1)} s from ${nm(p2.id)}`:'';
+  return`<p>${head}</p><ul class="why">${li.map(x=>`<li>${x}</li>`).join('')}${rl.length?`<li><b>The drivers who usually beat them:</b><ul>${rl.join('')}${riv0.length>riv.length?`<li>and ${riv0.length-riv.length} more.</li>`:''}</ul></li>`:''}<li><b>The win.</b> ${nm(P.id)} ${lead||'won'}, led ${me.led} of ${laps} laps${gap}.${lw}</li></ul>`}
+function renderPick(){const sel=$('#pwsel'),res=st.race&&st.race.res;if(!res)return;const v=sel.value;
+  sel.innerHTML=getMatch().drivers.map((d,i)=>`<option value="${i}">${esc(d.name)}</option>`).join('');sel.value=st.race.pick?st.race.pick.id:v||'0';
+  if(st.race.pick){$('#pwout').innerHTML=pickWhy();$('#pwout').querySelectorAll('.pwev').forEach(b=>b.onclick=()=>watchMoment(res.ev[+b.dataset.ev]));
+    const h=$('#rhlw');h.value=String(st.race.pick.id);rhlLabel()}else if(!$('#pwout .pwbusy'))$('#pwout').innerHTML=''}
 /* ---------- race UI ---------- */
 const raceLayer=L.layerGroup();map.createPane('hot').style.zIndex=390;const hotLayer=L.layerGroup().addTo(raceLayer);
 const rp={t:0,end:1,play:false,speed:30,raf:0,last:0,ui:0,marks:[]};
@@ -3089,7 +3187,7 @@ function renderRace(){
   // strategies
   const sNm=o=>(o.p.length===2?'One stop':o.p.length===3?'Two stops':'No stop')+', '+o.p.map(x=>TY[x].name.toLowerCase()).join(' → ')+(o.e.length?' (lap '+o.e.join(', ')+')':'');
   $('#strat').innerHTML=(res.strat&&res.strat.length?`<p class="note">Quickest here: ${esc(sNm(res.strat[0]))}${res.strat[1]?`; then ${esc(sNm(res.strat[1]))}, ${res.strat[1].T.toFixed(1)} s slower`:''}. Pit loss ${res.S.pitLoss.toFixed(1)} s.</p>`:'')+res.order.map(c=>`<div class="srow" title="${esc('Planned: '+(c.strat||''))}"><span>${c.code}</span><div class="sbar">${c.stints.map(s=>{const to=c.out?Math.min(s.to,c.out.lap):s.to;if(to<s.from)return'';return`<span style="--c:${TY[s.c].col};flex:${to-s.from+1}" title="${TY[s.c].name}, laps ${s.from}–${to}">${s.c}</span>`}).join('')}${c.out?`<span class="dnf" style="flex:${res.laps-c.out.lap}"></span>`:''}</div></div>`).join('');
-  drawLapChart();renderLog();
+  drawLapChart();renderLog();renderPick();
   // map: hotspots + cars
   raceLayer.clearLayers();hotLayer.clearLayers();hotLayer.addTo(raceLayer);
   const byK=new Map();res.ev.forEach((e,i)=>{if(e.type==='ot'){if(!byK.has(e.k))byK.set(e.k,[]);byK.get(e.k).push(i)}});
@@ -3801,7 +3899,7 @@ function pause(){rp.play=false;cancelAnimationFrame(rp.raf);$('#rplay').textCont
 $('#rplay').onclick=()=>rp.play?pause():play();
 $('#rspeed').onchange=e=>rp.speed=+e.target.value;
 $('#rlap').oninput=e=>{if(!st.race)return;const res=st.race.res,lp=+e.target.value,ld=res.order[0];rp.t=lp===1?PRE:ld.X[Math.min((lp-1)*res.ncp,ld.nv-1)];paint(true)};
-$('#rnew').onclick=()=>runRace(true);
+$('#rnew').onclick=()=>{st.pickTok=(st.pickTok||0)+1;$('#pwgo').disabled=false;$('#pwout').innerHTML='';runRace(true)};$('#pwgo').onclick=()=>pickWinner(+$('#pwsel').value);
 $('#logf').onchange=renderLog;
 function renderLog(){if(!st.race)return;const f=$('#logf').value,ev=st.race.res.ev.filter(e=>f==='all'||(f==='key'?e.type!=='ot'&&e.type!=='pit'&&e.type!=='err'&&e.type!=='fight'||e.lap===1&&e.type==='ot':f==='fight'?e.type==='fight'||e.type==='ot'&&/laps of trying/.test(e.txt):e.type===f));
   $('#log').innerHTML=ev.map(e=>`<li class="${e.type}"${clipFor(e)?` data-i="${st.race.res.ev.indexOf(e)}" tabindex="0" role="button"`:''}><b>${e.lap?'Lap '+e.lap:'Start'}</b><span>${esc(e.txt)}</span></li>`).join('')||'<li><span>Nothing of that kind happened.</span></li>'}

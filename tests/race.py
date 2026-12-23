@@ -15,6 +15,20 @@ LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/"
 
 # Expose the real worker and replay functions only in the test page.
 PROBE = """
+// Pick the winner: a seed must run the same race whether it is recorded or not (the search runs quick races, then records the win), with
+// and without the luck tilted; then a real search for a driver who doesn't usually win must end with them winning, and say why.
+window.checkPick = async () => {
+  function check(ok,msg){if(!ok)throw new Error(msg)}
+  const r=st.track,M=getMatch(),S=raceSetup(r),id=M.drivers.findIndex(d=>d.code==='NOR');
+  for(const [sd,luck] of [[11,null],[29,{id,lv:1,dp:.003}]]){const SS=luck?{...S,luck}:S;
+    check(JSON.stringify(raceSum(simRace(r,SS,M,sd,false)))===JSON.stringify(raceSum(simRace(r,SS,M,sd,true))),'Recorded race differs from the quick one, seed '+sd)}
+  st.race={S,res:simRace(r,S,M,42,true),mc:null};st.race.res.S=S;renderRace();
+  await pickWinner(id);
+  const P=st.race.pick,txt=document.querySelector('#pwout').textContent;
+  check(P&&P.id===id&&st.race.res.order[0].id===id,'Picked driver did not win');
+  check(/The win\./.test(txt)&&/normal races/.test(txt),'Missing explanation of the win');
+  return {luck:P.luck,races:P.base.length+P.tried}
+};
 window.checkRace = async () => {
   const r=st.track,S=raceSetup(r),res=await simRaceBg(r,S,getMatch(),42);
   function check(ok,msg){if(!ok)throw new Error(msg)}
@@ -635,6 +649,8 @@ def run():
             page.goto("about:blank")
             page.goto(PAGE + "#c=" + track)
             print(track, page.evaluate("checkRace()"), flush=True)
+            if track == "au-1953":
+                print("Pick the winner", page.evaluate("checkPick()"), flush=True)
         browser.close()
 
 
