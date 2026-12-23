@@ -3180,7 +3180,7 @@ function pitSearch(r,only,soft){const S2=soft===2,D0=S2?30:soft?60:100,RM=soft?1
 function pitKeepOff(r){const rl=r.rl,N=r.N,W=r.Wd,w=i=>((i%N)+N)%N;let g;try{g=pitGeo(r)}catch(e){return}
   const sd=g.sd,bend=v=>Math.ceil(1.67*v/DS),Re=bend(r.v[w(g.i0)]),Rx=bend(r.v[w(g.i1)]),RAMP=36;
   const need=new Float64Array(N);let any=false;
-  for(const[a,b]of[[g.i0-12,g.i0+Re],[g.i1-Rx,g.i1+12]])for(let k=a;k<=b;k++){const i=w(k),gp=W[i]/2-rl.off[i]*sd-1-2.4,lim=rl.off[i]*sd+W[i]/2-1.1; /* how far the line can move away, staying 1.1 m inside the far edge */
+  for(const[a,b]of[[g.i0-Math.max(12,PLN.tin+PLN.hold+2),g.i0+Re],[g.i1-Rx,g.i1+Math.max(12,PLN.ex+PLN.tx+2)]])for(let k=a;k<=b;k++){const i=w(k),gp=W[i]/2-rl.off[i]*sd-1-2.4,lim=rl.off[i]*sd+W[i]/2-1.1; /* how far the line can move away, staying 1.1 m inside the far edge */
     if(gp<1.5){need[i]=Math.max(need[i],Math.min(1.5-gp,lim));any=true}}
   if(!any)return;
   // a straight is where the line hardly turns: each shift eases in and out within its own straight, no faster than an extra bend of
@@ -3317,6 +3317,15 @@ function boxLine(P,d,fast,queued=false){
 // the path a car takes down the pit road into team ti's box and out again, and the fastest it can go along it: the same car as on the lap,
 // so through every bend (off the track, into the lane, across into the box, out of it, back onto the track) no faster than its grip allows,
 // and 80 km/h at most between the pit lane lines. Sampled every 2.5 m: plain arrays, so a race on a background thread can drive it too
+/* the pit entry and pit exit lines (FIA Appendix L): solid white lines on the track that separate a car going into or coming out of the pits
+   from the cars racing past. The entry line starts before the pit road leaves the track and runs on into the pit lane; a car going in keeps
+   to the pit side of it all the way, and must not cut across it once it has started. The exit line carries on along the track past the end of
+   the pit road; a car coming out stays its side of it until it ends. Between each line and the track's edge, a car's-width strip: a car
+   on it drives 2 m in from the edge, its side 1 m from it; the line's inner side is 3.5 m in (the racing line keeps 4.9 m off the edge there,
+   pitKeepOff). In points (5 m): the entry line starts PLN.tin before the pit road does (a car going in is on the strip PLN.hold before
+   that), the exit line runs PLN.ex+PLN.tx past the road's end, and a car coming out stays on the strip until then */
+const PLN={at:3.35,w:.3,tin:4,ex:10,tx:4,hold:8,car:2};
+function pitStrip(r,fi,sd){const N=r.N,i=((Math.floor(fi)%N)+N)%N,j=(i+1)%N,f=fi-Math.floor(fi),W=r.Wd[i]*(1-f)+r.Wd[j]*f,o=r.rl.off[i]*(1-f)+r.rl.off[j]*f;return sd*(W/2-PLN.car)-o} // the strip's middle, from the racing line
 function pitRoute(r,ti,queued=false){
   const C=r._pr||(r._pr=new Map()),key=queued?ti+':queue':ti;
   if(C.has(key))return C.get(key);
@@ -3324,7 +3333,7 @@ function pitRoute(r,ti,queued=false){
   const lerp=(A,fi)=>{const fl=Math.floor(fi),t=fi-fl,u=1-t,m=k=>A[((k%N)+N)%N];return u*u*u/6*m(fl-1)+(3*t*t*t-6*t*t+4)/6*m(fl)+(-3*t*t*t+3*t*t+3*t+1)/6*m(fl+1)+t*t*t/6*m(fl+2)}; // smooth, as the curve is
   const onF=sp=>{const k=sp/DS;return sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7))},lat=sp=>{const fi=e+sp/DS,k=sp/DS,on=onF(sp);
     const lane=boxLine(PL,Math.abs(sp-db),PL.car(k),queued&&sp<db);
-    return lerp(r.rl.off,fi)*(1-on)+PL.sd*(lerp(r.Wd,fi)/2+lane)*on};
+    return PL.sd*(lerp(r.Wd,fi)/2-PLN.car)*(1-on)+PL.sd*(lerp(r.Wd,fi)/2+lane)*on}; /* (from the strip beside the pit entry line, and back onto the one beside the exit line) */
   const P=[];for(let j=0;j<=n;j++){const sp=j*h,q=obPosS(r,e+sp/DS,lat(sp));P.push([q.x,q.z])} // where the 3D car is drawn
   const ds=[],kap=[],vl=[];for(let j=0;j<=n;j++){const a=P[Math.max(0,j-2)],b=P[j],c=P[Math.min(n,j+2)],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]);
     const cr=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),k=ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0;kap.push(k);
@@ -7369,14 +7378,22 @@ function buildScene(r){
     // the entry and exit roads: a 6 m lane branching off the edge, walled on its outer side, with the white line drivers must keep to the right of
     for(const[r0,r1]of[[pi0,b0],[b1,pi1]]){
       band(edge(sd,i=>Math.max(1.0,cc(i)-3)),edge(sd,i=>Math.max(1.05,cc(i)+3)),0.036,0.036,laneM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0||cc(wrap(i+1))+3>1.0,uv:(k,o)=>[o/16,k*DS/16]});
-      /* the pit lane boundary line (FIA: the pit entry and pit exit lines, which a car may not cross): 30 cm of solid white along the
-         lane's track side: from where the lane starts to leave the circuit it runs just outside the track's own edge line (a double line),
-         then peels away from it with the lane (and joins it again where the exit comes back), so it never crosses the racing surface; then the hatched gore between the two lines, up to the nose of the pit wall */
-      band(edge(sd,i=>Math.max(.2,cc(i)-3)),edge(sd,i=>Math.max(.5,cc(i)-2.7)),0.05,0.05,lineM,{i0:r0,i1:r1,keep:i=>cc(i)-3>-3.5&&cc(wrap(i+1))-3>-3.5,uv:()=>[0,0]}).name='pit lane boundary line';
+      /* (the pit entry and pit exit lines: below, one line each, from on the track into the lane and out of it) */
       const gore=i=>{const g=cc(i)-3;return g>.75&&g<1.4}; /* (beyond that, the wall's nose and the island) */
       band(edge(sd,.5),edge(sd,i=>Math.max(.5,cc(i)-3)),0.047,0.047,goreM,{i0:r0,i1:r1,keep:i=>gore(i)&&gore(wrap(i+1)),uv:(k,o)=>[o/1.6,k*DS/1.6]}).name='pit lane gore';
       band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.3)),-0.3,1.1,pwM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
       band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.55)),1.1,1.1,capW,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:()=>[0,0]})}
+    /* the pit entry line and the pit exit line (see PLN): solid white, 30 cm, painted on the track. The entry line starts on the track before the
+       pit road leaves it, a car's width in from the edge (the strip a car going in keeps to), then follows the pit road's inner side off the track and
+       on into the lane. The exit line is the same the other way: out of the lane along the road's inner side, onto the track, and on along the strip
+       past the end of the road. Each starts and ends square, at its full distance in (a taper from the edge would run in under a car already on the
+       strip). Over the white, a car may not cross with a whole tyre */
+    {const rel=(i,a)=>{let d=((i-a)%N+N)%N;return d>N/2?d-N:d};
+      const lc=i=>{const a=rel(i,pi0),b=rel(i,pi1);
+        if(a<0||b>0)return -PLN.at;
+        return Math.max(-PLN.at,cc(i)-3+PLN.w/2)};
+      for(const[r0,r1,nm]of[[pi0-PLN.tin,b0,'pit entry line'],[b1,pi1+PLN.ex+PLN.tx,'pit exit line']])
+        band(edge(sd,i=>lc(i)-PLN.w/2),edge(sd,i=>lc(i)+PLN.w/2),0.056,0.056,lineM,{i0:r0,i1:r1,uv:()=>[0,0]}).name=nm}
     /* the island between the track and a lane set back from it: the track's barrier on one side, the pit lane's own wall on the other (along the
        roads, on their inner side once they have left the track), grass at a permanent circuit and concrete in a city in between */
     if(PG>0.5){const inL=i=>{const k=PQ.k(i);return k>=b0-PQ.i0&&k<=b1-PQ.i0},pwI=i=>inL(i)?PG+BW:cc(i)-3.3,kp=m=>i=>pwI(i)>m&&pwI(wrap(i+1))>m,
@@ -8201,27 +8218,27 @@ function buildScene(r){
     scLines.quad(row(i,-w),row(i,w+end),row(i+.04,w+end),row(i+.04,-w),0xf4f4ef)
   }
   scLines.add(frameMat,'safety car lines').userData.trk=1;
-  /* the pit entry and pit exit lines: 30 cm of white across the whole lane, wall to wall, where the 80 km/h limit starts and where it ends
+  /* the speed limit lines: 30 cm of white across the whole lane, wall to wall, where the 80 km/h limit starts and where it ends
      (a car's speed is held to the limit from crossing one to crossing the other) */
   const limLines=venueBatch(sc);
   for(const z of[PLn.z0,PLn.z1]){const c=cc(wrap(z)),row=(f,x)=>{const q=obPos(r,f,sd*(W[wrap(Math.floor(f))]/2+x));return new T.Vector3(q.x,q.y+.058,q.z)};
     limLines.quad(row(z,c-3.25),row(z,c+3.25),row(z+.06,c+3.25),row(z+.06,c-3.25),0xf4f4ef)}
-  limLines.add(frameMat,'pit entry and exit lines').userData.trk=1;
+  limLines.add(frameMat,'pit speed limit lines').userData.trk=1;
   // a sign on a post, facing the cars that are coming towards it; plain grey on the back
   ob.tvBlock=[]; /* trackside boards: a TV camera's line of sight is checked against them too */
   const boardBack=lam({color:0x3a3c42}),postM=lam({color:0x3a3c42}),board=(p,w,h,y0,tex)=>{const g=new T.Group(),fm=new T.MeshLambertMaterial({map:tex});
     const b=new T.Mesh(new T.BoxGeometry(w,h,0.08),[boardBack,boardBack,boardBack,boardBack,fm,boardBack]);b.position.y=y0+h/2;g.add(b);ob.tvBlock.push(b);
     const po=new T.Mesh(new T.BoxGeometry(0.12,y0+h*0.6,0.12),postM);po.position.set(0,(y0+h*0.6)/2,0.1);g.add(po);
     g.position.set(p.x,p.y,p.z);g.rotation.y=Math.atan2(-p.dx,-p.dz);sc.add(g);return g};
-  // the signs at those lines, beside the lane on its wall side: the limit, 80 in a red ring under PIT ENTRY, and its end, the same
-  // struck through under PIT EXIT
+  // the signs at those lines, beside the lane on its wall side: the limit, 80 in a red ring under PIT LANE, and its end, the same
+  // struck through under END
   for(const exit of[false,true]){const z=exit?PLn.z1:PLn.z0,q=obPos(r,z,sd*(W[wrap(z)]/2+cc(wrap(z))+4.1));
     const tex=canvasTex(256,320,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);x.fillStyle='#15151e';x.fillRect(0,0,w,74);
-      x.fillStyle='#fff';x.font='900 44px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(exit?'PIT EXIT':'PIT ENTRY',w/2,39,w-20);
+      x.fillStyle='#fff';x.font='900 44px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(exit?'END':'PIT LANE',w/2,39,w-20);
       x.lineWidth=24;x.strokeStyle=exit?'#9a9aa2':'#d4141c';x.beginPath();x.arc(w/2,197,94,0,Math.PI*2);x.stroke();
       x.fillStyle='#15151e';x.font='900 92px Arial';x.fillText('80',w/2,201);
       if(exit){x.strokeStyle='#15151e';x.lineWidth=14;x.beginPath();x.moveTo(w/2-84,197+84);x.lineTo(w/2+84,197-84);x.stroke()}});
-    board(q,.8,1,.9,tex).name=exit?'pit exit sign':'pit entry sign'}
+    board(q,.8,1,.9,tex).name=exit?'pit limit end sign':'pit limit sign'}
   // A freestanding scoring pylon beside the main stand, facing the grid.
   // Try the opposite end if a side road or the next bend occupies the site.
   ob.pylon=null;
@@ -10987,11 +11004,20 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
         let tg=up<=hi&&(dn<lo||Math.abs(up-cur)<=Math.abs(dn-cur))?up:dn>=lo?dn:(hi-x1>x0-lo?hi:lo);const w=clamp(1-(d-30)/(rg-30),0,1);if(!best||d<best.d)best={d,tg,w}}
       if(best)e.want=e.want*(1-best.w)+best.tg*best.w})}
     // where the road narrows ahead, aim inside the room there already, so the car eases over in time
+    /* going in: from a few hundred metres out it moves over to the pit side, and is on the strip beside the pit entry line before the line starts.
+       Coming out: it stays on the strip beside the pit exit line until the line ends, then takes the racing line */
+    {const PL=state.pl||ob.pl;list.forEach(e=>{const s=e.s;e.pin=0;if(!PL||s.state!=='run'||s.cl!=null||s.launch||!e.c.pits)return;
+      const Wn=e.c._pwA||(e.c._pwA=[...e.c.pits.keys()].map(lo=>pitWin(e.c,lo)).filter(w=>w&&!isNaN(w.tin)));
+      const dI=((PL.i0-s.fi)%N+N)%N,dX=((s.fi-PL.i1)%N+N)%N,lead=PLN.tin+PLN.hold;let w=0;
+      if(dI<lead+60&&Wn.some(x=>x.tin>time&&x.tin-time<20))w=sm((lead+60-dI)/44);
+      else if(dX<PLN.ex+PLN.tx+2&&Wn.some(x=>time>=x.tout&&time-x.tout<10))w=1;
+      if(w>0){e.want=e.want*(1-w)+pitStrip(r,s.fi,PL.sd)*w;e.pin=w}})}
     {const L=rlRoom(r);list.forEach(e=>{const s=e.s;if(s.state!=='run'||s.cl!=null||s.launch)return;const i=Math.floor(s.fi)%N,n=Math.ceil((10+(s.v||0)*1.0)/DS);let lo=-1e9,hi=1e9;for(let k=0;k<=n;k++){const m=(i+k)%N;lo=Math.max(lo,L.rmL[m]);hi=Math.min(hi,L.rmR[m])}e.want=clamp(e.want,lo,hi)})}
     // seeing it coming: a car closing on another (within 3 s, or already alongside) aims for a line a car's width and a bit to one side of it,
     // and the one ahead gives what room the road doesn't, so the steering below takes them apart in good time instead of being shoved at the last moment
     {const L=rlRoom(r);for(let n=1;n<list.length;n++)for(let q=n-1;q>=0&&list[q].D-list[n].D<=60;q--){const e=list[n],A=list[q],s=e.s;if(s.state!=='run'||A.s.state!=='run'||s.launch||A.s.launch||s.cl!=null||A.s.cl!=null)continue;
       if(e.duel&&e.duel===A.duel)continue;
+      if(e.pin>0.5)continue; /* (going in or coming out, it keeps to the strip: the car alongside makes the room) */
       const ue=e.m.userData,ua=A.m.userData;if(ue.lat==null||ua.lat==null)continue;const gp=A.D-e.D,cv=(s.v||0)-(A.s.v||0);
       /* where the race takes the two in the next couple of seconds: a move made under braking puts a car alongside within a second, far quicker
          than the speeds now say, so the cars start easing apart in good time instead of a last-moment swerve or one held back behind the other */
@@ -11001,7 +11027,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       const i=Math.floor(s.fi)%N,lo=L.rmL[i]+0.2,hi=L.rmR[i]-0.2,d=ue.lat-ua.lat;if(Math.abs(d)>=3.0&&Math.abs(e.want-ua.lat)>=3.0)continue;
       const pl=ue.atk&&ue.atk.id===A.c.id?ue.atk.sd:0; /* (the side the attack is planned for, kept to unless the two already overlap on the other) */
       const sd=pl&&(gp>5.6||Math.sign(d)===pl||Math.abs(d)<=0.3)?pl:Math.abs(d)>0.3?Math.sign(d):(Math.sign(e.want-ua.lat)||(hi-ua.lat>ua.lat-lo?1:-1)),w=clamp(ua.lat+sd*3.0,lo,hi);
-      e.want=w;if(Math.abs(w-ua.lat)<3.0&&gp<6)A.want=clamp(w-sd*3.0,lo,hi)}} /* (the one ahead moves over only for a car already alongside it) */
+      e.want=w;if(Math.abs(w-ua.lat)<3.0&&gp<6&&!(A.pin>0.5))A.want=clamp(w-sd*3.0,lo,hi)}} /* (the one ahead moves over only for a car already alongside it) */
     /* the last second: something in this car's path that it will reach inside about a second and a half (a car spinning or stopped on the
        road, or one much slower that it is closing on fast) and that the steering above won't have it clear of in time. A driver doesn't drive into
        it and stand on the brakes: they flick the car to the side with room, as hard as the tyres allow (several metres a second across, nearly
@@ -11059,6 +11085,9 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       const mid=clamp((l+h)*.5,lo+split/2,hi-split/2);
       left.pair=clamp(Math.min(l,mid-split/2),lo,hi);
       right.pair=clamp(Math.max(h,mid+split/2),lo,hi);
+      /* a car on the strip beside a pit entry or exit line stays on it: the one alongside keeps a car's width and a bit off it */
+      if(left.pin>0.5){left.pair=left.want;right.pair=Math.max(right.pair,left.want+split)}
+      else if(right.pin>0.5){right.pair=right.want;left.pair=Math.min(left.pair,right.want-split)}
       /* a car swerving round a wreck keeps the side it picked to clear it: the one beside it makes the room instead, not the other way, which
          would have it steered back into the wreck to share the road evenly */
       const wk=(x,up)=>x.em&&!x.em.car&&(x.em.tg>=x.em.x1)===up;
@@ -11080,6 +11109,9 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
         u.lat=tg+u.pOff+(u.pSd||1)*u.pH;u.lv=0;u.la=0;u.sep=0;return}
       u.pX=null;u.pH=0;
       u.pOff=null;
+      /* on the strip beside a pit entry or exit line, the car keeps its place across the road, along the edge, however the racing line (which
+         its lateral is measured from) swings across beside it: a driver holding the edge, not one following the line's moves at a distance */
+      if(e.pin>0.99&&u.lat!=null&&ds2>0&&ds2<=0.5&&(state.pl||ob.pl)){const sp=pitStrip(r,s.fi,(state.pl||ob.pl).sd);if(u.pinS!=null&&Math.abs(u.lat-u.pinS)<1.2)u.lat+=sp-u.pinS;u.pinS=sp}else u.pinS=null;
       // Feed the planned motion into the steering controller. A spring
       // alone lags the launch. Returning from an avoidance manoeuvre must
       // still obey the same steering and wall constraints as any other move.
@@ -11092,8 +11124,8 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       if(!ds2)return;
       const v=Math.max(s.launch?s.lv||0:s.v||0,0);
       const vmax=em?(em.car?Math.min(4,1.5+.04*v):Math.min(7,Math.max(1.5+.07*v,Math.min(6,.35*v)))):
-        planned||s.lcg?Math.min(5,2.9+.1*v):e.duel?Math.min(3.8,.7+.065*v):Math.min(2.4,.3+.04*v);
-      const amax=em?(em.car?10:18):planned?9:s.lcg||e.duel?6:4.5;
+        planned||s.lcg?Math.min(5,2.9+.1*v):e.pin>0?Math.min(4.5,2+.08*v):e.duel?Math.min(3.8,.7+.065*v):Math.min(2.4,.3+.04*v);
+      const amax=em?(em.car?10:18):planned?9:s.lcg||e.duel||e.pin>0?6:4.5;
       const planV=planned?clamp((s.startLat-prev)/ds2+4*(prev-u.lat),-vmax,vmax):0;
       let h=ds2;
       if(em){u.emT=0.6;e.want=em.tg}else if(u.emT>0){u.emT-=ds2} /* (and back onto its line without the jerk: it settles at the swerve's rate for a moment after) */
@@ -11734,7 +11766,7 @@ function hotLegs(r,kG0,bx=0){
     inn:(f0,lat0=0)=>{const fE=N+kG-20/DS,len=(fE-f0)*DS,fB=N+PL.z0;return[{len,mode:'',vmax:s=>f0+s/DS<fB?cAt(f0+s/DS,CV):PITV,
         modeAt:s=>f0+s/DS>=fB?'pit':'',at:s=>{const f=f0+s/DS,fe=N+PL.i0,i=wr(Math.floor(f));
           if(f>=fe)return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f};
-          const dI=Math.min(inD,(fe-f0)*DS-5),w=sm(1-(fe-f)*DS/Math.max(dI,20));const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix({...rlPos(r,f,(1-w)*lat0+w*(sd*(Wh(f)-2)-Of(f))),fi:f},E,sm(1-(fe-f)*DS/60))}},
+          const LD=(PLN.tin+PLN.hold)*DS,dI=Math.min(inD,(fe-f0)*DS-5-LD),w=sm(1-((fe-f)*DS-LD)/Math.max(dI,20));const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix({...rlPos(r,f,(1-w)*lat0+w*(sd*(Wh(f)-2)-Of(f))),fi:f},E,sm(1-(fe-f)*DS/60))}},
       arrive]},
     push,garage:()=>depart}}
 function legProf(r,legs,vEnd){ // the fastest the car can be going along each leg of a path (sampled every 2 m): grip in the bends, the leg's own limit,
@@ -12832,6 +12864,7 @@ function tfStep(r,h,me,qm=0.05){ // qm: the longest step (the forecast takes big
       }
       // Steer within the road available before the planned stop. Looking
       // past it would pull a braking car back across the racing line.
+      if(e.mode==='out'&&!e.inLap&&ob.pl){const dX=((e.fi-ob.pl.i1)%N+N)%N;if(dX<PLN.ex+PLN.tx+2){want=pitStrip(r,e.fi,ob.pl.sd);psg=true}} /* (its side of the pit exit line until the line ends) */
       const horizon=P?.d??Infinity;
       const [l2,h2]=trafficRoom(r,e.fi,Math.min(Math.max(15,e.v*(psg||PY ? .4 : 1.5)),horizon));
       want=clamp(clamp(want,Math.min(l2,0),Math.max(h2,0)),lo,hi);
