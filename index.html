@@ -3317,14 +3317,13 @@ function boxLine(P,d,fast,queued=false){
 // the path a car takes down the pit road into team ti's box and out again, and the fastest it can go along it: the same car as on the lap,
 // so through every bend (off the track, into the lane, across into the box, out of it, back onto the track) no faster than its grip allows,
 // and 80 km/h at most between the pit lane lines. Sampled every 2.5 m: plain arrays, so a race on a background thread can drive it too
-/* the pit entry and pit exit lines (FIA Appendix L): solid white lines on the track that separate a car going into or coming out of the pits
-   from the cars racing past. The entry line starts before the pit road leaves the track and runs on into the pit lane; a car going in keeps
-   to the pit side of it all the way, and must not cut across it once it has started. The exit line carries on along the track past the end of
-   the pit road; a car coming out stays its side of it until it ends. Between each line and the track's edge, a car's-width strip: a car
-   on it drives 2 m in from the edge, its side 1 m from it; the line's inner side is 3.5 m in (the racing line keeps 4.9 m off the edge there,
-   pitKeepOff). In points (5 m): the entry line starts PLN.tin before the pit road does (a car going in is on the strip PLN.hold before
-   that), the exit line runs PLN.ex+PLN.tx past the road's end, and a car coming out stays on the strip until then */
-const PLN={at:3.35,w:.3,tin:4,ex:10,tx:4,hold:8,car:2};
+/* the pit entry and pit exit lines (FIA Appendix L, and the event notes): the solid white line separating the pit entry road from the track,
+   and the one separating the pit exit road from it, PLN.w wide, with the red and white painted area between road and track as they part (out to
+   PLN.gore from the edge) and a dashed yellow line marking the track's edge across each road's mouth. A car going in moves over to the pit side
+   of the track in good time (on the edge, PLN.car in, from PLN.tin+PLN.hold points before the road starts: the road starts there), and one
+   coming out holds the edge for PLN.ex+PLN.tx points after the road ends before it takes the racing line, which keeps clear of the edge
+   over both stretches (pitKeepOff) */
+const PLN={w:.45,gore:2.6,tin:4,ex:4,tx:0,hold:8,car:2};
 function pitStrip(r,fi,sd){const N=r.N,i=((Math.floor(fi)%N)+N)%N,j=(i+1)%N,f=fi-Math.floor(fi),W=r.Wd[i]*(1-f)+r.Wd[j]*f,o=r.rl.off[i]*(1-f)+r.rl.off[j]*f;return sd*(W/2-PLN.car)-o} // the strip's middle, from the racing line
 function pitRoute(r,ti,queued=false){
   const C=r._pr||(r._pr=new Map()),key=queued?ti+':queue':ti;
@@ -7094,7 +7093,8 @@ function buildScene(r){
   const fl=(map,c=0xe4ebf5,k=1.3)=>night?{emissive:c,emissiveIntensity:k,emissiveMap:map||null}:{};ob.fl=fl;
   const raceM=new T.MeshPhongMaterial({side:T.DoubleSide,map:tTrack,specular:0x1d1d1f,shininess:9,...fl(tTrack)}); /* a faint sheen into the sun, as asphalt has */if(WXG.w)raceM.color.setRGB(1-0.42*wk,1-0.4*wk,1-0.36*wk); /* a wet road: darker, a little cold blue from the sky in it */band(edge(1,1.0),edge(-1,1.0),0.03,0.03,raceM,{trk:1,uv:(k,o)=>[o/16,k*DS/16]});
   // white track-limit lines along the edge of the road
-  for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:0xf0f0f0,...fl(null,0xffffff,0.55),...po(-3)}),{trk:1,uv:()=>[0,0]});
+  {const PLe=pitLane(r),ce=i=>PLe.c(PLe.k(i)),inRd=i=>{const k=PLe.k(i);return k<=PLe.b0-PLe.i0||k>=PLe.b1-PLe.i0},mo=i=>inRd(i)&&ce(i)+3>0.03&&ce(i)-3<-0.1; /* (across the pit road's mouths it's yellow and dashed: below, with the pit lane) */
+   for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:0xf0f0f0,...fl(null,0xffffff,0.55),...po(-3)}),{trk:1,uv:()=>[0,0],keep:s===PLe.sd?i=>!mo(i)&&!mo(wrap(i+1)):undefined})}
   /* the rubber laid down along the racing line: two darker lanes where the wheels run, soft at the edges and streaked along their length */
   {const tRub=rtex(256,512,(x,w,h)=>{const id=x.createImageData(w,h),d=id.data,cs=new Float32Array(w);for(let q=0;q<w;q++)cs[q]=0.75+Math.random()*0.5;
       for(let y=0;y<h;y++)for(let q=0;q<w;q++){const u=q/w,g=z=>Math.exp(-(((u-z)/.078)**2)),
@@ -7373,7 +7373,7 @@ function buildScene(r){
   const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),PG=PQ.G,DB=free(g0,g1,sd,2.5,32+PG)?32:free(g0,g1,sd,2.5,24+PG)?24:16;ob.pitOn=true;ob.pitDB=DB;ob.pitSd=sd;const edgeP=(s2,x)=>edge(s2,typeof x==='function'?i=>x(i)+PG:x+PG);{ /* edgeP: out from the lane's own edge, the island's width (PG) off the track's */
   {const laneM=lam({map:tRace,...fl(tRace)}),
     lineM=lam({color:0xf2f2f2,...po(-4)}),
-    goreM=lam({map:(t=>{t.wrapS=t.wrapT=T.RepeatWrapping;return t})(canvasTex(128,128,x=>{x.clearRect(0,0,128,128);x.strokeStyle='#f2f2f2';x.lineWidth=20;for(let k=-128;k<256;k+=64){x.beginPath();x.moveTo(k,128);x.lineTo(k+128,0);x.stroke()}})),transparent:true,depthWrite:false,...po(-3)}),pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
+    pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
     // Jointed concrete, with a drainage channel along the edge of the apron.
     const slab=rtex(512,512,(x,w,h)=>{
       x.fillStyle=night?'#737580':'#aaa9a5';x.fillRect(0,0,w,h);grain(x,w,h,27000,.16,.15,1.7);
@@ -7387,22 +7387,20 @@ function buildScene(r){
     // the entry and exit roads: a 6 m lane branching off the edge, walled on its outer side, with the white line drivers must keep to the right of
     for(const[r0,r1]of[[pi0,b0],[b1,pi1]]){
       band(edge(sd,i=>Math.max(1.0,cc(i)-3)),edge(sd,i=>Math.max(1.05,cc(i)+3)),0.036,0.036,laneM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0||cc(wrap(i+1))+3>1.0,uv:(k,o)=>[o/16,k*DS/16]});
-      /* (the pit entry and pit exit lines: below, one line each, from on the track into the lane and out of it) */
-      const gore=i=>{const g=cc(i)-3;return g>.75&&g<1.4}; /* (beyond that, the wall's nose and the island) */
-      band(edge(sd,.5),edge(sd,i=>Math.max(.5,cc(i)-3)),0.047,0.047,goreM,{i0:r0,i1:r1,keep:i=>gore(i)&&gore(wrap(i+1)),uv:(k,o)=>[o/1.6,k*DS/1.6]}).name='pit lane gore';
       band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.3)),-0.3,1.1,pwM,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:(k,o,q)=>[(sd>0?1:-1)*k*DS/48,q]});
       band(edge(sd,i=>Math.max(1.0,cc(i)+3.3)),edge(sd,i=>Math.max(1.0,cc(i)+3.55)),1.1,1.1,capW,{i0:r0,i1:r1,keep:i=>cc(i)+3>1.0,uv:()=>[0,0]})}
-    /* the pit entry line and the pit exit line (see PLN): solid white, 30 cm, painted on the track. The entry line starts on the track before the
-       pit road leaves it, a car's width in from the edge (the strip a car going in keeps to), then follows the pit road's inner side off the track and
-       on into the lane. The exit line is the same the other way: out of the lane along the road's inner side, onto the track, and on along the strip
-       past the end of the road. Each starts and ends square, at its full distance in (a taper from the edge would run in under a car already on the
-       strip). Over the white, a car may not cross with a whole tyre */
-    {const rel=(i,a)=>{let d=((i-a)%N+N)%N;return d>N/2?d-N:d};
-      const lc=i=>{const a=rel(i,pi0),b=rel(i,pi1);
-        if(a<0||b>0)return -PLN.at;
-        return Math.max(-PLN.at,cc(i)-3+PLN.w/2)};
-      for(const[r0,r1,nm]of[[pi0-PLN.tin,b0,'pit entry line'],[b1,pi1+PLN.ex+PLN.tx,'pit exit line']])
-        band(edge(sd,i=>lc(i)-PLN.w/2),edge(sd,i=>lc(i)+PLN.w/2),0.056,0.056,lineM,{i0:r0,i1:r1,uv:()=>[0,0]}).name=nm}
+    /* the pit entry and pit exit lines, as the FIA's event notes describe them: "the solid white line separating the pit entry road from the
+       track" (and the pit exit road from it), bold, along the road's inner side from where it leaves the track's edge (carrying on out of
+       the track's own edge line) to the lane; between the two as they part, the red and white painted area a car may not cross; and across the
+       mouth, where the road opens onto the track, a dashed yellow line in place of the white one, marking the track's edge there */
+    {const sep=i=>cc(i)-3,mouth=i=>cc(i)+3>0.03&&sep(i)<-0.1,hatM=lam({map:(t=>{t.wrapS=t.wrapT=T.RepeatWrapping;return t})(canvasTex(128,128,x=>{x.fillStyle='#f2f2f2';x.fillRect(0,0,128,128);x.strokeStyle='#d21f26';x.lineWidth=32;for(let k=-128;k<256;k+=64){x.beginPath();x.moveTo(k,128);x.lineTo(k+128,0);x.stroke()}})),...po(-3)}),
+        dashM=lam({map:(t=>{t.wrapS=t.wrapT=T.RepeatWrapping;return t})(canvasTex(16,64,x=>{x.clearRect(0,0,16,64);x.fillStyle='#f2c200';x.fillRect(0,0,16,32)})),transparent:true,alphaTest:.5,...po(-4)});
+      for(const[r0,r1,nm]of[[pi0,b0,'pit entry'],[b1,pi1,'pit exit']]){
+        const on=i=>sep(i)>-0.1&&sep(wrap(i+1))>-0.1;
+        band(edge(sd,i=>sep(i)-0.08),edge(sd,i=>sep(i)+PLN.w-0.08),0.056,0.056,lineM,{i0:r0,i1:r1,keep:on,uv:()=>[0,0]}).name=nm+' line';
+        const gap=i=>sep(i)>0.12&&sep(i)<PLN.gore;
+        band(edge(sd,0.03),edge(sd,i=>Math.max(0.03,sep(i)-0.08)),0.05,0.05,hatM,{i0:r0,i1:r1,keep:i=>gap(i)&&gap(wrap(i+1)),uv:(k,o)=>[o/1.4,k*DS/1.4]}).name=nm+' painted area';
+        band(edge(sd,-0.12),edge(sd,0.03),0.055,0.055,dashM,{i0:r0,i1:r1,keep:i=>mouth(i)||mouth(wrap(i+1)),uv:(k,o)=>[o,k*DS/2]}).name=nm+' track edge (dashed)'}}
     /* the island between the track and a lane set back from it: the track's barrier on one side, the pit lane's own wall on the other (along the
        roads, on their inner side once they have left the track), grass at a permanent circuit and concrete in a city in between */
     if(PG>0.5){const inL=i=>{const k=PQ.k(i);return k>=b0-PQ.i0&&k<=b1-PQ.i0},pwI=i=>inL(i)?PG+BW:cc(i)-3.3,kp=m=>i=>pwI(i)>m&&pwI(wrap(i+1))>m,
