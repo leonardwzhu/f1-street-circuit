@@ -549,6 +549,31 @@ window.checkHotGears=()=>{
     return {up,down}
   }finally{ob.ren.render=original}
 };
+// The pit crew move like people: walking and running no faster than a person can (and never snapping from place to place), turning
+// at a person's rate, and never in the way of their car while it moves, at race stops and when a qualifying car comes back in.
+window.checkCrewMotion=()=>{
+  const r=st.track,res=st.race.res,T=THREE,wp=new T.Vector3(),inv=new T.Matrix4();let vmax=0,wmax=0,gap=9,n=0;
+  const look=(C,car,moving,dt,prev,tag)=>{C.G.updateMatrixWorld(true);car.updateMatrixWorld(true);inv.copy(car.matrixWorld).invert();const [HW,FR,RE]=crewCarBox(car);
+    C.ms.forEach((pm,j)=>{if(!pm.visible)return prev.delete(tag+j);pm.getWorldPosition(wp);const pr=prev.get(tag+j);
+      if(pr){const v=Math.hypot(wp.x-pr.x,wp.z-pr.z)/dt;let dr=pm.rotation.y-pr.ry;dr=Math.atan2(Math.sin(dr),Math.cos(dr));vmax=Math.max(vmax,v);wmax=Math.max(wmax,Math.abs(dr)/dt);n++}
+      prev.set(tag+j,{x:wp.x,z:wp.z,ry:pm.rotation.y});
+      if(moving){const l=wp.clone().applyMatrix4(inv),a=-l.z,ea=Math.max(a-FR,-RE-a,0),eb=Math.max(Math.abs(l.x)-HW,0);gap=Math.min(gap,Math.hypot(ea,eb)-.25)}})};
+  for(const {c,w} of res._pwL.slice(0,3)){const t0=w.tin+w.TI,R=pitRoute(r,w.ti),fi=(w.e+R.db/DS)%r.N,q=obPosS(r,fi,R.lat(R.db)),prev=new Map(),key=c.id+':'+w.lo;
+    ob.cam.position.set(q.x+6,q.y+4,q.z+6);ob.bkT=null;
+    for(let u=t0-14;u<t0+w.stop+8;u+=1/30){raceStep(r,res,ob,u,1/30,true);raceCrew(r,res,u);const C=(ob.crewP||[]).find(C=>C.G.visible&&C.key===key);if(!C){prev.clear();continue}
+      look(C,ob.cars[c.id],u<t0-.01||u>t0+w.stop+.01,1/30,prev,'r')}}
+  if(!(n>3000))throw Error('No race crew checked');
+  const race=[vmax,wmax,gap];vmax=0;wmax=0;gap=9;n=0;
+  ob.mode='hot';ob.follow=-1;ob.startAs='garage';ob.play=true;hotInit();ob.tf=null;const prev=new Map();let trk=null;
+  for(let t=0;t<420;t+=1/30){tfStep(r,1/30,null,1/30);tfDraw(r,1/30);
+    if(!trk||!['in','box','push'].includes(trk.st))trk=(ob.tf||[]).find(e=>e.st==='in'&&e.legs&&e.li>=e.legs.length-3)||null;
+    if(trk)ob.cam.position.set(trk.m.position.x+5,4,trk.m.position.z+5);garCrew(r,1/30);
+    for(const C of ob.gcP||[]){if(!C.G.visible||!C.m){prev.clear();continue}const e=(ob.tf||[]).find(e=>e.m===C.m);if(!e||e.st==='push')continue;look(C,C.m,e.st==='in'&&e.v>.2,1/30,prev,C.m.uuid)}}
+  if(!(n>300))throw Error('No qualifying crew checked');
+  const quali=[vmax,wmax,gap];
+  for(const [v,w,g] of [race,quali])if(v>5.2||w>5||g<0)throw Error('Pit crew moving inhumanly or into the car: '+JSON.stringify({race,quali}));
+  return {race:race.map(x=>+x.toFixed(2)),quali:quali.map(x=>+x.toFixed(2))}
+};
 // The pit entry and exit lines: in the race and in qualifying, a car going in or coming out never crosses one (no part of it on the far
 // side), and no other car runs onto the pit side of one.
 window.checkPitLines=()=>{
@@ -589,9 +614,9 @@ window.checkPitAudio=async()=>{
     pitAudio(S,w,0,P.sounds,1,true);
     pitAudio(S,w,.35*P.scale,P.sounds,1);
     pitAudio(S,w,.70*P.scale,P.sounds,1);
-    if(S.pitAudio.live.size!==5)throw Error('Expected jack and four guns');
+    if(S.pitAudio.live.size!==6)throw Error('Expected both jacks and four guns');
     pitAudio(S,w,.70*P.scale,P.sounds,1);
-    if(S.pitAudio.live.size!==5)throw Error('Repeated audio on stationary frame');
+    if(S.pitAudio.live.size!==6)throw Error('Repeated audio on stationary frame');
     pitAudio(S,w,.12,P.sounds,1);
     if(S.pitAudio.live.size)throw Error('Stale sounds after rewind');
     pitAudio(S,w,P.fitted,P.sounds,1,true);
@@ -883,6 +908,7 @@ def run():
         print("Pit sounds", page.evaluate("checkPitAudio()"), flush=True)
         assert page.evaluate("checkDriverPaint()")
         print("Qualifying shifts", page.evaluate("checkHotGears()"), flush=True)
+        print("Pit crew", page.evaluate("checkCrewMotion()"), flush=True)
         print("Pit lines", page.evaluate("checkPitLines()"), flush=True)
         assert not errors, errors
         browser.close()

@@ -3537,18 +3537,20 @@ function pitService(w){
   });
   const fitted=Math.max(...wheels.map(x=>x.seated)),locked=Math.max(...wheels.map(x=>x.locked));
   const drop=locked+.1*scale,down=drop+.18*scale;
-  P={wheels,scale,pen,service:pen+service,fitted,locked,drop,down,lift:pen+.3*scale}; /* (service: from stopping to the end of the work, a penalty included) */
+  P={wheels,scale,pen,service:pen+service,fitted,locked,drop,down,lift:pen+.62*scale}; /* (service: from stopping to the end of the work, a penalty included) */
   /* jacks in, the four guns, the old wheels put down, the new ones home and the guns again, the jacks' catches let go, the car lands,
      the front jack's trolley wheeled away, and the rear tyres spinning up as it goes */
-  P.sounds=[[pen+.08*scale,'jack'],[drop,'release'],[down,'drop'],[down+.12*scale,'roll'],[down+.4*scale,'roll'],[w.stop,'launch'],[w.stop+.04,'chirp']];
+  P.sounds=[[pen+.08*scale,'jack'],[pen+.4*scale,'jack'],[drop,'release'],[down,'drop'],[down+.12*scale,'roll'],[down+.4*scale,'roll'],[w.stop,'launch'],[w.stop+.04,'chirp']];
   wheels.forEach(({loosen,off,seated},i)=>{
     const side=i%2 ? .65 : -.65;
     P.sounds.push([loosen,'undo',side],[off+.45*scale,'thud',side],[seated-.025,'seat',side],[seated-.12,'tighten',side],[seated+.24,'hiss',side])
   });P.sounds.sort((a,b)=>a[0]-b[0]);
   pitServices.set(w,P);return P
 }
-function pitHeight(P,t){
-  return .073*sm(((t-P.pen)/P.scale-.08)/.22)*(1-sm((t-P.drop)/(P.down-P.drop)))
+function pitHeight(P,t,end=0){ // how far the car is jacked up: end 1 the front, 2 the rear, else the middle. The front goes up first (fully by about 0.3 s),
+  // the rear once its jack man has run in behind the car (by about 0.6 s), and both drop together
+  if(!end)return(pitHeight(P,t,1)+pitHeight(P,t,2))/2;
+  return .073*sm(((t-P.pen)/P.scale-(end===1?.1:.4))/(end===1?.2:.22))*(1-sm((t-P.drop)/(P.down-P.drop)))
 }
 function pitStatus(s){
   if(s.waiting)return 'Waiting for box';
@@ -11394,7 +11396,7 @@ function raceStep(r,res,state,time,dt,draw){
     const mode=s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'';
     const speed=s.state==='pit'?s.pv:s.launch?s.lv:s.v;
     carPose(m,p,fi,Math.max(0,speed||0),s.state==='run'&&!s.launch&&!!s.drs,dt,mode,draw);
-    if(draw&&s.parked)m.position.y+=pitHeight(s.service,s.boxTime);
+    if(draw&&s.parked){const hf=pitHeight(s.service,s.boxTime,1),hr=pitHeight(s.service,s.boxTime,2);m.position.y+=(hf+hr)/2;m.rotation.x+=Math.atan((hf-hr)/3.6)} /* (nose up a moment, front jack first) */
     if(draw&&s.service){const x=s.boxTime-s.service.down;if(x>0&&x<.7)m.position.y-=.011*Math.exp(-7*x)*Math.sin(x*29)} /* (dropped off the jacks: the suspension takes the weight and settles) */
   }
   return traffic;
@@ -11490,7 +11492,7 @@ function obFrame(ts){
     {const Hs=ob.hs,onT=H.mode!=='pit'&&(Hs.ph==='fly'||Hs.ph==='out'||Hs.ph==='cool'||Hs.ph==='in');let me=null; // the onboard car, where it's on the track, for the others to keep clear of
       if(Hs.e)me={fi:Hs.e.fi,lat:Hs.e.lat,v:Hs.e.v,act:Hs.e};
       else if(onT){const q=obPos(r,fi,0),ii=Math.floor(fi)%N,o=(H.p.x-q.x)*q.dz-(H.p.z-q.z)*q.dx;me={fi:((fi%N)+N)%N,lat:o-(r.rl.off[ii]+(r.rl.off[(ii+1)%N]-r.rl.off[ii])*(fi-Math.floor(fi))),v}}
-      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,ob.play?dt*ob.speed:0);pitSignals([],0);garCrew(r);blueHot(r,me);flagPanels(r);if(ob.play)reactStep(r,me,dt*ob.speed,ts);
+      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,ob.play?dt*ob.speed:0);pitSignals([],0);garCrew(r,ob.play?dt*ob.speed:0);blueHot(r,me);flagPanels(r);if(ob.play)reactStep(r,me,dt*ob.speed,ts);
       gestDraw(car,ob.play?dt*ob.speed:0,handsFree(car.userData)&&ob.hs.ph!=='esc')}
   }else{
     const res=st.race.res,previous=rp.t;
@@ -11776,7 +11778,8 @@ function hotLegs(r,kG0,bx=0){
   const push=path(t=>[bx*sm(t*2),deep
     ?GG+11.5-1.25*sm(t*3)+(GY-GG-10.25)*sm(t*2-1)
     :GG+11.5-.75*sm(t/.45)+.3*sm((t-.75)/.25)],
-    (s,L)=>Math.min(1.4,Math.sqrt(1.6*Math.max(0,L-s))),.8,true,deep?0:3.1);
+    (s,L)=>{const a=push.heading(s-.1),b=push.heading(s+.1),k=Math.abs(Math.atan2(a[0]*b[1]-a[1]*b[0],a[0]*b[0]+a[1]*b[1]))/.2; /* (slower through the pivot: the tail and the jack man on it swing round no faster than a brisk walk) */
+      return Math.min(1.4,Math.sqrt(1.6*Math.max(0,L-s)),2.2/(1+4*k))},.8,true,deep?0:3.1);
   push.heading=s=>{
     const angle=Math.PI/2*sm(s/(deep?2.86:push.len)),q=loc(0,GG+11.5);
     return [q.dx*Math.cos(angle)-sd*q.dz*Math.sin(angle),q.dz*Math.cos(angle)+sd*q.dx*Math.sin(angle)]
@@ -13769,22 +13772,22 @@ function crewAct(p,since,until,held,P,mv,ph,look,inBox){
   const stopped=since>=0&&until>-.2,on=(a,b)=>since>=a&&since<b;
   if(p.role==='gun'){
     aL=[.62,.75,.05];aR=[.58,.7,0];crouch=mix(crouch,.45,ready);lean=mix(lean,.35,ready);carry=1;
-    const k=sm((inBox-.55)/.35)*(q?1-sm((since-q.locked)/(.12*S)):1);kneel=k;
-    const reach=q?1-.55*sm((since-q.off)/(.12*S))*(1-sm((since-q.fit+.06*S)/(.12*S))):1; /* (the gun drawn back while the wheels change over) */
+    const k=sm((inBox-.55)/.35)*(q?1-sm((since-q.locked)/.35):1);kneel=k; /* (up off the knee in about a third of a second) */
+    const reach=q?1-.55*sm((since-q.off)/(.2*S))*(1-sm((since-q.fit+.1*S)/(.2*S))):1; /* (the gun drawn back while the wheels change over) */
     aL=ma(aL,[.95*reach+.4*(1-reach),.32,-.08],k);aR=ma(aR,[1.0*reach+.4*(1-reach),.22,0],k);lean=mix(lean,.42,k);hp=.35*k;
     if(q&&(on(q.loosen,q.loosen+.2*S)||on(q.seated-.02,q.seated+.22))){const j=.045*Math.sin(since*97)+.02*Math.sin(since*61);aL[0]+=j;aR[0]+=j}}
   else if(p.role==='off'){
     aL=aR=[.45,.4,.06];crouch=mix(crouch,.4,ready);lean=mix(lean,.3,ready);
-    const at=q?sm((inBox-.6)/.3)*(1-sm((since-q.off)/(.15*S))):0,hold=q?sm((since-q.off+.05*S)/(.1*S))*(1-sm((-until-1.2)/.8)):0;
+    const at=q?sm((inBox-.6)/.3)*(1-sm((since-q.off+.04*S)/(.24*S))):0,hold=q?sm((since-q.off+.06*S)/(.24*S))*(1-sm((-until-1.2)/.8)):0;
     aL=aR=ma(ma(aL,[1.18,.32,.1],at),[.82,.85,.12],hold);crouch=mix(mix(crouch,.58,at),.22,hold);lean=mix(mix(lean,.6,at),.18,hold);carry=Math.max(at,hold);hp=.3*at}
   else if(p.role==='on'){
-    const holding=q?1-sm((since-q.seated)/(.1*S)):1,fit=q?sm((since-q.fit+.28*S)/(.22*S))*holding:0;
+    const holding=q?1-sm((since-q.seated)/(.25*S)):1,fit=q?sm((since-q.fit+.3*S)/(.26*S))*holding:0;
     aL=aR=ma(ma([.3,.3,.08],[.8,.85,.12],holding*ready),[1.15,.32,.1],fit);crouch=mix(crouch,.3,ready);crouch=mix(crouch,.55,fit);lean=mix(lean,.15,ready);lean=mix(lean,.55,fit);carry=holding*ready;hp=.25*fit}
   else if(p.role==='jackF'||p.role==='jackR'){
-    const lift=P?pitHeight(P,since)/.073:0,grip=sm((inBox-.3)/.5);
+    const lift=P?pitHeight(P,since,p.role==='jackF'?1:2)/.073:0,grip=sm((inBox-.3)/.5);
     aL=aR=ma([.3,.3,.08],[.95,.3,.16],grip);crouch=mix(crouch,.3+.18*lift,grip);lean=mix(lean,.25-.38*lift,grip);carry=grip}
   else if(p.role==='hold'){
-    const h=stopped&&P?sm(since/.25)*(1-sm((since-P.down)/.15)):0;
+    const h=stopped&&P?sm(since/.35)*(1-sm((since-P.down)/.3)):0;
     aL=aR=ma(aL,[1.25,.18,.14],h);crouch=mix(crouch,.32,h);lean=mix(lean,.55,h);carry=h}
   else if(p.role==='rel'){aL=aR=[.62,1.45,.08];crouch=.06*ready;lean=.05;carry=1}
   // the stride: legs swinging and the knee lifting through, arms pumping unless their hands are full, and a lean into the run
@@ -13829,36 +13832,85 @@ function pitSignals(stops,time){
 // The crew works in the parked car's frame (+z towards the rear).
 // Leave the entry diagonal clear behind the car, then mirror the opening
 // ahead for departure. Walk across the box only when the car is clear.
-function raceCrewPose(p,side,since,until,held=0,plan=null){
-  const enter=sm((since+9)/3.5),retire=sm((-until-1.8)/3);
-  const S=plan?.scale||1,s0=since-(plan?.pen||0);
-  const jack=p.out===0,frontJack=jack&&p.z<0;
-  /* they wait a step back from their marks, crouched, and step in at a run as the car settles: the garage side as it rolls the last
-     half metre, the pit-lane side once it has stopped past them; the rear jack once the rear wing is by. (Under a penalty they stand
-     ready until it has been served.) Out again once the guns are done; the jacks only once the car is back on the ground */
-  const approach=frontJack?sm((since+2)/1.5):jack?sm(s0/.3):p.out===-side?sm((s0+.05)/.6):sm((s0+.35)/.6);
-  const away=jack ? .1 : p.kn ? .3 : .35;
-  const inBox=approach*sm(((until-held)/S-.055)/away);
-  let x=side*2.83,z=p.z;
-  if(p.out===-side){
-    // Two staggered rows on the protected side of the wing.
-    const front=since<until-held?-1:1,far=p.z*front<-.5;
-    x=-side*(far?2.15:2.95);
-    z=front*(Math.abs(p.z)<.5 ? .18 : far?3.18-Math.abs(p.z):Math.abs(p.z))
-  }
-  x+=(p.x-x)*inBox;z+=(p.z-z)*inBox;
-  // The remover steps away with the used wheel before the fitter
-  // offers the replacement. The gun operator stays opposite the nut.
-  if(plan&&p.wheel!=null){
-    const q=plan.wheels[p.wheel];
-    if(p.remove)x+=p.out*.52*inBox*sm((since-q.off)/.35);
-    // Withdraw the socket for the exchange, then return to the centre lock.
-    if(p.kn)x+=p.out*.49*sm((since-q.off)/.19)*sm((q.seated-since)/.18)
-  }
-  const walk=1-enter+retire;
-  x+=(side*4.6-x)*walk;
-  return {x,z,kn:p.kn&&inBox>.65,ry:walk?Math.atan2(side*(retire?1:-1),0):p.ry,vis:enter>0&&retire<1,inBox}
+/* How the crew move, planned once per stop at 60 steps a second (so a replay, a rewind or a cut finds everyone where they were) and the
+   way people move, not markers: out of the garage at a walk well before the car comes (real crews come out 15-20 s before), waiting on
+   marks clear of where the car will sweep in, then stepping or running to it (from a crouch: 7 m/s² either way and 4.5 m/s at most, so
+   a metre takes about three quarters of a second), never into the car while it moves, turning no faster than a person can, stepping
+   clear when the work is done (the outside crew out of the way the car will leave) and walking back in once it has gone */
+const CRW={dt:1/60,t0:-16,walk:1.45,wa:2,run:4.5,ra:7,step:2.2,sa:9,turn:4.5,body:.3,gap:.3,still:.15,reach:1};
+function crewCarBox(m){const u=m&&m.userData;if(!u)return[1.05,2.9,2.75];if(u.crewBB)return u.crewBB;
+  /* (the car's half width and how far its front and rear reach from its middle, from the parts that are drawn) */
+  const T=THREE,b=new T.Box3(),q=new T.Box3(),sv=[m.position.clone(),m.quaternion.clone()];m.position.set(0,0,0);m.quaternion.identity();m.updateMatrixWorld(true);
+  m.traverse(o=>{if(!o.isMesh||!o.geometry)return;let v=true;for(let a=o;a;a=a.parent)if(a.visible===false){v=false;break}if(!v)return;o.geometry.computeBoundingBox?.();if(o.geometry.boundingBox){q.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);b.union(q)}});
+  m.position.copy(sv[0]);m.quaternion.copy(sv[1]);m.updateMatrixWorld(true);
+  return u.crewBB=b.isEmpty()?[1.05,2.9,2.75]:[Math.max(-b.min.x,b.max.x),-b.min.z,b.max.z]}
+function crewPlan(r,w,C,inv,init){
+  const T=THREE,S=C.S,side=C.side,P=pitService(w),dt=CRW.dt,t0=w.tin+w.TI,ST=w.stop,pen=P.pen,[HW,FR,RE]=C.bb;
+  // the car, in the crew's own frame, every step from 4.5 s before it stops until 4.5 s after it leaves
+  const tA=-4.5,tB=ST+4.5,nC=Math.ceil((tB-tA)/dt)+1,cx=new Float32Array(nC),cz=new Float32Array(nC),fx=new Float32Array(nC),fz=new Float32Array(nC),cv=new Float32Array(nC),v=new T.Vector3();
+  let hx=0,hz=-1;
+  for(let j=0;j<nC;j++){const s=pitAt(r,w,t0+tA+j*dt),q=pitPose(r,s);v.set(q.x,q.y,q.z).applyMatrix4(inv);cx[j]=v.x;cz[j]=v.z;
+    if(q.dx!=null){v.set(q.x+q.dx,q.y,q.z+q.dz).applyMatrix4(inv);const a=v.x-cx[j],b=v.z-cz[j],l=Math.hypot(a,b);if(l>.1){hx=a/l;hz=b/l}}
+    fx[j]=hx;fz[j]=hz;cv[j]=Math.abs(s.pv||0)}
+  const jAt=t=>Math.round((t-tA)/dt),R=j=>CRW.still+(CRW.body+CRW.gap-CRW.still)*Math.min(1,cv[j]);
+  // how far a point is outside the car at step j (0 inside), and which way is out
+  const rd=(j,x,z)=>{const dx=x-cx[j],dz=z-cz[j],a=dx*fx[j]+dz*fz[j],b=dx*fz[j]-dz*fx[j],ea=Math.max(a-FR,-RE-a,0),eb=Math.max(Math.abs(b)-HW,0);
+    let na=a>FR?ea:a<-RE?-ea:0,nb=Math.sign(b)*eb;const d=Math.hypot(ea,eb);if(d<1e-6){na=a;nb=b}const l=Math.hypot(na,nb)||1;
+    return[d,(na*fx[j]+nb*fz[j])/l,(na*fz[j]-nb*fx[j])/l]};
+  // where a person can stand while the car comes in (and while it's stopped), and while it goes out: [margin] on a 25 cm grid
+  const gx=[],gz=[];for(let x=-4.25;x<=4.26;x+=.25)gx.push(x);for(let z=-7.5;z<=7.51;z+=.25)gz.push(z);
+  const NG=gx.length*gz.length,lastA=new Float32Array(NG).fill(-99);
+  const clr=(ja,jb)=>{const M=new Float32Array(NG).fill(9);for(let j=Math.max(0,ja);j<=Math.min(nC-1,jb);j+=2){const Rj=R(j);
+      gx.forEach((x,a)=>gz.forEach((z,b)=>{const k=a*gz.length+b,m=rd(j,x,z)[0]-Rj;if(m<M[k])M[k]=m;if(jb<=jAt(0)&&m<.1)lastA[k]=tA+j*dt}))}return M};
+  const cA=clr(jAt(tA),jAt(0)),cD=clr(jAt(ST),jAt(tB));
+  /* (on the way in, someone heads only for ground the car won't sweep across again: the nearest to their place, so they follow it in) */
+  const gi=(x,z)=>clamp(Math.round((x+4.25)/.25),0,gx.length-1)*gz.length+clamp(Math.round((z+7.5)/.25),0,gz.length-1);
+  const safeNear=(X0,t,out)=>{if(lastA[gi(X0[0],X0[1])]<=t)return X0;let best=null,bd=1e9;
+    for(let a=0;a<gx.length;a++){const x=gx[a];if(out&&x*out<.5)continue;for(let b=0;b<gz.length;b++){if(lastA[a*gz.length+b]>t)continue;const z=gz[b],d=Math.hypot(x-X0[0],z-X0[1]);if(d<bd){bd=d;best=[x,z]}}}return best||X0};
+  const pick=(M,taken,X0,out,need)=>{let best=null,bd=1e9;gx.forEach((x,a)=>gz.forEach((z,b)=>{if(M[a*gz.length+b]<need)return;if(out&&x*out<1)return;
+      if(taken.some(([u,q])=>Math.hypot(u-x,q-z)<.8))return;const d=Math.hypot(x-X0[0],z-X0[1]);if(d<bd){bd=d;best=[x,z]}}));
+    if(!best)best=[X0[0]+(out||side)*1.2,X0[1]];taken.push(best);return best};
+  const ord=S.map((p,k)=>k).sort((a,b)=>({gun:0,on:1,off:2,jackF:3,jackR:3,hold:4,rel:5}[S[a].role]-{gun:0,on:1,off:2,jackF:3,jackR:3,hold:4,rel:5}[S[b].role]));
+  const W=[],E=[],tw=[],te=[];
+  for(const k of ord){const p=S[k],X0=[p.x,p.z],ok=(M)=>{const a=Math.round((p.x+4.25)/.25),b=Math.round((p.z+7.5)/.25);return M[a*gz.length+b]>=.02};
+    W[k]=(p.role==='jackF'||p.role==='rel')&&ok(cA)?(tw.push(X0),X0):pick(cA,tw,X0,p.out,p.role==='jackR'?.02:.05);
+    E[k]=p.role==='rel'&&ok(cD)?(te.push(X0),X0):pick(cD,te,X0,p.out,.1)}
+  const ts0=init?init.t:CRW.t0,n=Math.ceil((ST+11-ts0)/dt)+1,out=S.map(()=>({x:new Float32Array(n),z:new Float32Array(n),ry:new Float32Array(n),v:new Float32Array(n),ib:new Float32Array(n),vis:new Uint8Array(n)}));
+  S.forEach((p,k)=>{const q=p.wheel!=null?P.wheels[p.wheel]:null,o=out[k],G=[side*4.6,clamp(p.z*.8,-3.2,3.2)];
+    const late=p.role==='jackF'||p.role==='rel'?-6:-1.1,goT=pen>0&&p.role!=='jackF'&&p.role!=='rel'?Math.max(late,pen-.9):late;
+    const done=p.role==='gun'?q.locked+.05:p.role==='off'?q.off+.9*P.scale:p.role==='on'?q.seated+.1:p.role==='hold'?P.down:p.role==='rel'?ST+.4:P.down+.05;
+    const home=p.out===side?ST+.9:ST+1.7,start=init?init.t:CRW.t0+(k*.53)%2.6;
+    let x=init?init.pos[k][0]:G[0],z=init?init.pos[k][1]:G[1],ry=init?init.pos[k][2]:Math.atan2(-side,0),vx=0,vz=0,gone=false,atWork=false,ib=0;
+    for(let i=0;i<n;i++){const t=ts0+i*dt;
+      if(t<start||gone){o.x[i]=x;o.z[i]=z;o.ry[i]=ry;o.vis[i]=0;continue}
+      // where they're going, and how
+      let tx,tz,vm=p.role==='jackR'?5:CRW.run,ac=p.role==='jackR'?8.5:CRW.ra,ph; /* (the rear jack man is the one who sprints in) */
+      if(t<goT){[tx,tz]=W[k];if(Math.hypot(tx-x,tz-z)>1.2){vm=CRW.walk;ac=CRW.wa}ph='wait'}
+      else if(t<done){tx=p.x;tz=p.z;ph='work';if(t<0)[tx,tz]=safeNear([tx,tz],t,p.out);
+        if(q&&p.role==='off'&&t>=q.off)tx+=p.out*.52; /* (backing away with the old wheel) */
+        if(q&&p.role==='gun'&&t>=q.off&&t<q.seated-.18)tx+=p.out*.2; /* (out of the way of the wheels changing over) */
+        if(atWork){vm=CRW.step;ac=CRW.sa}}
+      else if(t<home){[tx,tz]=E[k];ph='clear'}
+      else{[tx,tz]=G;vm=CRW.walk;ac=CRW.wa;ph='home'}
+      const dx=tx-x,dz=tz-z,d=Math.hypot(dx,dz),sp=d>.004?Math.min(vm,Math.sqrt(2*ac*(d-.004))):0;let wx=d>.004?dx/d*sp:0,wz=d>.004?dz/d*sp:0;
+      // never into the car: where it is, and where it'll be in a moment
+      for(const tt of[t,t+.3]){const j=jAt(tt);if(j<0||j>=nC)continue;const[e,nx,nz]=rd(j,x,z),Rj=R(j);
+        if(e<Rj+.2){const vn=wx*nx+wz*nz;if(vn<0){wx-=vn*nx;wz-=vn*nz}if(e<Rj){const pu=Math.min(CRW.run,(Rj-e)*6);wx+=nx*pu;wz+=nz*pu}}}
+      let ax=wx-vx,az=wz-vz;const am=Math.hypot(ax,az),lim=Math.max(ac,CRW.ra)*dt;if(am>lim){ax*=lim/am;az*=lim/am}
+      vx+=ax;vz+=az;x+=vx*dt;z+=vz*dt;const spd=Math.hypot(vx,vz);
+      if(ph==='work'&&Math.hypot(p.x-x,p.z-z)<.15)atWork=true;
+      // facing: where they're going on a longer walk or run, else the job (the wheel, the car); turning at a person's rate
+      const want=spd>.5&&d>1.1?Math.atan2(vx,vz):ph==='home'&&spd>.3?Math.atan2(vx,vz):p.ry;
+      let dr=want-ry;dr=Math.atan2(Math.sin(dr),Math.cos(dr));ry+=clamp(dr,-CRW.turn*dt,CRW.turn*dt);
+      if(ph==='home'&&Math.hypot(G[0]-x,G[1]-z)<.25)gone=true;
+      o.x[i]=x;o.z[i]=z;o.ry[i]=ry;o.v[i]=spd;o.vis[i]=gone?0:1;
+      /* (how far into their place at the car: all the way while at the job, else by distance, changing no faster than a person settles) */
+      const ib1=ph==='work'&&atWork?1:clamp(1-Math.hypot(p.x-x,p.z-z)/CRW.reach,0,1);ib+=clamp(ib1-ib,-3*dt,3*dt);o.ib[i]=ib}});
+  return{ts:ts0,n,out,W,E,car:{cx,cz,fx,fz,tA}}
 }
+function crewAt(plan,k,since){const o=plan.out[k],f=clamp((since-plan.ts)/CRW.dt,0,plan.n-1),i=Math.min(plan.n-2,Math.floor(f)),u=f-i,L=(a)=>a[i]+(a[i+1]-a[i])*u;
+  let dr=o.ry[i+1]-o.ry[i];dr=Math.atan2(Math.sin(dr),Math.cos(dr));
+  return{x:L(o.x),z:L(o.z),ry:o.ry[i]+dr*u,v:L(o.v),inBox:L(o.ib),vis:!!(u<.5?o.vis[i]:o.vis[i+1])}}
 // Each pooled crew carries four replacements and takes away four used
 // wheels. Tyre sidewalls use the very same materials as the car.
 function stopKit(G){
@@ -13886,21 +13938,22 @@ function stopKit(G){
   return {front,rear,corners}
 }
 function serviceCar(C,car,w,t){
-  const P=pitService(w),S=P.scale,lift=pitHeight(P,t),{front,rear,corners}=C.kit;
+  const P=pitService(w),S=P.scale,{front,rear,corners}=C.kit;
   // The front jack is presented on the mark. The rear jack comes in
   // behind the stopped car. Neither rolls under a moving wing.
   for(const [jack,i,sign] of [[front,12,-1],[rear,13,1]]){
     const man=C.ms[i].position;
     jack.visible=C.ms[i].visible;
-    const engaged=sm((t-P.pen)/(S*.2))*(1-sm((t-P.down)/(.14*S)));
-    jack.position.set(man.x,0,man.z-sign*(.48+.8*engaged));
-    jack.rotation.x=-sign*lift*1.7
+    /* (pulled out from under the car as it drops, so it's clear the moment the car goes, and held in close as the jack man steps away) */
+    const out=sm((t-P.drop)/(.2*S)),engaged=sm((t-P.pen-(sign>0?.34*S:0))/(S*(sign>0?.12:.22)))*(1-out),held=1-out*sm((t-P.drop-.1*S)/(.3*S));
+    jack.position.set(man.x,0,man.z-sign*(.2+.28*held+.8*engaged));
+    jack.rotation.x=-sign*pitHeight(P,t,sign>0?2:1)*1.7
   }
   C.car=car;
   const spin=car.userData.spin;
   for(let i=0;i<4;i++){
     const q=P.wheels[i],{used,fresh,hub}=corners[i],v=spin[i].parent.position;
-    const side=Math.sign(v.x),y=v.y+lift;
+    const side=Math.sign(v.x),y=v.y+pitHeight(P,t,i<2?1:2);
     const removed=t>=q.off&&t<P.fitted;
     spin[i].visible=!removed;
     hub.visible=removed&&t<q.seated;hub.position.set(v.x,y,v.z);
@@ -13928,13 +13981,13 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
   for(const stop of res._pwL){
     const {w}=stop,other=teams.get(w.ti)?.w;
     const arrival=w.tin+w.TI;
-    if(tau<=arrival-9||tau>=arrival+w.stop+4.8)continue;
+    if(tau<=arrival+CRW.t0||tau>=arrival+w.stop+11)continue;
     if(!other){teams.set(w.ti,stop);continue}
     // In a double stack the first car still swings across the crew after
     // green. Keep the exit open until its tail is past the work area.
     const leave=other.tin+other.TI+other.stop;
     const clear=leave+other.OUT.t[Math.min(other.OUT.t.length-1,Math.ceil(10/other.h))];
-    if(tau>=clear)teams.set(w.ti,{...stop,reset:sm((tau-clear)/1.1)});
+    if(tau>=clear)teams.set(w.ti,{...stop,prev:other,clear});
   }
   const act=[...teams.values()].map(x=>{const R=pitRoute(r,x.w.ti),fi=(x.w.e+R.db/DS)%r.N,q=obPosS(r,fi,R.lat(R.db));return{...x,R,d:Math.hypot(q.x-cam.x,q.z-cam.z)}}).filter(x=>x.d<260).sort((a,b)=>a.d-b.d).slice(0,4);
   while(P.length<act.length){const G=new T.Group();G.name='pit crew';const ms=[];for(let k=0;k<17;k++){const m=crewBody();G.add(m);ms.push(m)}ob.scene.add(G);P.push({G,ms,key:null,kit:stopKit(G)})}
@@ -13964,22 +14017,21 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
         fresh.tyre.material=tyreMat(c.stints[old+1]?.c||'S');
         used.g.scale.x=fresh.g.scale.x=m0.userData.spin[i].scale.x
       });
-      C.S=S;C.side=side;C.ms.forEach((m,k)=>{m.visible=k<S.length;if(S[k])m.geometry=crewRig(t,S[k].role==='gun')})}
+      C.S=S;C.side=side;C.bb=crewCarBox(m0);C.ms.forEach((m,k)=>{m.visible=k<S.length;if(S[k])m.geometry=crewRig(t,S[k].role==='gun')});
+      /* (a second car stacked behind the first: the crew go on from where the first one left them) */
+      let init=null;if(A.prev){const p0=crewPlan(r,A.prev,C,inv,null),s0=A.clear-(A.prev.tin+A.prev.TI);init={t:A.clear-(w.tin+w.TI),pos:S.map((_,k)=>{const q=crewAt(p0,k,s0);return[q.x,q.z,q.ry]})}}
+      C.plan=crewPlan(r,w,C,inv,init)}
     const t0=w.tin+w.TI,t1=t0+w.stop,u=tau;
     const Pw=pitService(w),near=A.d<70; /* (the limbs are posed only where they can be made out) */
     // where the heads turn: to the car as it comes down the lane and stops, and after it as it leaves
     const cz=u<t0?Math.min(40,(t0-u)*9):u>t1?-Math.min(40,(u-t1)*11):0;
     C.S.forEach((p,k)=>{const m=C.ms[k];
-      let {x,z,ry,vis,inBox}=raceCrewPose(p,C.side,u-t0,t1-u,w.held,Pw);
-      if(A.reset<1){
-        const prev=raceCrewPose(p,C.side,4,0);
-        x=prev.x+(x-prev.x)*A.reset;z=prev.z+(z-prev.z)*A.reset
-      }
+      const{x,z,ry,vis,inBox,v:mv}=crewAt(C.plan,k,u-t0);
       m.position.set(x,0,z);m.rotation.y=ry;m.visible=vis;
       if(vis&&near){
-        const b=raceCrewPose(p,C.side,u-t0-.05,t1-u+.05,w.held,Pw),mv=Math.hypot(x-b.x,z-b.z)/.05;
         let look=Math.atan2(-x,cz-z)-ry;look=Math.atan2(Math.sin(look),Math.cos(look));
-        crewPoseSet(m,crewAct(p,u-t0,t1-u,w.held,Pw,mv,(u-t0)*2*Math.PI*2.3+k*1.7,clamp(look,-1.1,1.1),inBox))
+        const la=Math.abs(look);look=la<1.1?look:Math.sign(look)*1.1*Math.max(0,(Math.PI-la)/(Math.PI-1.1)); /* (as far round as a head turns; past that, looking ahead again rather than whipping round to the other shoulder) */
+        crewPoseSet(m,crewAct(p,u-t0,t1-u,w.held,Pw,mv,(u-t0)*2*Math.PI*2.3+k*1.7,look,inBox))
       }});
     serviceCar(C,ob.cars[c.id],w,u-t0)
   });
@@ -13989,59 +14041,87 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
    rear jack, then the mechanics guide the front tyres and push. The car
    keeps its wheels on throughout, including while turning on the apron. */
 const GC={walk:2.45,jack:1.55,lift:1.95,push:2.85};
-// Walk around the nearest wing to reach the opposite wheels. The same
-// waypoints in reverse carry the tyres back without crossing the chassis.
-function garageWalk(side,x,z,f){
-  const door=side*4.1;
-  if(x*side>=0)return [door+(x-door)*f,z];
-  const end=z<0?-3.75:3.75;
-  const cross=sm(f/.58),along=sm((f-.58)/.42);
-  return [door+(x-door)*cross,end+(z-end)*along]
-}
 function garJack(T,front){const jk=new T.Group(),jm=new T.MeshLambertMaterial({color:0xf2c200}),dk=new T.MeshLambertMaterial({color:0x26282c}),sg=front?-1:1;
   const bar=new T.Mesh(new T.BoxGeometry(0.09,0.09,1.35),jm);bar.position.set(0,0.55,0.62*sg);bar.rotation.x=-0.5*sg;jk.add(bar);
   const hd=new T.Mesh(new T.BoxGeometry(0.55,0.06,0.06),dk);hd.position.set(0,0.86,1.22*sg);jk.add(hd);
   const fr=new T.Mesh(new T.BoxGeometry(front?0.9:0.42,0.08,0.32),jm);fr.position.set(0,0.12,0);jk.add(fr);
   for(const sx of front?[-0.38,0.38]:[-0.17,0.17]){const w=new T.Mesh(new T.CylinderGeometry(0.06,0.06,0.05,10),dk);w.rotation.z=Math.PI/2;w.position.set(sx,0.06,0.1*sg);jk.add(w)}
   const pad=new T.Mesh(new T.BoxGeometry(front?0.8:0.3,0.1,0.12),dk);pad.position.set(0,0.24,-0.12*sg);jk.add(pad);return jk}
-function garCrew(r){
+/* The qualifying crew, moving as the race crew do (CRW) but live, as the session runs: out of the garage while their car comes down the
+   lane, waiting on marks it won't sweep as it turns into the box (the rear jack man behind it, the others beside where it will stop), following
+   it in as it stops and stepping to the wheels and the jack, then pushing it back in at a walk. Their way in is worked out from the car's own
+   path into the box: each patch of ground is free once the car has passed over it for the last time */
+function garSweep(r,legs,li,m){const T=THREE,bl=legs[legs.length-1],B=legPoseOf(r,bl,bl.len).p,yaw=Math.atan2(-B.dx,-B.dz),[HW,FR,RE]=crewCarBox(m);
+  const inv=new T.Matrix4().makeRotationY(yaw).setPosition(B.x,0,B.z).invert(),v=new T.Vector3();
+  const gx=[],gz=[];for(let x=-4.25;x<=4.26;x+=.25)gx.push(x);for(let z=-7.5;z<=7.51;z+=.25)gz.push(z);
+  const last=new Float32Array(gx.length*gz.length).fill(Infinity);let rem=0;
+  for(let j=legs.length-1;j>=Math.max(li,0)&&rem<45;j--){const L=legs[j];for(let s=L.len;s>=0&&rem<45;s-=.2,rem+=.2){const q=legPoseOf(r,L,s).p;
+      v.set(q.x,0,q.z).applyMatrix4(inv);const cx=v.x,cz=v.z;v.set(q.x+q.dx,0,q.z+q.dz).applyMatrix4(inv);let fx=v.x-cx,fz=v.z-cz;const fl=Math.hypot(fx,fz)||1;fx/=fl;fz/=fl;
+      const mg=CRW.still+(CRW.body+CRW.gap-CRW.still)*Math.min(1,Math.sqrt(10*rem)/2); /* (the margin as the car is slowing to its marks) */
+      for(let a=0;a<gx.length;a++)for(let b=0;b<gz.length;b++){const dx=gx[a]-cx,dz=gz[b]-cz,al=dx*fx+dz*fz,ac=dx*fz-dz*fx,ea=Math.max(al-FR,-RE-al,0),eb=Math.max(Math.abs(ac)-HW,0);
+        if(Math.hypot(ea,eb)<mg){const k=a*gz.length+b;if(rem<last[k])last[k]=rem}}}}
+  return{B,yaw,gx,gz,last}}
+function garCrew(r,dt=0){
   const T=THREE;if(!ob.scene)return;
-  const active=[],cam=ob.cam.position;
-  const add=(m,h,phase)=>{
-    if(!m?.visible||!['box','push'].includes(phase)||m.position.distanceToSquared(cam)>=220*220)return;
-    active.push({m,h,push:phase==='push'})
-  };
-  add(ob.hot,ob.hs,ob.hs?.ph);
-  for(const e of ob.tf||[])add(e.m,e,e.st);
+  const active=[],cam=ob.cam.position,rest=(legs,li,s)=>{let d=0;for(let j=li;j<legs.length;j++)d+=legs[j].len-(j===li?s:0);return d};
+  const add=(m,h,phase,legs,li,s)=>{if(!m?.visible||m.position.distanceToSquared(cam)>=220*220)return;
+    if(phase==='in'&&legs&&li<legs.length){const d=rest(legs,li,s);if(d<260)active.push({m,h,ph:'in',legs,li,rem:d})}
+    else if(phase==='box'||phase==='push')active.push({m,h,ph:phase,rem:0})};
+  {const H=ob.hs;if(H)add(ob.hot,H,H.ph,H.legs,H.li,H.s)}
+  for(const e of ob.tf||[])add(e.m,e,e.st,e.legs,e.li,e.s);
   const pool=ob.gcP||(ob.gcP=[]);
-  while(pool.length<Math.min(3,active.length)){
-    const G=new T.Group(),jack=garJack(T,false),ms=[];
-    G.name='garage crew';G.add(jack);
-    for(let j=0;j<5;j++){
-      const m=new T.Mesh(undefined,crewMat());m.castShadow=true;G.add(m);ms.push(m)
-    }
-    pool.push({G,jack,ms});ob.scene.add(G)
-  }
-  pool.forEach(({G,jack,ms},i)=>{
-    const a=active[i];G.visible=!!a;if(!a)return;
-    const {m,h,push}=a,u=m.userData,side=-ob.pl.sd;
-    const kit=crewGeo(TEAMS[m===ob.hot?ob.gTeam:u.ti]||TEAMS[0]);
-    const t=push?GC.push:h.w,move=push?h.s:0;
-    const away=push?sm((move-h.legs[0].len+1.1)/1.1):0;
-    const lift=sm((t-GC.jack)/(GC.lift-GC.jack))*(1-away);
-    G.position.copy(m.position);G.rotation.y=m.rotation.y;
-    const rear=Math.max(...u.spin.map(w=>w.parent.position.z));
-    ms.forEach((person,j)=>{
-      const hub=j?u.spin[j-1].parent.position:null;
-      const x=hub?Math.sign(hub.x)*1.56:0,z=hub?hub.z:rear+1.91;
-      const [X,Z]=garageWalk(side,x,z,clamp(t/(j?GC.walk:GC.jack),0,1));
-      person.geometry=kit.st;
-      person.position.set(X,0,Z+(push&&j ? .035*Math.sin(move*9+j) : 0));
-      person.rotation.y=Math.atan2(-X,(hub?z:rear)-Z);
-    });
+  // the crew stays with its car from the moment it comes out until the car is back in the garage
+  pool.forEach(C=>{if(C.m&&!active.some(a=>a.m===C.m))C.m=null});
+  for(const a of active){if(pool.some(C=>C.m===a.m))continue;let C=pool.find(C=>!C.m);
+    if(!C){if(pool.length>=3)continue;const G=new T.Group(),jack=garJack(T,false),ms=[];G.name='garage crew';G.add(jack);for(let j=0;j<5;j++){const m=crewBody();G.add(m);ms.push(m)}ob.scene.add(G);C={G,jack,ms};pool.push(C)}
+    C.m=a.m;C.st=null}
+  const q=Math.min(dt,.25),gv=new T.Vector3();
+  pool.forEach(C=>{const a=active.find(a=>a.m===C.m);C.G.visible=!!a;if(!a)return;
+    const {m,h,ph}=a,u=m.userData,side=-ob.pl.sd,team=TEAMS[m===ob.hot?ob.gTeam:u.ti]||TEAMS[0];
+    if(!C.st){ /* (new to this car: where it will stop, and the ground it will cross getting there) */
+      if(ph==='in')C.sw=garSweep(r,a.legs,a.li,m);else C.sw=null;
+      const rear=Math.max(...u.spin.map(w=>w.parent.position.z));
+      C.S=C.ms.map((pm,j)=>{const hub=j?u.spin[j-1].parent.position:null,x=hub?Math.sign(hub.x)*1.56:0,z=hub?hub.z:rear+1.91;pm.geometry=crewRig(team,false);
+        return{x,z,out:hub?Math.sign(hub.x):0,role:hub?'hold':'jackR',ry:Math.atan2(-x,(hub?z:rear)-z)}});
+      const far=ph!=='in'; /* (a car already stopped when the crew is first drawn: they're already at it; one already close: on their marks) */
+      C.st=C.S.map((p,j)=>far?{x:p.x,z:p.z,vx:0,vz:0,ry:p.ry,ph:j*1.7}:{x:side*4.1,z:clamp(p.z*.8,-3.2,3.2),vx:0,vz:0,ry:Math.atan2(-side,0),ph:j*1.7});C.t=0;C.late=ph==='in'&&a.rem<90}
+    // the crew's frame: where the car will stop while it is on its way, the car itself once it has
+    if(ph==='in'&&C.sw){C.G.position.set(C.sw.B.x,m.position.y,C.sw.B.z);C.G.rotation.set(0,C.sw.yaw,0)}else{C.G.position.copy(m.position);C.G.rotation.set(0,m.rotation.y,0)}
+    const sw=C.sw,rem=a.rem,gi=(x,z)=>clamp(Math.round((x+4.25)/.25),0,sw.gx.length-1)*sw.gz.length+clamp(Math.round((z+7.5)/.25),0,sw.gz.length-1);
+    const free=(x,z)=>!sw||ph!=='in'||sw.last[gi(x,z)]>rem+.05;
+    const goals=[],near=(x0,z0,out)=>{let g=null,bd=1e9;for(let A=0;A<sw.gx.length;A++){const x=sw.gx[A];if(out&&x*out<1||x*side>3.9)continue;for(let b=0;b<sw.gz.length;b++){const z=sw.gz[b];
+          if(sw.last[A*sw.gz.length+b]<=rem+.05||goals.some(o=>Math.hypot(o[0]-x,o[1]-z)<.8))continue;const d=Math.hypot(x-x0,z-z0);if(d<bd){bd=d;g=[x,z]}}}return g};
+    C.S.forEach((p,j)=>{let g=[p.x,p.z];const o=C.st[j];
+      if(ph==='in'&&sw&&rem<30&&!free(o.x,o.z)){g=near(o.x,o.z,0)||g;goals.push(g);return} /* (caught on ground the car is about to cross: off it, the shortest way) */
+      if(!free(p.x,p.z)){let bd=1e9;for(let A=0;A<sw.gx.length;A++){const x=sw.gx[A];if(p.out&&x*p.out<1||x*side>3.9)continue;for(let b=0;b<sw.gz.length;b++){const z=sw.gz[b];
+          if(sw.last[A*sw.gz.length+b]<=rem+.05||goals.some(o=>Math.hypot(o[0]-x,o[1]-z)<.8))continue;const d=Math.hypot(x-p.x,z-p.z);if(d<bd){bd=d;g=[x,z]}}}}
+      goals.push(g)});
+    if(C.late){C.late=false;C.S.forEach((p,j)=>{const o=C.st[j];[o.x,o.z]=goals[j];o.ry=p.ry})}
+    const push=ph==='push';C.t+=q;
+    /* (the car now, in the crew's frame, and where it'll be in a moment: never step towards either) */
+    const [HW,FR,RE]=crewCarBox(m),cy=ph==='in'&&C.sw?m.rotation.y-C.sw.yaw:0,cfx=-Math.sin(cy),cfz=-Math.cos(cy),cv=Math.abs(h.v||0);
+    let ccx=0,ccz=0;if(ph==='in'&&C.sw){const dx=m.position.x-C.sw.B.x,dz=m.position.z-C.sw.B.z,c=Math.cos(C.sw.yaw),sn=Math.sin(C.sw.yaw);ccx=dx*c-dz*sn;ccz=dx*sn+dz*c}
+    const rdC=(x,z,ahead)=>{const X0=ccx+cfx*cv*ahead,Z0=ccz+cfz*cv*ahead,dx=x-X0,dz=z-Z0,a=dx*cfx+dz*cfz,b=dx*cfz-dz*cfx,ea=Math.max(a-FR,-RE-a,0),eb=Math.max(Math.abs(b)-HW,0);
+      let na=a>FR?ea:a<-RE?-ea:0,nb=Math.sign(b)*eb;const d=Math.hypot(ea,eb);if(d<1e-6){na=a;nb=b}const l=Math.hypot(na,nb)||1;return[d,(na*cfx+nb*cfz)/l,(na*cfz-nb*cfx)/l]},
+      Rm=CRW.still+(CRW.body+CRW.gap-CRW.still)*Math.min(1,cv);
+    C.S.forEach((p,j)=>{const o=C.st[j],[tx,tz]=goals[j];
+      if(push){o.x=p.x;o.z=p.z;o.vx=o.vz=0;o.ry=p.ry} /* (hands on the car, walking it back) */
+      else for(let n=Math.ceil(q/CRW.dt),k=0;k<n;k++){const e=q/n,dx=tx-o.x,dz=tz-o.z,d=Math.hypot(dx,dz),far=d>1.2,vm=far&&ph==='in'?CRW.walk:3,ac=far&&ph==='in'?CRW.wa:CRW.ra; /* (a jog at most: no race on) */
+        const sp=d>.004?Math.min(vm,Math.sqrt(2*ac*(d-.004))):0;let wx=d>.004?dx/d*sp:0,wz=d>.004?dz/d*sp:0;
+        if(ph==='in')for(const ah of[0,.3]){const[ed,nx,nz]=rdC(o.x,o.z,ah);if(ed<Rm+.2){const vn=wx*nx+wz*nz;if(vn<0){wx-=vn*nx;wz-=vn*nz}if(ed<Rm){const pu=Math.min(CRW.run,(Rm-ed)*6);wx+=nx*pu;wz+=nz*pu}}}
+        {const w2=Math.hypot(wx,wz);if(w2>CRW.run){wx*=CRW.run/w2;wz*=CRW.run/w2}}
+        let ax=wx-o.vx,az=wz-o.vz;const am=Math.hypot(ax,az),lim=CRW.ra*e;if(am>lim){ax*=lim/am;az*=lim/am}
+        o.vx+=ax;o.vz+=az;o.x+=o.vx*e;o.z+=o.vz*e;const spd=Math.hypot(o.vx,o.vz),want=spd>.5&&d>1.1?Math.atan2(o.vx,o.vz):p.ry;let dr=want-o.ry;dr=Math.atan2(Math.sin(dr),Math.cos(dr));o.ry+=clamp(dr,-CRW.turn*e,CRW.turn*e)}
+      const pm=C.ms[j];pm.position.set(o.x,0,o.z+(push&&j?.035*Math.sin((h.s||0)*9+j):0));pm.rotation.y=o.ry;pm.visible=true;
+      const ib=clamp(1-Math.hypot(p.x-o.x,p.z-o.z)/CRW.reach,0,1);if(o.at==null&&ib>.9&&ph!=='in')o.at=C.t; /* (when they got to their place at the stopped car) */
+      if(pm.getWorldPosition(gv).distanceToSquared(cam)<70*70){const spd=push?Math.abs(h.v||0):Math.hypot(o.vx,o.vz);
+        const w=ph==='box'?h.w||0:push?GC.push+3:-5,Pf={pen:0,scale:1,drop:1e9,down:2e9,wheels:[]},since=p.role==='jackR'?w-GC.jack+.4:o.at==null?-1:C.t-o.at;
+        crewPoseSet(pm,crewAct(p,since,9,0,Pf,spd,C.t*2*Math.PI*2.1+o.ph,0,ib))}});
+    const t=push?GC.push:ph==='box'?h.w:0,move=push?h.s:0,rear=Math.max(...u.spin.map(w=>w.parent.position.z));
+    const away=push&&h.legs?sm((move-h.legs[0].len+1.1)/1.1):0,lift=sm((t-GC.jack)/(GC.lift-GC.jack))*(1-away);
     const engage=sm((t-GC.jack+.24)/.32);
-    jack.position.set(ms[0].position.x,0,rear+1.25-.74*engage);
-    jack.rotation.x=-.13*lift;
+    C.jack.position.set(C.ms[0].position.x,0,C.ms[0].position.z-.66-.74*engage);C.jack.rotation.x=-.13*lift; /* (in the jack man's hands) */
+    if(ph==='in')return;
     // Pitch about the front contact patches. The rear wheels stay still
     // on the jack while the fronts roll backwards with the pushers.
     m.position.y+=.042*lift;m.rotation.x+=Math.atan(.084*lift/3.6);
