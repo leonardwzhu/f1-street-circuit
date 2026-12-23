@@ -11679,7 +11679,7 @@ function obFrame(ts){
   const cameraDt=ob.mode==='race'?raceDt:dt;
   const cp=ob.view==='tv'&&ob.mode==='race'?ob.cap:null;
   const tvOb=ob.view==='tv'?tvTick(cameraDt):null;
-  let cam=ob.view==='driver'?'driver':(ob.mode==='race'&&ob.cap?.replay?ob.cap.view:null)||cp?.view||(cp?.shot&&rp.t<cp.shot.t?(cp.pre||'chase'):tvOb||ob.view);
+  let cam=ob.view==='driver'?'driver':(ob.mode==='race'&&ob.cap?.replay?ob.cap.view:null)||cp?.view||(cp?.shot&&rp.t<cp.shot.t&&rp.t>=cp.shot.t-8?(cp.pre||'chase'):tvOb||ob.view);
   const vr=v/VMAX,t=ob.mode==='race'?rp.t:ts/1000,fln=ob.mode==='race'&&me&&me.c.flats?me.c.flats.reduce((a,f)=>rp.t>=f[0]+1.5&&rp.t<f[2]?Math.max(a,f[1]):a,0):0, /* (a flat-spotted tyre: a vibration that grows with speed) */
     shake=(0.001*vr*vr+(kerb?0.005:0)+0.006*fln*vr)*(run?1:0);
   const cameraFov=target=>{
@@ -13683,7 +13683,7 @@ function tvCam(r,p,fi,v,dt){
     if(cand.length){S.k=cand[0][1];start('cam');return}
     start('heli',{dur:5,ha:Math.random()*Math.PI*2})};
   if(!S)S=ob.tv={clk:0,mode:'',lastOb:0,obGap:14+Math.random()*10,lastHeli:0,last:'',fov:20};
-  const sh=ob.mode==='race'&&ob.cap?.shot;
+  const sh=ob.mode==='race'&&ob.cap?.shot&&rp.t>=ob.cap.shot.t-3&&rp.t<ob.cap.shot.t+5?ob.cap.shot:null; /* (the platform for the pass is chosen as the cars reach it: a whole move starts far up the road, and until then the director cuts as on any lap; after it, he cuts on through the reply) */
   if(sh){
     // A pass can cover hundreds of metres. Require a clear line to both the
     // approach and the event, then give up the platform once it loses the car.
@@ -14393,14 +14393,28 @@ function expKeys(dt){if(!expK.size)return;const G=expGoal(),f=expK.has('shift')?
   $('#exploreBtn').onclick=()=>{if(ob.view!=='free'){ob.viewSaved=ob.view;ob.view='free';$('#obcam').value='free';$('#obtv').hidden=true}openOnboard(-1)}}
 /* ---------- race moments: jump to them, or watch a highlights reel ---------- */
 function leaderAt(t){const res=st.race.res;let best=null,bd=-1e18;res.cars.forEach(c=>{const s=carAt(c,t);if(s.fi==null||s.state==='pit')return;const D=s.sd;if(D>bd){bd=D;best=c}});return best||res.order[0]}
+/* how long a fight between two cars runs either side of a moment, from the moves the race recorded: the attacker's moves leading up to it
+   (lining up, the dive, the outside, the better exit, the defender covering), each within 20 s of the next, then the other car's moves in reply
+   after it (the switchback, the attempt to take the place straight back). The clip starts 3 s before the first move, so the run up to it shows,
+   and ends 4 s after the last. A fight longer than 50 s keeps its end. */
+function moveSpan(res,a,d,t,pre=10,post=6){
+  const MV=(res.rec&&res.rec.mv)||[],DU=(res.rec&&res.rec.duels)||[]; /* (and the side-by-side duels: from alongside to clear) */
+  const by=(x,y)=>[...MV.filter(m=>m[1]===x&&m[2]===y).map(m=>m[0]),...DU.filter(D=>D.a===x&&D.b===y).flatMap(D=>D.t1!=null?[D.t0,D.t1]:[D.t0])];
+  let t0=t;for(const u of by(a,d).filter(u=>u<=t&&u>t-35).sort((x,y)=>y-x)){if(t0-u>20)break;t0=u}
+  let t1=t;for(const u of by(d,a).filter(u=>u>t&&u<t+25).sort((x,y)=>x-y)){if(u-t1>12)break;t1=u}
+  t0=Math.max(PRE,Math.min(t-pre,t0-3));t1=Math.max(t+post,t1+4);if(t1-t0>50)t0=t1-50;
+  return[t0,t1]}
 function clipFor(e){ // what to show for a log entry: start time, length, whose car, and the shots (behind the car, then the trackside camera where it happens)
   const res=st.race&&st.race.res;if(!res)return null;const c=e.id!=null?res.cars[e.id]:null;
   const shot=(tCut)=>e.fi!=null?{t:tCut,fi:e.fi}:null;
   switch(e.type){
     case'start':return{t0:PRE,dur:15,follow:c.id,cap:'Lights out',e};
     case'launch':return{t0:PRE,dur:Math.min(22,e.t-PRE+3),follow:c.id,cap:'The start',e};
-    case'fight':{if(e.k==null)return null;const t0=Math.max(PRE,e.t-8);return{t0,dur:12,follow:e.id,cap:'Battle',e,shot:shot(e.t-1.5)}}
-    case'ot':{const t0=Math.max(PRE,e.t-10,Math.min(e.t-4.5,(e.ta??e.t)-2));return{t0,dur:e.t-t0+4,follow:e.id,cap:`Overtake${e.drs?' · DRS':''}`,e,shot:shot(Math.max(t0+2,e.t-2.2))}}
+    case'fight':{if(e.k==null)return null;const[t0,t1]=moveSpan(res,e.id,e.d,e.t,8,4),a0=Math.max(PRE,e.t-8);return{t0,dur:t1-t0,follow:e.id,cap:'Battle',e,shot:shot(e.t-1.5),alt:{t0:a0,dur:e.t+4-a0}}}
+    case'ot':{ /* the whole move: from the attacker lining it up, through the pass, to the other car's attempt to take the place back; a shorter
+        cut round the pass itself where the whole won't fit between the clips either side */
+      const a0=Math.max(PRE,e.t-10,Math.min(e.t-4.5,(e.ta??e.t)-2)),[t0,t1]=e.d!=null?moveSpan(res,e.id,e.d,e.t,Math.max(4.5,e.t-a0),5):[a0,e.t+4];
+      return{t0,dur:t1-t0,follow:e.id,cap:`Overtake${e.drs?' · DRS':''}`,e,shot:shot(Math.max(t0+2,e.t-2.2)),alt:{t0:a0,dur:e.t-a0+5}}}
     case'out':{const mech=/mechanical/.test(e.txt);return{t0:mech?e.t-2:e.t-4,dur:mech?12:10,follow:e.id,cap:mech?'Retirement':/collide/.test(e.txt)?'Collision':'Crash',e,view:'chase'}}
     case'spin':return{t0:e.t-4,dur:10,follow:e.id,cap:/touch/.test(e.txt)?'Contact':'Spin',e,view:'chase'};
     case'err':return{t0:e.t-4,dur:9,follow:e.id,cap:e.x==='wide'?'Running wide':'Lock-up',e,view:'chase'};
@@ -14420,7 +14434,8 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
      lead and the podium first, late in the race, the outside moves and the switchbacks), the closest battles, the fastest lap and the flag. Then
      each part of the race gets at least one clip, so the reel tells the whole story, not only the busiest laps */
   const res=st.race.res,ev=res.ev,out=[],laps=res.laps,fits=c=>out.every(o=>c.t0>=o.t0+o.dur+0.5||c.t0+c.dur<=o.t0-0.5);
-  const add=(e,o)=>{const c=o||clipFor(e);if(c&&fits(c)){out.push(c);return c}return null};
+  const add=(e,o)=>{const c=o||clipFor(e);if(!c)return null;if(fits(c)){out.push(c);return c}
+    if(c.alt){const s={...c,...c.alt};if(fits(s)){out.push(s);return s}}return null}; /* (the whole move, else the pass itself) */
   const posOf=(id,lap)=>{const P=res.pos[Math.max(0,lap-1)]||[];const k=P.indexOf(id);return k<0?22:k+1};
   const nm=id=>res.cars[id].name.split(' ').pop();
   // the start: longer, through the first corners
@@ -14440,7 +14455,7 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
     const duels=[];for(const[k,L]of by){for(let a=0;a<L.length;a++){let b=a;while(b+1<L.length&&L[b+1].t-L[b].t<30)b++;if(b>a){duels.push({k,L:L.slice(a,b+1)});a=b}}}
     duels.sort((x,y)=>posOf(x.L[0].d,x.L[0].lap)-posOf(y.L[0].d,y.L[0].lap)).slice(0,3).forEach(D=>{const f=clipFor(D.L[0]),l=clipFor(D.L[D.L.length-1]);if(!f||!l)return;
       const e={...D.L[0],txt:`${nm(D.L[0].id)} and ${nm(D.L[0].d)} trade places ${D.L.length} times.`};
-      if(add(e,{...f,dur:Math.min(40,l.t0+l.dur-f.t0),cap:'Duel',e}))D.L.forEach(x=>used.add(x))})}
+      if(add(e,{...f,alt:null,dur:Math.min(55,l.t0+l.dur-f.t0),cap:'Duel',e}))D.L.forEach(x=>used.add(x))})}
   /* the fights near the front, told as a story: an early attempt that didn't stick, then the pass that came after laps of trying; and a podium
      place held to the end, with the best attempt on it */
   {const fe=ev.filter(e=>e.type==='fight'&&e.k!=null);let n=0;
@@ -14456,7 +14471,7 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
   {const seen=new Set();let n=0;
     ots.filter(e=>!used.has(e)).map(e=>{const pd=posOf(e.d,e.lap),how=/round the outside|switchback/.test(e.txt)?6:/better exit|up the inside/.test(e.txt)?2:0;
         return{e,s:Math.max(0,14-pd)*1.2+(pd<=3?4:0)+(e.lap>laps*0.75?4:0)+(e.drs?0:3)+(e.lap===1?2:0)+(e.ta!=null&&e.t-e.ta>3?2:0)+how}})
-      .sort((a,b)=>b.s-a.s).forEach(x=>{if(n>=12)return;const key=[x.e.id,x.e.d].sort().join('-');if(seen.has(key))return;if(add(x.e)){seen.add(key);n++}})}
+      .sort((a,b)=>b.s-a.s).forEach(x=>{if(n>=9)return; /* (nine, each shown whole, rather than a dozen cut to the pass) */const key=[x.e.id,x.e.d].sort().join('-');if(seen.has(key))return;if(add(x.e)){seen.add(key);n++}})}
   // mistakes by the front-runners
   ev.filter(e=>e.type==='err'&&posOf(e.id,e.lap)<=5).slice(0,2).forEach(e=>add(e));
   ev.filter(e=>e.type==='fl').forEach(e=>add(e));
@@ -14465,6 +14480,9 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
   const fights=[];for(let L=2;L<=laps-2;L++){const P=res.pos[L]||[];for(let q=0;q<Math.min(P.length-1,9);q++){const A=res.cars[P[q]],B=res.cars[P[q+1]];let run=0;
       for(let j=L;j<L+3&&j<=laps;j++){const a=A.E[j],b=B.E[j];if(a==null||b==null||b-a>0.5||b<a)break;run++}if(run===3)fights.push({L,A,B,p:q+1})}}
   const battle=(F)=>{const t=B=>B.E[F.L+1];const e={lap:F.L+1,t:t(F.B),type:'bat',id:F.B.id,d:F.A.id,txt:`${nm(F.B.id)} all over the back of ${nm(F.A.id)}, fighting for P${F.p}.`};
+    /* the moment in those laps when the car behind tried something, if it did, shown whole; else a few seconds behind it on the line */
+    const tm=(res.rec.mv||[]).filter(m=>m[1]===F.B.id&&m[2]===F.A.id&&m[0]>t(F.B)-40&&m[0]<t(F.B)+40&&m[4]!=='cover').map(m=>m[0]);
+    if(tm.length){const[t0,t1]=moveSpan(res,F.B.id,F.A.id,tm[tm.length-1],6,5);return{t0,dur:t1-t0,follow:F.B.id,cap:`Battle for P${F.p}`,e:{...e,t:tm[tm.length-1]},alt:{t0:t(F.B)-6,dur:12}}}
     return{t0:t(F.B)-6,dur:12,follow:F.B.id,cap:`Battle for P${F.p}`,e}};
   fights.sort((a,b)=>a.p-b.p);{const sn=new Set();let n=0;for(const F of fights){if(n>=3)break;const k=F.A.id+'-'+F.B.id;if(sn.has(k))continue;if(add(null,battle(F))){sn.add(k);n++}}}
   // every part of the race: where a tenth of it has no clip yet, its best pass, else its best battle, else a stop at the front
@@ -15092,7 +15110,9 @@ function dressReel(list,res,n){
     if(e.type==='spin')return 4;return 0};
   const top=new Set(list.map(c=>({c,s:score(c)})).filter(x=>x.s>=3).sort((a,b)=>b.s-a.s).slice(0,n).map(x=>x.c)),out=[];
   for(const c of list){out.push(c);if(!top.has(c))continue;const e=c.e,ot=e.type==='ot';
-    out.push(ot?{t0:e.t-5,dur:7,follow:c.follow,view:'cockpit',cap:'Replay · onboard',e,replay:1}
+    /* the onboard replay of a pass starts at the move that made it (the dive or the run round the outside, up to 10 s before), not halfway in */
+    const m0=ot?Math.min(e.t-5,...((res.rec&&res.rec.mv)||[]).filter(m=>m[1]===e.id&&m[2]===e.d&&m[4]!=='cover'&&m[0]<=e.t&&m[0]>e.t-10).map(m=>m[0]-2)):0;
+    out.push(ot?{t0:Math.max(PRE,m0),dur:e.t+3-Math.max(PRE,m0),follow:c.follow,view:'cockpit',cap:'Replay · onboard',e,replay:1}
       :{t0:e.t-3,dur:6,follow:c.follow,view:'cockpit',cap:'Replay · onboard',e,replay:1})}
   return out}
 function overtakeText(c){return `${c.overtakes} overtake${c.overtakes===1?'':'s'}`}
@@ -15101,7 +15121,7 @@ function overtakeText(c){return `${c.overtakes} overtake${c.overtakes===1?'':'s'
    to stay out, and how an undercut by them or on them turned out; their battles, mistakes and incidents; the safety car; and the flag, with
    where they finished and how the plan went */
 function reelFor(id){const res=st.race.res,ev=res.ev,c=res.cars[id],out=[],laps=res.laps,fits=k=>out.every(o=>k.t0>=o.t0+o.dur+0.3||k.t0+k.dur<=o.t0-0.3);
-  const add=(e,o)=>{const k=o||clipFor(e);if(k&&fits(k)){k.follow=id;out.push(k);return k}return null};
+  const add=(e,o)=>{let k=o||clipFor(e);if(k&&!fits(k)&&k.alt)k={...k,...k.alt};if(k&&fits(k)){k.follow=id;out.push(k);return k}return null}; /* (the whole move, else the pass itself) */
   const posOf=(i,lap)=>{const P=res.pos[Math.max(0,lap-1)]||[];const k=P.indexOf(i);return k<0?22:k+1};
   const nm=i=>res.cars[i].name.split(' ').pop(),tyr=x=>TY[x]?TY[x].name.toLowerCase()+'s':x;
   const plan=c.stints.map(x=>x.c),plan0=c.strat||'';

@@ -545,7 +545,7 @@ window.checkHotGears=()=>{
       if(next<g)down++;
       g=next
     }
-    if(!up||!down)throw Error('No qualifying shift sequence');
+    if(!up||!down)throw Error('No qualifying shift sequence '+JSON.stringify([up,down,g,ob.hs.ph,Math.round(ob.hs.e?.v||0),ob.hs.n]));
     return {up,down}
   }finally{ob.ren.render=original}
 };
@@ -663,6 +663,20 @@ window.changeLight=()=>{
 };
 // Exercise the same frame loop as normal playback. Skip GPU submission during
 // the comparisons, then draw the pit stop with the real renderer restored.
+// A pass is shown whole: from 3 s before the attacker's first move in the
+// sequence that won it, to at least 4 s after it, and the onboard replay
+// starts before the dive or run round the outside that did it.
+window.checkWholeMoves=()=>{
+  const res=st.race.res,L=reelList(),MV=res.rec.mv,DU=res.rec.duels;let whole=0,n=0,rp0=0;
+  for(const c of L){const e=c.e;if(!e||e.type!=='ot'||e.d==null)continue;
+    const [t0,t1]=moveSpan(res,e.id,e.d,e.t,4.5,5);
+    if(c.replay){const m=MV.filter(m=>m[1]===e.id&&m[2]===e.d&&m[4]!=='cover'&&m[0]<=e.t&&m[0]>e.t-10);
+      if(m.length&&c.t0>Math.min(...m.map(m=>m[0]))-1.9)throw Error('Replay starts after the move: '+e.txt);rp0++;continue}
+    n++;if(c.t0+c.dur<e.t+4)throw Error('Pass clip ends too soon: '+e.txt);
+    if(c.t0<=t0+.01&&c.t0+c.dur>=t1-.01)whole++}
+  if(!n||whole<.7*n)throw Error('Passes cut short: '+JSON.stringify({n,whole}));
+  return {passes:n,whole,replays:rp0,minutes:+(L.reduce((a,c)=>a+c.dur,0)/60).toFixed(1)}
+};
 window.checkHighlights=async()=>{
   const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
   const clips=reelList(),pass=clips.find(c=>c.shot&&c.t0>60);
@@ -752,8 +766,9 @@ window.checkHighlights=async()=>{
             'Gear or RPM changed in highlight');
       const centre=ob.me.m.position.clone();
       centre.y+=.55;centre.project(ob.cam);
-      check(Math.abs(centre.x)<1&&Math.abs(centre.y)<1&&Math.abs(centre.z)<1,
-            'Featured car left the frame');
+      // (an onboard the director cuts to in the build-up sits on the car)
+      if(!/tcam|cockpit|driver/.test(ob.f.cam))check(Math.abs(centre.x)<1&&Math.abs(centre.y)<1&&Math.abs(centre.z)<1,
+            'Featured car left the frame '+JSON.stringify([j,(pass.t0+j/30-pass.e.t).toFixed(2),ob.f.cam,ob.tv&&ob.tv.mode,centre.toArray().map(x=>+x.toFixed(2))]));
       check(JSON.stringify(models())===JSON.stringify(poses),'Different physics in highlights');
     }
     // An early skip finishes just the remaining steps before handing off.
@@ -920,6 +935,7 @@ def run():
         night = page.evaluate("frame('tcam')")
         print("Night", night, flush=True)
         assert night["groups"] == day["groups"] and night["time"] == chase["time"]
+        print("Whole moves", page.evaluate("checkWholeMoves()"), flush=True)
         print("Highlights", page.evaluate("checkHighlights()"), flush=True)
         print("Podium", page.evaluate("checkPodium()"), flush=True)
         print("Pit sounds", page.evaluate("checkPitAudio()"), flush=True)
