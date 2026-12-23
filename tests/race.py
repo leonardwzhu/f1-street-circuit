@@ -273,19 +273,25 @@ window.checkRace = async () => {
   let stops=0,maxCorrection=0,contacts=0;
   // These starts have a bogged car and room beside it. Check the actual
   // worker trajectory as well as the decision to leave the grid slot.
+  // Not every race has one, so look through a few seeds for a race that does.
   if(/au-1953|gb-1948/.test(location.hash)){
-    const clear=res.cars.some(c=>c.lc.some(([,,from,to,why,id])=>{
-      const other=res.cars[id];
+    const cand=R=>R.cars.some(c=>c.lc.some(([,,from,to,why,id])=>why==='pass'&&to===0&&R.cars[id].lq<.76&&R.cars[id].ly0===from&&c.lq>=.88));
+    let sres=res;for(let sd=43;!cand(sres)&&sd<52;sd++)sres=simRace(r,S,getMatch(),sd,true);
+    check(cand(sres),'No start with a bogged car and an open lane in ten races');
+    const keep=st.race;st.race={...keep,res:sres}; /* (recAt reads the race on show) */
+    const clear=sres.cars.some(c=>c.lc.some(([,,from,to,why,id])=>{
+      const other=sres.cars[id];
       if(why!=='pass'||to!==0||other.lq>=.76||other.ly0!==from||c.lq<.88)return false;
       // Compare the launch to the same driver accelerating on a clear road.
       let v=0;
-      for(let t=-T0;t<3.25;t+=res.rec.dt){
-        const h=clamp(t+res.rec.dt-c.react,0,res.rec.dt);
-        v+=acc(v)*startGrip(c,t+res.rec.dt-h*.5-c.react)*h
+      for(let t=-T0;t<3.25;t+=sres.rec.dt){
+        const h=clamp(t+sres.rec.dt-c.react,0,sres.rec.dt);
+        v+=acc(v)*startGrip(c,t+sres.rec.dt-h*.5-c.react)*h
       }
       return recAt(c,3.25)[1]>=v-.5&&recAt(c,4.25)[0]>recAt(other,4.25)[0]+5.6
     }));
     check(clear,'Unnecessary lift behind a slow starter with an open lane');
+    st.race=keep;
   }
   for(const c of res.cars){
     const grid=carAt(c,-T0-0.001),launch=carAt(c,c.react);

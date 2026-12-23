@@ -3404,16 +3404,30 @@ function pitTime(r){ // time down the whole pit road with a stop of no length: b
   const R=pitRoute(r,TEAMS.length/2-0.5),P=pitPlan(R,R.vIn);return P.TI+P.TO}
 // which box is team ti's: the route, stop markings, garage and crews all use the same station
 function pitBox(r,ti){return pitLane(r).slot(ti)}
-// Keep the whole car inside the team's working area as it crosses the
-// apron. A short frontage needs a later turn, with the nose already
-// pointing down the lane when the front axle reaches the yellow T.
-function boxLine(P,d,fast,queued=false){
-  const end=P.G+11.5,span=Math.min(20,1.2*P.spacing-3.6);
+/* The line into and out of the box, as F1 drivers drive it: how far out from the road edge at d metres past the marks (negative on the way in).
+   In: no late flick out of the fast lane. The car drifts across into the inner lane early, past the boxes before its own (clear of any car
+   stopped there, and its crew), so it comes into its own box on a shallow diagonal, braking all the way, and straightens onto the marks: about
+   25° at most, where diving in from the fast lane inside one box's frontage took 40°. Out: away off the marks across its own frontage, clear of
+   the next box, and back into the fast lane over some 25 m as it picks up speed. room: metres of inner lane before the marks (in) or after (out),
+   where the boxes start or end close to the marks the moves squeeze into what there is. How long the turn across the apron can be is fitted to
+   the spacing of the boxes: the longest that keeps the whole car (wing tips included) off the painted work areas either side, where another
+   team may be mid-stop. 15 m apart, that is about 25°; a tight row, as at a real tight pit lane, needs a sharper turn */
+const BOXL=new Map();
+function boxTurn(sp){if(BOXL.has(sp))return BOXL.get(sp);
+  const ln=6.7,y=(x,L)=>ln+(11.5-ln)*sm((L-x)/L)-(ln-3)*(1-sm((L+20-x)/(24))), /* (the move in, as boxLine makes it, from 3 m out in the fast lane) */
+    clear=(x,yy,h)=>{const dx=Math.cos(h),dz=Math.sin(h);for(const b of [-sp,sp]){const X=b-x,Z=11.5-yy,c=Math.abs(dx),s=Math.abs(dz);
+      if(!(Math.abs(X*dx+Z*dz)>2.9+4.4*c+2.52*s||Math.abs(X*dz-Z*dx)>1.03+4.4*s+2.52*c||Math.abs(X)>4.4+2.9*c+1.03*s||Math.abs(Z)>2.52+2.9*s+1.03*c))return false}return true};
+  let L=6;for(let T=Math.min(20,sp+5);T>=6;T-=.5){let ok=true;for(let x=-.1;x<=T+24&&ok;x+=.1){const h=Math.atan2(y(x+.05,T)-y(x-.05,T),.1);ok=clear(x,y(x,T),h)&&clear(-x,y(x,T),-h)}if(ok){L=T;break}}
+  BOXL.set(sp,L);return L}
+const boxIn=(P,room,L=boxTurn(P.spacing))=>clamp(room,L,L+20); /* (how far before the marks the drift out of the fast lane starts) */
+function boxLine(P,d,fast,queued=false,room=40,L2=boxTurn(P.spacing),ln=6.7){ /* (L2, ln: a shorter turn, or the inner lane nearer the fast lane, where a route has to fit tighter: pitRoute) */
+  const end=P.G+11.5,lane=P.G+ln,L3=L2;
   if(queued){
-    const inner=P.G+6.1;
-    return end+(inner-end)*sm(d/Math.min(span*.8,13))+(fast-inner)*sm((d-16)/14)
+    const span=Math.min(20,1.2*P.spacing-3.6),inner=P.G+6.1,x=Math.abs(d);
+    return end+(inner-end)*sm(x/Math.min(span*.8,13))+(fast-inner)*sm((x-16)/14)
   }
-  return end+(fast-end)*sm(d/span)
+  if(d<0){const x=-d,xs=boxIn(P,room,L2);return fast+(lane-fast)*sm((xs-x)/Math.max(xs-L2+4,4))+(end-lane)*sm((L2-x)/L2)}
+  const xe=clamp(room,L3,L3+24),x0=Math.min(.75*L3,xe-8);return end-(end-lane)*sm(d/L3)-(lane-fast)*sm((d-x0)/Math.max(xe-x0,4))
 }
 // the path a car takes down the pit road into team ti's box and out again, and the fastest it can go along it: the same car as on the lap,
 // so through every bend (off the track, into the lane, across into the box, out of it, back onto the track) no faster than its grip allows,
@@ -3442,16 +3456,26 @@ function pitRoute(r,ti,queued=false){
   if(C.has(key))return C.get(key);
   const PL=pitLane(r),N=r.N,e=N+PL.i0,Lp=PL.L*DS,fb=pitBox(r,ti),h=DS/2,n=Math.round(Lp/h),jb=clamp(Math.round((fb-PL.i0)*DS/h),4,n-4),db=jb*h,PV=80/3.6;
   const lerp=(A,fi)=>{const fl=Math.floor(fi),t=fi-fl,u=1-t,m=k=>A[((k%N)+N)%N];return u*u*u/6*m(fl-1)+(3*t*t*t-6*t*t+4)/6*m(fl)+(-3*t*t*t+3*t*t+3*t+1)/6*m(fl+1)+t*t*t/6*m(fl+2)}; // smooth, as the curve is
-  const onF=sp=>{const k=sp/DS;return sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7))},lat=sp=>{const fi=e+sp/DS,k=sp/DS,on=onF(sp);
-    const lane=boxLine(PL,Math.abs(sp-db),PL.car(k),queued&&sp<db);
+  const onF=sp=>{const k=sp/DS;return sm(k<PL.L/2?k/(PL.Re*0.7):(PL.L-k)/(PL.Rx*0.7))};let Lb=boxTurn(PL.spacing),ln=6.7;
+  const lat=sp=>{const fi=e+sp/DS,k=sp/DS,on=onF(sp);
+    const lane=boxLine(PL,sp-db,PL.car(k),queued&&sp<db,sp<db?db-PL.entry:PL.L*DS-PL.exit-db,Lb,ln);
     return PL.sd*(lerp(r.Wd,fi)/2-PLN.car)*(1-on)+PL.sd*(lerp(r.Wd,fi)/2+lane)*on}; /* (from the strip beside the pit entry line, and back onto the one beside the exit line) */
+  /* the line as drawn, on this lane's real curve, must keep the whole car (5.8 x 2.06 m, wing tips included) off the work areas of the boxes either
+     side: where it doesn't (a short run of inner lane before the first box, a bend in the lane), the turn is made shorter, then the inner lane
+     nearer the fast lane, until it does */
+  {const bx=[ti-1,ti+1].filter(j=>j>=0&&j<TEAMS.length).map(j=>{const f=((PL.slot(j)%N)+N)%N;return obPos(r,f,PL.sd*(r.Wd[f]/2+PL.G+11.5))});
+    const at=sp=>{const a=obPosS(r,e+(sp-.2)/DS,lat(sp-.2)),b=obPosS(r,e+(sp+.2)/DS,lat(sp+.2)),l=Math.hypot(b.x-a.x,b.z-a.z)||1;return{x:(a.x+b.x)/2,z:(a.z+b.z)/2,dx:(b.x-a.x)/l,dz:(b.z-a.z)/l}};
+    const sep=(a,b,l=4.4,d=2.52)=>{const c=Math.abs(a.dx*b.dx+a.dz*b.dz),s=Math.abs(a.dx*b.dz-a.dz*b.dx),x=b.x-a.x,z=b.z-a.z;
+      return Math.abs(x*a.dx+z*a.dz)>2.9+l*c+d*s+.05||Math.abs(x*a.dz-z*a.dx)>1.03+l*s+d*c+.05||Math.abs(x*b.dx+z*b.dz)>l+2.9*c+1.03*s+.05||Math.abs(x*b.dz-z*b.dx)>d+2.9*s+1.03*c+.05};
+    const fits=()=>{for(let d=-Lb-24;d<=Lb+26;d+=.2){const sp=db+d;if(sp<.3||sp>Lp-.3)continue;const p=at(sp);if(bx.some(b=>!sep(p,b)))return false}return true};
+    for(let g=0;g<40&&!fits();g++){if(Lb>5)Lb-=.5;else if(ln>3.6){ln-=.5;Lb=boxTurn(PL.spacing)}else break}}
   const P=[];for(let j=0;j<=n;j++){const sp=j*h,q=obPosS(r,e+sp/DS,lat(sp));P.push([q.x,q.z])} // where the 3D car is drawn
   const ds=[],kap=[],vl=[];for(let j=0;j<=n;j++){const a=P[Math.max(0,j-2)],b=P[j],c=P[Math.min(n,j+2)],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]);
     const cr=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),k=ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0;kap.push(k);
     if(j<n)ds.push(Math.hypot(P[j+1][0]-b[0],P[j+1][1]-b[1])||h);
     const kk=j*h/DS,lim=kk>=PL.z0-PL.i0&&kk<=PL.z1-PL.i0?PV:1e9;vl.push(Math.min(lim,vCorner(1/Math.max(k,1e-5),0)))}
   vl[n]=Math.min(vl[n],r.v[((PL.i1%N)+N)%N]); // back onto the track no faster than the lap goes there
-  const R={h,n,jb,db,Lp,ds,kap,vl,xy:P,vIn:0};R.vIn=pitProf(R,0,jb,1e9,0).v[0];C.set(key,R);
+  const R={h,n,jb,db,Lp,ds,kap,vl,xy:P,vIn:0,turn:Lb,inner:ln};R.vIn=pitProf(R,0,jb,1e9,0).v[0];C.set(key,R);
   if(!queued)R.stack=pitRoute(r,ti,true);
   Object.defineProperties(R,{lat:{value:lat},on:{value:onF},off:{value:fi=>lerp(r.rl.off,fi)}});return R}
 // speeds along samples j0..j1 of a route, starting at v0 and ending at v1, as the lap's speed profile is made: braking back from every limit,
@@ -11873,7 +11897,9 @@ function hotLegs(r,kG0,bx=0){
     return [bx+(16-bx)*t*t*t,GY*u*u*u+3*(GG+7)*t*u*u+3*LA(kG+10/DS)*t*t*u+LA(kG+16/DS)*t*t*t]
   },()=>6,3);
   // Brake to the marks over the whole turn-in, with grip left for steering.
-  const arrive=path(t=>{const d=20*(1-t);return[-d,boxLine(PL,d,LA(kG-d/DS))]},(s,len)=>Math.min(PITV,Math.sqrt(2*5*Math.max(0,len-s))));
+  const tQ=TEAMS.findIndex((_,t)=>Math.abs(wr(PL.slot(t))-wr(kG))<.5),RQ=tQ>=0?pitRoute(r,tQ):null,LQ=RQ?RQ.turn:boxTurn(PL.spacing),nQ=RQ?RQ.inner:6.7; /* (the same line into the box as that team's cars take in the race: fitted clear of the boxes either side) */
+  const roomQ=PL.k(kG)*DS-PL.entry,DQ=boxIn(PL,roomQ,LQ);
+  const arrive=path(t=>{const d=DQ*(1-t);return[-d,boxLine(PL,-d,LA(kG-d/DS),false,roomQ,LQ,nQ)]},(s,len)=>Math.min(PITV,Math.sqrt(2*5*Math.max(0,len-s))));
   // A jack on castors lets the crew pivot the car irrespective of which
   // bay is behind it. Finish turning on the apron, then push straight in.
   const push=path(t=>[bx*sm(t*2),deep
@@ -11890,7 +11916,7 @@ function hotLegs(r,kG0,bx=0){
       (()=>{const f0=kG+16/DS,f1=PL.i1,len=(f1-f0)*DS,lim=PL.z1;return{len,mode:'pit',vmax:s=>f0+s/DS<lim?PITV:cAt(f0+s/DS),
         at:s=>{const f=f0+s/DS;return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f}}}})()],
     // in: from wherever the car is on its lap, onto the entry road, down the lane, and over into the box
-    inn:(f0,lat0=0)=>{const fE=N+kG-20/DS,len=(fE-f0)*DS,fB=N+PL.z0;return[{len,mode:'',vmax:s=>f0+s/DS<fB?cAt(f0+s/DS,CV):PITV,
+    inn:(f0,lat0=0)=>{const fE=N+kG-DQ/DS,len=(fE-f0)*DS,fB=N+PL.z0;return[{len,mode:'',vmax:s=>f0+s/DS<fB?cAt(f0+s/DS,CV):PITV,
         modeAt:s=>f0+s/DS>=fB?'pit':'',at:s=>{const f=f0+s/DS,fe=N+PL.i0,i=wr(Math.floor(f));
           if(f>=fe)return{...sP(f,laneLat(f)),k:rlPos(r,f,0).k,fi:f};
           const LD=(PLN.tin+PLN.hold)*DS,dI=Math.min(inD,(fe-f0)*DS-5-LD),w=sm(1-((fe-f)*DS-LD)/Math.max(dI,20));const E={...sP(f,sd*(Wh(f)-2)),fi:f};return mix({...rlPos(r,f,(1-w)*lat0+w*(sd*(Wh(f)-2)-Of(f))),fi:f},E,sm(1-(fe-f)*DS/60))}},
@@ -13953,7 +13979,7 @@ function crewPlan(r,w,C,inv,init){
   for(let j=0;j<nC;j++){const s=pitAt(r,w,t0+tA+j*dt),q=pitPose(r,s);v.set(q.x,q.y,q.z).applyMatrix4(inv);cx[j]=v.x;cz[j]=v.z;
     if(q.dx!=null){v.set(q.x+q.dx,q.y,q.z+q.dz).applyMatrix4(inv);const a=v.x-cx[j],b=v.z-cz[j],l=Math.hypot(a,b);if(l>.1){hx=a/l;hz=b/l}}
     fx[j]=hx;fz[j]=hz;cv[j]=Math.abs(s.pv||0)}
-  const jAt=t=>Math.round((t-tA)/dt),R=j=>CRW.still+(CRW.body+CRW.gap-CRW.still)*Math.min(1,cv[j]);
+  const jAt=t=>Math.round((t-tA)/dt),jL=jAt(ST),R=j=>Math.max(j>jL?CRW.body:0,CRW.still+(CRW.body+CRW.gap-CRW.still)*Math.min(1,cv[j])); /* (once the car is released, never nearer than a body's width, however slowly it is moving yet) */
   // how far a point is outside the car at step j (0 inside), and which way is out
   const rd=(j,x,z)=>{const dx=x-cx[j],dz=z-cz[j],a=dx*fx[j]+dz*fz[j],b=dx*fz[j]-dz*fx[j],ea=Math.max(a-FR,-RE-a,0),eb=Math.max(Math.abs(b)-HW,0);
     let na=a>FR?ea:a<-RE?-ea:0,nb=Math.sign(b)*eb;const d=Math.hypot(ea,eb);if(d<1e-6){na=a;nb=b}const l=Math.hypot(na,nb)||1;
@@ -13975,11 +14001,11 @@ function crewPlan(r,w,C,inv,init){
   const W=[],E=[],tw=[],te=[];
   for(const k of ord){const p=S[k],X0=[p.x,p.z],ok=(M)=>{const a=Math.round((p.x+4.25)/.25),b=Math.round((p.z+7.5)/.25);return M[a*gz.length+b]>=.02};
     W[k]=(p.role==='jackF'||p.role==='rel')&&ok(cA)?(tw.push(X0),X0):pick(cA,tw,X0,p.out,p.role==='jackR'?.02:.05);
-    E[k]=p.role==='rel'&&ok(cD)?(te.push(X0),X0):pick(cD,te,X0,p.out,.1)}
+    E[k]=p.role==='rel'&&ok(cD)?(te.push(X0),X0):pick(cD,te,p.role==='jackF'?[side*1.9,p.z+.4]:X0,p.role==='jackF'?side:p.out,.1)} /* (the front jack man steps sideways, towards the garage, out of the car's path: it pulls out the other way) */
   const ts0=init?init.t:CRW.t0,n=Math.ceil((ST+11-ts0)/dt)+1,out=S.map(()=>({x:new Float32Array(n),z:new Float32Array(n),ry:new Float32Array(n),v:new Float32Array(n),ib:new Float32Array(n),vis:new Uint8Array(n)}));
   S.forEach((p,k)=>{const q=p.wheel!=null?P.wheels[p.wheel]:null,o=out[k],G=[side*4.6,clamp(p.z*.8,-3.2,3.2)];
     const late=p.role==='jackF'||p.role==='rel'?-6:-1.1,goT=pen>0&&p.role!=='jackF'&&p.role!=='rel'?Math.max(late,pen-.9):late;
-    const done=p.role==='gun'?q.locked+.05:p.role==='off'?q.off+.9*P.scale:p.role==='on'?q.seated+.1:p.role==='hold'?P.down:p.role==='rel'?ST+.4:P.down+.05;
+    const done=p.role==='gun'?q.locked+.05:p.role==='off'?q.off+.9*P.scale:p.role==='on'?q.seated+.1:p.role==='hold'?P.down:p.role==='rel'?ST+.4:p.role==='jackF'?P.drop+.1:P.down+.05; /* (the front jack man goes as soon as the jack is out: the car leaves straight at him) */
     const home=p.out===side?ST+.9:ST+1.7,start=init?init.t:CRW.t0+(k*.53)%2.6;
     let x=init?init.pos[k][0]:G[0],z=init?init.pos[k][1]:G[1],ry=init?init.pos[k][2]:Math.atan2(-side,0),vx=0,vz=0,gone=false,atWork=false,ib=0;
     for(let i=0;i<n;i++){const t=ts0+i*dt;
@@ -13995,7 +14021,7 @@ function crewPlan(r,w,C,inv,init){
       else{[tx,tz]=G;vm=CRW.walk;ac=CRW.wa;ph='home'}
       const dx=tx-x,dz=tz-z,d=Math.hypot(dx,dz),sp=d>.004?Math.min(vm,Math.sqrt(2*ac*(d-.004))):0;let wx=d>.004?dx/d*sp:0,wz=d>.004?dz/d*sp:0;
       // never into the car: where it is, and where it'll be in a moment
-      for(const tt of[t,t+.3]){const j=jAt(tt);if(j<0||j>=nC)continue;const[e,nx,nz]=rd(j,x,z),Rj=R(j);
+            for(const tt of[t,t+.3]){const j=jAt(tt);if(j<0||j>=nC)continue;const[e,nx,nz]=rd(j,x,z),Rj=R(j);
         if(e<Rj+.2){const vn=wx*nx+wz*nz;if(vn<0){wx-=vn*nx;wz-=vn*nz}if(e<Rj){const pu=Math.min(CRW.run,(Rj-e)*6);wx+=nx*pu;wz+=nz*pu}}}
       let ax=wx-vx,az=wz-vz;const am=Math.hypot(ax,az),lim=Math.max(ac,CRW.ra)*dt;if(am>lim){ax*=lim/am;az*=lim/am}
       vx+=ax;vz+=az;x+=vx*dt;z+=vz*dt;const spd=Math.hypot(vx,vz);
@@ -14047,7 +14073,8 @@ function serviceCar(C,car,w,t){
     jack.visible=C.ms[i].visible;
     /* (pulled out from under the car as it drops, so it's clear the moment the car goes, and held in close as the jack man steps away) */
     const out=sm((t-P.drop)/(.2*S)),engaged=sm((t-P.pen-(sign>0?.34*S:0))/(S*(sign>0?.12:.22)))*(1-out),held=1-out*sm((t-P.drop-.1*S)/(.3*S));
-    jack.position.set(man.x,0,man.z-sign*(.2+.28*held+.8*engaged));
+    const aside=sm((t-P.drop-.15*S)/(.35*S)),sx=man.x<-.05?-1:man.x>.05?1:(C.side||1); /* (then carried at their side, away from the car, as they step out of its way) */
+    jack.position.set(man.x+sx*.35*aside,0,man.z-sign*((.2+.28*held+.8*engaged)*(1-aside)));
     jack.rotation.x=-sign*pitHeight(P,t,sign>0?2:1)*1.7
   }
   C.car=car;
