@@ -355,6 +355,8 @@ body:has(.obopen){overflow:hidden}
 .tower li.gap{line-height:8px;height:8px;background:none!important}.tower li.gap::after{content:'';grid-column:1/-1;border-top:1px dashed #4a4a62}
 .tower header{cursor:pointer}
 .tower li.me{background:rgba(225,6,0,.28)!important}
+.tower li{position:relative;overflow:hidden}.tower li>*{position:relative;z-index:1}.tower li .fx{position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;background:linear-gradient(90deg,transparent,var(--c) 45%,color-mix(in srgb,var(--c) 40%,#fff) 70%,transparent)}
+.tower .tmode{display:flex;gap:2px;padding:3px 6px 0}.tower .tmode button{flex:1;font:inherit;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#a4a4b8;background:none;border:0;border-bottom:2px solid transparent;padding:2px 0;cursor:pointer}.tower .tmode button.on{color:#fff;border-bottom-color:var(--red,#e10600)}
 .obmsg.note{top:12px;font-size:12px;font-weight:600;padding:4px 10px;background:rgba(21,21,30,.78)}
 .obmsg.note .obretry{font-size:12px}
 .obcap{border-left-width:6px;font-style:italic}
@@ -463,7 +465,7 @@ body:has(.obopen){overflow:hidden}
         <div class="obmsg" id="obmsg" hidden></div>
         <div class="obradio" id="obradio" hidden aria-live="polite"><div class="rcode"></div><div class="rbody"><small></small><span></span></div></div>
       </div>
-      <div class="tower" id="tower" hidden><header></header><ol></ol><div class="tick"></div></div>
+      <div class="tower" id="tower" hidden><header></header><div class="tmode" role="group" aria-label="Gaps"><button type="button" data-g="int" class="on" aria-pressed="true">Interval</button><button type="button" data-g="ldr" aria-pressed="false">Leader</button></div><ol></ol><div class="tick"></div></div>
       <div class="busy" id="busy"><div><span id="busytxt">Working…</span><button type="button" id="skipRank" hidden>Skip race simulations</button></div></div>
       <button class="btn go mapplay" id="mapplay" hidden>Play race</button>
     </div>
@@ -3635,6 +3637,104 @@ function duelOffset(lo,hi,side){
   const half=Math.min(1.7,(hi-lo)/2);
   return clamp(0,lo+half,hi-half)+side*half
 }
+// The running order on the timing tower, worked out continuously from where
+// every car is on the road, not only at the timing lines. A place changes
+// hands the moment the car coming from behind gets its front axle up to the
+// other car's mirrors, and it stays with that car while they run side by side;
+// the car slips back down only if its axle drops behind those mirrors again.
+const AXLE_MIRROR=1.4; /* metres from the front axle back to the wing mirrors */
+const towerFin=new WeakMap();
+function towerKey(s){
+  const c=s.c;
+  if(c.nv>0&&s.k>=c.nv-1){ /* over the line: where it took the flag */
+    let f=towerFin.get(c);if(f==null){f=recAt(c,c.X[c.nv-1])[0];towerFin.set(c,f)}return f}
+  return s.sd
+}
+function towerOrder(res,S,tau){
+  const out=s=>s.state==='out'||!!(s.c.out&&s.k>=s.c.nv-1);
+  const fresh=rp.ordFor!==res||!rp.ord||tau<rp.ordT-1||tau-rp.ordT>120;
+  const key=new Map(S.map(s=>[s.c.id,towerKey(s)])),was=fresh?null:rp.ordKey;
+  let run=S.filter(s=>!out(s));
+  if(fresh)run.sort((a,b)=>key.get(b.c.id)-key.get(a.c.id)||a.c.grid-b.c.grid);
+  else{
+    const at=new Map(rp.ord.map((id,i)=>[id,i]));
+    run.sort((a,b)=>(at.get(a.c.id)??99)-(at.get(b.c.id)??99));
+    // does q (below p) take p's place?
+    const beats=(q,p)=>{
+      const d=key.get(q.c.id)-key.get(p.c.id),q0=was.get(q.c.id),p0=was.get(p.c.id);
+      if(d>AXLE_MIRROR)return true; /* p's front axle is behind q's mirrors */
+      if(d<-AXLE_MIRROR||q0==null||p0==null)return false;
+      return q0-p0<-AXLE_MIRROR /* q's axle has just come up to p's mirrors from behind */
+    };
+    for(let i=1;i<run.length;i++){
+      const q=run[i];let j=i;
+      while(j>0&&beats(q,run[j-1]))j--;
+      if(j<i){run.splice(i,1);run.splice(j,0,q)}
+    }
+  }
+  const gone=S.filter(out).sort((a,b)=>b.c.out.t-a.c.out.t);
+  const O=run.concat(gone);
+  rp.ord=O.map(s=>s.c.id);rp.ordKey=key;rp.ordT=tau;rp.ordFor=res;
+  return O
+}
+// The time since a car ahead was where this one is now.
+function timeAtS(c,s){
+  const R=st.race.res.rec,a=c.rs,n=a.length;
+  if(s<=a[0])return R.t0;if(s>a[n-1])return Infinity;
+  let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(a[m]<s)lo=m;else hi=m}
+  const f=a[hi]>a[lo]?(s-a[lo])/(a[hi]-a[lo]):0;
+  return R.t0+(lo+f)*R.dt
+}
+function towerGap(res,S,i,mode,tau){
+  const s=S[i],c=s.c,ncp=res.ncp;
+  if(s.state==='out'||(c.out&&s.k>=c.nv-1))return'OUT';
+  if(s.state==='pit')return'PIT';
+  if(i===0)return s.state==='fin'?'Winner':mode==='int'?'Interval':'Leader';
+  if(s.k<0||tau<0)return'';
+  const A=mode==='int'?S[i-1]:S[0];
+  if(A.state==='out'||(A.c.out&&A.k>=A.c.nv-1))return'';
+  const laps=Math.floor((A.k-s.k)/ncp);
+  if(laps>=1)return'+'+laps+' L';
+  const done=c.nv>0&&s.k>=c.nv-1,me=done?c.X[c.nv-1]:tau,g=Math.max(0,me-timeAtS(A.c,towerKey(s)));
+  if(!isFinite(g))return'';
+  return'+'+(g<60?g.toFixed(1):Math.floor(g/60)+':'+(g%60).toFixed(1).padStart(4,'0'))
+}
+// Rows are kept from one update to the next, so a car that changes places
+// slides to its new slot instead of the list being redrawn.
+function towerRows(res,S,tau,fo,keep){
+  const ol=$('#tower ol'),tw=$('#tower');
+  if(rp.rowsFor!==res){rp.rows=new Map();rp.gapEls=[];rp.rank=new Map();ol.textContent='';rp.rowsFor=res}
+  const rows=rp.rows,mode=rp.gapMode||'int';
+  const jump=rp.rowT==null||tau<rp.rowT-1||tau-rp.rowT>120;rp.rowT=tau;
+  const anim=!jump&&!tw.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const top=new Map();if(anim)for(const[id,el]of rows)if(el.isConnected)top.set(id,el.offsetTop);
+  const want=[];let gi=0;
+  S.forEach((s,i)=>{
+    if(!keep(i)){if(keep(i-1)){let g=rp.gapEls[gi];if(!g){g=document.createElement('li');g.className='gap';g.setAttribute('aria-hidden','true');rp.gapEls[gi]=g}gi++;want.push(g)}return}
+    const c=s.c;let el=rows.get(c.id);
+    if(!el){el=document.createElement('li');el.innerHTML='<span></span><i></i><b></b><em></em><s class="fx" aria-hidden="true"></s>';el.style.setProperty('--c',c.col);el.children[2].textContent=c.code;rows.set(c.id,el)}
+    const g=towerGap(res,S,i,mode,tau);
+    el.className=(g==='OUT'?'out':'')+(fo===i?' me':'');
+    el.children[0].textContent=i+1;el.children[3].textContent=g;
+    want.push(el)
+  });
+  want.forEach((el,i)=>{if(ol.children[i]!==el)ol.insertBefore(el,ol.children[i]||null)});
+  while(ol.children.length>want.length)ol.lastElementChild.remove();
+  const rank=new Map(S.map((s,i)=>[s.c.id,i]));
+  if(anim)for(const[id,el]of rows){
+    if(!el.isConnected||!top.has(id))continue;
+    const dy=top.get(id)-el.offsetTop,was=rp.rank.get(id),now=rank.get(id);
+    if(!dy||was==null||was===now)continue;
+    const up=now<was,ease='cubic-bezier(.2,.9,.25,1)';
+    const bg=up?'#2c2c40':'#1d1d29'; /* (solid while it slides, so the rows passing each other don't show through) */
+    el.animate([{transform:`translateY(${dy}px)`,zIndex:up?3:1,background:bg},{transform:'none',zIndex:up?3:1,background:bg,offset:.85},{transform:'none',zIndex:up?3:1}],{duration:620,easing:ease});
+    if(up&&S[now].state!=='pit'){
+      el.querySelector('.fx').animate([{opacity:.95,transform:'translateX(-100%)'},{opacity:.8,transform:'translateX(0)',offset:.45},{opacity:0,transform:'translateX(70%)'}],{duration:1100,easing:'ease-out'});
+      el.children[0].animate([{transform:'scale(1.3)',background:'#18c26b',color:'#fff'},{transform:'scale(1)',offset:.35,background:'#18c26b',color:'#fff'},{}],{duration:1400,easing:'ease-out'})
+    }else if(!up&&S[now].state!=='pit')el.children[0].animate([{background:'#e8473f',color:'#fff'},{background:'#e8473f',color:'#fff',offset:.4},{}],{duration:1200,easing:'ease-out'})
+  }
+  rp.rank=rank
+}
 function paint(force){
   if(!st.race)return;const res=st.race.res,tau=rp.t,ncp=res.ncp;
   const now=performance.now();
@@ -3654,7 +3754,7 @@ function paint(force){
     S.forEach(s=>{const m=rp.marks[s.c.id];m.setLatLng(st.G.toLL(s.p));m.setStyle({fillOpacity:s.state==='out'?0.25:1,opacity:s.state==='out'?0.3:1})});
   }
   if(!force&&now-rp.ui<200)return;rp.ui=now;
-  S.sort((a,b)=>{const ao=a.state==='out'||!!(a.c.out&&a.k>=a.c.nv-1),bo=b.state==='out'||!!(b.c.out&&b.k>=b.c.nv-1);if(ao!==bo)return ao?1:-1;if(ao)return b.c.out.t-a.c.out.t;return(b.k-a.k)||(a.c.X[Math.max(a.k,0)]-b.c.X[Math.max(b.k,0)])||(a.c.grid-b.c.grid)});
+  S.splice(0,S.length,...towerOrder(res,S,tau));
   const L0=S[0],lap=clamp(Math.floor(Math.max(L0.k,0)/ncp)+1,1,res.laps);
   const scNow=res.scs.find(s=>tau>=s.t0&&tau<s.t1);
   if(ob.open&&ob.mode==='race'){
@@ -3664,9 +3764,7 @@ function paint(force){
   const hd=$('#tower header');hd.className=scNow?'sc':'';hd.innerHTML=`<span>Lap ${lap}/${res.laps}</span><span>${scNow?scNow.mode==='SC'?'Safety car':'VSC':tau>=res.Tf?'Chequered flag':tau<-T0?'On the grid':tau<1?'Lights out':'Green'}</span>`;
   const fo=ob.open&&ob.mode==='race'&&!rp.towerAll&&!$('#onboard').classList.contains('hm-full')?S.findIndex(s=>s.c.id===ob.follow):-1,
     keep=i=>fo<0||i<3||Math.abs(i-fo)<=2||fo<=5&&i<=Math.max(5,fo+2);
-  $('#tower ol').innerHTML=S.map((s,i)=>{if(!keep(i))return keep(i-1)?'<li class="gap" aria-hidden="true"></li>':'';let g='';const c=s.c;
-    if(s.state==='out'||(c.out&&s.k>=c.nv-1))g='OUT';else if(s.state==='pit')g='PIT';else if(i===0)g=s.state==='fin'?'Winner':'Leader';else if(s.k>=0){const lk=L0.k;g=lk-s.k>=ncp?'+'+Math.floor((lk-s.k)/ncp)+' L':'+'+Math.max(0,c.X[s.k]-L0.c.X[s.k]).toFixed(1)}
-    return`<li class="${g==='OUT'?'out':''}${fo===i?' me':''}"><span>${i+1}</span><i style="--c:${c.col}"></i><b>${c.code}</b><em>${g}</em></li>`}).join('');
+  towerRows(res,S,tau,fo,keep);
   let e=null;for(const x of res.ev){if(x.t<=tau&&x.type!=='pit')e=x;else if(x.t>tau)break}
   $('#tower .tick').textContent=e?`Lap ${Math.max(e.lap,1)} · ${e.txt}`:'Formation lap complete.';
   if(rp.play)$('#rlap').value=lap;$('#rlapv').textContent='Lap '+lap;
@@ -12818,6 +12916,14 @@ function rv(k,a){const V=ob.radV||(ob.radV={}),h=V[k]||(V[k]=[]),keep=Math.min(a
 function radDrop(t,n){const u=t.replace(new RegExp('^(Traffic\\. )?'+n+', '),'').replace('Gap to '+n+' ','Gap ').replace('. '+n+', ',', ').replace('Blue flags for '+n+', ','Blue flags, ')
     .replace(new RegExp('^'+n+' ahead is '),'They\'re ').replace(new RegExp('^'+n+' ahead, '),'Ahead, ').replace(new RegExp('^'+n+' behind, '),'Behind you, ');
   return u.charAt(0).toUpperCase()+u.slice(1)}
+// How people on the radio name a driver: drivers call each other by first name; the engineer uses first names for the
+// team's own two drivers and surnames for everyone else ("Lando's boxing this lap, Verstappen 1.2 behind")
+const RAD_FIRST={Oliver:'Ollie',Alexander:'Alex',Sergio:'Checo'};
+function radTeam(){if(ob.mode==='race'){const c=st.race&&st.race.res&&st.race.res.cars[ob.follow];return c?TEAMS.find(tm=>tm.d.some(d=>d[0]===c.name)):null}return ob.gTeam!=null?TEAMS[ob.gTeam]:null}
+function radCall(t,driver){const mine=radTeam();
+  for(const tm of TEAMS)for(const d of tm.d){if(!driver&&tm!==mine)continue;const p=d[0].split(' '),last=p.pop(),first=RAD_FIRST[p[0]]||p[0];
+    t=t.replace(new RegExp('(^|[^\\p{L}])'+last+'(?![\\p{L}])','gu'),'$1'+first)}
+  return t}
 function radDrv(){if(ob.mode==='race'){const c=st.race&&st.race.res&&st.race.res.cars[ob.follow];if(c)return{code:c.code,name:c.name.split(' ').pop()}}
   const d=ob.gTeam!=null?drvOf(ob.gTeam,Math.max(0,ob.lapBy)):null;return d?{code:d.code,name:d.name.split(' ').pop()}:{code:'---',name:'Driver'}}
 // an engineer's call cut to its bare bones, for a busy-moment summary: 'Hamilton behind, on a flyer, 6s, let them by'
@@ -12846,7 +12952,7 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
   if(!R.until&&R.q.length){R.done=R.done||{};const live=m=>m.after?(R.done[m.after]?now-R.done[m.after]<15000:R.q.some(p=>p.id===m.after)):m.pri>=3||now-m.t<6000,late=R.q.filter(m=>!live(m)&&!m.who&&!m.after&&now-m.t<15000&&!/^[ck]/.test(m.id));
     R.q=R.q.filter(live);R.q=R.q.filter(m=>!m.after||R.done[m.after]||R.q.some(p=>p.id===m.after));R.q.sort((a,b)=>b.pri-a.pri||a.t-b.t);
     {const j=R.q.findIndex(m=>m.after&&R.done[m.after]);if(j>0)R.q.unshift(R.q.splice(j,1)[0])}
-    const wait=m=>m.after&&!R.done[m.after],eng=R.q.filter(m=>!m.who&&!m.after);{const j=R.q.findIndex(m=>!wait(m));if(j>0)R.q.unshift(R.q.splice(j,1)[0])}const dc=radDrv(),show=(txt,who,col,ms,more)=>{el.querySelector('.rbody>span').textContent=txt;el.querySelector('.rcode').textContent=dc.code;
+    const wait=m=>m.after&&!R.done[m.after],eng=R.q.filter(m=>!m.who&&!m.after);{const j=R.q.findIndex(m=>!wait(m));if(j>0)R.q.unshift(R.q.splice(j,1)[0])}const dc=radDrv(),show=(txt,who,col,ms,more)=>{txt=radCall(txt,!!who);el.querySelector('.rbody>span').textContent=txt;el.querySelector('.rcode').textContent=dc.code;
         el.querySelector('small').innerHTML=`<span class="wv"><i></i><i></i><i></i><i></i><i></i></span><b>Team radio</b><em>${who?'Driver':'Engineer'}${more?` · ${more} more`:''}</em>`;
         el.style.setProperty('--tc',col||'#e10600');R.shown=now;R.until=now+ms;R.minT=now+Math.min(ms,Math.max(2600,txt.length*34));el.hidden=false;obRadioPlace(el);sndRadio();el.style.animation='none';void el.offsetWidth;el.style.animation=''};
     if(R.q.length&&!wait(R.q[0])&&(R.q[0].who||R.q[0].after||R.q[0].pri>=3&&/^[ck]\d/.test(R.q[0].id)||eng.length+late.length<2)){ /* (a countdown goes out on its own, now) */const m=R.q.shift();R.cur=m;R.done[m.id]=now;let tx=m.txt;
@@ -13433,6 +13539,7 @@ obHud((()=>{try{return localStorage.getItem('obhud')}catch(e){return null}})());
 $('#obhud').onchange=e=>obHud(e.target.value);
 {const v=localStorage.getItem('obhalo');ob.halo=/^(soft|solid|off)$/.test(v||'')?v:'soft';$('#obhalo').value=ob.halo;$('#obhalo').onchange=e=>{ob.halo=e.target.value;localStorage.setItem('obhalo',ob.halo)}}
 $('#tower header').onclick=()=>{rp.towerAll=!rp.towerAll;paint(true)};
+document.querySelectorAll('#tower .tmode button').forEach(b=>b.onclick=()=>{rp.gapMode=b.dataset.g;document.querySelectorAll('#tower .tmode button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});paint(true)});
 /* the bar fades out after a few seconds without the mouse moving (not while the settings are open or the pointer is on it); any move, tap or key brings it back */
 function obWake(){const O=$('#onboard');O.classList.remove('idle');clearTimeout(ob.idleT);ob.idleT=setTimeout(()=>{if(ob.open&&$('#obset').hidden&&!$('.obctl').matches(':hover')&&!(ob.mode==='hot'&&ob.hs&&ob.hs.ph==='parked')){O.classList.add('idle');if($('.obctl').contains(document.activeElement))document.activeElement.blur()}else obWake()},3000)}
 ['pointermove','pointerdown','wheel'].forEach(t=>$('#onboard').addEventListener(t,obWake,{passive:true}));
