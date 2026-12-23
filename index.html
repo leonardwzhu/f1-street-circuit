@@ -9841,12 +9841,25 @@ function streetFurniture(r,furn,clear){ // place each light and sign at the kerb
    open land, nor on any street. Within the 200 m only where the land is mapped built up, or there is no mapped building within 50 m (a district
    the map hasn't drawn); and never within 20 m of the track, its run-off or the pits. Beyond the streets drawn in full, the streets themselves
    in plain asphalt; and street trees and garden trees */
+/* Suburbs: where the map draws the buildings but gives no heights (much of North America, Australia, and the outskirts of most cities),
+   the footprints themselves say what kind of place it is. Detached houses are small (under about 330 m²) and stand apart with gardens
+   round them, so they cover little of the ground. A district (a 160 m square) is suburban where most of its buildings are that small and
+   together they cover under a quarter of it, unless the heights mapped there say it's built up. Per district, and over the whole area for
+   districts with too few buildings to tell */
+function fpArea(g,toXY){let A=0;for(let i=0;i<g.length;i++){const p=toXY(g[i]),q=toXY(g[(i+1)%g.length]);A+=p[0]*q[1]-q[0]*p[1]}return Math.abs(A)/2}
+function suburbs(els,toXY){const D=new Map(),key=([x,y])=>Math.floor(x/160)*100003+Math.floor(y/160),all=[];
+  for(const b of els){if(b.k!=='b'||!b.g||b.g.length<3)continue;const A=fpArea(b.g,toXY),k=key(toXY(b.g[0]));let d=D.get(k);if(!d)D.set(k,d={a:[],sum:0,hk:[]});
+    d.a.push(A);d.sum+=A;all.push(A);const h=parseFloat(b.h),l=parseFloat(b.l),hh=h>2&&h<400?h:l>0&&l<120?l*3.3+1:0;if(hh)d.hk.push(hh)}
+  const small=a=>a.filter(x=>x<330).length/Math.max(1,a.length),hm=a=>a.slice().sort((x,y)=>x-y)[a.length>>1];
+  const whole=all.length>=30&&small(all)>.62;
+  const sub=d=>{if(!d)return whole;if(d.hk.length>=4&&hm(d.hk)>=9)return false;if(d.a.length<6)return whole&&d.sum/25600<.3;return small(d.a)>.6&&d.sum/25600<.25};
+  return{whole,at:xy=>sub(D.get(key(xy)))}}
 function standIns(r,data,clear,wet){
   const G=st.G,look=cityLook(G),out={b:[],t:[],road:[],lawn:[],avenue:[]};if(G.real&&!G.real.street)return out;
   const known=[];for(const b of data.elements)if(b.k==='b'){const h=parseFloat(b.h),l=parseFloat(b.l);if(h>2&&h<400)known.push(h);else if(l>0)known.push(l*3.3+1)}
   const toXY=([la,lo])=>[(lo-G.lon0)*G.kx,(la-G.lat0)*G.ky],ll=(x,y)=>[y/G.ky+G.lat0,x/G.kx+G.lon0];
   const kst=known.slice().sort((a,b)=>a-b),qt=f=>kst[Math.min(kst.length-1,Math.floor(kst.length*f))],pal=cityPalette(),la=G.lat0,lo=G.lon0;
-  const med=kst.length>=20?qt(0.5):pal.fr?17:look.height,p90=kst.length>=20?qt(0.9):med*1.8,p98=kst.length>=20?qt(0.98):med*(2+look.towers*4),sub=med<8.5,euro=la>35&&la<62&&lo>-11&&lo<30;
+  const SB=suburbs(data.elements,toXY),med=kst.length>=20?qt(0.5):SB.whole?6.5:pal.fr?17:look.height,p90=kst.length>=20?qt(0.9):med*1.8,p98=kst.length>=20?qt(0.98):med*(2+look.towers*4),sub=med<8.5||kst.length<20&&SB.whole,euro=la>35&&la<62&&lo>-11&&lo<30;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of r.S){x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])}
   x0-=900;y0-=900;x1+=900;y1+=900;
   const CS=Math.max(4,Math.sqrt((x1-x0)*(y1-y0)/3.5e6)),NX=Math.ceil((x1-x0)/CS),NY=Math.ceil((y1-y0)/CS);
@@ -10145,7 +10158,8 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     blocks.get(key).push(height);known.push(height)
   }
   const median=values=>values.sort((a,b)=>a-b)[values.length>>1];
-  const med=median(known)||cityLook().height;
+  const SUB=suburbs(data.elements,toXY);
+  const med=median(known)||(SUB.whole?6.5:cityLook().height);
   for(const [key,values] of blocks)blocks.set(key,values.length>=4?median(values):med);
   const look=cityLook(),pal=cityPalette(),wpos=[],wuv=[],wcol=[],WS={classic:[wpos,wuv,wcol],modern:[[],[],[]],glass:[[],[],[]],neo:[[],[],[]],house:[[],[],[]],houseB:[[],[],[]]},HK=houseKind(),HC=houseCols(HK),HCB=houseCols('brick'),HSE=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm)$/,detailBlocks=new Map(),spos=[],suv=[],scol=[],rpos=[],rcol=[],ppos=[],pcol=[],c=new T.Color(),rc=new T.Color(),pc=new T.Color(),extra=[],marks=[],bl=[];let n=0;
   /* the details (cornices, parapets, mansards, dormers, chimneys, rooftop plant), flat-shaded and unlined */
@@ -10288,6 +10302,10 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(/^(garage|garages|shed|hut|cabin|bungalow)$/.test(type))return 3.6;
     if(HSE.test(type))return variation<.25?4:variation<.85?6.8:9.7;
     if(/^(industrial|warehouse|supermarket)$/.test(type))return 6+variation*4;
+    if(SUB.at(toXY(b.g[0]))){ /* a suburb: a small unlabelled building is a house, one storey or two under a pitched roof; anything bigger a low store, school or office */
+      const A=fpArea(b.g,toXY);
+      if(A<330&&/^(|yes|residential|house|detached)$/.test(type)){if(!HSE.test(type))b.bt='house';return variation<.4?4.3:6.6}
+      return A>3000?5+variation*3:variation<.6?4.6:7.4}
     const local=blocks.get(districtKey(toXY(b.g[0])))||med;
     return Math.max(4,Math.round(local*(.75+variation*.5)/3.3)*3.3);
   }
