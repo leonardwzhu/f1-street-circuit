@@ -14117,12 +14117,21 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
     const clear=leave+other.OUT.t[Math.min(other.OUT.t.length-1,Math.ceil(10/other.h))];
     if(tau>=clear)teams.set(w.ti,{...stop,prev:other,clear});
   }
-  const act=[...teams.values()].map(x=>{const R=pitRoute(r,x.w.ti),fi=(x.w.e+R.db/DS)%r.N,q=obPosS(r,fi,R.lat(R.db));return{...x,R,d:Math.hypot(q.x-cam.x,q.z-cam.z)}}).filter(x=>x.d<260).sort((a,b)=>a.d-b.d).slice(0,4);
+  // Which boxes get a crew: those near the camera or near the car being followed. The TV camera can film the pit
+  // lane on a long lens from well over 260 m away, and the crew must not vanish as the car comes in. The followed
+  // car's own box always comes first.
+  const fm=ob.mode==='race'&&ob.cars[ob.follow],fp=fm&&fm.visible?fm.position:null;
+  const act=[...teams.values()].map(x=>{const R=pitRoute(r,x.w.ti),fi=(x.w.e+R.db/DS)%r.N,q=obPosS(r,fi,R.lat(R.db)),dc=Math.hypot(q.x-cam.x,q.z-cam.z),df=fp?Math.hypot(q.x-fp.x,q.z-fp.z):1e9;
+    return{...x,R,d:Math.min(dc,df),own:x.c.id===ob.follow}}).filter(x=>x.d<260||x.own).sort((a,b)=>b.own-a.own||a.d-b.d).slice(0,4);
   while(P.length<act.length){const G=new T.Group();G.name='pit crew';const ms=[];for(let k=0;k<17;k++){const m=crewBody();G.add(m);ms.push(m)}ob.scene.add(G);P.push({G,ms,key:null,kit:stopKit(G)})}
   // A cut, rewind or camera move can reassign a crew to another box.
   // Restore all the previous cars first, including ones now off camera.
   for(const C of P)if(C.car){for(const s of C.car.userData.spin)s.visible=true;C.car=null}
-  P.forEach((C,k)=>{const A=act[k];C.G.visible=!!A;if(!A)return;const{c,w,R}=A,t=TEAMS[w.ti],key=c.id+':'+w.lo;
+  // Each crew keeps the box it is working while that box stays in the list. Handing crews round as the boxes' order
+  // by distance changes would start them over mid-stop.
+  const kOf=A=>A.c.id+':'+A.w.lo,asg=[];for(const C of P){const A=act.find(A=>kOf(A)===C.key);asg.push(A&&!asg.includes(A)?A:null)}
+  for(const A of act)if(!asg.includes(A)){const k=asg.findIndex(x=>!x);if(k>=0)asg[k]=A}
+  P.forEach((C,k)=>{const A=asg[k];C.G.visible=!!A;if(!A)return;const{c,w,R}=A,t=TEAMS[w.ti],key=c.id+':'+w.lo;
     if(C.key!==key){C.key=key;
       // where the car stops, and which way it points: on the route at the box, as the car is drawn there
       const pose=d=>{const sp=clamp(d,0,R.Lp),fi=(w.e+sp/DS)%r.N,lat=R.lat(sp);return pitPose(r,{fi,lat,on:R.on(sp),rel:lat-R.off(fi)})},B=pose(R.db),a=pose(R.db-1.5),b=pose(R.db+1.5),dx=b.x-a.x,dz=b.z-a.z,yaw=Math.atan2(-dx,-dz);
@@ -14192,7 +14201,8 @@ function garSweep(r,legs,li,m){const T=THREE,bl=legs[legs.length-1],B=legPoseOf(
 function garCrew(r,dt=0){
   const T=THREE;if(!ob.scene)return;
   const active=[],cam=ob.cam.position,rest=(legs,li,s)=>{let d=0;for(let j=li;j<legs.length;j++)d+=legs[j].len-(j===li?s:0);return d};
-  const add=(m,h,phase,legs,li,s)=>{if(!m?.visible||m.position.distanceToSquared(cam)>=220*220)return;
+  const near=m=>m.position.distanceToSquared(cam)<220*220||ob.hot?.visible&&m.position.distanceToSquared(ob.hot.position)<220*220; /* (near the camera, or near our car: a distant camera can still be filming it) */
+  const add=(m,h,phase,legs,li,s)=>{if(!m?.visible||!near(m))return;
     if(phase==='in'&&legs&&li<legs.length){const d=rest(legs,li,s);if(d<260)active.push({m,h,ph:'in',legs,li,rem:d})}
     else if(phase==='box'||phase==='push')active.push({m,h,ph:phase,rem:0})};
   {const H=ob.hs;if(H)add(ob.hot,H,H.ph,H.legs,H.li,H.s)}

@@ -576,6 +576,22 @@ window.checkCrewMotion=()=>{
 };
 // The pit entry and exit lines: in the race and in qualifying, a car going in or coming out never crosses one (no part of it on the far
 // side), and no other car runs onto the pit side of one.
+// The crew must stay drawn while the car comes in, in every view. The TV
+// camera films the pit lane from far away on a long lens.
+window.checkCrewApproach=()=>{
+  const res=st.race.res,original=ob.ren.render,keep={mode:ob.mode,follow:ob.follow,view:ob.view,play:ob.play,t:rp.t};
+  ob.ren.render=()=>{};raceCrew(st.track,res,0);const out={};
+  try{for(const view of ['tv','chase'])for(const {c,w} of res._pwL.slice(0,8)){
+      const key=c.id+':'+w.lo,t0=w.tin+w.TI;ob.mode='race';ob.follow=c.id;ob.view=view;ob.play=false;let seen=0,lost=0;
+      for(let u=t0-6;u<t0+.5;u+=.1){rp.t=u;obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf);
+        // the crew serving this car, or its team-mate first in a double stack
+        const on=(ob.crewP||[]).some(C=>C.G.visible&&(C.key===key||res._pwL.some(o=>o.w.ti===w.ti&&o.c.id+':'+o.w.lo===C.key)));
+        if(on)seen++;else if(seen)lost++}
+      if(!seen||lost)throw Error('Crew not drawn as '+c.code+' comes in ('+view+'): '+JSON.stringify({seen,lost}));
+      out[view]=(out[view]||0)+1}}
+  finally{ob.ren.render=original;Object.assign(ob,{mode:keep.mode,follow:keep.follow,view:keep.view,play:keep.play});rp.t=keep.t}
+  return out
+};
 window.checkPitLines=()=>{
   const r=st.track,res=st.race.res,P=ob.pl,N=r.N,sd=P.sd,W=r.Wd;let pit=-9,race=-9,nPit=0;
   const edgeOff=(fi,lat)=>sd*lat-W[((Math.floor(fi)%N)+N)%N]/2;
@@ -911,6 +927,7 @@ def run():
         print("Qualifying shifts", page.evaluate("checkHotGears()"), flush=True)
         print("Pit crew", page.evaluate("checkCrewMotion()"), flush=True)
         print("Pit lines", page.evaluate("checkPitLines()"), flush=True)
+        print("Crew on approach", page.evaluate("checkCrewApproach()"), flush=True)
         assert not errors, errors
         browser.close()
 
