@@ -549,6 +549,30 @@ window.checkHotGears=()=>{
     return {up,down}
   }finally{ob.ren.render=original}
 };
+// The pit entry and exit lines: in the race and in qualifying, a car going in or coming out never crosses one (no part of it on the far
+// side), and no other car runs onto the pit side of one.
+window.checkPitLines=()=>{
+  const r=st.track,res=st.race.res,P=ob.pl,N=r.N,sd=P.sd,W=r.Wd;let pit=-9,race=-9,nPit=0;
+  const edgeOff=(fi,lat)=>sd*lat-W[((Math.floor(fi)%N)+N)%N]/2;
+  const look=(fi,lat,onPit)=>{const L=pitLineAt(P,fi,N);if(L==null)return;const o=edgeOff(fi,lat);
+    if(onPit){nPit++;pit=Math.max(pit,(L+PLN.w)-(o-1))}else race=Math.max(race,(o+1)-L)};
+  for(const {c,w} of res._pwL.slice(0,4)){ob.bkT=null;
+    for(let t=w.tin-14;t<w.tout+10;t+=1/30){const tr=raceStep(r,res,ob,t,1/30,false);
+      for(const f of tr.list){if(!f.p||f.s.cl!=null)continue;const A=obPos(r,f.s.fi,0),B=obPos(r,f.s.fi,1),lat=(f.p.x-A.x)*(B.x-A.x)+(f.p.z-A.z)*(B.z-A.z);
+        if(f.c.id===c.id){if(f.s.state==='pit'||f.pin>0.5)look(f.s.fi,lat,true)}else if(f.s.state==='run'&&!(f.pin>0.5))look(f.s.fi,lat,false)}}}
+  if(!(nPit>100))throw Error('No race car checked at the pit lines');
+  if(pit>0.05||race>0.05)throw Error('Race car over a pit line: '+JSON.stringify({pit,race}));
+  const rp0=[pit,race];pit=-9;race=-9;nPit=0;
+  ob.mode='hot';ob.follow=-1;ob.startAs='garage';ob.play=true;hotInit();ob.tf=null;
+  for(let t=0;t<700;t+=0.05){tfStep(r,0.05,null,0.05);
+    for(const e of ob.tf||[]){
+      if(!e.st||e.st==='run')look(e.fi,e.lat+r.rl.off[((Math.floor(e.fi)%N)+N)%N],!!e.pexit);
+      else if(e.st==='in'&&e.li===0&&e.legs){const lg=e.legs[0],q=lg.at(Math.max(0,Math.min(e.s,lg.len))),fi=((q.fi%N)+N)%N,c0=obPos(r,fi,0),c1=obPos(r,fi,1);
+        look(fi,(q.x-c0.x)*(c1.x-c0.x)+(q.z-c0.z)*(c1.z-c0.z),true)}}}
+  if(!(nPit>100))throw Error('No qualifying car checked at the pit lines');
+  if(pit>0.05||race>0.05)throw Error('Qualifying car over a pit line: '+JSON.stringify({pit,race}));
+  return {race:rp0.map(x=>+x.toFixed(2)),quali:[+pit.toFixed(2),+race.toFixed(2)]}
+};
 window.checkPitAudio=async()=>{
   const w=st.race.res._pwL[0].w,P=pitService(w);
   // Exercise the real engine and effects graph without audible output.
@@ -859,6 +883,7 @@ def run():
         print("Pit sounds", page.evaluate("checkPitAudio()"), flush=True)
         assert page.evaluate("checkDriverPaint()")
         print("Qualifying shifts", page.evaluate("checkHotGears()"), flush=True)
+        print("Pit lines", page.evaluate("checkPitLines()"), flush=True)
         assert not errors, errors
         browser.close()
 
