@@ -679,7 +679,8 @@ window.checkHighlights=async()=>{
     const res=st.race.res;
     for(const [i,c] of res.order.entries()){
       const n=res.ev.filter(e=>e.type==='ot'&&e.id===c.id).length;
-      check(c.overtakes===n&&$('#res').rows[i].cells[3].textContent===String(n),
+      const lost=res.ev.filter(e=>e.type==='ot'&&e.d===c.id).length;
+      check(c.overtakes===n&&c.passedBy===lost&&$('#res').rows[i].cells[3].textContent===n+' ·'+lost,
             'Incorrect overtake total for '+c.code);
       const reel=reelFor(c.id),finish=reel.find(k=>k.e.type==='fin');
       check(reel.every(k=>k.follow===c.id),'Driver reel switched cars');

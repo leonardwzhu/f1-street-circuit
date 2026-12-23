@@ -510,7 +510,7 @@ body:has(.obopen){overflow:hidden}
         <div class="ctl"><button class="btn go" id="rob">Onboard with the leader</button><button class="btn" id="rhl">Watch highlights</button><select id="rhlw" aria-label="Whose highlights"><option value="">Whole race</option></select><button class="btn" id="rpod">Watch podium</button><button class="btn" id="rnew">Run another race</button></div>
         <div class="stats" id="rstats"></div>
         <section><h2>Where the overtakes happen</h2><p class="sub" id="hotsub"></p><div id="hot"></div></section>
-        <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n">Overtakes</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
+        <section><h2>Results</h2><div class="scroll tall"><table><thead><tr><th class="n">Pos</th><th>Driver</th><th class="n">Grid</th><th class="n" title="Passes made on the road, then (smaller) how many times the driver was passed. Places lost in the pits and taken back on track count as passes, so a driver who stops more, or at a bad moment, can make many and still finish where they started.">Overtakes</th><th class="n">Gap</th><th class="n">Stops</th><th class="n">Pts</th></tr></thead><tbody id="res"></tbody></table></div></section>
         <section><h2>Lap chart</h2><p class="note">Position every lap. Yellow bands are safety car periods; dashed lines are each team's second driver.</p><div class="fig" id="lapchart" role="img" aria-label="Positions by lap"></div></section>
         <section><h2>Tyre strategies</h2><div id="strat"></div><div class="legend"><span style="--c:#e10600">Soft</span><span style="--c:#f5c400">Medium</span><span style="--c:#c8c8d0">Hard</span></div></section>
         <section><h2>Race log</h2><select id="logf" aria-label="Filter the race log"><option value="key">Key moments</option><option value="ot">Overtakes</option><option value="fight">Battles</option><option value="pit">Pit stops</option><option value="all">Everything</option></select><ul class="log" id="log"></ul></section>
@@ -2411,7 +2411,10 @@ function simRace(r,S,M,seed,full){
      out the rest of the race both ways: staying out on the plan it has, or stopping now and running the best of what's left (one more set to the
      flag, or two with a stop between), still using two dry compounds. It stops if that comes out quicker, track position included (the cars
      around it mostly stop too, so half the usual cost). A car with no stop left takes a free one on fresh tyres if that wins the time back */
-  const scCall=(c,lap)=>{const rem=laps-lap;if(lap<=2||rem<4||c.inc)return null;const disc=(sc.mode==='VSC'?0.6:0.45)*S.pitLoss+0.006*r.lap+0.5*tpS,used=new Set(c.stints.map(q=>q.c));
+  /* (not once it is ending, as teams are told: the safety car "in this lap", or the "VSC ending" warning about 15 s ahead. A stop then is
+     made as the field, bunched up behind it, goes racing again: it costs the full time, and every place) */
+  const scEnding=()=>sc.inDone||sc.mode==='SC'&&sc.end!=null&&lapOf(leader())>=sc.end||sc.mode==='VSC'&&sc.until!=null&&sc.until-t<15;
+  const scCall=(c,lap)=>{const rem=laps-lap;if(lap<=2||rem<4||c.inc||scEnding())return null;const disc=(sc.mode==='VSC'?0.6:0.45)*S.pitLoss+0.006*r.lap+0.5*tpS,used=new Set(c.stints.map(q=>q.c));
     let A=0;{let a=lap;for(let k=c.stint;k<c.plan.length;k++){const e=k===c.plan.length-1?laps:clamp(c.plan[k].end,a+1,laps),n=e-a;A+=stG(c.plan[k].c,a,n,k===c.stint?c.age:0);if(k>c.stint)A+=stopC;a=e}}
     let B=1e9,P=null;const D=['S','M','H'];
     for(const f of D){const u1=new Set(used).add(f);if(u1.size>=2){const T=stG(f,lap,rem);if(T<B){B=T;P=[{c:f,end:laps}]}}
@@ -2837,7 +2840,7 @@ function simRace(r,S,M,seed,full){
       if(c.st==='run'&&toPe<450&&c.decided!==keP&&c.s>0&&(c.decided=keP,toPe>Math.max(0,c.v*c.v-S.pr[c.ti].vIn**2)/36+15)){const can=c.stint<c.plan.length-1&&lap<laps,vA=Lr/r.lap,live=o=>o!==c&&!o.out&&!o.fin&&o.st==='run';
         let why=null,tgt=null;
         if(sc&&!wT&&(T=>T&&(why='sc'))(scCall(c,lap))); /* a cheap stop under the safety car or VSC, when it wins time on the rest of the race */
-        else if(can&&sc&&wT&&pl.end-lap<=7&&lap>2)why='sc';
+        else if(can&&sc&&wT&&pl.end-lap<=7&&lap>2&&!scEnding())why='sc';
         else if(can&&c.age>TY[c.tyre].life+6&&laps-lap>6)why='worn';
         /* a bad flat spot: the vibration costs time every lap and can shake the car apart, so the stop comes forward, or one is added */
         else if(c.flat>0.8&&laps-lap>4&&(can?pl.end-lap<=14:laps-lap>10&&c.flat>0.8)){why='flat';if(!can){const rem=laps-lap,f=wT||(rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H');pl.end=lap;c.plan.push({c:f,end:laps})}}
@@ -2992,9 +2995,9 @@ function simRace(r,S,M,seed,full){
   fin.sort((a,b)=>(b.done-a.done)||(a.ft+a.pen-b.ft-b.pen)); /* (a penalty not served at a stop is added to the race time) */
   if(full)fin.forEach((c,i)=>{if(c.pen&&road.indexOf(c)!==i)log(laps,Tf+1,`${c.name}'s ${c.pen}-second penalty drops them from P${road.indexOf(c)+1} to P${i+1}.`,'pen',c.id)});
   const order=[...fin,...cars.filter(c=>c.out).sort((a,b)=>b.out.t-a.out.t)];
-  order.forEach((c,i)=>{c.pos=i+1;c.pts=c.out?0:(PTS[i]||0);c.overtakes=0});
+  order.forEach((c,i)=>{c.pos=i+1;c.pts=c.out?0:(PTS[i]||0);c.overtakes=0;c.passedBy=0});
   // Count every completed pass, including ones omitted from the edited reel.
-  for(const pass of ot)cars[pass.a].overtakes++;
+  for(const pass of ot){cars[pass.a].overtakes++;cars[pass.d].passedBy++}
   const pos=[cars.slice().sort((a,b)=>a.grid-b.grid).map(c=>c.id)];
   for(let L=1;L<=laps;L++){const o=cars.filter(c=>c.E[L]!=null&&!(c.out&&c.out.lap<=L&&c.out.t<=c.E[L])).sort((a,b)=>a.E[L]-b.E[L]);if(!o.length)break;o[0].led++;pos.push(o.map(c=>c.id))}
   let fl=null;cars.forEach(c=>c.lt.forEach(l=>{if(!l.neutral&&!l.del&&l.lap>1&&(!fl||l.t<fl.t))fl={c,t:l.t,lap:l.lap}}));
@@ -3082,7 +3085,7 @@ function renderRace(){
   // results
   const W0=res.order[0],pT=c=>c.ft+(c.pen||0); /* (race time, with any penalty not served at a stop) */
   $('#res').innerHTML=res.order.map(c=>{const gap=(c.out?'DNF':c.pos===1?fmtRace(pT(c)):c.done<res.laps?`+${res.laps-c.done} lap${res.laps-c.done>1?'s':''}`:'+'+(pT(c)-pT(W0)).toFixed(3))+(c.penAll?` <small title="Time penalties for track limits">+${c.penAll}s pen.</small>`:'');const d=c.grid-c.pos;
-    return`<tr><td class="n">${c.pos}</td><td><span class="chip" style="--c:${c.col}"></span>${esc(c.name)} <small class="tm">${esc(c.team)}</small></td><td class="n">${c.grid}${c.out?'':` <small class="${d>0?'up':d<0?'dn':''}">${d>0?'▲'+d:d<0?'▼'+(-d):''}</small>`}</td><td class="n">${c.overtakes}</td><td class="n">${gap}</td><td class="n">${c.stops}</td><td class="n">${c.pts||''}</td></tr>`}).join('');
+    return`<tr><td class="n">${c.pos}</td><td><span class="chip" style="--c:${c.col}"></span>${esc(c.name)} <small class="tm">${esc(c.team)}</small></td><td class="n">${c.grid}${c.out?'':` <small class="${d>0?'up':d<0?'dn':''}">${d>0?'▲'+d:d<0?'▼'+(-d):''}</small>`}</td><td class="n" title="${c.overtakes} pass${c.overtakes===1?'':'es'} made, passed ${c.passedBy||0} time${c.passedBy===1?'':'s'}">${c.overtakes} <small class="tm">·${c.passedBy||0}</small></td><td class="n">${gap}</td><td class="n">${c.stops}</td><td class="n">${c.pts||''}</td></tr>`}).join('');
   // strategies
   const sNm=o=>(o.p.length===2?'One stop':o.p.length===3?'Two stops':'No stop')+', '+o.p.map(x=>TY[x].name.toLowerCase()).join(' → ')+(o.e.length?' (lap '+o.e.join(', ')+')':'');
   $('#strat').innerHTML=(res.strat&&res.strat.length?`<p class="note">Quickest here: ${esc(sNm(res.strat[0]))}${res.strat[1]?`; then ${esc(sNm(res.strat[1]))}, ${res.strat[1].T.toFixed(1)} s slower`:''}. Pit loss ${res.S.pitLoss.toFixed(1)} s.</p>`:'')+res.order.map(c=>`<div class="srow" title="${esc('Planned: '+(c.strat||''))}"><span>${c.code}</span><div class="sbar">${c.stints.map(s=>{const to=c.out?Math.min(s.to,c.out.lap):s.to;if(to<s.from)return'';return`<span style="--c:${TY[s.c].col};flex:${to-s.from+1}" title="${TY[s.c].name}, laps ${s.from}–${to}">${s.c}</span>`}).join('')}${c.out?`<span class="dnf" style="flex:${res.laps-c.out.lap}"></span>`:''}</div></div>`).join('');
