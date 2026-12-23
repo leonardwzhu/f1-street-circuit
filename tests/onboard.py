@@ -557,7 +557,7 @@ window.checkPitAudio=async()=>{
   S.out.disconnect();await S.ac.resume();
   try{
     sndSet(true,8000,.5,false,80/3.6,0,0,{inside:true,limiter:true});
-    const samples=['jack','undo','seat','tighten','drop','launch','roll'].map(k=>pitSample(S,k));
+    const samples=['jack','undo','seat','tighten','drop','launch','roll','release','thud','chirp','hiss'].map(k=>pitSample(S,k));
     for(const b of samples){
       const signal=b.getChannelData(0);
       if(!signal.every(Number.isFinite)||!signal.some(x=>Math.abs(x)>.1))throw Error('Invalid pit audio')

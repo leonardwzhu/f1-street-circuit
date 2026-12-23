@@ -3519,11 +3519,13 @@ function pitService(w){
   const fitted=Math.max(...wheels.map(x=>x.seated)),locked=Math.max(...wheels.map(x=>x.locked));
   const drop=locked+.1*scale,down=drop+.18*scale;
   P={wheels,scale,pen,service:pen+service,fitted,locked,drop,down,lift:pen+.3*scale}; /* (service: from stopping to the end of the work, a penalty included) */
-  P.sounds=[[pen+.08*scale,'jack'],[down,'drop'],[w.stop,'launch']];
-  wheels.forEach(({loosen,seated},i)=>{
+  /* jacks in, the four guns, the old wheels put down, the new ones home and the guns again, the jacks' catches let go, the car lands,
+     the front jack's trolley wheeled away, and the rear tyres spinning up as it goes */
+  P.sounds=[[pen+.08*scale,'jack'],[drop,'release'],[down,'drop'],[down+.12*scale,'roll'],[down+.4*scale,'roll'],[w.stop,'launch'],[w.stop+.04,'chirp']];
+  wheels.forEach(({loosen,off,seated},i)=>{
     const side=i%2 ? .65 : -.65;
-    P.sounds.push([loosen,'undo',side],[seated-.025,'seat',side],[seated,'tighten',side])
-  });
+    P.sounds.push([loosen,'undo',side],[off+.45*scale,'thud',side],[seated-.025,'seat',side],[seated,'tighten',side],[seated+.24,'hiss',side])
+  });P.sounds.sort((a,b)=>a[0]-b[0]);
   pitServices.set(w,P);return P
 }
 function pitHeight(P,t){
@@ -4064,31 +4066,45 @@ function sndBurst(S,at,len,fq,q,g){const ac=S.ac,src=ac.createBufferSource();src
 function pitSample(S,name){
   const bank=S.pitSamples||(S.pitSamples=new Map());
   if(bank.has(name))return bank.get(name);
-  const rate=S.ac.sampleRate,len={undo:.205,tighten:.22,seat:.1,jack:.23,drop:.19,launch:.31,roll:.32}[name];
+  const rate=S.ac.sampleRate,len={undo:.24,tighten:.26,seat:.1,jack:.23,drop:.24,launch:.31,roll:.32,release:.09,thud:.16,chirp:.42,hiss:.3}[name];
   const buf=S.ac.createBuffer(1,Math.ceil(len*rate),rate),out=buf.getChannelData(0);
   const noise=S.nb.getChannelData(0),tau=2*Math.PI;
-  let phase=0,low=0;
+  let phase=0,low=0,hi=0,ph2=0;
   for(let i=0;i<out.length;i++){
     const t=i/rate,u=t/len,n=noise[i];low+=.11*(n-low);
-    const air=n-low,attack=sm(t/.003),end=sm((len-t)/.03);
+    const air=n-low,attack=sm(t/.003),end=sm((len-t)/.03);hi+=.55*(air-hi);
     let v;
     if(name==='undo'||name==='tighten'){
-      const spin=name==='undo'?sm(u*1.7):1-sm(u*1.4);
-      phase+=tau*(630+1320*spin)/rate;
-      const hammer=(1-spin)*Math.exp(-8*((t*64)%1));
-      v=.085*(Math.sin(phase)+.38*Math.sin(2*phase))+.11*air+hammer*(.42*air+.25*Math.sin(phase*.4))
+      /* the gun: an air motor screaming up (or the nut running home and the motor bogging), the impact hammer rattling against the
+         nut at about 50 blows a second while it's loaded, and the exhaust air hissing out of the handle the whole time */
+      const spin=name==='undo'?sm(u*1.9):1-sm(u*1.25),load=name==='undo'?1-sm(u*2.4):sm((u-.2)*2);
+      phase+=tau*(780+2100*spin)/rate;ph2+=tau*(1530+3900*spin)/rate;
+      const blow=Math.exp(-11*((t*(46+12*spin))%1));
+      v=.07*(Math.sin(phase)+.35*Math.sin(2*phase))+.035*Math.sin(ph2)+.13*hi*(.5+.5*spin)+load*blow*(.5*air+.3*Math.sin(phase*.31))
+    }else if(name==='hiss'){
+      v=.42*hi*Math.exp(-6*u)*sm(u*14)
+    }else if(name==='release'){ /* the jack's release catch letting go: a hard metallic clack */
+      v=(.45*Math.sin(tau*1850*t)+.3*Math.sin(tau*3120*t)+.5*air)*Math.exp(-38*u)
+    }else if(name==='thud'){ /* a wheel put down on the concrete: rubber bump and a short bounce */
+      v=(.6*low+.25*Math.sin(tau*72*t))*Math.exp(-9*u)+.22*low*Math.exp(-26*Math.abs(u-.55))
+    }else if(name==='chirp'){ /* the rear tyres spinning up as the car is released */
+      phase+=tau*(980+420*u+60*Math.sin(t*57))/rate;
+      v=(.16*Math.sin(phase)+.08*Math.sin(2.02*phase)+.18*hi)*sm(u*9)*(1-sm((u-.45)*1.8))
     }else if(name==='launch'){
       v=(.39*low+.095*air)*sm(u*8)*(1-u)
     }else if(name==='roll'){
       v=.33*low+.09*air*Math.exp(-12*((t*21)%1))
     }else{
-      const f=name==='drop'?86:name==='seat'?232:710;
+      const f=name==='drop'?78:name==='seat'?232:710;
       const ring=.36*Math.sin(tau*f*t)+.16*Math.sin(tau*f*2.63*t);
       v=(ring+.4*air)*Math.exp(-6*u)+.24*low*(1-u);
+      if(name==='drop')v=.55*Math.sin(tau*58*t)*Math.exp(-7*u)+.35*low*Math.exp(-5*u)+.18*air*Math.exp(-22*u)+.12*Math.sin(tau*13*t)*Math.sin(tau*190*t)*Math.exp(-4*u); /* (the car landing on its tyres, the suspension taking it) */
       if(name==='jack')v+=.19*air*Math.exp(-30*Math.abs(u-.53))
     }
     out[i]=v*attack*end
   }
+  const peak={hiss:.3,release:.6,thud:.7,chirp:.45}[name]; /* (the newer layers are set to a level; their mix is in pitLevel) */
+  if(peak){let m=0;for(const x of out)m=Math.max(m,Math.abs(x));if(m>0)for(let i=0;i<out.length;i++)out[i]*=peak/m}
   bank.set(name,buf);return buf
 }
 function stopPitSound(S){
@@ -4105,20 +4121,38 @@ function pitAudio(S,key,t,cues,speed,cut=false){
   if(cut||!A||A.key!==key||t<A.t||t-A.t>.55){
     stopPitSound(S);S.pitAudio={key,t,live:new Set()};return
   }
-  const ac=S.ac;
   for(const [at,name,side=0] of cues){
     if(at<=A.t||at>t)continue;
-    const src=ac.createBufferSource(),gain=ac.createGain();
-    src.buffer=pitSample(S,name);
-    src.playbackRate.value=clamp(speed,.5,2)*(1+.035*side);
-    gain.gain.value=(S.meG??1)*(name==='roll' ? .55 : .88);
-    if(ac.createStereoPanner){
-      const p=ac.createStereoPanner();p.pan.value=side;src.connect(p);p.connect(gain)
-    }else src.connect(gain);
-    gain.connect(S.bus);gain.connect(S.rev);
-    A.live.add(src);src.onended=()=>A.live.delete(src);src.start()
+    pitCue(S,A.live,name,speed,side,(S.meG??1)*pitLevel(name),side)
   }
   A.t=t
+}
+function pitLevel(name){return{roll:.55,hiss:.6,thud:.7,chirp:.5,release:.75}[name]??.88}
+function pitCue(S,live,name,speed,side,level,pan,lpf=0){
+  const ac=S.ac,src=ac.createBufferSource(),gain=ac.createGain();
+  src.buffer=pitSample(S,name);
+  src.playbackRate.value=clamp(speed,.5,2)*(1+.035*side);
+  gain.gain.value=level;
+  let at=src;
+  if(lpf){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=lpf;at.connect(f);at=f}
+  if(ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=clamp(pan,-1,1);at.connect(p);at=p}
+  at.connect(gain);gain.connect(S.bus);gain.connect(S.rev);
+  if(live){live.add(src);src.onended=()=>live.delete(src)}src.start()
+}
+// Other teams' stops near the camera are heard too, quieter and duller with distance and placed left or right of the camera. The
+// stop the radio car is making is played by pitAudio, close up.
+function pitNearby(list){
+  const S=ob.snd,N=ob.pitNear||(ob.pitNear=new Map()),seen=new Set();
+  if(!S||ob.mute||!ob.play||document.hidden||!ob.speed||ob.speed>4||S.ac.state!=='running'){N.clear();return}
+  const cam=ob.cam,inv=cam.matrixWorldInverse,v=new THREE.Vector3();
+  for(const{key,t,cues,pos,d}of list){
+    seen.add(key);const A=N.get(key);
+    if(!A||t<A.t||t-A.t>.55){N.set(key,{t});continue}
+    const att=1/(1+Math.pow(d/7,1.5));
+    if(att>.015){v.copy(pos).applyMatrix4(inv);const pan=clamp(v.x/(Math.abs(v.z)+4),-.9,.9);
+      for(const[at,name,side=0]of cues)if(at>A.t&&at<=t)pitCue(S,null,name,ob.speed,side,(S.meG??1)*.85*att*pitLevel(name),pan+.15*side,Math.max(900,16000/(1+d/9)))}
+    A.t=t}
+  for(const k of N.keys())if(!seen.has(k))N.delete(k)
 }
 function pitSoundFrame(s,h,cut){
   const S=ob.snd;if(!S)return;
@@ -11273,6 +11307,7 @@ function raceStep(r,res,state,time,dt,draw){
     const speed=s.state==='pit'?s.pv:s.launch?s.lv:s.v;
     carPose(m,p,fi,Math.max(0,speed||0),s.state==='run'&&!s.launch&&!!s.drs,dt,mode,draw);
     if(draw&&s.parked)m.position.y+=pitHeight(s.service,s.boxTime);
+    if(draw&&s.service){const x=s.boxTime-s.service.down;if(x>0&&x<.7)m.position.y-=.011*Math.exp(-7*x)*Math.sin(x*29)} /* (dropped off the jacks: the suspension takes the weight and settles) */
   }
   return traffic;
 }
@@ -13579,6 +13614,93 @@ function crewGeo(t){const T=THREE,K=crewGeo.c||(crewGeo.c={}),key=t?t.id:'x';if(
     /* built at 1.95 m to the top of the helmet: scaled to a mechanic's size, about 1.72 m in the helmet beside a 0.95 m-tall car */
     return mergeCol(P.slice()).scale(.88,.88,.88)};
   return K[key]={st:body(false),kn:body(true)}}
+// A race-stop mechanic with joints: hips, spine, head, shoulders, elbows, hips and knees. Each piece of the figure rides one joint
+// (rigid skinning), so a mechanic is still a single draw call, posed every frame: crouched and ready, running in, down on one knee at the
+// hub with the gun, reaching in for a wheel, carrying it clear, leaning back on the jack, hands on the sidepods to steady the car.
+// Built standing with the arms down, 1.95 m to the top of the helmet, and scaled to a mechanic's 1.72 m.
+const CREW_J=[['hips',-1,0,.86,0],['spine',0,0,.9,0],['head',1,0,1.47,0],
+  ['armL',1,.26,1.41,0],['foreL',3,.26,1.1,0],['armR',1,-.26,1.41,0],['foreR',5,-.26,1.1,0],
+  ['legL',0,.11,.86,0],['shinL',7,.11,.43,0],['legR',0,-.11,.86,0],['shinR',9,-.11,.43,0]],CREW_S=.88;
+function crewRig(t,gun){const T=THREE,K=crewRig.c||(crewRig.c={}),key=(t?t.id:'x')+(gun?':gun':'');if(K[key])return K[key];
+  const kit=kitCol(t,0),kit2=kitCol(t,1),trou='#1b1d24',dark='#22252b',P=[];
+  const add=(g,c,b,x,y,z,rx=0)=>{g.rotateX(rx);g.translate(x,y,z);g.computeVertexNormals();P.push({g:g.index?g.toNonIndexed():g,c,b})}; /* (smooth normals first: unindexed, each face would shade flat) */
+  for(const[sx,leg,shin]of[[1,7,8],[-1,9,10]]){const x=sx*.11;
+    add(new T.CylinderGeometry(.088,.077,.45,8),trou,leg,x,.645,0);
+    add(new T.CylinderGeometry(.076,.063,.43,8),trou,shin,x,.235,0);
+    add(new T.SphereGeometry(.075,7,5),trou,shin,x,.43,.01); /* (the knee) */
+    add(new T.BoxGeometry(.15,.11,.29),dark,shin,x,.055,.055)} /* (the boot) */
+  add(new T.CylinderGeometry(.19,.17,.22,9),trou,0,0,.9,0);
+  add(new T.CylinderGeometry(.215,.18,.58,10),kit,1,0,1.18,0);
+  add(new T.BoxGeometry(.34,.08,.31),kit2,1,0,1.23,0);
+  for(const sx of[1,-1])add(new T.SphereGeometry(.09,8,6),kit,1,sx*.21,1.39,0);
+  add(new T.CylinderGeometry(.09,.1,.15,8),dark,2,0,1.5,0);
+  add(new T.SphereGeometry(.15,12,9,0,Math.PI*2,0,Math.PI*.62),kit2,2,0,1.63,0);
+  add(new T.SphereGeometry(.125,10,8),dark,2,0,1.6,.005);
+  add(new T.BoxGeometry(.25,.065,.11),'#0d0e11',2,0,1.6,.115); /* (the visor) */
+  add(new T.BoxGeometry(.27,.04,.17),kit,2,0,1.675,.071);
+  for(const[sx,arm,fore]of[[1,3,4],[-1,5,6]]){const x=sx*.26;
+    add(new T.CylinderGeometry(.058,.05,.32,7),kit,arm,x,1.255,0);
+    add(new T.CylinderGeometry(.05,.044,.28,7),kit,fore,x,.96,0);
+    add(new T.SphereGeometry(.068,7,5),dark,fore,x,.8,.01)} /* (the gloves) */
+  if(gun){ /* the wheel gun in the right hand, its socket on the line of the forearm, and the air line off its handle */
+    add(new T.BoxGeometry(.11,.18,.14),dark,6,-.26,.73,.05);
+    add(new T.CylinderGeometry(.052,.052,.17,10),'#9aa0a8',6,-.26,.57,.05);
+    add(new T.CylinderGeometry(.03,.03,.22,6),'#c43c2c',6,-.26,.76,-.1,-.6)}
+  const Pp=[],Nn=[],C=[],SI=[],SW=[],col=new T.Color();
+  for(const{g,c,b}of P){const pa=g.attributes.position,na=g.attributes.normal;col.set(c);
+    for(let i=0;i<pa.count;i++){Pp.push(pa.getX(i)*CREW_S,pa.getY(i)*CREW_S,pa.getZ(i)*CREW_S);Nn.push(na.getX(i),na.getY(i),na.getZ(i));C.push(col.r,col.g,col.b);SI.push(b,0,0,0);SW.push(1,0,0,0)}}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(Pp,3));g.setAttribute('normal',new T.Float32BufferAttribute(Nn,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(C,3));g.setAttribute('skinIndex',new T.Uint16BufferAttribute(SI,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(SW,4));
+  g.computeBoundingSphere();g.boundingSphere.radius+=.6;return K[key]=g}
+function crewSkinMat(){return crewSkinMat.m||(crewSkinMat.m=new THREE.MeshLambertMaterial({vertexColors:true,skinning:true}))}
+function crewBody(){const T=THREE,bones=CREW_J.map(([n])=>{const b=new T.Bone();b.name=n;return b});
+  CREW_J.forEach(([,pa,x,y,z],i)=>{const b=bones[i];if(pa<0)b.position.set(x*CREW_S,y*CREW_S,z*CREW_S);else{const q=CREW_J[pa];b.position.set((x-q[2])*CREW_S,(y-q[3])*CREW_S,(z-q[4])*CREW_S);bones[pa].add(b)}});
+  const m=new T.SkinnedMesh(crewRig(null,false),crewSkinMat());m.add(bones[0]);m.updateMatrixWorld(true);m.bind(new T.Skeleton(bones));m.castShadow=true;m.userData.b=bones;return m}
+// Put a mechanic in a pose: legs as [thigh forward, knee bend], arms as [forward, elbow, out], the body's lean and twist, and where
+// the head looks. The hips settle to whatever the legs leave them at: feet on the ground, or a knee on it.
+function crewPoseSet(m,q){const b=m.userData.b,L1=.43*CREW_S,L2=.43*CREW_S;
+  let hy=0;for(const[a,k,kn]of[[...q.lL,0],[...q.lR,q.kneel]]){const h=L1*Math.cos(a)+L2*Math.cos(a-k)+.012,kh=L1*Math.cos(a)+.06*CREW_S;hy=Math.max(hy,h+(Math.min(h,kh)-h)*kn)}
+  b[0].position.y=hy+(q.bob||0);
+  b[1].rotation.set(q.lean,q.twist||0,0);b[2].rotation.set(q.hp||0,q.hy||0,0);
+  b[3].rotation.set(-q.aL[0],0,q.aL[2]||0);b[4].rotation.set(-q.aL[1],0,0);
+  b[5].rotation.set(-q.aR[0],0,-(q.aR[2]||0));b[6].rotation.set(-q.aR[1],0,0);
+  b[7].rotation.set(-q.lL[0],0,.04);b[8].rotation.set(q.lL[1],0,0);
+  b[9].rotation.set(-q.lR[0],0,-.04);b[10].rotation.set(q.lR[1],0,0)}
+// What each member of the crew is doing at a moment of the stop, from the stop's own clock (seconds from the car stopping on its marks):
+// waiting crouched and ready, running in as it arrives, at work, then clearing away. mv is how fast they're moving across the box (m/s),
+// which drives the running stride; look is where their head turns (relative yaw).
+function crewAct(p,since,until,held,P,mv,ph,look,inBox){
+  const S=P?P.scale:1,pen=P?P.pen:0,q=P&&p.wheel!=null?P.wheels[p.wheel]:null,mix=(a,b,k)=>a+(b-a)*k,ma=(A,B,k)=>A.map((x,i)=>mix(x,B[i]??0,k));
+  const ready=sm((since+7)/2)*(1-sm((-until-.6)/1.4)); /* (settled into the ready stance as the car comes down the lane; standing again once it's gone) */
+  let crouch=.32*ready,lean=.22*ready,kneel=0,aL=[.2,.3,.08],aR=[.2,.3,.08],carry=0,hp=0;
+  const stopped=since>=0&&until>-.2,on=(a,b)=>since>=a&&since<b;
+  if(p.role==='gun'){
+    aL=[.62,.75,.05];aR=[.58,.7,0];crouch=mix(crouch,.45,ready);lean=mix(lean,.35,ready);carry=1;
+    const k=sm((inBox-.55)/.35)*(q?1-sm((since-q.locked)/(.12*S)):1);kneel=k;
+    const reach=q?1-.55*sm((since-q.off)/(.12*S))*(1-sm((since-q.fit+.06*S)/(.12*S))):1; /* (the gun drawn back while the wheels change over) */
+    aL=ma(aL,[.95*reach+.4*(1-reach),.32,-.08],k);aR=ma(aR,[1.0*reach+.4*(1-reach),.22,0],k);lean=mix(lean,.42,k);hp=.35*k;
+    if(q&&(on(q.loosen,q.loosen+.2*S)||on(q.seated-.02,q.seated+.22))){const j=.045*Math.sin(since*97)+.02*Math.sin(since*61);aL[0]+=j;aR[0]+=j}}
+  else if(p.role==='off'){
+    aL=aR=[.45,.4,.06];crouch=mix(crouch,.4,ready);lean=mix(lean,.3,ready);
+    const at=q?sm((inBox-.6)/.3)*(1-sm((since-q.off)/(.15*S))):0,hold=q?sm((since-q.off+.05*S)/(.1*S))*(1-sm((-until-1.2)/.8)):0;
+    aL=aR=ma(ma(aL,[1.18,.32,.1],at),[.82,.85,.12],hold);crouch=mix(mix(crouch,.58,at),.22,hold);lean=mix(mix(lean,.6,at),.18,hold);carry=Math.max(at,hold);hp=.3*at}
+  else if(p.role==='on'){
+    const holding=q?1-sm((since-q.seated)/(.1*S)):1,fit=q?sm((since-q.fit+.28*S)/(.22*S))*holding:0;
+    aL=aR=ma(ma([.3,.3,.08],[.8,.85,.12],holding*ready),[1.15,.32,.1],fit);crouch=mix(crouch,.3,ready);crouch=mix(crouch,.55,fit);lean=mix(lean,.15,ready);lean=mix(lean,.55,fit);carry=holding*ready;hp=.25*fit}
+  else if(p.role==='jackF'||p.role==='jackR'){
+    const lift=P?pitHeight(P,since)/.073:0,grip=sm((inBox-.3)/.5);
+    aL=aR=ma([.3,.3,.08],[.95,.3,.16],grip);crouch=mix(crouch,.3+.18*lift,grip);lean=mix(lean,.25-.38*lift,grip);carry=grip}
+  else if(p.role==='hold'){
+    const h=stopped&&P?sm(since/.25)*(1-sm((since-P.down)/.15)):0;
+    aL=aR=ma(aL,[1.25,.18,.14],h);crouch=mix(crouch,.32,h);lean=mix(lean,.55,h);carry=h}
+  else if(p.role==='rel'){aL=aR=[.62,1.45,.08];crouch=.06*ready;lean=.05;carry=1}
+  // the stride: legs swinging and the knee lifting through, arms pumping unless their hands are full, and a lean into the run
+  const g=clamp(mv/2.6,0,1),sw=Math.sin(ph),c2=Math.cos(ph);kneel*=1-g;
+  const ca=Math.acos(clamp(1-crouch*.42,0,1)); /* (a crouch as a thigh angle, the shin back to put the feet under the hips) */
+  let lL=[ca+.62*g*sw,2*ca+.95*g*Math.max(0,-Math.sin(ph-1.1))],lR=[ca-.62*g*sw,2*ca+.95*g*Math.max(0,Math.sin(ph-1.1))];
+  if(kneel>0){lL=ma(lL,[1.45,1.5],kneel);lR=ma(lR,[.08,1.6],kneel)} /* (down on the right knee, left foot planted forward) */
+  const pump=.55*g*(1-carry);aL=[aL[0]-pump*sw,aL[1]+.5*g*(1-carry),aL[2]];aR=[aR[0]+pump*sw,aR[1]+.5*g*(1-carry),aR[2]];
+  return{lL,lR,aL,aR,kneel,lean:lean+.28*g,twist:.25*look,hy:.75*look,hp,bob:.025*g*Math.abs(c2)}}
 function crewMat(){return crewMat.m||(crewMat.m=new THREE.MeshLambertMaterial({vertexColors:true}))}
 // Red for the approach and service, green once the stop has elapsed.
 // Derive the state from race time so rewinding or skipping clips is safe.
@@ -13642,7 +13764,7 @@ function raceCrewPose(p,side,since,until,held=0,plan=null){
   }
   const walk=1-enter+retire;
   x+=(side*4.6-x)*walk;
-  return {x,z,kn:p.kn&&inBox>.65,ry:walk?Math.atan2(side*(retire?1:-1),0):p.ry,vis:enter>0&&retire<1}
+  return {x,z,kn:p.kn&&inBox>.65,ry:walk?Math.atan2(side*(retire?1:-1),0):p.ry,vis:enter>0&&retire<1,inBox}
 }
 // Each pooled crew carries four replacements and takes away four used
 // wheels. Tyre sidewalls use the very same materials as the car.
@@ -13659,9 +13781,14 @@ function stopKit(G){
     g.add(tyre,new T.Mesh(carTyre().blur,rim),new T.Mesh(centre,nut));G.add(g);
     return {g,tyre}
   };
+  // the new tyres wait in their electric blankets until the car is in the pit lane
+  const blanketM=new T.MeshLambertMaterial({color:0x2a2c33}),strapM=new T.MeshLambertMaterial({color:0xd8d8dc});
+  const blanket=new T.CylinderGeometry(.372,.372,.39,18).rotateZ(Math.PI/2),strap=new T.CylinderGeometry(.377,.377,.05,18).rotateZ(Math.PI/2);
   const corners=Array.from({length:4},()=>{
     const hub=new T.Mesh(disc,carbon);G.add(hub);
-    return {hub,used:spare(),fresh:spare()}
+    const fresh=spare(),bl=new T.Group();bl.add(new T.Mesh(blanket,blanketM));for(const x of[-.1,.1]){const st=new T.Mesh(strap,strapM);st.position.x=x;bl.add(st)}
+    fresh.g.add(bl);fresh.blanket=bl;
+    return {hub,used:spare(),fresh}
   });
   return {front,rear,corners}
 }
@@ -13685,7 +13812,7 @@ function serviceCar(C,car,w,t){
     spin[i].visible=!removed;
     hub.visible=removed&&t<q.seated;hub.position.set(v.x,y,v.z);
     used.g.visible=t>=q.off&&C.ms[i*3+1].visible;
-    fresh.g.visible=t<P.fitted&&C.ms[i*3+2].visible;
+    fresh.g.visible=t<P.fitted&&C.ms[i*3+2].visible;fresh.blanket.visible=t<-4.5; /* (pulled off as the car turns into the lane's last stretch) */
     for(const [wheel,index,carry] of [[used,1,(t-q.off)/(.4*S)],[fresh,2,(q.seated-t)/(.43*S)]]){
       if(!wheel.g.visible)continue;
       const man=C.ms[i*3+index].position;
@@ -13717,11 +13844,11 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
     if(tau>=clear)teams.set(w.ti,{...stop,reset:sm((tau-clear)/1.1)});
   }
   const act=[...teams.values()].map(x=>{const R=pitRoute(r,x.w.ti),fi=(x.w.e+R.db/DS)%r.N,q=obPosS(r,fi,R.lat(R.db));return{...x,R,d:Math.hypot(q.x-cam.x,q.z-cam.z)}}).filter(x=>x.d<260).sort((a,b)=>a.d-b.d).slice(0,4);
-  while(P.length<act.length){const G=new T.Group();G.name='pit crew';const ms=[];for(let k=0;k<17;k++){const m=new T.Mesh(undefined,crewMat());m.castShadow=true;G.add(m);ms.push(m)}ob.scene.add(G);P.push({G,ms,key:null,kit:stopKit(G)})}
+  while(P.length<act.length){const G=new T.Group();G.name='pit crew';const ms=[];for(let k=0;k<17;k++){const m=crewBody();G.add(m);ms.push(m)}ob.scene.add(G);P.push({G,ms,key:null,kit:stopKit(G)})}
   // A cut, rewind or camera move can reassign a crew to another box.
   // Restore all the previous cars first, including ones now off camera.
   for(const C of P)if(C.car){for(const s of C.car.userData.spin)s.visible=true;C.car=null}
-  P.forEach((C,k)=>{const A=act[k];C.G.visible=!!A;if(!A)return;const{c,w,R}=A,t=TEAMS[w.ti],gk=crewGeo(t),key=c.id+':'+w.lo;
+  P.forEach((C,k)=>{const A=act[k];C.G.visible=!!A;if(!A)return;const{c,w,R}=A,t=TEAMS[w.ti],key=c.id+':'+w.lo;
     if(C.key!==key){C.key=key;
       // where the car stops, and which way it points: on the route at the box, as the car is drawn there
       const pose=d=>{const sp=clamp(d,0,R.Lp),fi=(w.e+sp/DS)%r.N,lat=R.lat(sp);return pitPose(r,{fi,lat,on:R.on(sp),rel:lat-R.off(fi)})},B=pose(R.db),a=pose(R.db-1.5),b=pose(R.db+1.5),dx=b.x-a.x,dz=b.z-a.z,yaw=Math.atan2(-dx,-dz);
@@ -13733,28 +13860,37 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
       const m0=ob.cars[c.id],W=m0&&m0.userData.spin?m0.userData.spin.map(q=>q.parent.position.clone()):[new T.Vector3(-0.85,0,-1.8),new T.Vector3(0.85,0,-1.8),new T.Vector3(-0.85,0,1.8),new T.Vector3(0.85,0,1.8)];
       const zF=Math.min(...W.map(v=>v.z)),zR=Math.max(...W.map(v=>v.z)),S=[];
       const face=(x,z,tx,tz)=>Math.atan2(tx-x,tz-z);
-      for(const [wheel,v] of W.entries()){const sx=Math.sign(v.x)||1,x=v.x+sx*.89;S.push({x,z:v.z,ry:face(x,v.z,v.x,v.z),kn:1,out:sx,wheel});
-        for(const dz of[-0.85,0.85]){const xx=v.x+sx*1.0,zz=v.z+dz;S.push({x:xx,z:zz,ry:face(xx,zz,v.x,v.z),kn:0,out:sx,wheel,remove:dz<0})}}
-      S.push({x:0,z:zF-2.15,ry:face(0,zF-2.15,0,0),kn:0,out:0}); /* front jack */S.push({x:0,z:zR+1.75,ry:face(0,zR+1.75,0,0),kn:0,out:0}); /* rear jack */
-      for(const sx of[-1,1])S.push({x:sx*1.52,z:(zF+zR)/2-0.2,ry:face(sx*1.52,0,0,0),kn:0,out:sx});
-      S.push({x:side*1.9,z:zF-1.6,ry:face(side*1.9,zF-1.6,0,zF),kn:0,out:side}); /* release man */
+      for(const [wheel,v] of W.entries()){const sx=Math.sign(v.x)||1,x=v.x+sx*.89;S.push({x,z:v.z,ry:face(x,v.z,v.x,v.z),kn:1,out:sx,wheel,role:'gun'});
+        for(const dz of[-0.85,0.85]){const xx=v.x+sx*1.0,zz=v.z+dz;S.push({x:xx,z:zz,ry:face(xx,zz,v.x,v.z),kn:0,out:sx,wheel,remove:dz<0,role:dz<0?'off':'on'})}}
+      S.push({x:0,z:zF-2.15,ry:face(0,zF-2.15,0,0),kn:0,out:0,role:'jackF'}); /* front jack */S.push({x:0,z:zR+1.75,ry:face(0,zR+1.75,0,0),kn:0,out:0,role:'jackR'}); /* rear jack */
+      for(const sx of[-1,1])S.push({x:sx*1.52,z:(zF+zR)/2-0.2,ry:face(sx*1.52,0,0,0),kn:0,out:sx,role:'hold'}); /* (steadying the car) */
+      S.push({x:side*1.9,z:zF-1.6,ry:face(side*1.9,zF-1.6,0,zF),kn:0,out:side,role:'rel'}); /* release man */
       const old=c.stints.findIndex(stint=>stint.to===w.lo/res.ncp);
       C.kit.corners.forEach(({used,fresh},i)=>{
         used.tyre.material=tyreMat(c.stints[old]?.c||'S');
         fresh.tyre.material=tyreMat(c.stints[old+1]?.c||'S');
         used.g.scale.x=fresh.g.scale.x=m0.userData.spin[i].scale.x
       });
-      C.S=S;C.side=side;C.ms.forEach((m,k)=>{m.visible=k<S.length})}
+      C.S=S;C.side=side;C.ms.forEach((m,k)=>{m.visible=k<S.length;if(S[k])m.geometry=crewRig(t,S[k].role==='gun')})}
     const t0=w.tin+w.TI,t1=t0+w.stop,u=tau;
+    const Pw=pitService(w),near=A.d<70; /* (the limbs are posed only where they can be made out) */
+    // where the heads turn: to the car as it comes down the lane and stops, and after it as it leaves
+    const cz=u<t0?Math.min(40,(t0-u)*9):u>t1?-Math.min(40,(u-t1)*11):0;
     C.S.forEach((p,k)=>{const m=C.ms[k];
-      let {x,z,kn,ry,vis}=raceCrewPose(p,C.side,u-t0,t1-u,w.held,pitService(w));
+      let {x,z,ry,vis,inBox}=raceCrewPose(p,C.side,u-t0,t1-u,w.held,Pw);
       if(A.reset<1){
         const prev=raceCrewPose(p,C.side,4,0);
         x=prev.x+(x-prev.x)*A.reset;z=prev.z+(z-prev.z)*A.reset
       }
-      m.geometry=kn?gk.kn:gk.st;m.position.set(x,0,z);m.rotation.y=ry;m.visible=vis});
+      m.position.set(x,0,z);m.rotation.y=ry;m.visible=vis;
+      if(vis&&near){
+        const b=raceCrewPose(p,C.side,u-t0-.05,t1-u+.05,w.held,Pw),mv=Math.hypot(x-b.x,z-b.z)/.05;
+        let look=Math.atan2(-x,cz-z)-ry;look=Math.atan2(Math.sin(look),Math.cos(look));
+        crewPoseSet(m,crewAct(p,u-t0,t1-u,w.held,Pw,mv,(u-t0)*2*Math.PI*2.3+k*1.7,clamp(look,-1.1,1.1),inBox))
+      }});
     serviceCar(C,ob.cars[c.id],w,u-t0)
-  })
+  });
+  pitNearby(act.filter(A=>!(ob.mode==='race'&&A.c.id===ob.follow)).map(A=>({key:A.w,t:tau-A.w.tin-A.w.TI,cues:pitService(A.w).sounds,pos:(ob.crewP.find(C=>C.key===A.c.id+':'+A.w.lo)||{G:{position:ob.cam.position}}).G.position,d:A.d})))
 }
 /* A normal qualifying return ends in the garage. Neutral, power down,
    rear jack, then the mechanics guide the front tyres and push. The car
