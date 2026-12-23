@@ -8201,12 +8201,27 @@ function buildScene(r){
     scLines.quad(row(i,-w),row(i,w+end),row(i+.04,w+end),row(i+.04,-w),0xf4f4ef)
   }
   scLines.add(frameMat,'safety car lines').userData.trk=1;
+  /* the pit entry and pit exit lines: 30 cm of white across the whole lane, wall to wall, where the 80 km/h limit starts and where it ends
+     (a car's speed is held to the limit from crossing one to crossing the other) */
+  const limLines=venueBatch(sc);
+  for(const z of[PLn.z0,PLn.z1]){const c=cc(wrap(z)),row=(f,x)=>{const q=obPos(r,f,sd*(W[wrap(Math.floor(f))]/2+x));return new T.Vector3(q.x,q.y+.058,q.z)};
+    limLines.quad(row(z,c-3.25),row(z,c+3.25),row(z+.06,c+3.25),row(z+.06,c-3.25),0xf4f4ef)}
+  limLines.add(frameMat,'pit entry and exit lines').userData.trk=1;
   // a sign on a post, facing the cars that are coming towards it; plain grey on the back
   ob.tvBlock=[]; /* trackside boards: a TV camera's line of sight is checked against them too */
   const boardBack=lam({color:0x3a3c42}),postM=lam({color:0x3a3c42}),board=(p,w,h,y0,tex)=>{const g=new T.Group(),fm=new T.MeshLambertMaterial({map:tex});
     const b=new T.Mesh(new T.BoxGeometry(w,h,0.08),[boardBack,boardBack,boardBack,boardBack,fm,boardBack]);b.position.y=y0+h/2;g.add(b);ob.tvBlock.push(b);
     const po=new T.Mesh(new T.BoxGeometry(0.12,y0+h*0.6,0.12),postM);po.position.set(0,(y0+h*0.6)/2,0.1);g.add(po);
     g.position.set(p.x,p.y,p.z);g.rotation.y=Math.atan2(-p.dx,-p.dz);sc.add(g);return g};
+  // the signs at those lines, beside the lane on its wall side: the limit, 80 in a red ring under PIT ENTRY, and its end, the same
+  // struck through under PIT EXIT
+  for(const exit of[false,true]){const z=exit?PLn.z1:PLn.z0,q=obPos(r,z,sd*(W[wrap(z)]/2+cc(wrap(z))+4.1));
+    const tex=canvasTex(256,320,(x,w,h)=>{x.fillStyle='#fff';x.fillRect(0,0,w,h);x.fillStyle='#15151e';x.fillRect(0,0,w,74);
+      x.fillStyle='#fff';x.font='900 44px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(exit?'PIT EXIT':'PIT ENTRY',w/2,39,w-20);
+      x.lineWidth=24;x.strokeStyle=exit?'#9a9aa2':'#d4141c';x.beginPath();x.arc(w/2,197,94,0,Math.PI*2);x.stroke();
+      x.fillStyle='#15151e';x.font='900 92px Arial';x.fillText('80',w/2,201);
+      if(exit){x.strokeStyle='#15151e';x.lineWidth=14;x.beginPath();x.moveTo(w/2-84,197+84);x.lineTo(w/2+84,197-84);x.stroke()}});
+    board(q,.8,1,.9,tex).name=exit?'pit exit sign':'pit entry sign'}
   // A freestanding scoring pylon beside the main stand, facing the grid.
   // Try the opposite end if a side road or the next bend occupies the site.
   ob.pylon=null;
