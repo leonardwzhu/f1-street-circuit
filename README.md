@@ -373,6 +373,15 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - mapped street trees, tree rows, parks, grass, woods and rivers
   - street lamps along the track
 - Real elevation: the road, walls, cars, side streets, buildings and trees sit on the real terrain, so hills and drops show up. The ground is brought level with the road beside the track, so the circuit never floats; where the land has to fall away (a bridge, or a lower part of the lap alongside) the road stands on a concrete retaining wall. The car pitches with the gradient, and the HUD shows height above sea level and the current gradient.
+  - **How the road's height is worked out.** The terrain data is sampled at every point of the lap. The road's line is fitted through those heights with a local, robust curve fit. That keeps a crest or a dip its real shape, and gives little weight to a short spike (a tree, a roof, a dip into water). How far along the road the fit looks depends on how noisy the data is there.
+    - Where the data comes from a ground survey (the US, most of Europe, Japan) it's accurate to a few tenths of a metre, and the fit stays close to it: 30 to 45 m.
+    - Where there's nothing better than satellite radar data, the data sees the tops of trees, roofs and grandstands, and has noise of several metres over a few hundred. There the fit takes in up to 300 m of road, enough to average the noise out.
+    - The ground away from the track is smoothed more where the data is noisy too.
+  - **Before and after, over all 25 real circuits** (top to bottom of the lap, then the steepest slope over 50 m):
+    - **Flat circuits:** Albert Park 9.7 m with 10% slopes → 6.7 m with 2%. Mexico City 18.6 m with 15% → 7.1 m with 1.5%. Singapore 33 m with 17% → 17 m with 3.6%. Albert Park, Mexico City and Singapore are flat in reality; the rest is radar noise the data can't tell apart from the ground.
+    - **Monaco:** 51 m with 21% → 48 m with 7.6%. Casino Square is published as 44 m above the lowest point.
+    - **Circuits with clean data** keep their hills, now a little closer to the data than before. Spa 104.4 → 106.6 m (107 m in the data), Red Bull Ring 61.2 → 63.5 m (64.2), Silverstone 12.3 → 12.7 m (12.7), Suzuka 42.8 → 42.7 m, Interlagos 41.8 → 43.1 m.
+  - **Missing data:** the terrain tiles fetched now reach a pixel beyond the area round the track, and cover the 20 m ground grid's full extent. Before, a track whose area ended just inside a tile read data from a tile that hadn't been loaded, and the whole lap fell back to flat ground. Jeddah always did, and some street circuits built from a box would have.
 - A clean track, always: nothing from the city ever shows on the racing surface.
   - The ground, parks, grass, water and side streets are cut away along the whole track corridor out to the barriers, so no grass, pavement or kerb pokes through the asphalt, even where the terrain or a park polygon would rise above the road.
   - Buildings are kept off the track along every wall, not just at their corners, and turn boards, street lamps and the pavement behind the barriers are left out wherever another part of the circuit runs close by.
@@ -579,7 +588,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 ## Data and limits
 - three.js loads from cdnjs only when you open the onboard view.
 - Place search uses OpenStreetMap's Nominatim, with Photon (komoot) as a fallback.
-- Elevation comes from the AWS Terrain Tiles open dataset (Mapzen terrarium tiles), about 30 m resolution in most places. It's smoothed along the track, so very short ramps and bridges don't show.
+- Elevation comes from the AWS Terrain Tiles open dataset (Mapzen terrarium tiles), about 30 m resolution in most places, much finer where it comes from a ground survey. The road's line is fitted through it (above), so very short ramps and bridges don't show, and where the data is satellite radar a flat place can still keep a few metres of false rise and fall.
 - Street data © OpenStreetMap contributors (ODbL). Map tiles © Esri.
 - Real circuit outlines come from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), MIT licence, Copyright (c) 2019-2025 Tomislav Bacinger. Start lines, pit sides and pit lane entries and exits were taken from OpenStreetMap raceway data (© OpenStreetMap contributors, ODbL). The model gives each circuit one typical width, so it is not surveyed corner by corner.
 - 2026 results and the final standings come from published sources: the 2026 season page on Wikipedia, formula1.com, RaceFans and Crash.net. Pace comes from Autosport's median qualifying gaps by team and The Race's average qualifying gaps between team-mates; head-to-heads from When's the Race. The grid is the app's 2026 line-up; Haas mostly ran Ocon alongside Bearman, while the app has Câmara, whose gap comes from only three sessions. Circuit figures are approximate public numbers.

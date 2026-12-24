@@ -677,6 +677,19 @@ window.checkWholeMoves=()=>{
   if(!n||whole<.7*n)throw Error('Passes cut short: '+JSON.stringify({n,whole}));
   return {passes:n,whole,replays:rp0,minutes:+(L.reduce((a,c)=>a+c.dur,0)/60).toFixed(1)}
 };
+// The road's height from noisy terrain data. A clean hill keeps its height
+// and shape, and radar noise on flat ground (bumps of several metres every
+// few hundred, trees, a dip into water) mostly goes, with no steep slopes.
+window.checkElevFit=()=>{
+  const N=1200,L=N*DS,rng=(s=>()=>(s=(s*16807)%2147483647)/2147483647)(7);
+  const hill=Float32Array.from({length:N},(_,i)=>{const x=i*DS;return 40*Math.exp(-.5*((x-L/2)/180)**2)+.1*(rng()-.5)});
+  const flat=Float32Array.from({length:N},(_,i)=>{const x=i*DS;return 3+2.5*Math.sin(x/90)+1.8*Math.sin(x/37+1)+(rng()<.03?12:0)+(i%400<6?-8:0)});
+  const stat=h=>{let mx=-1e9,mn=1e9,g=0;const w=Math.round(50/DS);for(let i=0;i<N;i++){mx=Math.max(mx,h[i]);mn=Math.min(mn,h[i]);g=Math.max(g,Math.abs(h[(i+w)%N]-h[i])/(w*DS))}return{range:+(mx-mn).toFixed(2),grade:+(100*g).toFixed(1)}};
+  const a=stat(elevFit(hill,elevNoise(hill))),b=stat(elevFit(flat,elevNoise(flat))),b0=stat(flat);
+  if(Math.abs(a.range-40)>1)throw Error('Clean hill lost its height: '+JSON.stringify(a));
+  if(b.range>4.5||b.grade>4)throw Error('Noise kept as hills: '+JSON.stringify({b,raw:b0}));
+  return {hill:a,noisy:b,rawNoisy:b0,noise:+elevNoise(flat).toFixed(2)}
+};
 window.checkHighlights=async()=>{
   const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
   const clips=reelList(),pass=clips.find(c=>c.shot&&c.t0>60);
@@ -935,6 +948,7 @@ def run():
         night = page.evaluate("frame('tcam')")
         print("Night", night, flush=True)
         assert night["groups"] == day["groups"] and night["time"] == chase["time"]
+        print("Elevation fit", page.evaluate("checkElevFit()"), flush=True)
         print("Whole moves", page.evaluate("checkWholeMoves()"), flush=True)
         print("Highlights", page.evaluate("checkHighlights()"), flush=True)
         print("Podium", page.evaluate("checkPodium()"), flush=True)

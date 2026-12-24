@@ -4394,34 +4394,62 @@ async function loadElev(r){
   if(r.el)return r.el;const G=st.G,N=r.N;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;r.S.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
   const M=800;x0-=M;y0-=M;x1+=M;y1+=M; // far enough out to take in a coast or a valley in view of the track
+  const step=20,nx=Math.ceil((x1-x0)/step)+1,ny=Math.ceil((y1-y0)/step)+1;x1=x0+(nx-1)*step;y1=y0+(ny-1)*step; /* (the 20 m grid's real extent: its last row and column lie up to a step beyond the box, and the tiles must cover them) */
   const ll0=G.toLL([x0,y0]),ll1=G.toLL([x1,y1]);let z=14;const tx=(lon,z)=>(lon+180)/360*2**z,ty=(lat,z)=>(1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*2**z;
   while(z>11&&(Math.floor(tx(ll1[1],z))-Math.floor(tx(ll0[1],z))+1)*(Math.floor(ty(ll0[0],z))-Math.floor(ty(ll1[0],z))+1)>16)z--;
-  const X0=Math.floor(tx(ll0[1],z)),X1=Math.floor(tx(ll1[1],z)),Y0=Math.floor(ty(ll1[0],z)),Y1=Math.floor(ty(ll0[0],z)),tiles=new Map();
+  const e1=1/256,X0=Math.floor(tx(ll0[1],z)-e1),X1=Math.floor(tx(ll1[1],z)+e1),Y0=Math.floor(ty(ll1[0],z)-e1),Y1=Math.floor(ty(ll0[0],z)+e1),tiles=new Map(); /* (a pixel more each way: the sampling reads a pixel and its neighbour, half a pixel in. With the box's edge just inside a tile, that reached into the next tile, not loaded, and the whole lap went flat) */
   const jobs=[];for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)jobs.push(elevTile(z,X,Y).then(H=>tiles.set(X+','+Y,H)));
   await Promise.race([Promise.all(jobs),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),12000))]);
   const px=(X,Y)=>{const H=tiles.get(Math.floor(X/256)+','+Math.floor(Y/256));return H?H[(Y&255)*256+(X&255)]:NaN};
   const hLL=(lat,lon)=>{const fx=tx(lon,z)*256-0.5,fy=ty(lat,z)*256-0.5,ix=Math.floor(fx),iy=Math.floor(fy),u=fx-ix,v=fy-iy;
     const a=px(ix,iy),b=px(ix+1,iy),c=px(ix,iy+1),d=px(ix+1,iy+1);return a*(1-u)*(1-v)+b*u*(1-v)+c*(1-u)*v+d*u*v};
   // terrain grid (20 m), lightly smoothed
-  const step=20,nx=Math.ceil((x1-x0)/step)+1,ny=Math.ceil((y1-y0)/step)+1;let Hg=new Float32Array(nx*ny);
+  let Hg=new Float32Array(nx*ny);
   for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const q=G.toLL([x0+i*step,y0+j*step]);Hg[j*nx+i]=hLL(q[0],q[1])}
   const ok=Hg.every(isFinite);if(!ok)throw new Error('missing elevation');
-  for(let pass=0;pass<2;pass++){const H2=new Float32Array(Hg.length);for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){let s2=0,c=0;for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=i+di,jj=j+dj;if(ii>=0&&jj>=0&&ii<nx&&jj<ny){s2+=Hg[jj*nx+ii];c++}}H2[j*nx+i]=s2/c}Hg=H2}
-  return shapeElev(r,x0,y0,step,nx,ny,Hg);
+  // the ground under each point of the lap, as the data has it, and how noisy that is (see elevFit)
+  const raw=Float32Array.from(r.S,q=>{const l=G.toLL(q);return hLL(l[0],l[1])});if(!raw.every(isFinite))throw new Error('missing elevation');
+  const nz=elevNoise(raw);
+  for(let pass=0;pass<2+Math.round(Math.min(6,8*Math.max(0,nz-.6)));pass++){ /* (noisier data, more passes for the ground away from the track too) */const H2=new Float32Array(Hg.length);for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){let s2=0,c=0;for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=i+di,jj=j+dj;if(ii>=0&&jj>=0&&ii<nx&&jj<ny){s2+=Hg[jj*nx+ii];c++}}H2[j*nx+i]=s2/c}Hg=H2}
+  return shapeElev(r,x0,y0,step,nx,ny,Hg,raw,nz);
 }
 // no elevation data: a flat grid, so bridges and flyovers still get their heights
 function flatElev(r){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;r.S.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
   x0-=800;y0-=800;x1+=800;y1+=800;const step=20,nx=Math.ceil((x1-x0)/step)+1,ny=Math.ceil((y1-y0)/step)+1;return shapeElev(r,x0,y0,step,nx,ny,new Float32Array(nx*ny))}
-function shapeElev(r,x0,y0,step,nx,ny,Hg){
+/* How rough the data is along the lap: the spread of the raw heights about a 30 m running mean. Survey-grade data (US, most of Europe, Japan)
+   is a few tenths of a metre. Satellite radar data, used where there's nothing better, is a metre or more: it sees the tops of trees, roofs and
+   grandstands, and has noise of its own of several metres over a few hundred. Measured on the 25 real circuits: Silverstone, Zandvoort and
+   Las Vegas 0.1 m, Spa 0.4, Albert Park 1.0, Mexico City 1.2, Singapore 2.6. */
+function elevNoise(h){const N=h.length,sg=30/DS,W=Math.ceil(3*sg);let e=0;
+  for(let i=0;i<N;i++){let a=0,b=0;for(let k=-W;k<=W;k++){const g=Math.exp(-.5*(k/sg)**2);a+=g*h[(i+k+N)%N];b+=g}e+=(h[i]-a/b)**2}return Math.sqrt(e/N)}
+/* The road's height along the lap from the raw heights: a local quadratic fit (so a crest or a dip keeps its shape, where a running mean would
+   shave it), robust (a tree, a roof or a dip into water a few points long carries little weight), over a window that widens with the noise. A
+   road can't rise and fall several metres every few hundred metres, as radar data says the flat park at Albert Park does: there, the window
+   takes in enough road to average it out. With clean data it's 30 to 45 m, and the profile keeps the data's detail (Spa 107 m top to bottom in
+   the data, 106.6 m fitted). Before, every lap was averaged over about 65 m whatever the data, which kept the radar's bumps: Albert Park rose
+   and fell 9.7 m with 10% slopes (now 6.6 m, 2%), Mexico City 19 m with 15% (now 7 m, 1.4%), Monaco 51 m with 21% (now 48 m, 7%, with Casino
+   Square 44 m above the lowest point, as published). */
+function elevFit(raw,nz){const N=raw.length,bw=Math.min(300,25+40*nz+300*Math.max(0,nz-.6)),W=Math.min(Math.floor(N/2)-1,Math.ceil(2.5*bw/DS)),g=new Float64Array(2*W+1);
+  for(let k=-W;k<=W;k++)g[k+W]=Math.exp(-.5*(k*DS/bw)**2);
+  const fit=wt=>{const out=new Float32Array(N);for(let i=0;i<N;i++){let s0=0,s1=0,s2=0,s3=0,s4=0,y0=0,y1=0,y2=0;
+      for(let k=-W;k<=W;k++){const j=(i+k+N)%N,w=g[k+W]*(wt?wt[j]:1),x=k*DS,x2=x*x,y=raw[j];s0+=w;s1+=w*x;s2+=w*x2;s3+=w*x2*x;s4+=w*x2*x2;y0+=w*y;y1+=w*x*y;y2+=w*x2*y}
+      s4+=1e-3*s0;s2+=1e-9*s0; /* (a touch of ridge, for a window with almost no weight left in it) */
+      const d=s0*(s2*s4-s3*s3)-s1*(s1*s4-s3*s2)+s2*(s1*s3-s2*s2);
+      out[i]=d?(y0*(s2*s4-s3*s3)-s1*(y1*s4-s3*y2)+s2*(y1*s3-s2*y2))/d:y0/s0}return out};
+  let h=fit(null);
+  for(let it=0;it<4;it++){const r=Array.from(raw,(v,i)=>Math.abs(v-h[i])).sort((a,b)=>a-b),sc=6*r[N>>1]+1e-3,wt=new Float32Array(N);
+    for(let i=0;i<N;i++){const u=Math.min(1,Math.abs(raw[i]-h[i])/sc);wt[i]=(1-u*u)**2+1e-3}h=fit(wt)}
+  return h}
+function shapeElev(r,x0,y0,step,nx,ny,Hg,raw=null,nz=0){
   const N=r.N,G=st.G;
   const gH=(x,y)=>{const fx=clamp((x-x0)/step,0,nx-1.001),fy=clamp((y-y0)/step,0,ny-1.001),i=Math.floor(fx),j=Math.floor(fy),u=fx-i,v=fy-j,k=j*nx+i;return Hg[k]*(1-u)*(1-v)+Hg[k+1]*u*(1-v)+Hg[k+nx]*(1-u)*v+Hg[k+nx+1]*u*v};
   // track profile from the ground under it; a mapped bridge keeps a straight line between its two ends instead of dipping into the valley it spans
-  let Ht=Float32Array.from(r.S,q=>gH(q[0],q[1]));
+  let Ht=raw?Float32Array.from(raw):Float32Array.from(r.S,q=>gH(q[0],q[1]));
   const br=new Uint8Array(N);if(r.E&&G&&G.E&&!G.real)for(let i=0;i<N;i++){const e=G.E[r.E[i]];if(e&&e.br)br[i]=1}
   for(let a=0;a<N;a++){if(!br[a]||br[(a-1+N)%N])continue;let b=a;while(br[(b+1)%N]&&b-a<N-2)b++;if(b-a>=N-2)break;
     const h0=Ht[(a-1+N)%N],h1=Ht[(b+1)%N],n=b-a+2;for(let k=a;k<=b;k++)Ht[k%N]=h0+(h1-h0)*(k-a+1)/n}
-  // smoothed along the lap
-  for(let pass=0;pass<3;pass++){const H2=new Float32Array(N);for(let i=0;i<N;i++){let s2=0;for(let d=-6;d<=6;d++)s2+=Ht[(i+d+N)%N];H2[i]=s2/13}Ht=H2}
+  // the road's line through them (elevFit)
+  Ht=elevFit(Ht,nz);r.elNoise=nz;
   // where the lap crosses itself, the straighter side goes over the other on a flyover (Suzuka-style), 7.5 m above it with ramps of 7% at most
   const lift=new Float32Array(N),xs=[];
   {const cell=new Map(),ck=(x,y)=>Math.floor(x/20)*100003+Math.floor(y/20);
