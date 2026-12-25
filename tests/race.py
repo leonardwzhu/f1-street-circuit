@@ -81,7 +81,8 @@ window.checkEnergy = async () => {
 window.checkUnlap = async () => {
   function check(ok,msg){if(!ok)throw new Error(msg)}
   const r=st.track,S=raceSetup(r),M=getMatch(),Lr=S.Lr;let res=null,u=null,sd=2;
-  for(;sd<40;sd++){res=simRace(r,S,M,sd,true);u=res.ev.find(e=>e.type==='unlap'&&e.ids);if(u)break}
+  // (one that restarts: a late safety car can see the race finish behind it, the lapped cars waved by but the restart never come)
+  for(;sd<40;sd++){res=simRace(r,S,M,sd,true);u=res.ev.find(e=>e.type==='unlap'&&e.ids);if(u&&res.ev.some(e=>e.type==='sc'&&e.end&&e.t>u.t))break;u=null}
   check(u,'No race had lapped cars let by');
   check(JSON.stringify(raceSum(simRace(r,S,M,sd,false)))===JSON.stringify(raceSum(res)),'Recorded race differs from the quick one, seed '+sd);
   const dn=res.ev.find(e=>e.type==='unlap'&&e.done&&e.t>=u.t),fin=res.ev.find(e=>e.type==='sc'&&e.end&&e.t>u.t);
@@ -349,8 +350,10 @@ window.checkRace = async () => {
   // Not every race has one, so look through a few seeds for a race that does.
   if(/au-1953|gb-1948/.test(location.hash)){
     // The lane is open when no other car within 12 m ahead of the passing car is slower than it over the first three
-    // seconds (lifting behind a slow starter in the new lane is traffic, not a needless lift).
-    const keep=st.race,open=(R,c,o)=>{st.race={...keep,res:R};const ok=[.75,1.5,2.25,3].every(t=>{const[sc,vc]=recAt(c,t);return R.cars.every(u=>{if(u===c||u===o)return true;const[su,vu]=recAt(u,t),d=su-sc;return d<=0||d>12||vu>=vc-.5})});st.race=keep;return ok};
+    // seconds (lifting behind a slow starter in the new lane is traffic, not a needless lift), and none within 10 m
+    // behind is coming up more than 2 m/s faster (pulling across in front of it would be a block: staying behind the
+    // bogged car until it has gone by is racecraft, not a needless lift).
+    const keep=st.race,open=(R,c,o)=>{st.race={...keep,res:R};const ok=[.75,1.5,2.25,3].every(t=>{const[sc,vc]=recAt(c,t);return R.cars.every(u=>{if(u===c||u===o)return true;const[su,vu]=recAt(u,t),d=su-sc;return d<=0?d<-10||vu<=vc+2:d>12||vu>=vc-.5})});st.race=keep;return ok};
     const pick=R=>(c,[,,from,to,why,id])=>why==='pass'&&to===0&&R.cars[id].lq<.76&&R.cars[id].ly0===from&&c.lq>=.88&&open(R,c,R.cars[id]);
     const cand=R=>R.cars.some(c=>c.lc.some(e=>pick(R)(c,e)));
     let sres=res;for(let sd=43;!cand(sres)&&sd<52;sd++)sres=simRace(r,S,getMatch(),sd,true);
