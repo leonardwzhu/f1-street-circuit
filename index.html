@@ -2490,7 +2490,7 @@ function simRace(r,S,M,seed,full){
     tmP.set(c.team,pk.p.join(''));const p=pk.p;let prev=0;
     c.plan=p.map((x,i)=>{if(i===p.length-1)return{c:x,end:laps};const e=clamp(Math.round(pk.e[i]+gs()*1.2),prev+4,laps-4);prev=e;return{c:x,end:e}});
     c.strat=(p.length===1?'no stop':p.length===2?'one stop':'two stops')+' ('+p.join('-')+')';
-    c.stint=0;c.tyre=p[0];c.age=0;c.stints=[{c:p[0],from:1,to:laps}];c.stops=0;c.out=null;c.E=[];c.lt=[];c.led=0;c.pits=new Map();c.pw=new Map();c.ti=Math.max(0,TEAMS.findIndex(tm=>tm.name===c.team));
+    c.stint=0;c.tyre=p[0];c.age=0;c.ht=0;c.xw=0;c.uA=-1;c.stints=[{c:p[0],from:1,to:laps}];c.stops=0;c.out=null;c.E=[];c.lt=[];c.led=0;c.pits=new Map();c.pw=new Map();c.ti=Math.max(0,TEAMS.findIndex(tm=>tm.name===c.team));
     c.s=-(8*(c.grid-1)+6);c.v=0;c.st='run';c.incs=[];
     c.ly0=c.lyA=c.lyB=c.yP=c.grid%2?1:-1;c.lyT0=-1e9;c.lyT=1;
     c.dfn=0;c.startMoves=0;if(full)c.lc=[];
@@ -2511,7 +2511,7 @@ function simRace(r,S,M,seed,full){
     if(t-c.tmT<(again?.3:2)*r.lap||gapM>25)return false;
     c.tmT=null;c.att=o.id;c.attT=t;c.late=false;o.blue=true;o.blueBy=c.id;o.blueT=t;o.ord={by:c.id,until:t+2*r.lap};if(again)return true;c.tmO={id:o.id,lap:lp};
     log(lp,t,`Team orders: ${o.name} is told to let ${c.name} through, ${c.name} the quicker of the two on ${TY[c.tyre].name.toLowerCase()}s${c.age<o.age-3?' '+(o.age-c.age)+' laps newer':''}.`,'fight',c.id);return true};
-  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*c.age*dF(lap-1)+0.0035*Math.max(0,c.age-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat)}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
+  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*(c.age+c.xw)*dF(lap-1)+0.0035*Math.max(0,c.age+c.xw-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat)}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
   /* a safety car or a VSC: the stop costs about half as much (0.45 of the pit loss behind the SC, 0.6 under the VSC), so the strategist works
      out the rest of the race both ways: staying out on the plan it has, or stopping now and running the best of what's left (one more set to the
      flag, or two with a stop between), still using two dry compounds. It stops if that comes out quicker, track position included (the cars
@@ -2803,6 +2803,14 @@ function simRace(r,S,M,seed,full){
       // the tow: within about 0.6 s on a straight, up to about a third less drag right behind (a few percent more top speed); dirty air: within about a
       // second in a corner, less downforce (worst in fast corners, though these cars are built to follow: a couple of percent at most)
       if(A&&!nt&&(c.s>sT1||t>c.react+1.5)){const tg=(ad-CL)/Math.max(c.v,10);if(pw[i]&&c.v>45){if(tg<.60){c.tow=clamp(1-tg/.60,0,1)*clamp((ad-CL+1)/4,0,1);vt*=1+.03*c.tow}}else if(!pw[i])vt*=1-0.025*(c.v>55?1:c.v>35?0.6:0.25)*clamp(1-tg/1.2,0,1)}
+      /* a fight costs both cars, and lets the cars behind catch up. The attacker, lining up a move within about half a second, pushes in the dirty
+         air: the tyres slide and overheat (c.ht, 0 to 1), less grip until they cool again, a minute or so, and a little more wear for good (c.xw,
+         laps of it). The car it attacks (c.uA) drives the corners defensively: braking early to cover, a compromised line and exit, pushing its
+         own tyres too, as far as a move could be made there (Q.pf: none where there's no room to pass, as at most of Monaco). A car only following, in a queue, keeps its tyres: it isn't pushing */
+      if(c.st==='run'){const tg2=A&&!nt&&c.s>sT1?(ad-CL)/Math.max(c.v,10):9,fight=c.att!=null&&A&&c.att===A.id&&tg2<0.6&&!A.blue,
+          press=!fight&&tg2<0.5&&!A.blue&&!c.blue&&A.ti!==c.ti&&A.s>c.s&&A.s-c.s<Lr/2,crn=!pw[i],pk=crn&&zone[i]>=0&&Q[zone[i]]?Q[zone[i]].pf||0:0,def=!nt&&c.uA>t&&pk>0,
+          tgt=nt||!crn?0:fight?0.85*(1-tg2/1.2):Math.max(press?0.3:0,def?0.45*pk:0),tau=tgt>c.ht?16:crn?30:45;c.ht+=(tgt-c.ht)*Math.min(1,dt/tau);
+        if((fight||press)&&A.ti!==c.ti)A.uA=t+0.6; /* (a car pressing within half a second is one to defend from: not a team-mate) */if(crn&&!nt){vt*=1-0.014*c.ht-(def?0.006*pk:0);c.xw+=c.ht*dt*0.006}}
       if(c.err){const d=c.s-c.err.sA,E=c.err,W=E.T&&Q[E.k].mw;if(W){const u=(d-W.d0)/W.h;if(u>=W.n-1)c.err=null;else if(u>0)vt*=mwAt(W,E.T,E.sev,u)}else if(d<0)vt*=c.err.fe;else if(d<c.err.Lx){const u=d/c.err.Lx;vt*=c.err.fx+(1-c.err.fx)*u*u}else c.err=null} /* (into the corner, then out of it and back up to speed: see mistake) */
       if(zone[i]>=0&&zone[i]===c.zk)vt=Math.min(vt*c.zf,lim); // no two corners driven quite alike
       if(c.dive>=0&&zone[i]===c.dive)vt=c.mv==='out'?vt*0.982:Math.min(vt*(c.late?1.08:1.05),lim); // later on the brakes, but never past the grip there is (round the outside: the long way, off the line, on the dirty side)
@@ -3053,7 +3061,7 @@ function simRace(r,S,M,seed,full){
         w.tout=tin+w.TI+stop+w.TO;
         const why=c.why||'worn',on=c.whyT!=null?cars[c.whyT]:null;c.why=null;c.whyT=null;w.why=why;w.on=on?on.name:'';
         c.w=w;c.pw.set(w.lo,w);c.pits.set(w.lo,w.tout-w.tin);c.st='pit';c.att=null;setPm(c,0,t);c.om=0;
-        c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
+        c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.xw=0;c.ht=0;c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
         if(why==='undercut'&&on){on.thr={by:c.id,lap};c.uc={on:on.id,lap}}
         const tn=TY[c.tyre].name.toLowerCase()+'s',sl=(pen?`, serving a ${pen}-second penalty`:'')+(P.queue?', double stack':'')+(slow?', slow stop ('+(stop-pen).toFixed(1)+' s)':'');
         log(lap,t,why==='flat'?`${c.name} pits for ${tn}: the flat spot was costing too much${sl}.`:why==='undercut'&&on?`${c.name} pits for ${tn}, ${on.name} just ahead: going for the undercut${sl}.`:why==='cover'&&on?`${c.name} pits for ${tn} to cover ${on.name}'s undercut${sl}.`:`${c.name} pits for ${tn}${sc?' under the '+sc.mode:''}${sl}.`,'pit',c.id,{lo:w.lo});continue}
@@ -3801,7 +3809,7 @@ function pitYield(routes,cars,q,t,depth=0){
    from its own wait spot straight into the one standing there) */
 function pitPullClear(routes,cars,w){const Q=w.queue,go=w.tin+Q.go,T=Q.pull.t[Q.pull.t.length-1];
   for(let dt=0;dt<=T+0.3;dt+=.1){const tau=go+Math.min(dt,T),p=pitXY(routes,w,tau);
-    for(const c of cars){const q=c.w&&c.w.queue;if(c.st!=='pit'||c.w===w||c.ti===w.ti||!q||tau<c.w.tin+q.ready||tau>=c.w.tin+q.go)continue; /* (only one standing where it waits: the rest of the lane is planned around this car, and waiting on a moving one could hold both for good) */
+    for(const c of cars){const q=c.w&&c.w.queue;if(c.st!=='pit'||c.w===w||c.ti===w.ti||!q||tau<c.w.tin+q.ready||tau>=c.w.tin+q.go+q.pull.t[q.pull.t.length-1])continue; /* (only one standing where it waits, or pulling away from there to its own box, which won't wait for this one: the rest of the lane is planned around this car, and waiting on any other could hold both for good) */
       if(!pitClear(p,pitXY(routes,c.w,tau)))return false}}
   return true}
 function pitReleaseClear(routes,cars,w){
