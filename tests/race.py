@@ -57,6 +57,25 @@ window.checkPhysics = async () => {
   check(wa[0]<1.35,'Path needs more grip than the tyres have: '+wa[0].toFixed(2)+'x, '+wa.slice(1));
   return {samples:n,heading:deg(wh[0]),steering:deg(ws[0]),grip:+wa[0].toFixed(2)}
 };
+// The 2026 rules: Overtake Mode only for a car within a second of the one ahead at the detection point, never under the safety car or
+// on the opening lap; the battery inside its window; no deploying everything under the safety car; and the yo-yo: on circuits where the
+// battery runs short, the car just passed comes straight back by (and Monaco, where it never runs short, stays a procession).
+window.checkEnergy = async () => {
+  function check(ok,msg){if(!ok)throw new Error(msg)}
+  const r=st.track,S=raceSetup(r),M=getMatch(),res=simRace(r,S,M,42,true);
+  const inSC=t=>res.scs.some(q=>t>=q.t0&&t<q.t1);let grants=0;
+  for(const c of res.cars){
+    for(const [t,lap] of c.omI){grants++;check(lap>=1&&!inSC(t),c.code+' had Overtake Mode on lap '+lap+(inSC(t)?' under the safety car':''))}
+    for(const [t,soc] of c.socR)check(soc<=0&&soc>=-2000,c.code+' battery outside its window: '+soc+' kJ at '+t.toFixed(1));
+    for(const [t0,t1,m] of c.pmI)if(m===1)check(!res.scs.some(q=>t0>=q.t0+1&&t0<q.t1),c.code+' deploying everything under the safety car at '+t0.toFixed(1))}
+  check(grants>0||r.L<4000,'Nobody ever had Overtake Mode');
+  /* the passes after the first lap, and how many straight back, over three races */
+  const R=[0,1,2].map(k=>simRace(r,S,M,500+k*31,false)).map(q=>{const a=q.ot.filter(o=>o.lap>1);return[a.length,a.filter(o=>o.yo).length]}),med=i=>R.map(x=>x[i]).sort((a,b)=>a-b)[1];
+  const mc=/^mc-/.test(location.hash.slice(3));
+  if(mc)check(med(0)<=5,'Monaco became a passing circuit: '+med(0));
+  else{check(med(0)>=45&&med(0)<=220,'Passes out of range: '+med(0));check(med(1)>=8,'Too little yo-yo racing: '+med(1)+' of '+med(0))}
+  return {clip:S.vc>=129?null:Math.round(S.vc*3.6),grants,passes:med(0),yoyo:med(1)}
+};
 // Lapped cars unlap themselves behind the safety car: race control lets them by, they pass the queue and the safety car, the safety car
 // waits for the last of them, and at the restart each has a lap back. The replay draws them going by the queue without touching.
 window.checkUnlap = async () => {
@@ -329,13 +348,17 @@ window.checkRace = async () => {
   // worker trajectory as well as the decision to leave the grid slot.
   // Not every race has one, so look through a few seeds for a race that does.
   if(/au-1953|gb-1948/.test(location.hash)){
-    const cand=R=>R.cars.some(c=>c.lc.some(([,,from,to,why,id])=>why==='pass'&&to===0&&R.cars[id].lq<.76&&R.cars[id].ly0===from&&c.lq>=.88));
+    // The lane is open when no other car within 12 m ahead of the passing car is slower than it over the first three
+    // seconds (lifting behind a slow starter in the new lane is traffic, not a needless lift).
+    const keep=st.race,open=(R,c,o)=>{st.race={...keep,res:R};const ok=[.75,1.5,2.25,3].every(t=>{const[sc,vc]=recAt(c,t);return R.cars.every(u=>{if(u===c||u===o)return true;const[su,vu]=recAt(u,t),d=su-sc;return d<=0||d>12||vu>=vc-.5})});st.race=keep;return ok};
+    const pick=R=>(c,[,,from,to,why,id])=>why==='pass'&&to===0&&R.cars[id].lq<.76&&R.cars[id].ly0===from&&c.lq>=.88&&open(R,c,R.cars[id]);
+    const cand=R=>R.cars.some(c=>c.lc.some(e=>pick(R)(c,e)));
     let sres=res;for(let sd=43;!cand(sres)&&sd<52;sd++)sres=simRace(r,S,getMatch(),sd,true);
     check(cand(sres),'No start with a bogged car and an open lane in ten races');
-    const keep=st.race;st.race={...keep,res:sres}; /* (recAt reads the race on show) */
-    const clear=sres.cars.some(c=>c.lc.some(([,,from,to,why,id])=>{
-      const other=sres.cars[id];
-      if(why!=='pass'||to!==0||other.lq>=.76||other.ly0!==from||c.lq<.88)return false;
+    st.race={...keep,res:sres}; /* (recAt reads the race on show) */
+    const clear=sres.cars.some(c=>c.lc.some(e=>{
+      const [,,,,,id]=e,other=sres.cars[id];
+      st.race={...keep,res:sres};if(!pick(sres)(c,e))return false;st.race={...keep,res:sres};
       // Compare the launch to the same driver accelerating on a clear road.
       let v=0;
       for(let t=-T0;t<3.25;t+=sres.rec.dt){
@@ -714,6 +737,7 @@ def run():
             if track != "mc-1929":
                 print("Unlapping", page.evaluate("checkUnlap()"), flush=True)
             print("Physics", page.evaluate("checkPhysics()"), flush=True)
+            print("Energy", page.evaluate("checkEnergy()"), flush=True)
             if track == "au-1953":
                 print("Pick the winner", page.evaluate("checkPick()"), flush=True)
 

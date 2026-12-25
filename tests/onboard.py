@@ -130,8 +130,8 @@ window.checkPaint=()=>{
     'Missing stands or crowds');
   check(named('marshal shelters')&&named('safety car lines')?.geometry.index.count===12,
     'Missing marshal shelters or either safety car line');
-  const signs=ob.scene.children.filter(c=>c.name==='DRS activation');
-  check(signs.length===st.track.drs.length,'DRS signage differs from the driving zones');
+  const signs=ob.scene.children.filter(c=>c.name==='Straight Mode');
+  check(signs.length===st.track.drs.length,'Straight Mode signage differs from the zones');
   const pit=pitLane(st.track),consoles=named('pit wall consoles');
   check(consoles?.geometry.attributes.position.count>1000,'Missing team stations');
   // Project the fixed deck and seats onto the nearest fast-lane section.
