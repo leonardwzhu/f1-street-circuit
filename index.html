@@ -11427,7 +11427,13 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
           BT.push(horizon,a+.1+(e.side>0?reserve:0),b-.1-(e.side<0?reserve:0))
         }else BT.push(horizon,Math.min(0,a+.1),Math.max(0,b-.1))
       }
-      let vm2=em?vmax:u.emT>0?Math.max(vmax,Math.abs(u.lv||0)):vmax,am2=em?amax:u.emT>0?9:amax;const kp=em?(em.car?16:30):9,kd=em?(em.car?8:11):6;
+      let vm2=em?vmax:u.emT>0?Math.max(vmax,Math.abs(u.lv||0)):vmax,am2=em?amax:u.emT>0?9:amax;
+      /* and no more than the steering can give at the speed it is drawn going (held back behind a car, slower than the race has it): a move across
+         is the car turning, so it is capped by the lock (22 degrees at the wheels, a curve of 9 m radius), by how fast hands can wind the rack
+         (1.05 rad/s), and by how far the car can point across its line (15 degrees), with a margin on each. At racing speed none of it binds; at
+         walking pace in a queue it does, where a sideways shuffle at 8 m/s/s would be the car sliding across the road with its wheels straight */
+      const vD=Math.max(0,v-(u.bv||0)),aCap=Math.max(.6,.078*vD*vD),jCap=Math.max(2,.17*vD*vD),vCap=Math.max(.3,.27*vD);
+      vm2=Math.min(vm2,vCap);am2=Math.min(am2,aCap);const kp=em?(em.car?16:30):9,kd=em?(em.car?8:11):6;
       /* where the racing line sweeps across the road into an apex, the room beside it on the inside closes up fast: a car there is moving across
          the line's own path just by keeping to the road (its lateral is measured from the line), so it may go across as quickly as the edge closes
          in, and isn't left behind it to be squeezed against the other car */
@@ -11461,6 +11467,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
         if(sT&&sA)ac=sA>0?Math.max(ac,sA):Math.min(ac,sA);
         ac=clamp(ac,rL,rU);
         if(ac!==a0)J=Math.max(J,60);
+        J=Math.min(J,jCap);
         u.la=(u.la||0)+clamp(ac-(u.la||0),-J*q,J*q);u.lv=lv+u.la*q;u.lat+=u.lv*q;h-=q}});
     // Aim for at least a car’s width of clearance while running alongside.
     if(ds2>0){const L=rlRoom(r);for(let n=1;n<list.length;n++)for(let q=n-1;q>=0&&list[q].D-list[n].D<=40;q--){const e=list[n],A=list[q];if(e.s.state!=='run'||A.s.state!=='run'||e.s.launch||A.s.launch||e.s.cl!=null||A.s.cl!=null)continue;
@@ -11612,7 +11619,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       if(s.correction!=null||s.state!=='run'||s.launch||s.cl!=null||state.flag){
         u.slide=s.slide||0;u.slideSide=s.slideSide||0;u.correction=s.correction||0
       }else u.slide=raceMo(r,e.c,s,fi,u);
-      u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));if(s.cl==null&&s.state==='run'&&!s.launch)u.yaw+=tfYaw(r,u,fi,u.lat||0,u.lv||0,Math.max(s.v||0,0.01),ds2);else{u.yawT=null;u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0} /* (the heading the car's own path gives it, turning no quicker than it can at that speed, as in qualifying) */
+      u.lvS=(u.lvS||0)+((u.lv||0)-(u.lvS||0))*(ds2>0.5?1:1-Math.exp(-ds2/0.15));if(s.cl==null&&s.state==='run'&&!s.launch)u.yaw+=tfYaw(r,u,fi,u.lat||0,u.lv||0,Math.max((s.v||0)-(u.bv||0),0.01),ds2); /* (at the speed it is drawn going: held back behind another car it is slower than the race has it, and the same move across turns it further) */else{u.yawT=null;u.yaw+=s.cl==null&&s.state!=='pit'?Math.atan2(u.lvS,Math.max(s.launch?s.lv||0:s.v||0,3)):0} /* (the heading the car's own path gives it, turning no quicker than it can at that speed, as in qualifying) */
     });
     return {list,me};
 }
@@ -11631,7 +11638,7 @@ function raceStep(r,res,state,time,dt,draw){
       if(paused)continue;
     }
     const mode=s.state==='pit'?'pit':s.launch?(s.state==='grid'?'grid':'launch'):'';
-    const speed=s.state==='pit'?s.pv:s.launch?s.lv:s.v;
+    const speed=s.state==='pit'?s.pv:s.launch?s.lv:s.state==='run'&&s.cl==null?s.v-(m.userData.bv||0):s.v; /* (the speed it is drawn going, as above: the steering is for the path it really drives) */
     carPose(m,p,fi,Math.max(0,speed||0),s.state==='run'&&!s.launch&&!!s.drs,dt,mode,draw);
     if(draw&&s.parked){const hf=pitHeight(s.service,s.boxTime,1),hr=pitHeight(s.service,s.boxTime,2);m.position.y+=(hf+hr)/2;m.rotation.x+=Math.atan((hf-hr)/3.6)} /* (nose up a moment, front jack first) */
     if(draw&&s.service){const x=s.boxTime-s.service.down;if(x>0&&x<.7)m.position.y-=.011*Math.exp(-7*x)*Math.sin(x*29)} /* (dropped off the jacks: the suspension takes the weight and settles) */

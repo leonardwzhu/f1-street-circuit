@@ -29,6 +29,34 @@ window.checkPick = async () => {
   check(/The win\./.test(txt)&&/normal races/.test(txt),'Missing explanation of the win');
   return {luck:P.luck,races:P.base.length+P.tried}
 };
+// The only thing that turns a car is its steering: in the replay each car points where it goes (its body along its path, give or take a
+// slide), its front wheels are turned as far as the curve it draws needs, and that curve never asks the tyres for more grip than they have.
+// Measured at the start, through overtakes and while lapped cars unlap, at the speed each car is drawn going.
+window.checkPhysics = async () => {
+  function check(ok,msg){if(!ok)throw new Error(msg)}
+  const r=st.track,S=raceSetup(r),M=getMatch(),res=simRace(r,S,M,42,true);res.S=S;st.race={S,res,mc:null};renderRace();
+  ob.cars=res.cars.map(()=>({userData:{}}));ob.follow=null;
+  const dt=1/30,wp=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a},deg=x=>+(x*180/Math.PI).toFixed(2);
+  const win=[[-T0-1,-T0+60]];for(const o of res.ot.filter(o=>o.t>130).slice(0,6))win.push([o.t-5,o.t+8]);
+  const u0=res.ev.find(e=>e.type==='unlap'&&e.ids);if(u0)win.push([u0.t-4,u0.t+30]);
+  let n=0,wh=[0],ws=[0],wa=[0];
+  for(const [t0,t1] of win){const H=new Map();for(const c of res.cars)ob.cars[c.id].userData={};let first=true;
+    for(let t=t0;t<t1;t+=dt){rp.t=t;ob.flag=res.scs.find(x=>t>=x.t0&&t<x.t1)?.mode||'';const {list}=raceStep(r,res,ob,t,first?0:dt,false);first=false;
+      for(const {c,s,p,m} of list){const u=m.userData;
+        if(!(s.state==='run'&&!s.launch&&s.cl==null&&!s.spin&&!u.spinning&&(s.v||0)>8&&p)){H.set(c.id,[]);continue}
+        const h=H.get(c.id)||[];h.push({x:p.x,z:p.z,yaw:Math.atan2(-p.dx,-p.dz)+(u.yaw||0),sa:u.sa||0});if(h.length>3)h.shift();H.set(c.id,h);
+        if(h.length<3||t-t0<1)continue; /* (from a second in: a cut to a new moment places each car afresh) */
+        const [a,b,q]=h,l1=Math.hypot(b.x-a.x,b.z-a.z),l2=Math.hypot(q.x-b.x,q.z-b.z);if(l1<.05||l2<.05)continue;
+        const d1=Math.atan2(-(b.x-a.x),-(b.z-a.z)),d2=Math.atan2(-(q.x-b.x),-(q.z-b.z)),k=wp(d2-d1)/((l1+l2)/2),v=(l1+l2)/(2*dt);n++;
+        const he=Math.abs(wp(b.yaw+wp(q.yaw-b.yaw)/2-(d1+wp(d2-d1)/2)));if(he>wh[0])wh=[he,c.code,+t.toFixed(2)];
+        const se=Math.abs(Math.atan(SNAP.WB*k)-b.sa);if(v>10&&se>ws[0])ws=[se,c.code,+t.toFixed(2)];
+        const g=v*v*Math.abs(k)/ayMax(Math.max(v,5),0);if(g>wa[0])wa=[g,c.code,+t.toFixed(2)]}}}
+  check(n>20000,'Too few samples');
+  check(wh[0]<3*Math.PI/180,'Car not pointing where it goes: '+deg(wh[0])+' deg, '+wh.slice(1));
+  check(ws[0]<6*Math.PI/180,'Steering does not match the path: '+deg(ws[0])+' deg, '+ws.slice(1));
+  check(wa[0]<1.35,'Path needs more grip than the tyres have: '+wa[0].toFixed(2)+'x, '+wa.slice(1));
+  return {samples:n,heading:deg(wh[0]),steering:deg(ws[0]),grip:+wa[0].toFixed(2)}
+};
 // Lapped cars unlap themselves behind the safety car: race control lets them by, they pass the queue and the safety car, the safety car
 // waits for the last of them, and at the restart each has a lap back. The replay draws them going by the queue without touching.
 window.checkUnlap = async () => {
@@ -685,6 +713,7 @@ def run():
             # (at Monaco the replay's spacing still lets a car going by touch one in the queue for a moment)
             if track != "mc-1929":
                 print("Unlapping", page.evaluate("checkUnlap()"), flush=True)
+            print("Physics", page.evaluate("checkPhysics()"), flush=True)
             if track == "au-1953":
                 print("Pick the winner", page.evaluate("checkPick()"), flush=True)
 
