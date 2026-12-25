@@ -30,7 +30,7 @@ window.checkPick = async () => {
   return {luck:P.luck,races:P.base.length+P.tried}
 };
 // Lapped cars unlap themselves behind the safety car: race control lets them by, they pass the queue and the safety car, the safety car
-// waits for the last of them, and at the restart each is back on the lead lap. The replay draws them going by the queue without touching.
+// waits for the last of them, and at the restart each has a lap back. The replay draws them going by the queue without touching.
 window.checkUnlap = async () => {
   function check(ok,msg){if(!ok)throw new Error(msg)}
   const r=st.track,S=raceSetup(r),M=getMatch(),Lr=S.Lr;let res=null,u=null,sd=2;
@@ -44,7 +44,8 @@ window.checkUnlap = async () => {
   check(u.ids.every(id=>lead(u.t)-sAt(res.cars[id],u.t)>Lr/2),'A car let by was not lapped');
   let back=0;
   for(const id of u.ids){const c=res.cars[id];if(c.out&&c.out.t<fin.t)continue;if([...c.pw.values()].some(w=>w.tin>u.t-5&&w.tin<fin.t))continue;
-    const dl=lead(fin.t)-sAt(c,fin.t);if(!/stay a lap down/.test(dn.txt||''))check(dl<Lr/2,c.code+' still lapped at the restart');if(dl<Lr/2)back++}
+    /* (each gets one lap back: a car two laps down is one down at the restart) */
+    const d0=lead(u.t)-sAt(c,u.t),dl=lead(fin.t)-sAt(c,fin.t),got=d0-dl>Lr/2;if(!/stay a lap down/.test(dn.txt||''))check(got,c.code+' did not get a lap back by the restart');if(got)back++}
   check(back>0,'No lapped car got its lap back');
   // drawn: from the queue moving over to the last car by, no two cars touch (the conservative contact box of checkRace)
   renderRace();ob.cars=res.cars.map(()=>({userData:{}}));ob.follow=null;const dt=.05;let contacts=0,worst=null;rp.t=u.t-4;raceTraffic(r,res,0);
@@ -554,8 +555,9 @@ window.checkRace = async () => {
       if(run.ph!=='fly')break;
       tfStep(r,step,{fi:frame.fi,lat:frame.p.la,v:frame.v});
       // A car caught in a braking zone or a run of corners holds its side there rather than
-      // stopping, so the flyer may steer round it: never more than a car's width off its line.
-      check(Math.abs(frame.p.la)<3.5,'Traffic forced flyer off line');
+      // stopping, so the flyer may steer round it: using the width of the road, but never more
+      // than a couple of car widths off its line.
+      check(Math.abs(frame.p.la)<4,'Traffic forced flyer off line');
       for(const e of ob.tf){
         const d=((e.fi-frame.fi+1.5*N)%N-.5*N)*DS;
         if(e.g>=0&&d<0)passes++;

@@ -1222,12 +1222,16 @@ function analyze(G,raw,eid,full){
   if(full)finish(G,r);
   return r;
 }
+const TLX=0.6;
 function racingLine(S,W){ // minimum-curvature line inside the real road: wide entry, apex on the inside kerb, wide exit
   // The line is solved around a smoothed reference path, not the street's centreline: at a sharp junction the centreline's
   // normals cross on the inside of the corner, so a line drawn along them can't cut the corner. The room either side of
   // the reference is measured against the real road (centreline and width), less half a car.
+  /* a driver uses all of it: at turn-in and down the straights the outside wheels run on the white line (HC: half the car's 1.9 m width), and
+     where the line takes a kerb, at the apex and the exit, the wheels go over it and the line onto the paint beyond (0.2 m: the outside
+     wheels some 0.75 m past the line), as far as the barrier lets them */
   const n=S.length,F=()=>new Float64Array(n),nx=F(),ny=F(),off=F(),hi=F(),lo=F(),X=F(),Y=F(),kb=new Uint8Array(n);
-  const qx=F(),qy=F(),qnx=F(),qny=F(),qo=F(),mn=F(),mx=F(),HC=1.05;
+  const qx=F(),qy=F(),qnx=F(),qny=F(),qo=F(),mn=F(),mx=F(),tmn=F(),tmx=F(),HC=0.95;
   for(let i=0;i<n;i++){const a=S[(i-2+n)%n],b=S[(i+2)%n],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;nx[i]=-dy/l;ny[i]=dx/l;hi[i]=lo[i]=Math.max(0,W[i]/2-HC);qx[i]=S[i][0];qy[i]=S[i][1]}
   for(let it=0;it<36;it++){const ax=Float64Array.from(qx),ay=Float64Array.from(qy);for(let i=0;i<n;i++){const p=(i-1+n)%n,q=(i+1)%n;qx[i]=(ax[p]+2*ax[i]+ax[q])/4;qy[i]=(ay[p]+2*ay[i]+ay[q])/4}}
   for(let i=0;i<n;i++){const a=(i-2+n)%n,b=(i+2)%n,dx=qx[b]-qx[a],dy=qy[b]-qy[a],l=Math.hypot(dx,dy)||1;qnx[i]=-dy/l;qny[i]=dx/l}
@@ -1258,13 +1262,20 @@ function racingLine(S,W){ // minimum-curvature line inside the real road: wide e
   for(const bit of[1,2]){for(let i=0;i<n;i++)if(raw[i]&bit)for(let d=-5;d<=5;d++)kb[(i+d+n)%n]|=bit;
     for(let i=0;i<n;i++){if(!(kb[i]&bit)||kb[(i-1+n)%n]&bit)continue;let j=i,len=0;while(kb[j]&bit&&len<n){j=(j+1)%n;len++}if(len<6)for(let q=0;q<len;q++)kb[(i+q)%n]&=~bit}}
   // and the wheels ride up on them: a little more room there
-  for(let i=0;i<n;i++){if(!kb[i])continue;const b=bounds(i,0.45,qo[i]);if(!b)continue;if(kb[i]&1){mx[i]=Math.max(mx[i],b[1]);hi[i]=Math.max(0,W[i]/2-0.45)}if(kb[i]&2){mn[i]=Math.min(mn[i],b[0]);lo[i]=Math.max(0,W[i]/2-0.45)}}
+  for(let i=0;i<n;i++){if(!kb[i])continue;const b=bounds(i,0.2,qo[i]);if(!b)continue;if(kb[i]&1){mx[i]=Math.max(mx[i],b[1]);hi[i]=Math.max(0,W[i]/2-0.2)}if(kb[i]&2){mn[i]=Math.min(mn[i],b[0]);lo[i]=Math.max(0,W[i]/2-0.2)}}
   solve([[4,40],[2,60],[1,100]]);
   // the line between two points must not cut across the inside corner of a junction: where a midpoint would, pull the bound in and solve again
   for(let pass=0;pass<4;pass++){let any=false;for(let i=0;i<n;i++){const j=(i+1)%n,mx0=(X[i]+X[j])/2,my0=(Y[i]+Y[j])/2;if(isIn(i,mx0,my0,0.4))continue;const m=inside(i,mx0,my0,0.4);any=true;
       for(const k of[i,j]){if(qo[k]>(mn[k]+mx[k])/2)mx[k]=Math.max(mn[k],mx[k]+m-0.1);else mn[k]=Math.min(mx[k],mn[k]-m+0.1)}}
     if(!any)break;solve([[2,40],[1,80]])}
-  const line={X,Y,off,nx,ny,hi,lo,kb,qx,qy,qnx,qny,qo,mn,mx};
+  /* and the most of the road a car may use racing another (latRoom): out past the white line until only its inside tyres are on it, as track
+     limits allow (TLX: the car's centre that far past it), wherever the barrier leaves room (rlRoom keeps the body clear of that) */
+  for(let i=0;i<n;i++){const b=bounds(i,-TLX,qo[i]);tmn[i]=b?Math.min(b[0],mn[i]):mn[i];tmx[i]=b?Math.max(b[1],mx[i]):mx[i]}
+  /* and the room the race's odds of a pass were set against (latRoom0): how often cars get by at each circuit is matched to real races, which
+     already have drivers using all of the road, so the race keeps judging where two fit side by side as it always has (the car 1.05 m inside the
+     edge, 0.45 m on a kerb) */
+  const cmn=F(),cmx=F();for(let i=0;i<n;i++){const k1=kb[i]&1?0.45:1.05,k2=kb[i]&2?0.45:1.05,a=bounds(i,k2,qo[i]),b=bounds(i,k1,qo[i]);cmn[i]=a?Math.max(a[0],Math.min(mn[i],qo[i])):mn[i];cmx[i]=b?Math.min(b[1],Math.max(mx[i],qo[i])):mx[i]}
+  const line={X,Y,off,nx,ny,hi,lo,kb,qx,qy,qnx,qny,qo,mn,mx,tmn,tmx,cmn,cmx};
   lineWallOff({S,N:n,Wd:W},line,solve);
   toS();
   return lineGeometry(line);
@@ -2032,7 +2043,7 @@ function raceSetup(r){
   const RM=rlRoom(r),passRun=new Float64Array(N);
   for(let j=2*N-1,run=0;j>=0;j--){
     const i=j%N;
-    run=RM.rmR[i]-RM.rmL[i]>=2.6&&r.Wd[i]>=6.6?Math.min(cum[N],run+ds[i]):0;
+    run=RM.r0R[i]-RM.r0L[i]>=2.6&&r.Wd[i]>=6.6?Math.min(cum[N],run+ds[i]):0; /* (on the room the race's passing was matched to real races with: latRoom0) */
     passRun[i]=run
   }
   /* where a lapped car can go by a safety car queue (simRace, raceTraffic's two lanes): room for two beside the line, 3 m in all on a road 7 m
@@ -2044,7 +2055,7 @@ function raceSetup(r){
   /* where a lapped car can let the car lapping it by, as a car on a slow lap does in qualifying (yieldZones): stretches that are neither a braking
      zone nor the middle of a corner, with a car's width and a bit of road clear of the racing line on one side. How many metres of that are left
      from each station (the longer side), and which side that is */
-  const YZ=yieldZones(r),yRun=new Float64Array(N),ySd=new Int8Array(N);
+  const YZ=yieldZones(r,true),yRun=new Float64Array(N),ySd=new Int8Array(N);
   for(let i=0;i<N;i++){const a=YZ.len[0][i],b=YZ.len[1][i];yRun[i]=Math.max(a,b);ySd[i]=!yRun[i]?0:b>=a?1:-1}
   /* where a car can pull out of the tow and drive past: on the power, out of any braking zone, wide enough for two cars side by side with room to
      spare (8.5 m) and near enough straight (a bend of 150 m radius or more, flat out), for at least 40 m. Anywhere else the car behind can at most
@@ -2853,7 +2864,9 @@ function simRace(r,S,M,seed,full){
     t+=dt;
     // what happened this step, car by car
     for(const c of cars){
-      if(c.out){const I=c.inc;if(I&&I.gone==null&&I.stop!=null&&!sc)I.gone=t+25;continue}
+      if(c.out){const I=c.inc;if(I&&I.gone==null&&I.stop!=null&&(!sc||t>I.stop+60))I.gone=t+(sc?0:25);continue}
+      /* (under the safety car the marshals crane a wrecked car off within a minute of it stopping, as at Monaco: pushed against the barrier it can
+         still take up a metre of a street circuit's road, at an apex the line itself) */
       if(c.inc&&c.inc.kind==='spin'&&c.inc.P&&!c.inc.rec&&c.inc.t2==null){const I=c.inc;if(t>=I.t0+I.P.T){if(I.t1==null)I.t1=t;
         // stopped: the driver waits for a gap in the traffic coming (up to about 15 s) before turning round and driving off
         let clear=t>=I.t1+1.2;if(clear)for(const o of cars){if(o===c||o.out||o.st!=='run'||o.inc||o.v<5)continue;const d=((c.s-o.s)%Lr+Lr)%Lr; /* (cars stopped behind it, waiting, aren't coming) */if(d>0&&d<Math.max(70,o.v*3.5)){clear=false;break}}
@@ -4067,8 +4080,11 @@ function raceSpeed(c,s,t){
   const {t0,dt}=st.race.res.rec,V=c.rv,u=clamp((t-t0)/dt,0,V.length-1),k=Math.floor(u);
   return k===V.length-1?V[k]:V[k]+(V[k+1]-V[k])*(u-k)
 }
-function latRoom(r,k){ // how far a car may sit left/right of the racing line at point k: the line's own room, less a margin in hairpins
-  const L=r.rl,e=Math.min(0.8,0.15+5.8*Math.abs(L.kr[k])),q0=L.qo[k],a0=Math.max(L.mn[k],q0-L.lo[k]-L.off[k])+e,b0=Math.min(L.mx[k],q0+L.hi[k]-L.off[k])-e;return[Math.min(a0,q0)-q0,Math.max(b0,q0)-q0]}
+function latRoom0(r,k){const L=r.rl,e=Math.min(0.8,0.15+5.8*Math.abs(L.kr[k])),q0=L.qo[k];return[Math.min(L.cmn[k]+e,q0)-q0,Math.max(L.cmx[k]-e,q0)-q0]}
+function latRoom(r,k){ // how far a car may sit left/right of the racing line at point k: the full width of the road and over the white lines, as far as track limits allow, less a margin in hairpins
+  /* (racing, a driver fights for every centimetre: the car squeezed to the outside runs out to the line and over it, the one on the inside
+     puts its wheels over the apex kerb; rlRoom then keeps the body off the barriers) */
+  const L=r.rl,e=Math.min(0.8,5.8*Math.abs(L.kr[k])),q0=L.qo[k],a0=(L.tmn?L.tmn[k]:Math.max(L.mn[k],q0-L.lo[k]-L.off[k]))+e,b0=(L.tmx?L.tmx[k]:Math.min(L.mx[k],q0+L.hi[k]-L.off[k]))-e;return[Math.min(a0,q0)-q0,Math.max(b0,q0)-q0]}
 /* the two lanes past a safety car queue (see raceTraffic): U for the lapped cars going by, Q for the queue, as offsets from the racing line.
    Along each stretch where the road leaves room for two (raceSetup's ulRun), the lapped cars take one side of the line
    (the same all the way round, the side with more road where it is two wide, so nobody ever crosses the queue from one side to the other) and the
@@ -4092,9 +4108,12 @@ function rlRoom(r){ // how far off the racing line a car may run, smoothed along
   const L=r.rl;
   if(L.rmL&&L.roomEV===r.el?.ev)return L;
   L.roomEV=r.el?.ev;
-  const N=r.N,W=4,a=new Float64Array(N),b=new Float64Array(N);for(let k=0;k<N;k++){const q=latRoom(r,k),q0=L.qo[k];a[k]=q0+q[0];b[k]=q0+q[1]}
-  const mn=new Float64Array(N),mx=new Float64Array(N);for(let k=0;k<N;k++){let p=-1e9,q=1e9;for(let j=-W;j<=W;j++){const m=(k+j+N)%N;p=Math.max(p,a[m]);q=Math.min(q,b[m])}mn[k]=p;mx[k]=q}
-  L.rmL=new Float64Array(N);L.rmR=new Float64Array(N);for(let k=0;k<N;k++){let p=0,q=0;for(let j=-W;j<=W;j++){const m=(k+j+N)%N;p+=mn[m];q+=mx[m]}const q0=L.qo[k];L.rmL[k]=Math.min(p/(2*W+1)-q0,0);L.rmR[k]=Math.max(q/(2*W+1)-q0,0)}
+  const N=r.N,W=4;
+  const smooth=lr=>{const a=new Float64Array(N),b=new Float64Array(N);for(let k=0;k<N;k++){const q=lr(r,k),q0=L.qo[k];a[k]=q0+q[0];b[k]=q0+q[1]}
+    const mn=new Float64Array(N),mx=new Float64Array(N);for(let k=0;k<N;k++){let p=-1e9,q=1e9;for(let j=-W;j<=W;j++){const m=(k+j+N)%N;p=Math.max(p,a[m]);q=Math.min(q,b[m])}mn[k]=p;mx[k]=q}
+    const lo=new Float64Array(N),hi=new Float64Array(N);for(let k=0;k<N;k++){let p=0,q=0;for(let j=-W;j<=W;j++){const m=(k+j+N)%N;p+=mn[m];q+=mx[m]}const q0=L.qo[k];lo[k]=Math.min(p/(2*W+1)-q0,0);hi[k]=Math.max(q/(2*W+1)-q0,0)}
+    return[lo,hi]};
+  [L.rmL,L.rmR]=smooth(latRoom);[L.r0L,L.r0R]=L.cmn?smooth(latRoom0):[Float64Array.from(L.rmL),Float64Array.from(L.rmR)];
   // A driver can use the kerb but cannot borrow the space taken up by
   // the nose or tail. Fit a smooth outer limit to the actual barrier
   // faces, then keep the normal passing lanes inside it.
@@ -4130,6 +4149,7 @@ function rlRoom(r){ // how far off the racing line a car may run, smoothed along
   for(let i=0;i<N;i++){
     L.rmL[i]=Math.min(0,Math.max(L.rmL[i],L.wallLo[i]+.12));
     L.rmR[i]=Math.max(0,Math.min(L.rmR[i],L.wallHi[i]-.12));
+    L.r0L[i]=Math.min(0,Math.max(L.r0L[i],L.wallLo[i]+.12));L.r0R[i]=Math.max(0,Math.min(L.r0R[i],L.wallHi[i]-.12)); /* (the race's calibration room, r0L/r0R: see latRoom0) */
     L.cpL[i]=Math.max(L.wallLo[i],L.rmL[i]-RLW);
     L.cpR[i]=Math.min(L.wallHi[i],L.rmR[i]+RLW)
   }
@@ -11247,9 +11267,9 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       const Lm=rlRoom(r);let W=list.filter(f=>f.s.cl!=null||f.s.state==='out').map(f=>{const fi=f.drawFi??f.s.fi,p0=rlPos(r,fi,0),p1=rlPos(r,fi,1),u=f.m.userData,
           i=Math.floor(fi)%N,wl=f.m.position?(f.m.position.x-p0.x)*(p1.x-p0.x)+(f.m.position.z-p0.z)*(p1.z-p0.z):f.s.cl!=null?f.s.cl-r.rl.off[i]:0, /* (a hidden lead-in has no meshes) */lo=Lm.rmL[i]+.1,hi=Lm.rmR[i]-.1;
         if(!u.wkSd){const fA=hi-wl>=2.7,fB=wl-lo>=2.7;u.wkSd=fA&&fB?(Math.abs(wl+2.7)<=Math.abs(wl-2.7)?1:-1):fA?1:fB?-1:hi-wl>=wl-lo?1:-1}
-        return{D:f.D,on:wl>lo-1.3&&wl<hi+1.3,x:u.wkSd>0?Math.min(wl+2.7,Math.max(hi,0)):Math.max(wl-2.7,Math.min(lo,0))}});W=W.filter(w=>w.on);state.ulW=W.map(w=>w.D); /* (one pulled off the road clear of it leaves both lanes be) */
+        return{D:f.D,i,on:wl>lo-1.3&&wl<hi+1.3,x:u.wkSd>0?Math.min(wl+2.7,Math.max(hi,0)):Math.max(wl-2.7,Math.min(lo,0))}});W=W.filter(w=>w.on);state.ulW=W.map(w=>w.D); /* (one pulled off the road clear of it leaves both lanes be) */
       for(const e of list){const s=e.s;if(s.state!=='run'||s.cl!=null||s.launch)continue;const b=e.m.userData.back||0,i=Math.floor(b?idxOfS(res.S,s.sd-b):s.fi)%N; /* (where it is drawn) */
-        let wk=0,wx=0;for(const w of W){let g=w.D-e.D;g=((g%LL)+LL)%LL;if(g>LL/2)g-=LL;const k=g<-25?0:g<-10?(g+25)/15:clamp((160-g)/70,0,1);if(k>wk){wk=k;wx=w.x}}
+        let wk=0,wx=0;for(const w of W){let g=w.D-e.D;g=((g%LL)+LL)%LL;if(g>LL/2)g-=LL;const k=g<-25?0:g<-10?(g+25)/15:clamp((160-g)/70,0,1);if(k>wk){wk=k;wx=w.x+r.rl.off[w.i]-r.rl.off[i]}} /* (the way past it is measured from the line where the wreck is: from where this car is, the line can be a metre or more across the road from there) */
         if(wk>=1){e.want=wx;e.ulQ=!e.ul;continue}
         if(e.ul){e.want=LN.U[i];e.m.userData.atk=null}else{e.want=LN.Q[i];e.ulQ=true}
         if(wk>0)e.want=e.want*(1-wk)+wx*wk}}}
@@ -12532,17 +12552,18 @@ function tfCool(r,mode,prep){
 /* the line a car on a slow lap drives, worked out once for the track: off the racing line on whichever side has more room, keeping a car's width
    clear of it where the road allows but not hugging the wall, and crossing the road only where the racing line itself crosses, gradually over
    a hundred metres or so (a stretch on one side shorter than 400 m is folded into the sides around it), as a driver cruising back to the pits does */
-function tfCoolLine(r){const L=rlRoom(r);if(L.cl)return L.cl;const N=r.N,W=Math.round(100/DS),sd=new Int8Array(N);
-  for(let i=0;i<N;i++){let a=0,b=0;for(let j=-W;j<=W;j++){const m=(i+j+N)%N;a+=L.rmR[m];b-=L.rmL[m]}sd[i]=a>=b?1:-1}
+/* a car on a slow lap isn't racing anyone: it keeps inside the white lines (the room the race was set with, latRoom0), clear of the flying cars' kerbs */
+function tfCoolLine(r){const L=rlRoom(r);if(L.cl)return L.cl;const RL=L.r0L||L.rmL,RR=L.r0R||L.rmR,N=r.N,W=Math.round(100/DS),sd=new Int8Array(N);
+  for(let i=0;i<N;i++){let a=0,b=0;for(let j=-W;j<=W;j++){const m=(i+j+N)%N;a+=RR[m];b-=RL[m]}sd[i]=a>=b?1:-1}
   for(let it=0;it<N;it++){let st=0;while(st<N&&sd[st]===sd[(st+N-1)%N])st++;if(st>=N)break;let ch=false; /* (runs, from a change of side) */
     for(let k=0;k<N;){const i0=(st+k)%N;let n=1;while(k+n<N&&sd[(i0+n)%N]===sd[i0])n++;if(n*DS<400){for(let j=0;j<n;j++)sd[(i0+j)%N]=-sd[i0];ch=true;break}k+=n}if(!ch)break}
-  const lo=i=>L.rmL[i]+0.7,hi=i=>L.rmR[i]-0.7;let c=new Float64Array(N);
-  for(let i=0;i<N;i++){const rm=sd[i]>0?L.rmR[i]:-L.rmL[i];c[i]=sd[i]*Math.max(0,Math.min(rm-0.9,Math.max(3,rm*0.55)))}
+  const lo=i=>RL[i]+0.7,hi=i=>RR[i]-0.7;let c=new Float64Array(N);
+  for(let i=0;i<N;i++){const rm=sd[i]>0?RR[i]:-RL[i];c[i]=sd[i]*Math.max(0,Math.min(rm-0.9,Math.max(3,rm*0.55)))}
   for(let it=0;it<24;it++){const d=new Float64Array(N);for(let i=0;i<N;i++){let t=0;for(let j=-4;j<=4;j++)t+=c[(i+j+N)%N];d[i]=clamp(t/9,Math.min(0,lo(i)),Math.max(0,hi(i)))}c=d}
   /* and never across the road faster than a metre every 20 m: where the road narrows suddenly, the line has already eased in before it */
   /* (and that easing never takes it past the room beside the racing line, where rlPos would round it back onto the edge: held inside it) */
   const gs=DS/20;for(let it=0;it<4;it++){for(let k=2*N;k>0;k--){const i=k%N,j=(i+1)%N;c[i]=clamp(c[i],c[j]-gs,c[j]+gs)}for(let k=0;k<2*N;k++){const i=k%N,j=(i+N-1)%N;c[i]=clamp(c[i],c[j]-gs,c[j]+gs)}
-    for(let i=0;i<N;i++)c[i]=clamp(c[i],Math.min(0,L.rmL[i]+0.15),Math.max(0,L.rmR[i]-0.15))}
+    for(let i=0;i<N;i++)c[i]=clamp(c[i],Math.min(0,RL[i]+0.15),Math.max(0,RR[i]-0.15))}
   return L.cl=c}
 function tfVOf(r){
   if(!ob.tfV||ob.tfVr!==r){
@@ -12825,13 +12846,13 @@ function flyGap(r,from,to){
 /* Where a car on a slow lap can let a flying one by: stretches of road that are neither a braking zone nor the middle of a corner (the racing
    line's own speed holding, under about 0.7 g across), with a car's width and a bit clear of the racing line on that side. For each side and
    each station, how many metres of such road are left from there on (0 where there are none). Worked out once for the track */
-function yieldZones(r){const L=rlRoom(r),Y=L.yz,N=r.N;let h=0;for(let k=0;k<N;k++)h+=L.rmR[k]-L.rmL[k]*1.7+r.v[k]*0.01;
+function yieldZones(r,cal){const L=rlRoom(r),RL0=cal&&L.r0L?L.r0L:L.rmL,RR0=cal&&L.r0R?L.r0R:L.rmR,Y=cal?L.yz0:L.yz,N=r.N;let h=0;for(let k=0;k<N;k++)h+=RR0[k]-RL0[k]*1.7+r.v[k]*0.01; /* (cal: the race's, on the room its odds were set with, latRoom0) */
   if(Y&&Y.rmL===L.rmL&&Y.kr===r.rl.kr&&Y.v===r.v&&Y.h===h)return Y; /* (kept with what it was worked out from) */const RL=r.rl,calm=new Uint8Array(N);
   for(let k=0;k<N;k++){const j=(k+2)%N,d=(RL.ds[k]||DS)+(RL.ds[(k+1)%N]||DS),br=(r.v[k]**2-r.v[j]**2)/(2*d);calm[k]=br<4&&Math.abs(RL.kr[k])*r.v[k]**2<(r.v[k]>55?30:15)?1:0}
   /* (a flat-out kink at over 200 km/h is a straight to a driver: only a braking zone ahead within 60 m makes it not one) */
   for(let k=0;k<N;k++)if(calm[k]&&r.v[k]>55&&Math.abs(RL.kr[k])*r.v[k]**2>=15)for(let j=1;j<=12;j++){const a=(k+j)%N,b=(a+1)%N;if(r.v[b]<r.v[a]-0.3){calm[k]=0;break}}
-  const len=[-1,1].map(sd=>{const a=new Float64Array(N);let run=0;for(let n=2*N-1;n>=0;n--){const k=n%N,ok=calm[k]&&(sd>0?L.rmR[k]:-L.rmL[k])>=2.85;run=ok?run+(RL.ds[k]||DS):0;if(n<N)a[k]=Math.min(run,N*DS)}return a});
-  return L.yz={calm,len,rmL:L.rmL,kr:r.rl.kr,v:r.v,h}}
+  const len=[-1,1].map(sd=>{const a=new Float64Array(N);let run=0;for(let n=2*N-1;n>=0;n--){const k=n%N,ok=calm[k]&&(sd>0?RR0[k]:-RL0[k])>=2.85;run=ok?run+(RL.ds[k]||DS):0;if(n<N)a[k]=Math.min(run,N*DS)}return a});
+  const Z={calm,len,rmL:L.rmL,kr:r.rl.kr,v:r.v,h};if(cal)L.yz0=Z;else L.yz=Z;return Z}
 /* A car on a slow lap (out, cool-down or in) and the cars on a push lap coming up behind it: as a team tells its driver ("car behind on a push
    lap, three seconds"), it knows several seconds ahead, and plans where it will let them by rather than reacting when one is on its gearbox.
    Only a car actually on a push lap counts: another car on a slow lap is never a reason to move over or slow down.
@@ -12967,12 +12988,13 @@ function openingLane(r,slow,gap,lat,v){
 function flyingLane(r,lat,v,slow,gap){
   const across=lat-slow.lat,side=slow.e?.side??slow.side;
   const [lo,hi]=trafficRoom(r,slow.fi,Math.max(12,slow.v*.42));
-  let sd=side?-side:hi-slow.lat>=slow.lat-lo?1:-1;
+  /* (by the side it can have with the least steering: with the whole road to use, the side with more of it can be the far one, a swerve across
+     the slow car's path for nothing) */
+  const tgOf=d=>d*clamp(d*slow.lat+2.85,0,Math.max(0,d*(d>0?hi:lo))),fits=d=>((d>0?hi:lo)-slow.lat)*d>=2.55;
+  let sd=side?-side:fits(1)&&fits(-1)?(Math.abs(tgOf(1)-lat)<=Math.abs(tgOf(-1)-lat)?1:-1):hi-slow.lat>=slow.lat-lo?1:-1;
   if(Math.abs(across)>.85&&gap<Math.max(15,(v-slow.v)*1.5))sd=Math.sign(across);
-  const edge=sd>0?hi:lo;
-  if((edge-slow.lat)*sd<2.55||hi-lo<2.55)return null;
-  const target=sd*clamp(sd*slow.lat+2.85,0,Math.max(0,sd*edge));
-  return {sd,target}
+  if(!fits(sd)||hi-lo<2.55)return null;
+  return {sd,target:tgOf(sd)}
 }
 // a qualifying car down an escape road: the onboard car's own steps (hotStep), stopped, backed out, a look for cars coming and back on after the corner
 function tfEsc(r,e,q,me){const X=e.ex,N=r.N;if(!X){e.st='run';return}
