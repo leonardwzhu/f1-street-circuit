@@ -779,8 +779,8 @@ window.checkHighlights=async()=>{
             'Gear or RPM changed in highlight');
       const centre=ob.me.m.position.clone();
       centre.y+=.55;centre.project(ob.cam);
-      // (an onboard the director cuts to in the build-up sits on the car)
-      if(!/tcam|cockpit|driver/.test(ob.f.cam))check(Math.abs(centre.x)<1&&Math.abs(centre.y)<1&&Math.abs(centre.z)<1,
+      // (an onboard the director cuts to in the build-up sits on the car: the rear-facing and front-wing cameras too)
+      if(!/tcam|cockpit|driver|rear|wing/.test(ob.f.cam))check(Math.abs(centre.x)<1&&Math.abs(centre.y)<1&&Math.abs(centre.z)<1,
             'Featured car left the frame '+JSON.stringify([j,(pass.t0+j/30-pass.e.t).toFixed(2),ob.f.cam,ob.tv&&ob.tv.mode,centre.toArray().map(x=>+x.toFixed(2))]));
       check(JSON.stringify(models())===JSON.stringify(poses),'Different physics in highlights');
     }

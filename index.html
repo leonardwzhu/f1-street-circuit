@@ -1344,25 +1344,40 @@ function lineProfile(rl,dz,om=0){
 }
 /* The race's energy. A lap's electrical energy is what the MGU-K harvests: under braking (up to 350 kW), and wherever the engine has power to
    spare: part throttle through a corner, and "super clipping" at full throttle, the engine's power the car doesn't need going to the battery
-   rather than the wheels. No more than 8.5 MJ a lap (HMAX). Over a race lap a car can spend only what it harvests: so it deploys the MGU-K
-   out of the corners, where it gains the most, and on the long straights runs out of it, clipping: its speed held where the electric power
-   stops (vc), the engine's spare power harvested. energyProfile finds that speed by bisection, for a lap that spends what it harvests plus
-   dE (0: balanced; null: no limit at all). kf: the share of the MGU-K's power the car deploys. Each station's energy (e, J: spent, or
-   harvested when negative) is kept, so the race can charge a car for running another profile than the balanced one */
-const HBRK=325e3,HCLIP=325e3,HMAX=8.5e6,OME=0.5e6;
-function energyProfile(rl,dz,base,om,dE,kf=1,vcF=null){
+   rather than the wheels. No more than 7 MJ a lap (HMAX: the FIA's figure from Miami on, down from 8). Over a race lap a car can spend only what
+   it harvests: so it deploys the MGU-K out of the corners, where it gains the most, and on the long straights runs out of it, clipping: above
+   vc the electric power stops and the car runs on its engine alone, still gaining speed, less what it super clips (h, W: the engine's power
+   going to the battery rather than the wheels). The FIA has super clipping last no more than a few seconds a lap (2 to 4), so the harvest at
+   full throttle is held to SCMAX, about 3.5 s of it at 350 kW. energyProfile finds the quickest lap of that kind: for each rate of super
+   clipping, the speed where deployment stops by bisection, for a lap that spends what it harvests plus dE (0: balanced; null: no limit at
+   all). kf: the share of the MGU-K's power the car deploys. Each station's energy (e, J: spent, or harvested when negative) is kept, so the race
+   can charge a car for running another profile than the balanced one. Before, the car was held at vc with all the engine's spare power going
+   to the battery, which on Monza's straights meant 30 s or more of super clipping a lap and no car faster than about 292 km/h */
+const HBRK=325e3,HCLIP=325e3,HMAX=7e6,OME=0.5e6,SCMAX=1.2e6,ESQ=4e6;
+/* (on the engine alone, less what it super clips: never slowing for it, the harvest no more than the engine has to spare) */
+const accH0=(v,ay,d,h)=>{const grip=0.62*ayMax(v,d)*ell(ay,v,d),pw=Math.max(0,PICE-h)/Math.max(v,1);return Math.max(0,Math.min(grip,pw/MASS)-drag(v,d)/MASS)};
+const accH=(v,ay=0,d=0,h=0)=>d?Math.max(accH0(v,ay,0,h),accH0(v,ay,1,h)):accH0(v,ay,0,h);
+function energyProfile(rl,dz,base,om,dE,kf=1,vcF=null,hF=null){
   const {ds,speedK}=rl,N=ds.length,cap=base.v;let m=0;for(let i=1;i<N;i++)if(cap[i]<cap[m])m=i;
   const w=new Float64Array(N),e=new Float64Array(N);
-  const run=vc=>{w.set(cap);for(let pass=0;pass<2;pass++)for(let k=0;k<N;k++){const i=(m+k)%N,j=(i+1)%N,u=w[i];
-      const nx=u>=vc?u:Math.min(vc,Math.sqrt(u*u+2*acc(u,u*u*speedK[i],dz?.[i],om,kf)*ds[i]));if(nx<w[j]||pass===0&&k===0)w[j]=Math.min(cap[j],nx)}
-    let hv=0,dep=0;for(let i=0;i<N;i++){const j=(i+1)%N,v0=w[i],v1=w[j],vm=(v0+v1)/2,dt=ds[i]/vm,a=(v1*v1-v0*v0)/(2*ds[i]),d=dz?.[i],P=(MASS*a+drag(vm,d))*vm;let x=0;
-      if(a>=-1e-3)x=P>PICE?Math.min(P-PICE,kf*kTaper(vm,om))*dt:-Math.min(HCLIP,PICE-P)*dt; /* (on the power: the MGU-K adds what the engine can't give; at part throttle or clipping, it harvests the rest) */
+  const run=(vc,h)=>{w.set(cap);for(let pass=0;pass<2;pass++)for(let k=0;k<N;k++){const i=(m+k)%N,j=(i+1)%N,u=w[i];
+      const nx=u>=vc-1e-9?Math.sqrt(u*u+2*accH(u,u*u*speedK[i],dz?.[i],h)*ds[i]):Math.min(vc,Math.sqrt(u*u+2*acc(u,u*u*speedK[i],dz?.[i],om,kf)*ds[i]));if(nx<w[j]||pass===0&&k===0)w[j]=Math.min(cap[j],nx)}
+    let hv=0,dep=0,sc=0,tl=0;for(let i=0;i<N;i++){const j=(i+1)%N,v0=w[i],v1=w[j],vm=(v0+v1)/2,dt=ds[i]/vm,a=(v1*v1-v0*v0)/(2*ds[i]),d=dz?.[i],P=(MASS*a+drag(vm,d))*vm;let x=0;tl+=dt;
+      if(a>=-1e-3){x=P>PICE?Math.min(P-PICE,kf*kTaper(vm,om))*dt:-Math.min(HCLIP,PICE-P)*dt; /* (on the power: the MGU-K adds what the engine can't give; at part throttle or clipping, it harvests the rest) */
+        if(v0>=vc-1e-6&&x<0&&v1<cap[j]-1e-6)sc-=x} /* (sc: what it harvests at full throttle above vc, super clipping) */
       else{const Pb=(-MASS*a-drag(vm,d))*vm;if(Pb>0)x=-Math.min(HBRK,Pb)*dt} /* (braking: as much as the MGU-K can take of what the brakes would burn) */
       e[i]=x;if(x<0)hv-=x;else dep+=x}
-    return{net:dep-Math.min(hv,HMAX),hv,dep}};
-  let lo=30,hi=130,R=run(vcF??hi);if(vcF!=null)lo=vcF;else if(dE!=null&&R.net>dE){for(let it=0;it<32;it++){const mid=(lo+hi)/2;R=run(mid);if(R.net>dE)hi=mid;else lo=mid}R=run(lo)}else lo=hi;
-  return{v:Float64Array.from(w),e:Float64Array.from(e),vc:lo,pw:base.pw,...R}
+    return{net:dep-Math.min(hv,HMAX),hv,dep,sc,tl}};
+  const solve=h=>{let lo=30,hi=130,R=run(hi,h);if(R.net>dE){for(let it=0;it<32;it++){const mid=(lo+hi)/2;R=run(mid,h);if(R.net>dE)hi=mid;else lo=mid}R=run(lo,h)}else lo=hi;return{vc:lo,h,R}};
+  let best;
+  if(vcF!=null)best={vc:vcF,h:hF??0,R:run(vcF,hF??0)};
+  else if(dE==null)best={vc:130,h:0,R:run(130,0)};
+  else for(const h of hF!=null?[hF]:[0,25e3,50e3,75e3,100e3,150e3,200e3,250e3,HCLIP]){const q=solve(h);if(q.R.sc<=SCMAX+1e3&&(!best||q.R.tl<best.R.tl))best=q}
+  run(best.vc,best.h); /* (w and e as the one chosen has them) */
+  return{v:Float64Array.from(w),e:Float64Array.from(e),vc:best.vc,h:best.h,pw:base.pw,...best.R}
 }
+/* a qualifying lap: the battery full from the out lap, the car can spend on it what it harvests and the battery's charge (ESQ) */
+const qualiProfile=(rl,dz)=>energyProfile(rl,dz,lineProfile(rl,dz),0,ESQ);
 function finish(G,r){
   let{P,E,S,R,C,N}=r;
   // start line on the longest straight: grid behind, run to T1 ahead
@@ -1402,12 +1417,12 @@ function finish(G,r){
   const nd=WXG.w>=0.2?0:r.L>5500?5:4; /* (none in the wet: race control keeps the wings closed, with the grip they give needed in the spray) */
   const drs=C.map((c,k)=>({k,len:c.after})).filter(x=>x.len>=300).sort((x,y)=>y.len-x.len).slice(0,nd).map(x=>{const c=C[x.k],nx=C[(x.k+1)%C.length];return[(c.i1+16)%N,(nx.i0-Math.round(110/DS)+N)%N]});
   const dz=new Uint8Array(N);drs.forEach(([s0,s1])=>{for(let i=s0;i!==s1;i=(i+1)%N)dz[i]=1});
-  let {v}=lineProfile(rl,dz);
+  let {v}=qualiProfile(rl,dz);
   const grid=(s0-a.i0+N)%N<=(a.i1-a.i0+N)%N?0:((s0-a.i1+N)%N)*DS;
   /* Overtake Mode's detection point: the entry of the last corner before the line. A car within a second of the one ahead there has Overtake Mode for the lap after */
   const det=C.length?(C[C.length-1].i0-Math.round(20/DS)+N)%N:0;
   Object.assign(r,{P,E,S,R,C,v,rl,Wd,drs,run,grid,det});
-  if(pitKeepOff(r))v=lineProfile(rl,dz).v;
+  if(pitKeepOff(r))v=qualiProfile(rl,dz).v;
   const ds=rl.ds;
   const T=new Float64Array(N+1);for(let i=0;i<N;i++)T[i+1]=T[i]+2*ds[i]/(v[i]+v[(i+1)%N]);
   const lap=T[N];const sec=[0,0,0];let s1=0,s2=0;for(let i=0;i<N;i++){if(!s1&&T[i]>=lap/3)s1=i;if(!s2&&T[i]>=2*lap/3)s2=i}
@@ -2063,14 +2078,15 @@ function raceSetup(r){
   const pitLen=Math.min(r.grid,400)+Math.min(r.run,300)+150;
   /* distance along the racing line, and the speed profiles a car drives in the race, every car's wings open in the Straight Mode zones (dz):
      A, spending what it harvests (clipping on the long straights); B, everything the MGU-K has (Overtake Mode's power to 337 km/h), clipping
-     11 km/h later than A: what Overtake Mode and the Boost button give, paid for from the battery; C, recharging, deploying a fifth of the MGU-K's power. qB:
+     22 km/h later than A: what Overtake Mode and the Boost button give, paid for from the battery (11 km/h was enough while a clipped car
+     stopped gaining speed; carrying on on its engine alone, as it does, the car behind gained too little to pass, or to be passed back); C, recharging, deploying a fifth of the MGU-K's power. qB:
      what running B costs over A at each station, per metre (J/m); qC: what running C gains */
   const {cum}=lineDistances(rl);
   const dz=new Uint8Array(N);r.drs.forEach(([s0,s1])=>{for(let i=s0;i!==s1;i=(i+1)%N)dz[i]=1});
-  const A0=lineProfile(rl,dz),A=energyProfile(rl,dz,A0,0,0),B=energyProfile(rl,dz,lineProfile(rl,dz,1),1,null,1,A.vc+3),C=energyProfile(rl,dz,A,0,null,0.2);
+  const A0=lineProfile(rl,dz),A=energyProfile(rl,dz,A0,0,0),B=energyProfile(rl,dz,lineProfile(rl,dz,1),1,null,1,A.vc+6,A.h),C=energyProfile(rl,dz,A,0,null,0.2);
   const qB=Float32Array.from(A.e,(e,j)=>Math.max(0,B.e[j]-e)/rl.ds[j]),qC=Float32Array.from(A.e,(e,j)=>Math.max(0,e-C.e[j])/rl.ds[j]);
   /* the grip a car has to accelerate with at each point on each profile (worked out once here, not every step of every race) */
-  const aA=Float64Array.from(A.v,(v,j)=>v>=A.vc-1e-6?0:acc(v,v*v*rl.speedK[j],dz[j])),aB=Float64Array.from(B.v,(v,j)=>v>=B.vc-1e-6?0:acc(v,v*v*rl.speedK[j],dz[j],1)),aC=Float64Array.from(C.v,(v,j)=>v>=A.vc-1e-6?0:acc(v,v*v*rl.speedK[j],dz[j],0,0.2)); /* (none on a clipping plateau: the car holds its speed there) */
+  const aA=Float64Array.from(A.v,(v,j)=>v>=A.vc-1e-6?accH(v,v*v*rl.speedK[j],dz[j],A.h):acc(v,v*v*rl.speedK[j],dz[j])),aB=Float64Array.from(B.v,(v,j)=>v>=B.vc-1e-6?accH(v,v*v*rl.speedK[j],dz[j],B.h):acc(v,v*v*rl.speedK[j],dz[j],1)),aC=Float64Array.from(C.v,(v,j)=>v>=A.vc-1e-6?accH(v,v*v*rl.speedK[j],dz[j],A.h):acc(v,v*v*rl.speedK[j],dz[j],0,0.2)); /* (clipping: on the engine alone, less what it super clips) */
   // where each corner's braking starts (the profile falls from there to the apex): that is where a pass is decided
   const brk=r.C.map(c=>{let j=c.ap,k=0;for(let i=c.i0,m=0;m<N;i=(i+1)%N,m++){if(A.v[i]<A.v[j]-1e-3)j=i;if(i===c.i1)break} /* (from the slowest point of the corner, which can sit a few metres off the apex: from the apex itself, a minimum just before it would hide the whole braking zone) */
     while(k<300&&A.v[(j-1+N)%N]>A.v[j]-1e-3&&(A.v[(j-1+N)%N]>A.v[j]+1e-3||A.v[(j-1+N)%N]<A.v[c.ap]+0.5)){j=(j-1+N)%N;k++} /* (back across a steady arc at the corner's speed too, then up the braking to where it starts) */
@@ -3660,10 +3676,17 @@ function pitFollow(routes,cars,w){
     const own=w.queue?routes[w.ti].stack:routes[w.ti];
     // Neighbouring double stacks can cross again as the first driver
     // pulls away from the queue. Include that leg in the clearance time.
-    for(let j=1;j<=n&&j+3<=R.jb;j++){
+    /* (behind it by 10 m where their paths meet, four of the route's 2.5 m steps: kept at the steps only, a car crawling in behind another one held up
+       can close to within a car's length between them at three) */
+    for(let j=1;j<=n&&j+4<=R.jb;j++){
       const x=R.xy[j],y=own.xy[j];
       if(Math.hypot(x[0]-y[0],x[1]-y[1])>3.2)continue;
-      const k=j+3,clear=k<lead.t.length?lead.t[k]:b.queue.go+b.queue.pull.t[k-b.queue.pull.j0];
+      /* (and even closer, only where the two cars there, each pointing along its own path, would touch (pitClear): side by side in the lane they
+         don't, and at Monaco a queue's place in the inner lane is under 3.2 m from the fast lane, so every car going by was held behind each car
+         queued there until it was in its box. Turning across into a box, they do) */
+      {const pz=(Q,i)=>{const a=Q.xy[Math.max(0,i-1)],b=Q.xy[Math.min(Q.xy.length-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return{x:Q.xy[i][0],z:Q.xy[i][1],dx:(b[0]-a[0])/l,dz:(b[1]-a[1])/l}};
+        if(pitClear(pz(R,j),pz(own,j)))continue}
+      const k=j+4,clear=k<lead.t.length?lead.t[k]:b.queue.go+b.queue.pull.t[k-b.queue.pull.j0];
       const target=b.tin-w.tin+clear;
       if(target>F.t[j]){scale=Math.min(scale,F.t[j]/target);need.push([j,target])}
     }
@@ -3674,14 +3697,30 @@ function pitFollow(routes,cars,w){
      harder than it would have, by as little as keeps it behind the car ahead everywhere their paths meet. The extra braking is wound on over the
      first part of the road, no more than about 1.2 g on top of the braking it already does */
   const own=w.queue?routes[w.ti].stack:routes[w.ti],ds=own.ds,v0=F.v[0];
-  const plan=sg=>{const D=Math.max(25,(v0*v0*(1-sg*sg))/(2*12)),v=new Float64Array(n+1),t=new Float64Array(n+1);let d=0;
+  const plan=(sg,aX=12)=>{const D=Math.max(25,(v0*v0*(1-sg*sg))/(2*aX)),v=new Float64Array(n+1),t=new Float64Array(n+1);let d=0;
     for(let j=0;j<=n;j++){if(j)d+=ds[j-1];const q=Math.min(1,d/D);v[j]=F.v[j]*(1-(1-sg)*q*q*(3-2*q))} /* (smoothstep inline: this runs in the race worker too) */
     for(let j=1;j<=n;j++)t[j]=t[j-1]+2*ds[j-1]/Math.max(v[j-1]+v[j],0.05);return{v,t}};
   const ok=P=>need.every(([j,tg])=>P.t[j]>=tg-1e-6);
-  let lo=0.02,hi=1,best=null;if(ok(plan(lo))){for(let it=0;it<30;it++){const m=(lo+hi)/2;if(ok(plan(m)))lo=m;else hi=m}best=plan(lo)}
-  const delay=best?best.t[n]-F.t[n]:F.t[n]*(1/scale-1);
-  if(best)for(let j=0;j<=n;j++){F.t[j]=best.t[j];F.v[j]=best.v[j]}
-  else for(let j=0;j<=n;j++){F.t[j]/=scale;F.v[j]*=scale}
+  /* (a train of cars diving in together behind the safety car, a few tenths apart, can need it sooner than that: then it brakes harder still, up
+     to about 2 g on top, and failing even that it takes the gentlest plan that comes within a twentieth of a second of the closest, never a crawl and never the entry
+     speed itself cut: one car's slower entry, cut again for the next one behind, and again, took a whole train of them to a crawl, and a plan
+     slowed to a crawl held one up for minutes) */
+  const short=P=>need.reduce((m,[j,tg])=>Math.max(m,tg-P.t[j]),0);
+  let best=null;
+  for(const aX of [12,20]){let lo=0.02,hi=1;if(!ok(plan(lo,aX)))continue;for(let it=0;it<30;it++){const m=(lo+hi)/2;if(ok(plan(m,aX)))lo=m;else hi=m}best=plan(lo,aX);break}
+  /* (and where no braking from the entry will do, or only braking to a crawl, the car ahead waiting to pull into its box, it drives on and
+     waits: stepped along, it picks up at 4 m/s/s to its own approach and brakes at 10 m/s/s for the furthest point it may have reached by then,
+     as a car does in a queue. The smoother plan is kept unless this one is half a second sooner) */
+  {const ns=need.slice().sort((a,b)=>a[0]-b[0]),h=own.h,vAt=x=>{const z=clamp(x/h,0,n),i=Math.min(n-1,Math.floor(z));return F.v[i]+(F.v[i+1]-F.v[i])*(z-i)},
+      lim=tau=>{for(const [j,tg] of ns)if(tg>tau+1e-9)return j*h;return 1e9},T=new Float64Array(n+1),V=new Float64Array(n+1),dt=.05;
+    let x=0,v=v0,tau=0,k=1;V[0]=v0;
+    for(let it=0;it<12000&&k<=n;it++){const L=lim(tau+dt);let vn=Math.min(vAt(x),v+4*dt);if(x+vn*dt+vn*vn/20>L-0.05)vn=Math.max(0,v-10*dt);
+      let xn=Math.min(x+(v+vn)/2*dt,L,n*h);if(xn<x)xn=x;
+      while(k<=n&&k*h<=xn+1e-9){const f=xn>x?(k*h-x)/(xn-x):1;T[k]=tau+f*dt;V[k]=k===n?F.v[n]:v+(vn-v)*f;k++}
+      x=xn;v=vn;tau+=dt}
+    if(k>n&&(!best||T[n]<best.t[n]-0.5))best={t:T,v:V};if(!best)best=plan(0.02,20)}
+  const delay=best.t[n]-F.t[n];
+  for(let j=0;j<=n;j++){F.t[j]=best.t[j];F.v[j]=best.v[j]}
   w.v0=F.v[0];
   if(w.queue){
     w.queue.ready+=delay;
@@ -3713,7 +3752,10 @@ function pitYield(routes,cars,q,t,depth=0){
     const others=cars.filter(o=>o!==c&&o.st==='pit'&&!(o.w.tin>u.tin&&o.w.tin+o.w.TI>t)),R=u.queue?routes[u.ti].stack:routes[u.ti];
     const at=x=>{const z=clamp(x/R.h,0,R.n),i=Math.min(R.n-1,Math.floor(z)),a=R.xy[i],e=R.xy[i+1];return[a[0]+(e[0]-a[0])*(z-i),a[1]+(e[1]-a[1])*(z-i)]};
     const pose=x=>{const p=at(x),f=at(x+.5),g=at(x-.5),l=Math.hypot(f[0]-g[0],f[1]-g[1])||1;return{x:p[0],z:p[1],dx:(f[0]-g[0])/l,dz:(f[1]-g[1])/l}};
-    const hit=(x,tau)=>{const p=pose(x);for(const o of others)if(!pitClear(p,pitXY(routes,o.w,tau)))return o;return null};
+    /* (a car still in its box doesn't make it lift once it is past that box: it goes first, and the box's release waits for it to go by. Lifting
+       for that car's planned exit, while the release waited for it, the two waited for each other for good) */
+    const boxed=others.filter(o=>t>=o.w.tin+o.w.TI&&t<o.w.tin+o.w.TI+o.w.stop);
+    const hit=(x,tau)=>{const p=pose(x);for(const o of others)if(!(x>o.w.db-8&&boxed.includes(o))&&!pitClear(p,pitXY(routes,o.w,tau)))return o;return null};
     const vAt=x=>{const z=clamp(x/h-j0,0,n),i=Math.min(n-1,Math.floor(z));return F.v[i]+(F.v[i+1]-F.v[i])*(z-i)};
     /* first: is anything in the way as it is planned now? */
     let clash=false;for(let tau=u.tin+F.t[q0];tau<=u.tin+F.t[n]&&!clash;tau+=.1){const[x]=pitSp(u,tau-u.tin);clash=!!hit(x,tau)}
@@ -3721,7 +3763,9 @@ function pitYield(routes,cars,q,t,depth=0){
     const end=(j0+n)*h,dt=.05,T=[],V=[];let x=(j0+q0)*h,v=F.v[q0],tau=u.tin+F.t[q0],k=q0+1,yq=u.yq||0;
     for(let it=0;it<4000&&k<=n;it++){
       let vn=Math.min(Math.max(vAt(x+v*dt),.3),v+4*dt),o=null;
-      for(const th of [dt,.35,.7,1])if((o=hit(Math.min(end,x+vn*th),tau+th)))break;
+      /* (looking ahead as far as it takes to stop, and a metre and a half: a second at its speed alone fell short of that above 16 m/s, and a car
+         braking for one waiting ahead stopped a metre or two into it) */
+      for(const th of [dt,.35,.7,1,clamp(vn/20+1.5/Math.max(vn,1),1,2.5)])if((o=hit(Math.min(end,x+vn*th),tau+th)))break;
       if(o){vn=Math.max(0,v-10*dt);yq|=1<<o.ti}
       const xn=Math.min(end,x+(v+vn)/2*dt);
       while(k<=n&&(j0+k)*h<=xn+1e-9){const f=(v+vn)>0?((j0+k)*h-x)/(xn-x||1):0;T[k]=tau+f*dt-u.tin;V[k]=k===n?0:v+(vn-v)*f;k++}
@@ -3743,7 +3787,13 @@ function pitReleaseClear(routes,cars,w){
     return [a[0]+(b[0]-a[0])*(u-i),a[1]+(b[1]-a[1])*(u-i)]
   };
   for(const c of cars){
-    if(c.st!=='pit'||c.w===w||c.w.tout<=leave||c.ti===w.ti||(c.w.yq>>w.ti)&1)continue;
+    /* (a car that lifted for this team is waiting for it, and doesn't hold its release, or the two would wait for each other for good. Only while it is
+       still behind the box, though: one that has gone by, on to a queue of its own a little further down, is in the way, and before, the car
+       released ran into it) */
+    if(c.st!=='pit'||c.w===w||c.w.tout<=leave||c.ti===w.ti||(c.w.yq>>w.ti)&1&&pitSp(c.w,leave-c.w.tin)[0]<w.db-8)continue;
+    /* (nor does one held in its box for a queued car of this team, waiting in its way for this car to leave: at Monaco's 10 m boxes a queued car
+       waits just in front of the next box, and that box's car, this one and the queued car waited for each other for good) */
+    if(c.w.blk&&c.w.blk.ti===w.ti&&c.w.blk.w.queue)continue;
     const b=c.w,B=b.queue?routes[b.ti].stack:routes[b.ti],other=b.tin+b.TI+b.stop;
     const priority=other<leave||other===leave&&b.ti<w.ti;
     for(let dt=0;dt<w.TO&&leave+dt<b.tout;dt+=.1){
@@ -3753,14 +3803,22 @@ function pitReleaseClear(routes,cars,w){
       const [x]=profAt(w,w.OUT,dt),[y]=pitSp(b,t-b.tin);
       if(Math.abs(x-y)>14)continue;
       const p=at(R,x),q=at(B,y);
-      if(Math.hypot(p[0]-q[0],p[1]-q[1])<7.2)return false
+      if(Math.hypot(p[0]-q[0],p[1]-q[1])<7.2){w.blk=c;return false}
     }
   }
-  return true
+  w.blk=null;return true
 }
 function profAt(w,F,t){ // [metres along the pit road (in track points), speed] t seconds along a profile, accelerating evenly between samples
   const T=F.t,m=T.length-1;if(t<=0)return[F.j0*w.h,F.v[0]];if(t>=T[m])return[(F.j0+m)*w.h,F.v[m]];let lo=0,hi=m;while(hi-lo>1){const q=(lo+hi)>>1;if(T[q]<=t)lo=q;else hi=q}
-  const dt=T[lo+1]-T[lo],a=(F.v[lo+1]-F.v[lo])/(dt||1),u=t-T[lo],d=F.v[lo]*u+a*u*u/2,L=w.ds[F.j0+lo];return[(F.j0+lo+clamp(d/L,0,1))*w.h,F.v[lo]+a*u]}
+  /* A plan stepped along (a car waiting behind another) can stop and wait between two samples: far longer between them than their speeds take.
+     Taken from those speeds alone it got to the next sample early and sat there, and spread evenly it crept on through the wait: either way up
+     to a sample, 2.5 m, further on than planned, into the car it was waiting behind. It brakes to a stop at 10 m/s/s, waits, and pulls away to
+     the next sample in time, as stepped. Otherwise it is scaled to reach the next sample just when the profile has it there */
+  const dt=T[lo+1]-T[lo],v0=F.v[lo],v1=F.v[lo+1],a=(v1-v0)/(dt||1),u=t-T[lo],L=w.ds[F.j0+lo],g=(v0+v1)/2*dt,k=g>1e-9?L/g:0;
+  if(k&&k<.8&&v1>.05){const d1=Math.min(v0*v0/20,L/2),t1=v0>.05?2*d1/v0:0,d2=L-d1,t2=2*d2/v1;
+    if(t1+t2<=dt){let d,v;if(u<t1){d=v0*u-v0/t1*u*u/2;v=v0-v0/t1*u}else if(u<dt-t2){d=d1;v=0}else{const e=u-(dt-t2);d=d1+v1/t2*e*e/2;v=v1/t2*e}
+      return[(F.j0+lo+clamp(d/L,0,1))*w.h,v]}}
+  const d=k?(v0*u+a*u*u/2)*k:L*u/(dt||1);return[(F.j0+lo+clamp(d/L,0,1))*w.h,k?(v0+a*u)*k:L/(dt||1)]}
 const GARW=10; // minimum frontage for the two car bays, in metres
 /* how far the pit lane stands off the track: a lane of its own, not a strip of the track's edge. Between them an island (grass at a permanent circuit,
    concrete in a city) with the track's barrier on one side and the lane's pit wall on the other, and the entry and exit roads leave and rejoin the
@@ -4255,7 +4313,7 @@ function ulLanes(r,RS){if(RS.ulLn)return RS.ulLn;const N=r.N,L=rlRoom(r),U=new F
   const lo=RS.ulLo,hi=RS.ulHi,W2=Math.ceil(60*N/RS.Lr);
   for(let m=0;m<N;m++){if(!two(m))continue;let l2=-1e9,h2=1e9;for(let k=-W2;k<=W2;k++){const q=(m+k+N)%N;if(!two(q))continue;l2=Math.max(l2,lo[q]);h2=Math.min(h2,hi[q])}
     const T=hi[m]-lo[m],u=sd>0?Math.min(Math.max(h2,lo[m]+2.7)-.3,3,hi[m]-.3):Math.max(Math.min(l2,hi[m]-2.7)+.3,-3,lo[m]+.3);U[m]=u;Q[m]=u-sd*Math.min(T-.6,3)}
-  const sm=A=>{const B=new Float32Array(N);for(let i=0;i<N;i++){let t=0;for(let j=-5;j<=5;j++)t+=A[(i+j+N)%N];B[i]=Math.min(Math.max(t/11,Math.min(lo[i]+.1,0)),Math.max(hi[i]-.1,0))}return B};
+    const sm=A=>{const B=new Float32Array(N);for(let i=0;i<N;i++){let t=0;for(let j=-5;j<=5;j++)t+=A[(i+j+N)%N];B[i]=Math.min(Math.max(t/11,Math.min(lo[i]+.1,0)),Math.max(hi[i]-.1,0))}return B};
   return RS.ulLn={U:sm(U),Q:sm(Q),sd}}
 function rlRoom(r){ // how far off the racing line a car may run, smoothed along the lap so a car eases in where the road narrows instead of being shoved
   /* smoothed across the road, not relative to the line: where the racing line sweeps across the road into an apex, the room beside it on each
@@ -11449,7 +11507,12 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       for(const e of list){const s=e.s;if(s.state!=='run'||s.cl!=null||s.launch)continue;const b=e.m.userData.back||0,i=Math.floor(b?idxOfS(res.S,s.sd-b):s.fi)%N; /* (where it is drawn) */
         let wk=0,wx=0;for(const w of W){let g=w.D-e.D;g=((g%LL)+LL)%LL;if(g>LL/2)g-=LL;const k=g<-25?0:g<-10?(g+25)/15:clamp((160-g)/70,0,1);if(k>wk){wk=k;wx=w.x+r.rl.off[w.i]-r.rl.off[i]}} /* (the way past it is measured from the line where the wreck is: from where this car is, the line can be a metre or more across the road from there) */
         if(wk>=1){e.want=wx;e.ulQ=!e.ul;continue}
-        if(e.ul){e.want=LN.U[i];e.m.userData.atk=null}else{e.want=LN.Q[i];e.ulQ=true}
+        /* (where the road's room shifts both lanes across together, each car takes the shift early when it is away from the other lane and late
+           when it is towards it, over the next 0.8 s: so the two part first and close up last. Each taking it as it came to it, a lapped car at
+           60 m/s and more going by a queue car met it across the shift) */
+        const ahead=[0,.4,.8].map(q=>Math.floor(idxOfS(res.S,s.sd-b+Math.max(s.v||0,0)*q))%N),sd=LN.sd;
+        if(e.ul){const v=ahead.map(j=>LN.U[j]);e.want=sd>0?Math.max(...v):Math.min(...v);e.m.userData.atk=null}
+        else{const v=ahead.map(j=>LN.Q[j]);e.want=sd>0?Math.min(...v):Math.max(...v);e.ulQ=true}
         if(wk>0)e.want=e.want*(1-wk)+wx*wk}}}
     // seeing it coming: a car closing on another (within 3 s, or already alongside) aims for a line a car's width and a bit to one side of it,
     // and the one ahead gives what room the road doesn't, so the steering below takes them apart in good time instead of being shoved at the last moment
@@ -11488,6 +11551,10 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
         // A paired driver already has a side. Let the shared clearance
         // controller widen that gap instead of swerving across the rival.
         if(!inc&&e.duel&&e.duel===X.duel&&e.side*(lat-X.m.userData.lat)>2.1)continue;
+        /* (lapped cars going by the safety car's queue, and the queue: each keeps to its lane, single file, and is held back behind the car ahead
+           in it rather than swerving. A queue car closing up on the one ahead as the queue bunches flicked across into the lapped cars' lane, into
+           the one coming by) */
+        if(!inc&&state.ulOn&&(e.ul||e.ulQ)&&(X.ul||X.ulQ))continue;
         /* how far ahead: for a wreck, where it is drawn; for a car, where the race has it (a car the race already has pulling alongside is
            an emergency now, even if it is still drawn in the other's wake) */
         let d=inc?((X.D-e.D)%LL+LL)%LL:((X.s.sd-s.sd)%LL+LL)%LL;if(d>LL/2)d-=LL;if((inc?d<=-5.6:d<=-5)||d>v*(inc?4:1.8)+12)continue; /* (a wreck stays in the way until the car is a length past it, not just level with it) */
