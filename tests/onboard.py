@@ -800,8 +800,9 @@ window.checkHighlights=async()=>{
       rp.t=pass.shot.t;tickFrame();
       check(ob.f.cam==='chase'&&JSON.stringify(pass.shot)===shot,'Invalid shot fallback');
       ob.play=false;
-      const paused=JSON.stringify(models());
-      tickFrame();check(JSON.stringify(models())===paused,'Cars moved on pause');
+      // (car by car: two cars side by side can swap places in the list, which is ordered by where each is drawn, without either moving)
+      const byId=()=>JSON.stringify(models().sort((a,b)=>a[0]-b[0])),paused=byId();
+      tickFrame();check(byId()===paused,'Cars moved on pause');
     }finally{ob.tvCams=cameras}
     ob.play=true;rp.t=pass.t0+pass.dur;tickFrame();
     check(!ob.play&&!ob.reel&&!ob.cap,'Reel did not finish');
