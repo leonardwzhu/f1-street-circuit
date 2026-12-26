@@ -2508,13 +2508,24 @@ function simRace(r,S,M,seed,full){
     c.zf=1;c.fbT=-1e9;c.sdM=null;c.rjS=null;c.yBy=null;c.prN=0;c.prT=-1e9;c.cov=-1;c.covDec=-1;c.mv='';c.mvK=-1;c.mvL=null;c.sw=null;c.exB=-1;c.exP=-1;c.exS=-1;c.exT=-1e9;c.flat=0;c.tl=0;c.delL=-1;c.pen=0;c.penAll=0;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[];c.flats=[]}});
   cars_=cars;const pole=cars.find(c=>c.grid===1);log(0,-T0,`Lights out. ${pole.name} starts from pole.`,'start',pole.id);
   const lapOf=c=>Math.max(1,Math.floor(c.s/Lr)+1);
+  /* how much of a stretch is left, from here, where a car making way can let the one behind by: a lapped car only where it can pull off the line
+     (as in qualifying); one told by its team, anywhere the road is wide enough for two (at Albert Park there's little of the first, and a swap the
+     team asked for waited for it up to a lap and a half) */
+  const yLen=(c,i)=>{const y=(S.yRun||S.passRun)[i];return c.ord&&c.ord.by===c.blueBy&&t<c.ord.until?Math.max(y,S.passRun[i]):y};
+  /* a team's pair is costing it when another team's car is right behind them, a second or less back of the second car, or the car ahead of them is
+     in reach, within 2.5 s of the first: fighting each other, or the quicker one held up, both lose time and let the others in */
+  const pairCost=(c,o)=>{for(const x of cars){if(x.ti===c.ti||x.out||x.fin||x.st!=='run')continue;const b=c.s-x.s,f=x.s-o.s;if(b>0&&b<c.v*1.0+CL||f>0&&f<o.v*2.5)return x}return null};
   const teamOrder=(c,o,gapM)=>{const lp=lapOf(c);
     const again=c.tmO&&c.tmO.id===o.id&&lp-c.tmO.lap<10; /* (an order already given and not yet carried out: it stands, said once) */
+    /* (quicker by 0.6% and stuck behind for a lap, the team swaps them; with the pair costing it, within under half a lap. Before, it waited two
+       laps, and in six races at Albert Park gave one order. A smaller edge, 0.3%, was tried: the car let by barely got away, and the other was
+       held up behind it instead) */
+    const cost=c.m<o.m*0.994&&gapM<1.3*c.v?pairCost(c,o):null;
     if(!(c.m<o.m*0.994&&gapM<1.3*c.v)||lp<3||laps-lp<2||o.inc||o.pitNow||c.pitNow||o.att!=null||o.duel||c.age<2){c.tmT=null;return false}
     if(c.tmT==null){c.tmT=t;return false}
-    if(t-c.tmT<(again?.3:2)*r.lap||gapM>25)return false;
+    if(t-c.tmT<(again?.3:cost?.4:1)*r.lap||gapM>25)return false;
     c.tmT=null;c.att=o.id;c.attT=t;c.late=false;o.blue=true;o.blueBy=c.id;o.blueT=t;o.ord={by:c.id,until:t+2*r.lap};if(again)return true;c.tmO={id:o.id,lap:lp};
-    log(lp,t,`Team orders: ${o.name} is told to let ${c.name} through, ${c.name} the quicker of the two on ${TY[c.tyre].name.toLowerCase()}s${c.age<o.age-3?' '+(o.age-c.age)+' laps newer':''}.`,'fight',c.id);return true};
+    log(lp,t,`Team orders: ${o.name} is told to let ${c.name} through, ${c.name} the quicker of the two on ${TY[c.tyre].name.toLowerCase()}s${c.age<o.age-3?' '+(o.age-c.age)+' laps newer':''}${cost?(cost.s<c.s?`, with ${cost.name} right behind them`:`, to go after ${cost.name}`):''}.`,'fight',c.id);return true};
   const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*(c.age+c.xw)*dF(lap-1)+0.0035*Math.max(0,c.age+c.xw-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat)}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
   /* a safety car or a VSC: the stop costs about half as much (0.45 of the pit loss behind the SC, 0.6 under the VSC), so the strategist works
      out the rest of the race both ways: staying out on the plan it has, or stopping now and running the best of what's left (one more set to the
@@ -2767,7 +2778,7 @@ function simRace(r,S,M,seed,full){
         // Don't start a blue-flag pass into a pinch point. An established overlap
         // takes priority while the slower driver drops back to slot in behind.
         if(!yN&&!nt&&o.id===c.att&&o.blue&&o.blueBy===c.id&&!o.inc){
-          if((S.yRun||S.passRun)[i]>=d+Math.max(25,1.45*c.v)*(1-0.35*blueEsc(o,t))||d<CL&&S.passRun[i]>0)continue; /* (by on a stretch where the lapped car makes way, as in qualifying) */
+          if(yLen(o,i)>=d+Math.max(25,1.45*c.v)*(1-0.35*blueEsc(o,t))||d<CL&&S.passRun[i]>0)continue; /* (by on a stretch where the lapped car makes way, as in qualifying) */
           ob=o;od=d;break
         }
         if(o.id!==c.att||yN){
@@ -2841,7 +2852,7 @@ function simRace(r,S,M,seed,full){
         else{
           let g=(x-leader.x+Lr)%Lr;if(g>Lr/2)g-=Lr;
           if(g< -CL-3)c.blue=false;
-          else{const es=blueEsc(c,t),Ly=(S.yRun||S.passRun)[i];if(!yN&&(g<CL||Ly>=Math.max(25,1.45*leader.v)*(1-0.35*es))){
+          else{const es=blueEsc(c,t),Ly=yLen(c,i);if(!yN&&(g<CL||Ly>=Math.max(25,1.45*leader.v)*(1-0.35*es))){
             /* making way as a car on a slow lap does in qualifying: only on a calm stretch (through braking zones and corners it holds its pace and
                its side), and lifting no more than it takes for the leader to be by, a car's length clear, before the stretch ends (blue for long,
                a little more) */
@@ -2908,7 +2919,7 @@ function simRace(r,S,M,seed,full){
       /* the defender's Boost: a car coming at it on everything its MGU-K has, it decides once a straight whether to answer from its own battery (the bolder, the likelier; never with a team-mate) */
       if(c.pm===1&&D.defK!==kD&&tg<0.6&&pw[ia]&&D.pm!==1&&c.ti!==D.ti){D.defK=kD;if(D.soc>-0.5*SOCX&&rand()<clamp(0.25+0.45*(D.aggr-0.7)/0.6,0,0.8))D.defB=t+6}}
     for(const c of on){if(t<c.react||c.fin||c.duel)continue;const i=c.i,A=c.att!=null?cars[c.att]:null;
-      if(A){const lp=c.s-A.s>Lr/2,dm=lp?(A.x-c.x+Lr)%Lr:0; /* (lapping: how far up the road it is, round the lap) */if(nt||c.inc||A.inc||A.duel||A.out||A.st!=='run'||(lp?dm>90&&dm<Lr-CL-3:A.s-c.s>30||c.s-A.s>CL+3)){if(A&&A.blue&&A.blueBy===c.id)A.blue=false;c.att=null}}
+      if(A){const lp=c.s-A.s>Lr/2,dm=lp?(A.x-c.x+Lr)%Lr:0; /* (lapping: how far up the road it is, round the lap) */if(nt||c.inc||A.inc||A.duel||A.out||A.st!=='run'||(lp?dm>90&&dm<Lr-CL-3:A.s-c.s>(A.ord&&A.ord.by===c.id&&t<A.ord.until?Math.max(30,1.4*c.v):30)||c.s-A.s>CL+3)){if(A&&A.blue&&A.blueBy===c.id)A.blue=false;c.att=null}} /* (a team-mate told to let it by is let by from up to about a second back: from 30 m, the order lapsed as soon as the car behind dropped back from it a little, and was given again a third of a lap later) */
       if(c.att==null&&!c.inc&&!c.blue&&c.ob&&c.ob.id>=0&&!c.ob.duel&&!nt&&!c.yellow&&!c.hold&&c.s>sT1){const o=c.ob,gapM=c.od-CL,lapped=c.s-o.s>Lr/2;
         const k=nextK[i],toBrk=k>=0?(cum[brk[k]]-cum[i]+Lr)%Lr:1e9,L1=c.s<Lr; /* (L1: the opening lap) */
         if(lapped&&gapM<Math.max(40,1.2*c.v)){c.att=o.id;c.attT=t;if(!o.blue||o.blueBy!==c.id)o.blueT=t;o.blue=true;o.blueBy=c.id} /* (blue flags from about a second behind: the lapped car lifts and lets it by) */
@@ -3121,13 +3132,16 @@ function simRace(r,S,M,seed,full){
           if(nt)c.att=null;
           // A blue flag pass uses the space ahead, never the right of way of a won dive.
           if(c.att!=null&&c.s-cars[c.att].s<=Lr/2){const A=cars[c.att],rel=c.s-A.s,relL=rel+(c.fbT>t-20?5:0); /* (relL: fighting straight back, a driver brakes later and lunges from a little further back) */
+            /* (a swap the team asked for isn't given up at a corner it isn't close enough at: the car ahead makes way on the next straight. Given up,
+               the car ahead stopped making way, and the swap waited for the order to be given again, a third of a lap on) */
+            const ordA=A.ord&&A.ord.by===c.id&&t<A.ord.until;
             const inside=-outside(zk),held=c.sdM&&c.sdM.id===A.id&&t-c.sdM.t<8;
             const side=held?c.sdM.sd:c.s<sT1e&&c.lyB?c.lyB:
               A.cov===zk||c.mvK===zk&&c.mv==='out'?-inside:inside;
             if(q.twoWide&&rel>=-4.5&&rel<=5.2&&contest(c,A,zk,side)){
               // Order is settled on the road when a whole car gets clear.
               c.fbT=-1e9
-            }else if(!q.twoWide&&rel<=0){c.exS=zk;c.exId=A.id;c.att=null;if(full)rec.mv.push([t,c.id,A.id,zk,'exit',0])}
+            }else if(!q.twoWide&&rel<=0){if(!ordA){c.exS=zk;c.exId=A.id;c.att=null;if(full)rec.mv.push([t,c.id,A.id,zk,'exit',0])}}
             else if(rel>3){A.yieldK=zk;c.att=null}
             else if(relL>(c.late?Math.max(-8,q.rm):q.rm)&&(plan(c,A,zk),c.mv!=='exit')){ /* from further back the longer the braking zone */const pf=Math.max(q.pf,A.err&&!A.err.small&&q.twoWide&&q.wm>=8?0.3:0),p=pf<=0?0:pf*clamp((q.q*1.5+(c.pm===1||c.pmL!=null&&t-c.pmL<3?0.15*q.fw:0))*(c.late?clamp((A.m/c.m-1)*40,0.15,0.8):(rel+relL)/2>-4.6?0.55+0.45*((rel+relL)/2+4.6)/7.6:Math.max(0.05,0.1+0.45*((rel+relL)/2-q.rm)/Math.max(0.1,-4.6-q.rm)))*c.aggr*(c.late||l1?1:clamp(0.45+110*(A.m/c.m-1),c.lost&&c.lost.id===A.id&&t-c.lost.t<30?0.6:0.3,1.4))*(c.seq&&c.seq.id===A.id&&c.seq.k===zk?1.5:1)*(c.fbT>t-20?2:c.sw&&c.sw.id===A.id?1.5:1)*(l1?1.6:1)*(A.err&&!A.err.small?2:1)*(A.cov===zk?(c.mv==='out'?0.55*q.ofs/0.85:0.3):1.1),0.005,0.95); /* (round the outside: harder, and only where two fit; into an inside that's been covered: rarely) */ /* none where a move can't be made: no braking zone, no run to it, or no room for two (unless the car ahead has run wide) */ // half the time the car ahead covers the inside
               const ord=A.ord&&A.ord.by===c.id&&t<A.ord.until,won=rel>-9&&(ord||rand()<p);c.fbT=-1e9; /* (ord: its team-mate under orders to let it by doesn't shut the door) */ /* (from more than about 9 m back, a car can't get by in one corner: it can try, as a lunge, but the one ahead turns in and keeps it) */if(full)rec.mv.push([t,c.id,A.id,zk,c.mv,won?1:0]);
@@ -3145,7 +3159,7 @@ function simRace(r,S,M,seed,full){
                 if(full&&!ord&&c.fg&&c.fg.id===A.id&&(c.fg.n===1||c.fg.n%3===0||again)){const T=` into Turn ${zk+1}`;
                   log(lap,t,again?`${c.name} and ${A.name} go side by side${T}; ${c.name} will have the inside for Turn ${k1+1}.`:c.mv==='out'?`${c.name} tries round the outside of ${A.name}${T}, but ${A.name} holds on.`:A.cov===zk?`${A.name} has covered the inside${T}: ${c.name} can't get alongside.`:`${c.name} dives up the inside of ${A.name}${T}, but ${A.name} holds on.`,'fight',c.id,{d:A.id,k:zk})}}
               else c.seq=null}
-            else{if(c.mvK===zk&&c.mv==='exit'){c.exS=zk;c.exId=A.id;if(full)rec.mv.push([t,c.id,A.id,zk,'exit',0])}c.att=null}}
+            else if(!ordA){if(c.mvK===zk&&c.mv==='exit'){c.exS=zk;c.exId=A.id;if(full)rec.mv.push([t,c.id,A.id,zk,'exit',0])}c.att=null}}
           c.zf=Math.min(1.003,1+gs()*0.0035*(1.45-c.cons*0.5));
           // a car within about 0.7 s behind puts the one ahead under pressure: the longer it lasts, the likelier a mistake
           /* a fight: this car within a second of the one ahead, corner after corner. When it ends without a pass after a few laps, the race log says so */
@@ -3204,7 +3218,10 @@ function simRace(r,S,M,seed,full){
 // the hotspot average: 40 more races, on background threads so the page stays smooth (or here, a race at a time, if it can't)
 /* blue flags in a race: how far a lapped car's giving way has gone, from 0 when first shown blue to 1 after about three flags (12 s on):
    a lift where the road gives room at first, then a firmer lift and wherever two cars fit, as a team tells a driver ignoring them to let them by now */
-function blueEsc(c,t){return c.blue?clamp((t-(c.blueT||t)-4)/8,0,1):0}
+/* (a car told by its team to let its team-mate by makes way at once, on the next stretch it can: not eased into over 12 s as a lapped car is, and
+   on a shorter stretch than a lapped car waits for (44% of it, not 65%), lifting a little more. Eased in, a swap took a median of 21 s at Albert
+   Park, and up to a lap and a half, the two running nose to tail all the while) */
+function blueEsc(c,t){return c.blue?c.ord&&c.ord.by===c.blueBy&&t<c.ord.until?1.6:clamp((t-(c.blueT||t)-4)/8,0,1):0}
 function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CDA=${CDA},CDA_DRS=${CDA_DRS},CLA_DRS=${CLA_DRS},PWHEEL=${PWHEEL},CRR=${CRR},PICE=${PICE},PK=${PK},OME=${OME},kTaper=${kTaper};`,
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
   `let WXG=${JSON.stringify(WXG)};const WXT=${JSON.stringify(WXT)},wxA=${wxA},fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc0=${acc0},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap},wetPace=${wetPace},wetErr=${wetErr};`,
@@ -12502,9 +12519,22 @@ function mistakePath(c,L){if(L.P!==undefined)return L.P;const[t0,k,sev=0.5,how='
   /* a lock-up or running wide from on the line: the path the race's own speed came from (arcRun), driven at the limit on the line the room leaves */
   if(how!=='straight'&&dS===d0&&!n0&&!p0){const G=arcGeo(r,k,S.vA,cum),kd=L[4]||(how==='wide'?'wide':'lock'),R=G&&arcRun(G,kd,L[6]!=null?L[6]:sev,L[5]!=null?!!L[5]:how==='off');if(R&&!R.hit){
       const e=Math.min(G.n-1,R.end+2),n=Float32Array.from(R.o,x=>x*sd),oG=d=>{const u=clamp((d-G.d0)/G.h,0,G.n-1),j=Math.min(Math.floor(u),G.n-2),f=u-j;return G.out[j]*(1-f)+G.out[j+1]*f};
-    return L.P={d0:G.d0,d1:G.d0+e*G.h,h:G.h,n,apA,sd,outAt:oG}}}
+    return L.P=wallTrim({d0:G.d0,d1:G.d0+e*G.h,h:G.h,n,apA,sd,outAt:oG})}}
   const best=slipFit({d0:dS,d1,vAt,kAt,outAt,inAt,roAt,sd,n0,p0},gAt,apT,bT,Lo);if(!best)return L.P=null;
-  return L.P={d0:dS,d1,h:0.5,n:best,apA,sd,outAt}}
+  return L.P=wallTrim({d0:dS,d1,h:0.5,n:Float32Array.from(best),apA,sd,outAt})}
+/* the path kept clear of the wall, as the car is drawn: no further off the line than half the room to the barrier, and never within 40 cm of it.
+   What's cut is smoothed along the path (the most cut within 10 m, averaged over the same), so it never bends the path more than the path itself.
+   (The path keeps to the white line and the run-off; where the line runs by a barrier, as at Monaco, it could still be a few centimetres past it, and
+   the drawing, which holds a car off the wall, followed the wall's every bend for it: a kink taking 1.8 times the car's grip) */
+function wallTrim(P){const r=st.track,N=r.N,S=st.race.res.S,Lr=S.Lr,L=rlRoom(r),m=P.n.length,W=Math.max(1,Math.round(10/P.h));let any=false;
+  const cut=[new Float32Array(m),new Float32Array(m)]; /* (either side of the line: carried out, or on the inside of it, toward the next corner's wall) */
+  for(let j=0;j<m;j++){const n=P.n[j];if(!n)continue;const sd=Math.sign(n),at=lineAt(N,idxOfS(S,(((P.apA+P.d0+j*P.h)%Lr)+Lr)%Lr)),
+      w=Math.max(0,sd*at(sd>0?L.wallHi:L.wallLo)),R=w-Math.min(.4,.5*w);if(sd*n>R){cut[sd>0?0:1][j]=sd*n-R;any=true}}
+  if(!any)return P;
+  const sm=c=>{const mx=new Float32Array(m),o=new Float32Array(m);for(let j=0;j<m;j++){let q=0;for(let i=Math.max(0,j-W);i<=Math.min(m-1,j+W);i++)q=Math.max(q,c[i]);mx[j]=q}
+    for(let j=0;j<m;j++){let q=0;for(let i=j-W;i<=j+W;i++)q+=i<0||i>=m?0:mx[i];o[j]=q/(2*W+1)}return o},cP=sm(cut[0]),cN=sm(cut[1]);
+  for(let j=0;j<m;j++){const n=P.n[j];P.n[j]=n>0?Math.max(0,n-cP[j]):n<0?Math.min(0,n+cN[j]):0}
+  return P}
 /* the biggest mistake (m, 0-1, the grip it takes away: gm(m) gives the share left along the way) whose path stays within what the race says
    happened: missing the apex by no more than apT, and no further out than bT past the white line (bT<0: that much inside it) */
 function slipFit(Q,gm,apT,bT,Lo){const h=0.5,run=m=>slipPath({...Q,gAt:gm(m)});
