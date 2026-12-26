@@ -226,7 +226,11 @@ window.checkRace = async () => {
     }else if(t1-t0>180&&t1<res.Tf){
       // Measure the train in road order. Lapped cars can sit between
       // lead-lap cars and the queue can straddle the timing line.
-      const positions=res.cars.map(c=>carAt(c,t1-22)).filter(a=>a.state==='run'&&!a.inc)
+      // (not counting the lapped cars let by to unlap themselves: once the last is past, the safety car comes in at the end of the next lap, as
+      // the rules have it, and the last ones let by can still be on their way round to the back of the queue. With eleven of them at Albert Park
+      // they were, a few hundred metres apart)
+      const letBy=new Set(res.ev.filter(e=>e.type==='unlap'&&e.ids&&e.t>=t0&&e.t<t1).flatMap(e=>e.ids));
+      const positions=res.cars.filter(c=>!letBy.has(c.id)).map(c=>carAt(c,t1-22)).filter(a=>a.state==='run'&&!a.inc)
         .map(a=>a.sd%S.Lr).sort((a,b)=>a-b);
       const gaps=positions.map((d,i)=>(positions[i+1]??positions[0]+S.Lr)-d).sort((a,b)=>a-b);
       gaps.pop(); // Open track between the tail and the head of the train.
