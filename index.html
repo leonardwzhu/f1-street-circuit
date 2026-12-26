@@ -14292,13 +14292,15 @@ function buildGarage(sc,r,kG,sd,ti,night){
   add(new T.BoxGeometry(3.6,0.06,0.7),dark,0,23.05,0.78);for(const s of[-1,1])add(new T.BoxGeometry(0.06,0.76,0.66),dark,s*1.7,23.05,0.39);
   [scr('speed'),scr('timing'),scr('temp')].forEach((t,k)=>{const x0=(k-1)*1.1;add(new T.BoxGeometry(0.95,0.58,0.04),dark,x0,23.2,1.18);add(new T.PlaneGeometry(0.9,0.53),bas({map:t}),x0,23.17,1.18,toLane)});
   // the crew, in team kit: four round the car, one at the front with the jack, one at the desk, three for the team-mate
-  const skin=[0xf1d2b6,0xd9a77f,0xb07a52,0x7d5236],CK=crewKit(tm),shirt=lam({color:CK.suit}),trou=lam({color:CK.suit}),cap=lam({color:CK.panel}); /* (in the drivers' race suits too: crewKit) */
+  const skin=[0xf1d2b6,0xd9a77f,0xb07a52,0x7d5236],CK=crewKit(tm),shirt=lam({color:CK.suit}),trou=lam({color:CK.suit}),cap=lam({color:CK.panel}), /* (in the drivers' race suits too: crewKit, crewTex) */
+    CT=crewTex(tm),tor=lam({map:CT.tor}),slv=CT.sl.map(map=>lam({map}));
   const person=(x,y,ry,k)=>{const P=new T.Group();P.position.copy(L(x,y,0));P.rotation.y=ry;G.add(P);const m=(g,mt,px,py,pz)=>{const q=new T.Mesh(g,mt);q.position.set(px,py,pz);P.add(q);return q};
-    for(const s of[-1,1])m(new T.CylinderGeometry(0.075,0.065,0.88,8),trou,s*0.1,0.44,0);m(new T.CylinderGeometry(0.2,0.15,0.6,10),shirt,0,1.17,0).scale.z=0.62; /* (a body, not a barrel: wider than it is deep) */
-    for(const s of[-1,1]){const a=m(new T.CylinderGeometry(0.05,0.045,0.6,8),shirt,s*0.25,1.13,0.05);a.rotation.x=-0.4;a.rotation.z=s*0.1}
+    for(const s of[-1,1])m(new T.CylinderGeometry(0.075,0.065,0.88,8),trou,s*0.1,0.44,0);m(new T.CylinderGeometry(0.196,0.146,0.6,10),shirt,0,1.17,0).scale.z=0.62; /* (a body, not a barrel: wider than it is deep) */
+    m(crewUV(new T.CylinderGeometry(0.2,0.15,0.6,24,1,true),'torso'),tor,0,1.17,0).scale.z=0.62;
+    for(const s of[-1,1]){const a=m(crewUV(new T.CylinderGeometry(0.05,0.045,0.6,10,1,true),'arm'),slv[s>0?1:0],s*0.25,1.13,0.05);a.rotation.x=-0.4;a.rotation.z=s*0.1}
     m(new T.SphereGeometry(0.11,12,10),lam({color:skin[k%4]}),0,1.62,0);const c=m(new T.SphereGeometry(0.115,12,8,0,Math.PI*2,0,Math.PI/2),cap,0,1.65,0);
     m(new T.CylinderGeometry(.072,.081,.13,8),shirt,0,1.5,0);
-    m(new T.BoxGeometry(.32,.06,.16),cap,0,1.33,0);
+    m(crewUV(new T.BoxGeometry(.32,.06,.16),'yoke'),slv[1],0,1.33,0); /* (the shoulders, in the sleeves' shoulder colour) */
     m(new T.BoxGeometry(.19,.025,.13),cap,0,1.68,.1);
     for(const s of [-1,1]){
       m(new T.BoxGeometry(.165,.125,.29),dark,s*.105,.09,.065);
@@ -14546,6 +14548,16 @@ document.addEventListener('pointerdown',e=>{if(ob.open&&!$('#obset').hidden&&!e.
    in the suit's colour with a stripe of its trim, and its gloves. In the team's kit colours, a Racing Bulls or Haas crew was in blue or black
    beside a driver in white, and Alpine's and Williams's in a brighter blue than their drivers' navy */
 function crewKit(t){const R=RACEWEAR[t&&t.id]||RACEWEAR.F1;return{suit:R[0],panel:R[1],trim:R[2],glove:R[3]}}
+/* and the suit itself, as the drivers wear it: its print round the body (suitMap, front at the middle, as on the podium's torso, from the waist at
+   0.065 to the collar) and its sleeves on the arms (sleeveMap: shoulder at 0.97, elbow at 0.38, cuff below), one fabric a side. 'yoke' samples the
+   sleeve's shoulder colour, for the shoulders */
+function crewUV(g,k){const uv=g.attributes.uv;for(let i=0;i<uv.count;i++){const u=uv.getX(i),v=uv.getY(i);
+  if(k==='torso')uv.setXY(i,u+.5,.065+.935*v);else if(k==='upper')uv.setXY(i,u,.38+.59*v);else if(k==='fore')uv.setXY(i,u,.04+.34*v);
+  else if(k==='arm')uv.setXY(i,u,.04+.93*v);else if(k==='yoke')uv.setXY(i,.5,.99)}return g}
+function crewTex(t){const C=crewTex.c||(crewTex.c={}),id=t&&RACEWEAR[t.id]?t.id:'F1';if(C[id])return C[id];
+  const k=driverKit(id,''),tor=suitMap(k,'',512);tor.wrapS=THREE.RepeatWrapping;tor.needsUpdate=true;return C[id]={tor,sl:[sleeveMap(k,-1),sleeveMap(k,1)]}}
+function crewMats(t){const C=crewMats.c||(crewMats.c={}),id=t&&RACEWEAR[t.id]?t.id:'F1';if(C[id])return C[id];
+  const X=crewTex(t),mk=map=>new THREE.MeshLambertMaterial({map,vertexColors:true,skinning:true});return C[id]=[crewSkinMat(),mk(X.tor),mk(X.sl[0]),mk(X.sl[1])]}
 function crewGeo(t){const T=THREE,K=crewGeo.c||(crewGeo.c={}),key=t?t.id:'x';if(K[key])return K[key];
   const W=crewKit(t),kit=W.suit,kit2=W.suit,trou=W.suit,skin='#d9a77f',dark='#22252b',P=[];
   const add=(g,c,x,y,z,rx=0,rz=0)=>{g.rotateX(rx);g.rotateZ(rz);g.translate(x,y,z);P.push({g,c})};
@@ -14578,40 +14590,42 @@ const CREW_J=[['hips',-1,0,.86,0],['spine',0,0,.9,0],['head',1,0,1.47,0],
   ['armL',1,.26,1.41,0],['foreL',3,.26,1.1,0],['armR',1,-.26,1.41,0],['foreR',5,-.26,1.1,0],
   ['legL',0,.11,.86,0],['shinL',7,.11,.43,0],['legR',0,-.11,.86,0],['shinR',9,-.11,.43,0]],CREW_S=.88;
 function crewRig(t,gun){const T=THREE,K=crewRig.c||(crewRig.c={}),key=(t?t.id:'x')+(gun?':gun':'');if(K[key])return K[key];
-  const W=crewKit(t),kit=W.suit,kit2=W.panel,trou=W.suit,dark='#22252b',P=[];
-  const add=(g,c,b,x,y,z,rx=0)=>{g.rotateX(rx);g.translate(x,y,z);g.computeVertexNormals();P.push({g:g.index?g.toNonIndexed():g,c,b})}; /* (smooth normals first: unindexed, each face would shade flat) */
+  const W=crewKit(t),kit=W.suit,trou=W.suit,dark='#22252b',P=[];
+  /* (mi: the material, 0 for the parts in their own colours, 1 the suit's print, 2 and 3 its left and right sleeves, in white under them) */
+  const add=(g,c,b,x,y,z,rx=0,mi=0,uk)=>{if(uk)crewUV(g,uk);g.rotateX(rx);g.translate(x,y,z);g.computeVertexNormals();P.push({g:g.index?g.toNonIndexed():g,c:mi?'#ffffff':c,b,mi})}; /* (smooth normals first: unindexed, each face would shade flat) */
   for(const[sx,leg,shin]of[[1,7,8],[-1,9,10]]){const x=sx*.11;
     add(new T.CylinderGeometry(.088,.077,.45,8),trou,leg,x,.645,0);
     add(new T.CylinderGeometry(.076,.063,.43,8),trou,shin,x,.235,0);
     add(new T.SphereGeometry(.075,7,5),trou,shin,x,.43,.01); /* (the knee) */
     add(new T.BoxGeometry(.15,.11,.29),dark,shin,x,.055,.055)} /* (the boot) */
   add(new T.CylinderGeometry(.19,.17,.22,9),trou,0,0,.9,0);
-  add(new T.CylinderGeometry(.215,.18,.58,10),kit,1,0,1.18,0);
-  add(new T.BoxGeometry(.34,.08,.31),kit2,1,0,1.23,0);
-  for(const sx of[1,-1])add(new T.SphereGeometry(.09,8,6),kit,1,sx*.21,1.39,0);
+  add(new T.CylinderGeometry(.211,.176,.58,12),kit,1,0,1.18,0); /* (closing the ends of the print's open tube) */
+  add(new T.CylinderGeometry(.215,.18,.58,24,1,true),kit,1,0,1.18,0,0,1,'torso');
+  for(const sx of[1,-1])add(new T.SphereGeometry(.09,8,6),kit,1,sx*.21,1.39,0,0,sx>0?3:2,'yoke');
   add(new T.CylinderGeometry(.09,.1,.15,8),dark,2,0,1.5,0);
   add(new T.SphereGeometry(.15,12,9,0,Math.PI*2,0,Math.PI*.62),kit,2,0,1.63,0);
   add(new T.SphereGeometry(.125,10,8),dark,2,0,1.6,.005);
   add(new T.BoxGeometry(.25,.065,.11),'#0d0e11',2,0,1.6,.115); /* (the visor) */
   add(new T.BoxGeometry(.27,.04,.17),W.trim,2,0,1.675,.071);
   for(const[sx,arm,fore]of[[1,3,4],[-1,5,6]]){const x=sx*.26;
-    add(new T.CylinderGeometry(.058,.05,.32,7),kit,arm,x,1.255,0);
-    add(new T.CylinderGeometry(.05,.044,.28,7),kit,fore,x,.96,0);
+    add(new T.CylinderGeometry(.058,.05,.32,10,1,true),kit,arm,x,1.255,0,0,sx>0?3:2,'upper');
+    add(new T.CylinderGeometry(.05,.044,.28,10,1,true),kit,fore,x,.96,0,0,sx>0?3:2,'fore');
     add(new T.SphereGeometry(.068,7,5),W.glove,fore,x,.8,.01)} /* (the gloves) */
   if(gun){ /* the wheel gun in the right hand, its socket on the line of the forearm, and the air line off its handle */
     add(new T.BoxGeometry(.11,.18,.14),dark,6,-.26,.73,.05);
     add(new T.CylinderGeometry(.052,.052,.17,10),'#9aa0a8',6,-.26,.57,.05);
     add(new T.CylinderGeometry(.03,.03,.22,6),'#c43c2c',6,-.26,.76,-.1,-.6)}
-  const Pp=[],Nn=[],C=[],SI=[],SW=[],col=new T.Color();
-  for(const{g,c,b}of P){const pa=g.attributes.position,na=g.attributes.normal;col.set(c);
-    for(let i=0;i<pa.count;i++){Pp.push(pa.getX(i)*CREW_S,pa.getY(i)*CREW_S,pa.getZ(i)*CREW_S);Nn.push(na.getX(i),na.getY(i),na.getZ(i));C.push(col.r,col.g,col.b);SI.push(b,0,0,0);SW.push(1,0,0,0)}}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(Pp,3));g.setAttribute('normal',new T.Float32BufferAttribute(Nn,3));
+  const Pp=[],Nn=[],C=[],UV=[],SI=[],SW=[],col=new T.Color(),grp=[];P.sort((a,b)=>a.mi-b.mi);
+  for(const{g,c,b,mi}of P){const pa=g.attributes.position,na=g.attributes.normal,ua=g.attributes.uv;col.set(c);
+    const last=grp[grp.length-1];if(last&&last[2]===mi)last[1]+=pa.count;else grp.push([Pp.length/3,pa.count,mi]);
+    for(let i=0;i<pa.count;i++){Pp.push(pa.getX(i)*CREW_S,pa.getY(i)*CREW_S,pa.getZ(i)*CREW_S);Nn.push(na.getX(i),na.getY(i),na.getZ(i));C.push(col.r,col.g,col.b);UV.push(ua?ua.getX(i):0,ua?ua.getY(i):0);SI.push(b,0,0,0);SW.push(1,0,0,0)}}
+  const g=new T.BufferGeometry();for(const[s0,n,mi]of grp)g.addGroup(s0,n,mi);g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));g.setAttribute('position',new T.Float32BufferAttribute(Pp,3));g.setAttribute('normal',new T.Float32BufferAttribute(Nn,3));
   g.setAttribute('color',new T.Float32BufferAttribute(C,3));g.setAttribute('skinIndex',new T.Uint16BufferAttribute(SI,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(SW,4));
   g.computeBoundingSphere();g.boundingSphere.radius+=.6;return K[key]=g}
 function crewSkinMat(){return crewSkinMat.m||(crewSkinMat.m=new THREE.MeshLambertMaterial({vertexColors:true,skinning:true}))}
 function crewBody(){const T=THREE,bones=CREW_J.map(([n])=>{const b=new T.Bone();b.name=n;return b});
   CREW_J.forEach(([,pa,x,y,z],i)=>{const b=bones[i];if(pa<0)b.position.set(x*CREW_S,y*CREW_S,z*CREW_S);else{const q=CREW_J[pa];b.position.set((x-q[2])*CREW_S,(y-q[3])*CREW_S,(z-q[4])*CREW_S);bones[pa].add(b)}});
-  const m=new T.SkinnedMesh(crewRig(null,false),crewSkinMat());m.add(bones[0]);m.updateMatrixWorld(true);m.bind(new T.Skeleton(bones));m.castShadow=true;m.userData.b=bones;return m}
+  const m=new T.SkinnedMesh(crewRig(null,false),crewMats(null));m.add(bones[0]);m.updateMatrixWorld(true);m.bind(new T.Skeleton(bones));m.castShadow=true;m.userData.b=bones;return m}
 // Put a mechanic in a pose: legs as [thigh forward, knee bend], arms as [forward, elbow, out], the body's lean and twist, and where
 // the head looks. The hips settle to whatever the legs leave them at: feet on the ground, or a knee on it.
 function crewPoseSet(m,q){const b=m.userData.b,L1=.43*CREW_S,L2=.43*CREW_S;
@@ -14887,7 +14901,7 @@ function raceCrew(r,res,tau){const T=THREE;if(!ob.scene)return;
         fresh.tyre.material=tyreMat(c.stints[old+1]?.c||'S');
         used.g.scale.x=fresh.g.scale.x=m0.userData.spin[i].scale.x
       });
-      C.S=S;C.side=side;C.bb=crewCarBox(m0);C.ms.forEach((m,k)=>{m.visible=k<S.length;if(S[k])m.geometry=crewRig(t,S[k].role==='gun')});
+      C.S=S;C.side=side;C.bb=crewCarBox(m0);C.ms.forEach((m,k)=>{m.visible=k<S.length;if(S[k]){m.geometry=crewRig(t,S[k].role==='gun');m.material=crewMats(t)}});
       /* (a second car stacked behind the first: the crew go on from where the first one left them) */
       let init=null;if(A.prev){const p0=crewPlan(r,A.prev,C,inv,null),s0=A.clear-(A.prev.tin+A.prev.TI);init={t:A.clear-(w.tin+w.TI),pos:S.map((_,k)=>{const q=crewAt(p0,k,s0);return[q.x,q.z,q.ry]})}}
       C.plan=crewPlan(r,w,C,inv,init)}
@@ -14952,7 +14966,7 @@ function garCrew(r,dt=0){
     if(!C.st){ /* (new to this car: where it will stop, and the ground it will cross getting there) */
       if(ph==='in')C.sw=garSweep(r,a.legs,a.li,m);else C.sw=null;
       const rear=Math.max(...u.spin.map(w=>w.parent.position.z));
-      C.S=C.ms.map((pm,j)=>{const hub=j?u.spin[j-1].parent.position:null,x=hub?Math.sign(hub.x)*1.56:0,z=hub?hub.z:rear+1.91;pm.geometry=crewRig(team,false);
+      C.S=C.ms.map((pm,j)=>{const hub=j?u.spin[j-1].parent.position:null,x=hub?Math.sign(hub.x)*1.56:0,z=hub?hub.z:rear+1.91;pm.geometry=crewRig(team,false);pm.material=crewMats(team);
         return{x,z,out:hub?Math.sign(hub.x):0,role:hub?'hold':'jackR',ry:Math.atan2(-x,(hub?z:rear)-z)}});
       const far=ph!=='in'; /* (a car already stopped when the crew is first drawn: they're already at it; one already close: on their marks) */
       C.st=C.S.map((p,j)=>far?{x:p.x,z:p.z,vx:0,vz:0,ry:p.ry,ph:j*1.7}:{x:side*4.1,z:clamp(p.z*.8,-3.2,3.2),vx:0,vz:0,ry:Math.atan2(-side,0),ph:j*1.7});C.t=0;C.late=ph==='in'&&a.rem<90}
