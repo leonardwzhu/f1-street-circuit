@@ -2105,7 +2105,11 @@ function raceSetup(r){
      of it. How many metres of that are left from each station, and that room (ulLo, ulHi: from the line) */
   const ulRun=new Float64Array(N),ulLo=new Float32Array(N),ulHi=new Float32Array(N),uW=Math.ceil(40*N/cum[N]);
   for(let i=0;i<N;i++){let lo=-1e9,hi=1e9;for(let k=0;k<=uW;k++){const m=(i+k)%N;lo=Math.max(lo,RM.rmL[m]);hi=Math.min(hi,RM.rmR[m])}ulLo[i]=lo;ulHi[i]=hi}
-  for(let j=2*N-1,run=0;j>=0;j--){const i=j%N;run=ulHi[i]-ulLo[i]>=3&&r.Wd[i]>=7?Math.min(cum[N],run+ds[i]):0;ulRun[i]=run}
+  /* (and only where the line bends no tighter than a 100 m radius over those 40 m: through a bend the line sweeps across the road, the lanes beside
+     it with it, and at an S-bend at Albert Park a car in the queue couldn't steer across as quickly as its lane moved. At 150 m, Monaco's stretches
+     for two were left so short and broken up that a lapped car's line in and out of them asked more grip than it had) */
+  const kG=new Uint8Array(N);for(let i=0;i<N;i++){let ok=1;for(let k=0;k<=uW&&ok;k++)if(Math.abs(r.rl.kr[(i+k)%N])>1/100)ok=0;kG[i]=ok}
+  for(let j=2*N-1,run=0;j>=0;j--){const i=j%N;run=ulHi[i]-ulLo[i]>=3&&r.Wd[i]>=7&&kG[i]?Math.min(cum[N],run+ds[i]):0;ulRun[i]=run}
   /* where a lapped car can let the car lapping it by, as a car on a slow lap does in qualifying (yieldZones): stretches that are neither a braking
      zone nor the middle of a corner, with a car's width and a bit of road clear of the racing line on one side. How many metres of that are left
      from each station (the longer side), and which side that is */
@@ -2858,7 +2862,10 @@ function simRace(r,S,M,seed,full){
       }
       if(yel<1)vt=Math.min(vt,vA[i]/c.m*yel); /* a waved yellow: slow down past it, ready to stop */
       if(c.fin)vt=Math.min(vt,vA[i]*0.55);
-      if(c.pitNow){const de=(cum[pe]-x+Lr)%Lr,vI=S.pr[c.ti].vIn;if(de<600)vt=Math.min(vt,Math.sqrt(vI*vI+2*0.9*decV(vI)*de));if(de<720&&S.pvI)vt=Math.min(vt,Math.min(S.pvI[i],S.pvI[(i+1)%N]))}
+      /* (and where the lane has backed up toward the entry, a safety car's whole field in it, slow enough at the entry to stop behind the last car
+         waiting, at about 0.8 g: before, arriving at 200 km/h, no plan down the pit road could stop it short of them) */
+      if(c.pitNow){const de=(cum[pe]-x+Lr)%Lr;let vI=S.pr[c.ti].vIn;if(de<600){let tail=1e9;for(const o of cars)if(o.st==='pit'&&o.w&&t<o.w.tin+o.w.TI){const[y,vy]=pitSp(o.w,t-o.w.tin);if(vy<8&&y<o.w.db-8&&y<tail)tail=y}
+          if(tail<1e9)vI=Math.min(vI,Math.max(4,Math.sqrt(2*8*Math.max(0,tail-12))));vt=Math.min(vt,Math.sqrt(vI*vI+2*0.9*decV(vI)*de))}if(de<720&&S.pvI)vt=Math.min(vt,Math.min(S.pvI[i],S.pvI[(i+1)%N]))}
       else if(c.rj!=null&&t-c.rj<20&&S.pvX){const dx=(x-cum[px]+Lr)%Lr;if(dx<S.pvXL)vt=Math.min(vt,Math.min(S.pvX[i],S.pvX[(i+1)%N]))} /* (the strips beside the pit lines, as set up) */
       c.free=vt;
       if(ob){const gapM=od-CL;
@@ -2936,7 +2943,10 @@ function simRace(r,S,M,seed,full){
     /* a queued car pulls into its box only once its way there is clear: else it waits where it is, its stop moves back, and the cars behind it,
        planned against the earlier pull, react (pitYield) */
     for(const c of cars)if(c.st==='pit'&&c.w.queue){const w=c.w,go=w.tin+w.queue.go;
-      if(go>t&&go<=t+.85&&(w.qHeld||0)<8&&!pitPullClear(S.pr,cars,w)){w.queue.go+=dt;w.TI+=dt;w.tout+=dt;w.qHeld=(w.qHeld||0)+dt;c.pits.set(w.lo,w.tout-w.tin);pitYield(S.pr,cars,c,t)}}
+      if(go>t&&go<=t+.85&&(w.qHeld||0)<8&&!pitPullClear(S.pr,cars,w)){w.queue.go+=dt;w.TI+=dt;w.tout+=dt;w.qHeld=(w.qHeld||0)+dt;c.pits.set(w.lo,w.tout-w.tin);pitYield(S.pr,cars,c,t)}
+      /* (and once, as it is about to go, the cars behind check their way past it as it pulls across: one going by to its own wait spot further
+         down was planned when this car was still to stand, and drove into it as it turned in) */
+      else if(go>t&&go<=t+.85&&!w.qY){w.qY=1;pitYield(S.pr,cars,c,t)}}
     // Decide before the crew steps clear. Recheck right up to release,
     // including cars that entered after the stop was originally planned.
     for(const c of cars)if(c.st==='pit'){
@@ -3712,7 +3722,10 @@ function pitFollow(routes,cars,w){
         if(pitClear(pz(R,j),pz(own,j)))continue}
       const k=j+4,clear=k<lead.t.length?lead.t[k]:b.queue.go+b.queue.pull.t[k-b.queue.pull.j0];
       const target=b.tin-w.tin+clear;
-      if(target>F.t[j]){scale=Math.min(scale,F.t[j]/target);need.push([j,target])}
+      /* (waiting for a queued car to pull into its box is waiting for that team: its car in the box is released ahead of this one (pitReleaseClear,
+         as for a car that lifts for it in pitYield). Else the three waited for each other for good: this car for the queued one, that one for its
+         team-mate's release, and the release for this car, standing in the lane beside it) */
+      if(target>F.t[j]){scale=Math.min(scale,F.t[j]/target);need.push([j,target]);if(k>=lead.t.length)w.yq=(w.yq||0)|(1<<b.ti)}
     }
   }
   if(scale>=1)return;
@@ -3785,12 +3798,18 @@ function pitYield(routes,cars,q,t,depth=0){
     let clash=false;for(let tau=u.tin+F.t[q0];tau<=u.tin+F.t[n]&&!clash;tau+=.1){const[x]=pitSp(u,tau-u.tin);clash=!!hit(x,tau)}
     if(!clash)continue;
     const end=(j0+n)*h,dt=.05,T=[],V=[];let x=(j0+q0)*h,v=F.v[q0],tau=u.tin+F.t[q0],k=q0+1,yq=u.yq||0;
-    for(let it=0;it<4000&&k<=n;it++){
+    /* (up to 10 minutes of it: given 200 s, a car behind a safety car's whole field queuing in the lane didn't get there in the time, kept its old
+       plan, and drove into the queue at 120 km/h) */
+    for(let it=0;it<12000&&k<=n;it++){
       let vn=Math.min(Math.max(vAt(x+v*dt),.3),v+4*dt),o=null;
       /* (looking ahead as far as it takes to stop, and a metre and a half: a second at its speed alone fell short of that above 16 m/s, and a car
          braking for one waiting ahead stopped a metre or two into it) */
-      for(const th of [dt,.35,.7,1,clamp(vn/20+1.5/Math.max(vn,1),1,2.5)])if((o=hit(Math.min(end,x+vn*th),tau+th)))break;
-      if(o){vn=Math.max(0,v-10*dt);yq|=1<<o.ti}
+      /* (at speed, every metre and a half on to where it could stop first: points a second or two apart stepped right over a car stopped in the
+         lane, and the car found it only when there was no room left to stop. The 8 m: a car's length to its centre, and a little room. And then
+         as hard as it takes, up to about 3 g, as an F1 car can at these speeds: re-planned behind a car stopped not far enough ahead to stop at 1 g) */
+      let dec=10;if(vn>6){const sd=vn*vn/20+8;for(let d=3;d<sd&&x+d<end;d+=1.5)if((o=hit(x+d,tau+d/vn))){dec=clamp(v*v/(2*Math.max(d-7,0.5)),10,30);break}}
+      if(!o)for(const th of [dt,.35,.7,1,clamp(vn/20+1.5/Math.max(vn,1),1,2.5)])if((o=hit(Math.min(end,x+vn*th),tau+th)))break;
+      if(o){vn=Math.max(0,v-dec*dt);yq|=1<<o.ti}
       const xn=Math.min(end,x+(v+vn)/2*dt);
       while(k<=n&&(j0+k)*h<=xn+1e-9){const f=(v+vn)>0?((j0+k)*h-x)/(xn-x||1):0;T[k]=tau+f*dt-u.tin;V[k]=k===n?0:v+(vn-v)*f;k++}
       x=xn;v=vn;tau+=dt}
@@ -11551,9 +11570,12 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
     // and the one ahead gives what room the road doesn't, so the steering below takes them apart in good time instead of being shoved at the last moment
     {const L=rlRoom(r);for(let n=1;n<list.length;n++)for(let q=n-1;q>=0&&list[q].D-list[n].D<=60;q--){const e=list[n],A=list[q],s=e.s;if(s.state!=='run'||A.s.state!=='run'||s.launch||A.s.launch||s.cl!=null||A.s.cl!=null)continue;
       if(e.duel&&e.duel===A.duel)continue;
-      if(state.ulOn&&(e.ul||e.ulQ)&&(A.ul||A.ulQ))continue; /* (a lapped car going by the queue and a car in it: their lanes keep them apart; two in the same lane, single file in it) */
       if(e.pin>0.5)continue; /* (going in or coming out, it keeps to the strip: the car alongside makes the room) */
       const ue=e.m.userData,ua=A.m.userData;if(ue.lat==null||ua.lat==null)continue;const gp=A.D-e.D,cv=(s.v||0)-(A.s.v||0);
+      /* (a lapped car going by the queue and a car in it: their lanes keep them apart; two in the same lane, single file in it. But only while
+         they are a lane apart: through an S-bend at Albert Park a queue car on the apex had no room to move across to its lane, and the lapped
+         car's lane came over into it. Then the two are kept apart as any two cars are, the one ahead moving over for the other) */
+      if(state.ulOn&&(e.ul||e.ulQ)&&(A.ul||A.ulQ)&&(!!e.ul===!!A.ul||Math.abs(ue.lat-ua.lat)>=2.6))continue;
       /* where the race takes the two in the next couple of seconds: a move made under braking puts a car alongside within a second, far quicker
          than the speeds now say, so the cars start easing apart in good time instead of a last-moment swerve or one held back behind the other */
       let soon=false;if(gp>5.6)for(const tt of[0.5,1,1.5,2,2.5]){if(gp+(recAt(A.c,time+tt)[0]-A.s.sd)-(recAt(e.c,time+tt)[0]-s.sd)<6.4){soon=true;break}}
