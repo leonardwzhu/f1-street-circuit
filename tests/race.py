@@ -111,9 +111,9 @@ window.checkRace = async () => {
   // The same speed can mean different gears under braking and on exit.
   const box={};
   let clock=0;
-  for(const [kv,g] of [[0,1],[70,1],[110,2],[145,3],[170,3],[185,4],[220,5],
-    [250,6],[280,7],[310,8],[345,8],[292,8],[275,7],[240,6],[205,5],
-    [170,4],[140,3],[95,2],[70,2],[54,1]]){
+  for(const [kv,g] of [[0,1],[70,1],[110,2],[145,3],[170,3],[185,4],[215,5],
+    [240,6],[265,7],[295,8],[345,8],[270,8],[255,7],[225,6],[200,5],
+    [170,4],[140,3],[100,2],[70,2],[54,1]]){
     selectGear(box,kv,clock+=.25,false,false);
     check(box.gear===g,'Unexpected gear at '+kv+' km/h');
   }
