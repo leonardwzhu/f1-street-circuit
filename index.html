@@ -1115,6 +1115,18 @@ const wxA=v=>WXG.mu*(1-WXG.aq*Math.max(0,Math.min(1,(v-45)/40)));   // the weath
 const ayMax=(v,d)=>{const F=fz(v,d);return muT(F)*F/MASS*wxA(v)};       // peak lateral acceleration, m/s^2
 const drag=(v,d)=>0.5*RHO*(d?CDA_DRS:CDA)*v*v+CRR*fz(v,d);       // drag + rolling resistance, N
 const vCorner=(r,d)=>{if(r>4000)return 120;let lo=3,hi=120;if(hi*hi/r<=ayMax(hi,d))return hi;for(let k=0;k<40;k++){const m=(lo+hi)/2;if(m*m/r>ayMax(m,d))hi=m;else lo=m}return lo};
+/* banked corners: a road tilted by b (radians, towards the inside of the corner) takes part of the corner on its tilt. Of the sideways
+   acceleration ay the tyres give only what's left along the surface, ay cos b - g sin b, and the road pressing up into the car adds ay sin b
+   to the load they grip with (load sensitivity included). ayB is the flat road's sideways acceleration that asks the tyres for as big a share
+   of their grip, so the rest of the speed model (corner speed, the grip left to brake and drive) carries on as on the flat */
+const ayB=(v,ay,d,b)=>{if(!b)return ay;const c=Math.cos(b),sn=Math.sin(b),F=fz(v,d),n=Math.max(0.2*g,F/MASS-g*(1-c)+ay*sn),
+  cap=muT(MASS*n)*n*wxA(v);return Math.abs(ay*c-g*sn)/cap*ayMax(v,d)};
+/* and the sideways acceleration the tyres can hold there (the flat road's ayMax, when b is 0) */
+const ayMaxB=(v,d,b)=>{const A=ayMax(v,d);if(!b)return A;let lo=A,hi=4*A;for(let k=0;k<24;k++){const m=(lo+hi)/2;if(ayB(v,m,d,b)>A)hi=m;else lo=m}return lo};
+/* the banking under the racing line at fi */
+const bkAt=(r,fi)=>{const B=r.rl&&r.rl.bk;if(!B)return 0;const N=r.N,f0=Math.floor(fi),t=fi-f0,i=((f0%N)+N)%N;return B[i]*(1-t)+B[(i+1)%N]*t};
+const vCornerB=(r,d,b)=>{if(!b)return vCorner(r,d);if(r>4000)return 120;let lo=3,hi=120;if(ayB(hi,hi*hi/r,d,b)<=ayMax(hi,d))return hi;
+  for(let k=0;k<40;k++){const m=(lo+hi)/2;if(ayB(m,m*m/r,d,b)>ayMax(m,d))hi=m;else lo=m}return lo};
 const ell=(ay,v,d)=>{const A=ayMax(v,d),q=Math.abs(ay)/A;return q>=1?0:Math.sqrt(1-q*q)}; // share of grip left for braking/driving
 const acc0=(v,ay,d,om,kf)=>{const grip=0.62*ayMax(v,d)*ell(ay,v,d),pw=(PICE+kf*kTaper(v,om))/Math.max(v,1);return Math.max(0,Math.min(grip,pw/MASS)-drag(v,d)/MASS)}; // rear wheels carry ~62% under power
 /* on a Straight Mode straight the wings open once that is the quicker way to go: off the grid and out of a slow corner the car is still short of
@@ -1315,18 +1327,18 @@ function lineGeometry(rl){
 // limits. Check between stations too, before propagating any lower limit
 // back up the braking zone and forward through the exit.
 function lineProfile(rl,dz,om=0){
-  const {ds,speedK,betweenK}=rl,N=ds.length;
-  const vl=Float64Array.from(speedK,(k,i)=>vCorner(1/Math.max(k,1e-6),dz?.[i]));
+  const {ds,speedK,betweenK}=rl,N=ds.length,bk=rl.bk,AY=(u,k,i)=>bk?ayB(u,u*u*k,dz?.[i],bk[i]):u*u*k; /* (on a banking, the share of grip a corner takes) */
+  const vl=Float64Array.from(speedK,(k,i)=>vCornerB(1/Math.max(k,1e-6),dz?.[i],bk?.[i]));
   const vf=vl.slice(),vb=vl.slice(),v=new Float64Array(N),pw=new Uint8Array(N);
   let m=0;for(let i=1;i<N;i++)if(vl[i]<vl[m])m=i;
   for(let pass=0;pass<2;pass++){
     for(let k=0;k<N;k++){
       const i=(m+k)%N,j=(i+1)%N,u=vf[i];
-      vf[j]=Math.min(vf[j],Math.sqrt(u*u+2*acc(u,u*u*speedK[i],dz?.[i],om)*ds[i]))
+      vf[j]=Math.min(vf[j],Math.sqrt(u*u+2*acc(u,AY(u,speedK[i],i),dz?.[i],om)*ds[i]))
     }
     for(let k=0;k<N;k++){
       const i=(m-k+N)%N,j=(i-1+N)%N,u=vb[i];
-      vb[j]=Math.min(vb[j],Math.sqrt(u*u+2*dec(u,u*u*speedK[i],dz?.[i])*ds[j]))
+      vb[j]=Math.min(vb[j],Math.sqrt(u*u+2*dec(u,AY(u,speedK[i],i),dz?.[i])*ds[j]))
     }
     for(let i=0;i<N;i++)v[i]=Math.min(vf[i],vb[i]);
     if(pass===0)for(let i=0;i<N;i++){
@@ -1334,7 +1346,7 @@ function lineProfile(rl,dz,om=0){
       let scale=1;
       for(let q=1;q<=3;q++){
         const k=betweenK[3*i+q-1],u=Math.sqrt(v[i]**2+(v[j]**2-v[i]**2)*q/4);
-        if(u*u*k>ayMax(u,d))scale=Math.min(scale,vCorner(1/k,d)/u)
+        if(AY(u,k,i)>ayMax(u,d))scale=Math.min(scale,vCornerB(1/k,d,bk?.[i])/u)
       }
       if(scale<1)for(const k of [i,j])vf[k]=vb[k]=vl[k]=Math.min(vl[k],v[k]*scale)
     }
@@ -1358,10 +1370,10 @@ const HBRK=325e3,HCLIP=325e3,HMAX=7e6,OME=0.5e6,SCMAX=1.2e6,ESQ=4e6;
 const accH0=(v,ay,d,h)=>{const grip=0.62*ayMax(v,d)*ell(ay,v,d),pw=Math.max(0,PICE-h)/Math.max(v,1);return Math.max(0,Math.min(grip,pw/MASS)-drag(v,d)/MASS)};
 const accH=(v,ay=0,d=0,h=0)=>d?Math.max(accH0(v,ay,0,h),accH0(v,ay,1,h)):accH0(v,ay,0,h);
 function energyProfile(rl,dz,base,om,dE,kf=1,vcF=null,hF=null){
-  const {ds,speedK}=rl,N=ds.length,cap=base.v;let m=0;for(let i=1;i<N;i++)if(cap[i]<cap[m])m=i;
+  const {ds,speedK}=rl,N=ds.length,cap=base.v,bk=rl.bk,AY=(u,k,i)=>bk?ayB(u,u*u*k,dz?.[i],bk[i]):u*u*k;let m=0;for(let i=1;i<N;i++)if(cap[i]<cap[m])m=i;
   const w=new Float64Array(N),e=new Float64Array(N);
   const run=(vc,h)=>{w.set(cap);for(let pass=0;pass<2;pass++)for(let k=0;k<N;k++){const i=(m+k)%N,j=(i+1)%N,u=w[i];
-      const nx=u>=vc-1e-9?Math.sqrt(u*u+2*accH(u,u*u*speedK[i],dz?.[i],h)*ds[i]):Math.min(vc,Math.sqrt(u*u+2*acc(u,u*u*speedK[i],dz?.[i],om,kf)*ds[i]));if(nx<w[j]||pass===0&&k===0)w[j]=Math.min(cap[j],nx)}
+      const nx=u>=vc-1e-9?Math.sqrt(u*u+2*accH(u,AY(u,speedK[i],i),dz?.[i],h)*ds[i]):Math.min(vc,Math.sqrt(u*u+2*acc(u,AY(u,speedK[i],i),dz?.[i],om,kf)*ds[i]));if(nx<w[j]||pass===0&&k===0)w[j]=Math.min(cap[j],nx)}
     let hv=0,dep=0,sc=0,tl=0;for(let i=0;i<N;i++){const j=(i+1)%N,v0=w[i],v1=w[j],vm=(v0+v1)/2,dt=ds[i]/vm,a=(v1*v1-v0*v0)/(2*ds[i]),d=dz?.[i],P=(MASS*a+drag(vm,d))*vm;let x=0;tl+=dt;
       if(a>=-1e-3){x=P>PICE?Math.min(P-PICE,kf*kTaper(vm,om))*dt:-Math.min(HCLIP,PICE-P)*dt; /* (on the power: the MGU-K adds what the engine can't give; at part throttle or clipping, it harvests the rest) */
         if(v0>=vc-1e-6&&x<0&&v1<cap[j]-1e-6)sc-=x} /* (sc: what it harvests at full throttle above vc, super clipping) */
@@ -1377,6 +1389,26 @@ function energyProfile(rl,dz,base,om,dE,kf=1,vcF=null,hF=null){
   return{v:Float64Array.from(w),e:Float64Array.from(e),vc:best.vc,h:best.h,pw:base.pw,...best.R}
 }
 /* a qualifying lap: the battery full from the out lap, the car can spend on it what it harvests and the battery's charge (ESQ) */
+/* The banked corners of the real circuits: [from, to] in metres round the lap from the start line, the banking at the bottom (inside) and at the top
+   (outside edge) of the road, in degrees. Zandvoort's Turn 3, the Hugenholtzbocht, rises from 4.5 degrees at the bottom to 19 at the top, so a
+   car can take it low or high; its Turn 14, the Arie Luyendykbocht, is 18 degrees. Madring's La Monumental, Turn 12, is the steepest the FIA
+   allows, 24 per cent (13.5 degrees), for over half a kilometre. At Indianapolis, the Grand Prix ran clockwise through the oval's Turn 1, banked
+   at 9 degrees 12 minutes, onto the front straight. Each tilts in over the first and out over the last 30 m */
+const BANK={'nl-1948':[[700,880,4.5,19],[3590,3860,18,18]],'es-2026':[[2200,2760,13.5,13.5]],'us-1909':[[2980,3175,9.2,9.2]]};
+/* r.bk: at each point, which side is the top (1: the left, -1: the right, 0: flat), and the slope across (tan of the banking) at the bottom edge
+   and at the top. rl.bk: the banking where the racing line runs, for the speed model */
+function bankSetup(r,G,rl){const B=G.real&&BANK[G.real.id];r.bk=null;rl.bk=null;if(!B)return;const N=r.N,S=r.S,Sd=new Int8Array(N),I=new Float32Array(N),O=new Float32Array(N);
+  for(const[m0,m1,d0,d1]of B){const i0=Math.round(m0/DS),i1=Math.round(m1/DS);let tr=0;
+    for(let i=i0;i<=i1;i++){const a=S[(i-1+N)%N],b=S[i%N],c=S[(i+1)%N];tr+=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])}
+    const sd=tr>0?-1:1,ramp=30/DS; /* (turning left, the outside, the top, is on the right) */
+    for(let i=i0;i<=i1;i++){const k=((i%N)+N)%N,f=Math.min(1,(i-i0)/ramp,(i1-i)/ramp),e=f*f*(3-2*f);Sd[k]=sd;I[k]=Math.tan(d0*Math.PI/180)*e;O[k]=Math.tan(d1*Math.PI/180)*e}}
+  r.bk={S:Sd,I,O};const L=rl.off,A=new Float64Array(N);for(let i=0;i<N;i++)if(Sd[i]){const w=r.Wd[i]/2,u=clamp(L[i]*Sd[i],-w,w);A[i]=Math.atan(I[i]+(O[i]-I[i])*(u+w)/(2*w))}
+  rl.bk=A}
+/* the height of a banked road above its bottom edge (0 on the flat), lat metres to the left of the centreline: rising across the road, and its
+   metre of edge each side, the slope going from the bottom's to the top's; flat again beyond (the run-off on top, the infield below) */
+function bkH(r,fi,lat){const B=r.bk;if(!B)return 0;const N=r.N,f0=Math.floor(fi),t=fi-f0,i=((f0%N)+N)%N,j=(i+1)%N;if(!B.S[i]&&!B.S[j])return 0;
+  const h=k=>{const sd=B.S[k];if(!sd)return 0;const w=r.Wd[k]/2,ki=B.I[k],m=(B.O[k]-ki)/(2*w),A=-w-1,u=Math.max(A,Math.min(w+1,lat*sd));return ki*(u-A)+m/2*((u+w)**2-(A+w)**2)};
+  return h(i)*(1-t)+h(j)*t}
 const qualiProfile=(rl,dz)=>energyProfile(rl,dz,lineProfile(rl,dz),0,ESQ);
 function finish(G,r){
   let{P,E,S,R,C,N}=r;
@@ -1417,6 +1449,7 @@ function finish(G,r){
   const nd=WXG.w>=0.2?0:r.L>5500?5:4; /* (none in the wet: race control keeps the wings closed, with the grip they give needed in the spray) */
   const drs=C.map((c,k)=>({k,len:c.after})).filter(x=>x.len>=300).sort((x,y)=>y.len-x.len).slice(0,nd).map(x=>{const c=C[x.k],nx=C[(x.k+1)%C.length];return[(c.i1+16)%N,(nx.i0-Math.round(110/DS)+N)%N]});
   const dz=new Uint8Array(N);drs.forEach(([s0,s1])=>{for(let i=s0;i!==s1;i=(i+1)%N)dz[i]=1});
+  r.Wd=Wd;r.S=S;bankSetup(r,G,rl);
   let {v}=qualiProfile(rl,dz);
   const grid=(s0-a.i0+N)%N<=(a.i1-a.i0+N)%N?0:((s0-a.i1+N)%N)*DS;
   /* Overtake Mode's detection point: the entry of the last corner before the line. A car within a second of the one ahead there has Overtake Mode for the lap after */
@@ -4626,7 +4659,7 @@ function rlPos(r,fi,lat=0,xo=0){ // point on the racing line (lat = metres to th
   const L=r.rl,{x,z,dx,dz,i,f,at}=lineFrame(L,fi);
   const le=rlLatD(r,fi,lat,xo,at);
   const k=L.kr[i]+(L.kr[(i+1)%r.N]-L.kr[i])*f;
-  return {x:x+dz*le,z:z-dx*le,dx,dz,i,k:k/Math.max(.3,1-k*le),o:at(L.off)+le,y:hAt(fi)}
+  const o=at(L.off)+le;return {x:x+dz*le,z:z-dx*le,dx,dz,i,k:k/Math.max(.3,1-k*le),o,y:hAt(fi)+bkH(r,fi,o)}
 }
 // ---- sound: a 1.6 L V6 built from its own combustion pulses, cars around you placed in space, the street's echo ----
 function sndWave(ac,amp,jit,dec,f1,f2,mix){ // one engine cycle (two turns of the crank, six firings) as a periodic wave
@@ -5007,7 +5040,7 @@ function obPos(r,fi,lat){ // world position + heading on the smoothed centreline
   const N=r.N,i=((Math.floor(fi)%N)+N)%N,j=(i+1)%N,f=fi-Math.floor(fi),a=r.S[i],b=r.S[j],S=r.S;
   const tg=k=>{const p=S[(k-2+N)%N],q=S[(k+2)%N],dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]},t0=tg(i),t1=tg(j);
   const x=a[0]+(b[0]-a[0])*f,y=a[1]+(b[1]-a[1])*f,ux=t0[0]+(t1[0]-t0[0])*f,uy=t0[1]+(t1[1]-t0[1])*f,l=Math.hypot(ux,uy)||1,tx=ux/l,ty=uy/l;
-  return{x:x-ty*lat,z:-(y+tx*lat),dx:tx,dz:-ty,i,y:hAt(fi)};
+  return{x:x-ty*lat,z:-(y+tx*lat),dx:tx,dz:-ty,i,y:hAt(fi)+bkH(r,fi,lat)};
 }
 /* a garage's side wall as F1 teams fit them out: dark panelling to above head height with a stripe in team colours and the team's name on it,
    light grey panels above, the seams between panels, a black skirting at the floor. Drawn into x0,y0 (w by h) */
@@ -7072,6 +7105,7 @@ function surfH(r,x,z,fi0){ // height of the road (or the kerb on it) at world po
     return a>=-1e-6&&b>=-1e-6&&c>=-1e-6?a*hp+b*hq+c*hr:null};
   for(const k of[Math.floor(f),Math.floor(f)-1,Math.floor(f)+1]){const i0=((k%N)+N)%N,i1=(i0+1)%N,w0=r.Wd[i0]/2+1,w1=r.Wd[i1]/2+1,A=obPos(r,i0,w0),B=obPos(r,i0,-w0),C=obPos(r,k+1,w1),D=obPos(r,k+1,-w1),h0=hAt(k),h1=hAt(k+1);
     const q=tri(A,B,C,h0,h0,h1)??tri(B,D,C,h0,h1,h1);if(q!=null){h=q;break}}
+  h+=bkH(r,f,lat); /* (and on a banking, tilted across as the road is laid) */
   const i=((Math.floor(f)%N)+N)%N,kb=r.rl.kb[i],w=r.Wd[i]/2,al=Math.abs(lat);let up=0.03; // the racing surface is laid 3 cm up
   if(kb&&al>w-1.1&&al<w&&(kb&(lat>0?1:2)))up=Math.max(up,0.045+0.065*clamp((al-(w-1.1))/1.08,0,1)); // the kerb: 4.5 cm at its inner edge, 11 cm at the outer
   return h+up}
@@ -7191,7 +7225,7 @@ function steerCar(u,r,p,fi,v,dt,mode){
   let target=0;
   if(!grid&&v>.05){
     const k=pit?p.routeK||0:steerBend(r,p,fi,v)+u.kx;
-    const load=clamp(v*v*k/ayMax(Math.max(v,5),0),-1,1);
+    const load=clamp(v*v*k/ayMaxB(Math.max(v,5),0,bkAt(r,fi)),-1,1); /* (on a banking, a smaller share of the grip) */
     // Front slip builds with lateral load. Power oversteer takes lock
     // out. The yaw simulation supplies the driver's delayed correction.
     const slip=pit?0:.024*load-(u.pslip||0)+(u.correction||0);
@@ -7248,7 +7282,8 @@ function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spi
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);if(draw)u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
   const vv=Math.max(0,v);
-  let lat=mode==='pit'||mode==='grid'?0:vv*vv*(p.k+(u.kx||0))/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:u.ax!=null?u.ax/g:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
+  const aK=vv*vv*(p.k+(u.kx||0)),tB=bkAt(r,fi); /* (on a banking, what the driver feels across the car: the road takes the rest) */
+  let lat=mode==='pit'||mode==='grid'?0:tB?Math.sign(aK)*(Math.abs(aK)*Math.cos(tB)-g*Math.sin(tB))/g:aK/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:u.ax!=null?u.ax/g:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
   const e=1-Math.exp(-Math.max(dt,1e-4)/0.12);u.lg+=(clamp(lat,-6,6)-u.lg)*e;u.og+=(clamp(lon,-6.5,2)-u.og)*e;
   const ew=r.Wd[i]/2-1.1,kerb=vv>8&&mode!=='pit'&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2)),bump=kerb?0.28*Math.sin(fi*DS*4.2)*Math.min(1,vv/28):0;
   // ~1.3 deg of dive at 5 g braking, a little squat under power, ~1 deg of roll at 5 g, 25 mm of aero squat at top speed
@@ -7735,9 +7770,15 @@ function buildScene(r){
     for(let i=i0;i<i1;i+=step){const ii=wrap(i);if(keep&&!keep(ii))continue;mxh=Math.max(mxh,y1(ii),y2(ii));const j=Math.min(i+step,i1),jj=wrap(j);
       const A=at(E1,ii),B=at(E2,ii),C=at(E1,jj),D=at(E2,jj);
       if(opt.wall)walls.rows[ii].push(wallSegment(A,C));
-      const va=[[A,y1(ii),i,o1(ii),0],[B,y2(ii),i,o2(ii),1],[C,y1(jj),j,o1(jj),0],[B,y2(ii),i,o2(ii),1],[D,y2(jj),j,o2(jj),1],[C,y1(jj),j,o1(jj),0]];
-      for(const[q,y,k,o,sd]of va){pos.push(q.x,y+hAt(k),q.z);const t=uvf?uvf(k,o,sd):[o/5,k*DS/5];uv.push(t[0],t[1])}
-      if(col){c.set(col(ii));for(let q=0;q<6;q++)cols.push(c.r,c.g,c.b)}}
+      /* on a banking a wide strip is laid in pieces a metre and a half across, so it follows the road's curve up the slope */
+      const nS=r.bk&&(r.bk.S[ii]||r.bk.S[jj])?Math.max(1,Math.ceil(Math.max(Math.abs(o2(ii)-o1(ii)),Math.abs(o2(jj)-o1(jj)))/1.5)):1,
+        lp=(P,Q,t)=>({x:P.x+(Q.x-P.x)*t,z:P.z+(Q.z-P.z)*t});
+      for(let q2=0;q2<nS;q2++){const ta=q2/nS,tb=(q2+1)/nS,oa=(o,p,t)=>o+(p-o)*t,
+        A2=lp(A,B,ta),B2=lp(A,B,tb),C2=lp(C,D,ta),D2=lp(C,D,tb),yA=oa(y1(ii),y2(ii),ta),yB=oa(y1(ii),y2(ii),tb),yC=oa(y1(jj),y2(jj),ta),yD=oa(y1(jj),y2(jj),tb),
+        oA=oa(o1(ii),o2(ii),ta),oB=oa(o1(ii),o2(ii),tb),oC=oa(o1(jj),o2(jj),ta),oD=oa(o1(jj),o2(jj),tb);
+      const va=[[A2,yA,i,oA,ta],[B2,yB,i,oB,tb],[C2,yC,j,oC,ta],[B2,yB,i,oB,tb],[D2,yD,j,oD,tb],[C2,yC,j,oC,ta]];
+      for(const[q,y,k,o,sd]of va){pos.push(q.x,y+hAt(k)+bkH(r,k,o),q.z);const t=uvf?uvf(k,o,sd):[o/5,k*DS/5];uv.push(t[0],t[1])}
+      if(col){c.set(col(ii));for(let q=0;q<6;q++)cols.push(c.r,c.g,c.b)}}}
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));if(col)g.setAttribute('color',new T.Float32BufferAttribute(cols,3));g.computeVertexNormals();
     const m=new T.Mesh(g,mat);m.userData.noCast=mxh<0.5;if(opt.trk)m.userData.trk=1;sc.add(m);return m};
   const lam=(o)=>new T.MeshLambertMaterial(Object.assign({side:T.DoubleSide},o)),po=k=>({polygonOffset:true,polygonOffsetFactor:k,polygonOffsetUnits:k});
@@ -7813,7 +7854,8 @@ function buildScene(r){
     for(let i=0;i<N;i++){if(!(L.kb[i]&bit))continue;const st0=!(L.kb[wrap(i-1)]&bit),en=!(L.kb[wrap(i+1)]&bit);
       for(let q=0;q<4;q++){const f0=i+q/4,f1=i+(q+1)/4,h0=(st0&&q===0)?0.04:0.11,h1=(en&&q===3)?0.04:0.11;
         const a=lp(KI,f0),b=lp(KO,f0),c=lp(KI,f1),d=lp(KO,f1);
-        const e0=hAt(f0),e1=hAt(f1),v0=f0*DS/2.5,v1=f1*DS/2.5;pos.push(a.x,0.045+e0,a.z,b.x,h0+e0,b.z,c.x,0.045+e1,c.z,b.x,h0+e0,b.z,d.x,h1+e1,d.z,c.x,0.045+e1,c.z);
+        const oi=k=>s*(W[wrap(Math.round(k))]/2-1.1),oo=k=>s*(W[wrap(Math.round(k))]/2-0.02),ei0=hAt(f0)+bkH(r,f0,oi(f0)),ei1=hAt(f1)+bkH(r,f1,oi(f1)),e0=hAt(f0)+bkH(r,f0,oo(f0)),e1=hAt(f1)+bkH(r,f1,oo(f1)),v0=f0*DS/2.5,v1=f1*DS/2.5; /* (e: the outer edge's height, ei: the inner's; apart only on a banking) */
+        pos.push(a.x,0.045+ei0,a.z,b.x,h0+e0,b.z,c.x,0.045+ei1,c.z,b.x,h0+e0,b.z,d.x,h1+e1,d.z,c.x,0.045+ei1,c.z);
         cols.push(0,v0,1,v0,0,v1,1,v0,1,v1,0,v1);
         // Close the raised outside face down to the apron, sharing the kerb draw.
         pos.push(b.x,h0+e0,b.z,b.x,.03+e0,b.z,d.x,h1+e1,d.z,b.x,.03+e0,b.z,d.x,.03+e1,d.z,d.x,h1+e1,d.z);
@@ -11950,7 +11992,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
            the road has, a car about to touch) needs more: a car steering away from one alongside mid-corner, on the limit already, eases away */
         /* (and the corner a fifth of a second on, too: the steering winds off no quicker than a driver turns the wheel, so it starts before the bend
            tightens) */
-        const G=ayMax(vD,0),f2=here+vD*0.2/((r.rl.ds[Math.floor(here)%N])||DS),qa=rlPos(r,f2-1,l0),qb=rlPos(r,f2,l0),qc=rlPos(r,f2+1,l0),qn=rlPos(r,f2,l0+1),
+        const G=ayMaxB(vD,0,bkAt(r,here)),f2=here+vD*0.2/((r.rl.ds[Math.floor(here)%N])||DS),qa=rlPos(r,f2-1,l0),qb=rlPos(r,f2,l0),qc=rlPos(r,f2+1,l0),qn=rlPos(r,f2,l0+1),
           mx=qn.x-qb.x,mz=qn.z-qb.z,k2=((qa.x+qc.x-2*qb.x)*mx+(qa.z+qc.z-2*qb.z)*mz)/Math.max(((qc.x-qa.x)**2+(qc.z-qa.z)**2)/4,1e-6)/(Math.hypot(mx,mz)||1);
         gL=-G-Math.min(kc,k2)*w2;gH=G-Math.max(kc,k2)*w2;if(gL>gH)gL=gH=(gL+gH)/2}
       /* the steering: the sideways acceleration it asks for is wound on and off as a driver turns the wheel, at a limited rate (no step in it from one
@@ -12361,7 +12403,7 @@ function obFrame(ts){
       // The two views share one look towards the approaching apex.
       const ahead=fi+(14+v*.45)/DS;
       const aim=p.off&&!p.pit&&ob.hs?.e?rlPos(r,ahead,ob.hs.e.lat):ah;
-      const q=ch.worldToLocal(new T.Vector3(aim.x,hAt(ahead),aim.z));
+      const q=ch.worldToLocal(new T.Vector3(aim.x,aim.y??hAt(ahead),aim.z));
       const want=sm(v/9)*clamp(Math.atan2(-q.x,-q.z)*.73,-.4,.4);
       const reset=cut||F.hy==null||!(F.cam==='cockpit'||F.cam==='driver');
       if(reset)F.hy=want;
@@ -12388,7 +12430,7 @@ function obFrame(ts){
     F.ax+=(p.dx-F.ax)*turn;F.az+=(p.dz-F.az)*turn;
     const len=Math.hypot(F.ax,F.az)||1;
     F.cx=p.x-6.5*F.ax/len;F.cz=p.z-6.5*F.az/len;
-    const cy=hAt(fi-6.5/DS);F.cy=F.cy==null?cy:F.cy+(cy-F.cy)*ease(.08);
+    const cy=hAt(fi-6.5/DS)+bkH(r,fi-6.5/DS,p.o||0);F.cy=F.cy==null?cy:F.cy+(cy-F.cy)*ease(.08);
     // Move towards the fast lane as the car approaches the box. This
     // clears the garage canopy and keeps the air boom off the rear tyres.
     const box=cp?.e?.type==='pit'&&p.pit?sm(1-Math.abs(me.s.sp-pitRoute(r,me.s.ti).db)/30):0;
@@ -12400,7 +12442,7 @@ function obFrame(ts){
       cz+=(p.z-4.1*q.dz+5.8*q.dx*side-cz)*box;
     }
     ob.cam.position.set(cx,F.cy+2.6+2*box+shake*8*Math.sin(t*47),cz);
-    ob.cam.lookAt(p.x+F.lx*ahead,hAt(fi+ahead/DS)+.65,p.z+F.lz*ahead);
+    ob.cam.lookAt(p.x+F.lx*ahead,hAt(fi+ahead/DS)+bkH(r,fi+ahead/DS,p.o||0)+.65,p.z+F.lz*ahead);
     ob.cam.rotateZ(clamp(F.lat*.003,-.02,.02));
     cameraFov(60+4*vr*vr+4*box);
   }
@@ -12476,7 +12518,7 @@ function obFrame(ts){
     }
   }else ob.ren.render(ob.scene,ob.cam);
   if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n ? .7 : .88;ob.wDir.intensity=n ? .43 : .58;ob.ren.autoClear=false;ob.ren.clearDepth();if(ob.wTcam&&car)wheelMask(car);ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
-  const grip=ayMax(v,0)/g,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?Math.max(clamp((load-0.93)/0.07,0,1),clamp(Math.abs(car&&car.userData.slide||0)*22-0.1,0,1)):0;
+  const grip=ayMaxB(v,0,bkAt(r,fi))/g,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?Math.max(clamp((load-0.93)/0.07,0,1),clamp(Math.abs(car&&car.userData.slide||0)*22-0.1,0,1)):0;
   let crowd=0;for(const [a,b] of ob.stands||[]){const d=Math.min(...[a,b].map(x=>Math.abs((((x-i)%N)+N+N/2)%N-N/2)));const inside=(((i-a)%N)+N)%N<=(((b-a)%N)+N)%N;crowd=Math.max(crowd,inside?1:clamp(1-d*DS/90,0,1))}
   if(ob.view==='tv')crowd=Math.max(crowd,0.35);
   ob.cam.updateMatrixWorld();
@@ -12581,9 +12623,9 @@ function hotLegs(r,kG0,bx=0){
 function legProf(r,legs,vEnd){ // the fastest the car can be going along each leg of a path (sampled every 2 m): grip in the bends, the leg's own limit,
   // and braking back from all of them with the brakes the lap uses; the last leg ends at vEnd and each leg at the speed the next allows at its start
   for(let m=legs.length-1;m>=0;m--){const L=legs[m];if(L.a!=null){vEnd=L.vmax(0);continue}const n=Math.max(2,Math.ceil(L.len/2)),h=L.len/n,P=[],k=[],v=new Float64Array(n+1);
-    for(let j=0;j<=n;j++){const q=L.at(j*h);P.push([q.x,q.z])}
+    for(let j=0;j<=n;j++){const q=L.at(j*h);P.push([q.x,q.z,q.fi])}
     for(let j=0;j<=n;j++){const a=P[Math.max(0,j-2)],b=P[j],c=P[Math.min(n,j+2)],ab=Math.hypot(b[0]-a[0],b[1]-a[1]),bc=Math.hypot(c[0]-b[0],c[1]-b[1]),ca=Math.hypot(a[0]-c[0],a[1]-c[1]),cr=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-      k.push(ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0);v[j]=Math.min(L.vmax(j*h),vCorner(1/Math.max(k[j],1e-5),0))}
+      k.push(ab*bc*ca>1e-9?Math.abs(2*cr/(ab*bc*ca)):0);v[j]=Math.min(L.vmax(j*h),vCornerB(1/Math.max(k[j],1e-5),0,P[j][2]!=null?bkAt(r,P[j][2]):0))} /* (on a banking, the banking's grip) */
     v[n]=Math.min(v[n],vEnd);for(let j=n-1;j>=0;j--){const u=v[j+1];v[j]=Math.min(v[j],Math.sqrt(u*u+2*dec(u,u*u*k[j+1])*h))}
     L.pv=v;L.pk=k;L.ph=h;vEnd=v[0]}}
 function legAt(L,s){const u=clamp(s/L.ph,0,L.pv.length-1),j=Math.min(Math.floor(u),L.pv.length-2),f=u-j;return[L.pv[j]+(L.pv[j+1]-L.pv[j])*f,L.pk[j]+(L.pk[j+1]-L.pk[j])*f]}
