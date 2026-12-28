@@ -39,7 +39,7 @@ window.checkPhysics = async () => {
   const dt=1/30,wp=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a},deg=x=>+(x*180/Math.PI).toFixed(2);
   const win=[[-T0-1,-T0+60]];for(const o of res.ot.filter(o=>o.t>130).slice(0,6))win.push([o.t-5,o.t+8]);
   const u0=res.ev.find(e=>e.type==='unlap'&&e.ids);if(u0)win.push([u0.t-4,u0.t+30]);
-  let n=0,wh=[0],ws=[0],wa=[0];
+  let n=0,wh=[0],ws=[0],wa=[0],ww=[-1];
   for(const [t0,t1] of win){const H=new Map();for(const c of res.cars)ob.cars[c.id].userData={};let first=true;
     for(let t=t0;t<t1;t+=dt){rp.t=t;ob.flag=res.scs.find(x=>t>=x.t0&&t<x.t1)?.mode||'';const {list}=raceStep(r,res,ob,t,first?0:dt,false);first=false;
       for(const {c,s,p,m} of list){const u=m.userData;
@@ -49,13 +49,16 @@ window.checkPhysics = async () => {
         const [a,b,q]=h,l1=Math.hypot(b.x-a.x,b.z-a.z),l2=Math.hypot(q.x-b.x,q.z-b.z);if(l1<.05||l2<.05)continue;
         const d1=Math.atan2(-(b.x-a.x),-(b.z-a.z)),d2=Math.atan2(-(q.x-b.x),-(q.z-b.z)),k=wp(d2-d1)/((l1+l2)/2),v=(l1+l2)/(2*dt);n++;
         const he=Math.abs(wp(b.yaw+wp(q.yaw-b.yaw)/2-(d1+wp(d2-d1)/2)));if(he>wh[0])wh=[he,c.code,+t.toFixed(2)];
+        // close to a wall, the car is never turned further towards it than the room the planner leaves for that: its nose stays off the barrier
+        {const at=lineAt(r.N,p.i),la=u.lat||0,gap=Math.min(at(r.rl.wallHi)-la,la-at(r.rl.wallLo)),pen=FALLBACK_BODY.front*(Math.sin(he)-Math.sin(WALL_YAW))-gap;if(gap<.5&&pen>ww[0])ww=[pen,c.code,+t.toFixed(2)]}
         const se=Math.abs(Math.atan(SNAP.WB*k)-b.sa);if(v>10&&se>ws[0])ws=[se,c.code,+t.toFixed(2)];
         const g=v*v*Math.abs(k)/ayMaxB(Math.max(v,5),0,bkCar(r,p.i,p));if(g>wa[0])wa=[g,c.code,+t.toFixed(2)]}}}
   check(n>20000,'Too few samples');
   check(wh[0]<3*Math.PI/180,'Car not pointing where it goes: '+deg(wh[0])+' deg, '+wh.slice(1));
   check(ws[0]<6*Math.PI/180,'Steering does not match the path: '+deg(ws[0])+' deg, '+ws.slice(1));
   check(wa[0]<1.35,'Path needs more grip than the tyres have: '+wa[0].toFixed(2)+'x, '+wa.slice(1));
-  return {samples:n,heading:deg(wh[0]),steering:deg(ws[0]),grip:+wa[0].toFixed(2)}
+  check(ww[0]<.01,'Car turned into a wall: '+ww[0].toFixed(3)+' m, '+ww.slice(1));
+  return {samples:n,heading:deg(wh[0]),steering:deg(ws[0]),grip:+wa[0].toFixed(2),wall:+ww[0].toFixed(3)}
 };
 // The 2026 rules: Overtake Mode only for a car within a second of the one ahead at the detection point, never under the safety car or
 // on the opening lap; the battery inside its window; no deploying everything under the safety car; and the yo-yo: on circuits where the
@@ -186,7 +189,7 @@ window.checkRace = async () => {
       for(const z of [-5,5])rows[39].push(wallSegment({x:-5,z},{x:0,z}));
       for(const side of [-1,1])for(const angle of [0,.45,Math.PI/2,Math.PI]){
         const p=obPos(track,-.5,side*13),safe=wallKeep(track,p,-Math.PI/2+angle,-.5);
-        const half=(side>0?3.10:2.50)*Math.abs(Math.sin(angle))+1.06*Math.abs(Math.cos(angle));
+        const half=(side>0?BODY.front:BODY.rear)*Math.abs(Math.sin(angle))+BODY.halfWidth*Math.abs(Math.cos(angle))+WALL_SKIN*(Math.abs(Math.sin(angle))+Math.abs(Math.cos(angle)));
         check(Math.abs(safe.z+side*(5-half))<1e-6,'Incorrect contact depth');
         check(safe.x===p.x,'Wall contact changed progress')
       }
@@ -641,6 +644,7 @@ window.checkRace = async () => {
   const fill=v=>new Float64Array(N).fill(v);
   const road={...r,v:fill(60),T:Float64Array.from({length:N+1},(_,i)=>i*DS/60),lap:N*DS/60,
     rl:{...r.rl,rmL:fill(-4),rmR:fill(4),ds:fill(DS),kr:fill(0),cl:fill(0)}};
+  road.rl.sL=road.rl.rmL;road.rl.sR=road.rl.rmR; // (one room on this test road: as raced, and as qualifying's traffic keeps to)
   const car=(fi,fly)=>({me:true,fi,v:fly?60:35,lat:0,lv:0,pace:1,ph:fly?'push':'cool'});
   const gap=(a,b)=>((a.fi-b.fi+1.5*N)%N-.5*N)*DS;
   // Build space before the push, but abandon that plan for a flyer.

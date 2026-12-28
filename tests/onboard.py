@@ -108,7 +108,9 @@ window.checkWalls=()=>{
       const fi=i+j/8,[lo,hi]=rlBounds(r,fi);
       for(const [lat,xo] of [[0,0],[-100,0],[100,0],[lo,-1.5],[hi,1.5]]){
         const p=rlPos(r,fi,lat,xo);
-        for(const slip of [-.12,0,.12]){
+        // (turned as far off its path as the planner leaves room for: no closer to a wall than a real car on the limit gets, and the
+        // cars' body angle near walls is measured to stay inside it)
+        for(const slip of [-WALL_YAW,0,WALL_YAW]){
           const yaw=Math.atan2(-p.dx,-p.dz)+slip;
           if(wallKeep(r,p,yaw,fi)!==p)
             throw Error('Wall correction at '+[fi,lat,xo,slip].join(', '));
