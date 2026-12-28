@@ -73,8 +73,11 @@ window.checkEnergy = async () => {
     for(const [t0,t1,m] of c.pmI)if(m===1)check(!res.scs.some(q=>t0>=q.t0+1&&t0<q.t1),c.code+' deploying everything under the safety car at '+t0.toFixed(1))}
   check(grants>0||r.L<4000,'Nobody ever had Overtake Mode');
   /* the passes after the first lap, and how many straight back, over three races */
-  const R=[0,1,2].map(k=>simRace(r,S,M,500+k*31,false)).map(q=>{const a=q.ot.filter(o=>o.lap>1);return[a.length,a.filter(o=>o.yo).length]}),med=i=>R.map(x=>x[i]).sort((a,b)=>a-b)[1];
-  const mc=/^mc-/.test(location.hash.slice(3));
+  /* (over five races: three races' median is mostly what one race's own safety cars and pit stops make of it. A change to the pit lane alone,
+     with no change to how cars pass, moved Monaco's from 4 to 6 (over thirty races, the mean from 4.0 to 4.6) and Silverstone's yo-yos from 8,
+     on the limit already, to 6, as one of its three races went another way: over fifteen, they averaged 11.0 and 10.5) */
+  const mc=/^mc-/.test(location.hash.slice(3)),K=5;
+  const R=Array.from({length:K},(_,k)=>simRace(r,S,M,500+k*31,false)).map(q=>{const a=q.ot.filter(o=>o.lap>1);return[a.length,a.filter(o=>o.yo).length]}),med=i=>R.map(x=>x[i]).sort((a,b)=>a-b)[K>>1];
   if(mc)check(med(0)<=5,'Monaco became a passing circuit: '+med(0));
   else{check(med(0)>=45&&med(0)<=220,'Passes out of range: '+med(0));check(med(1)>=8,'Too little yo-yo racing: '+med(1)+' of '+med(0))}
   return {clip:S.vc>=129?null:Math.round(S.vc*3.6),grants,passes:med(0),yoyo:med(1)}

@@ -3195,7 +3195,12 @@ function simRace(r,S,M,seed,full){
           const rem=laps-lap,ty=TY[c.tyre],f=wT||(rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H'),nf=TY[f],
             cl=(()=>{let q=0;for(let j=0;j<rem;j++)q+=Math.max(0,c.age+j-ty.life);return q/rem})(),old=ty.off+ty.deg*(c.age+rem/2)+0.0035*cl,neu=nf.off+nf.deg*rem/2,gain=rem*(old-neu)*r.lap*c.pace;
           if(gain>S.pitLoss*(sc?0.55:1.15)+1){if(c.stint<c.plan.length-1)c.plan[c.stint+1].c=f;else{pl.end=lap;c.plan.push({c:f,end:laps})}c.pitNow=true}}}
-      if(c.pitNow&&c.st==='run'&&c.px!=null&&crossed(c.px,x,cum[pe])){c.pitNow=false;
+      /* (not into a pit lane queued back to its entry: a car still in the first 30 m of the pit road, under 8 m/s, in the next 3 s, is one no car coming
+         off the track could stop for. It stays out and comes in next time by. Behind the safety car, with the whole field in, one came in at speed
+         into the back of the queue. Nor on top of one just gone in, less than a car's length ahead: two cars nose to tail behind the safety car, as
+         the race has them, came onto the pit road overlapping) */
+      const jam=()=>cars.some(a=>{if(a.st!=='pit')return false;const[y0]=pitSp(a.w,t-a.w.tin);if(y0-(((x-cum[pe])%Lr+Lr)%Lr)<6.5)return true;for(let k=0;k<=3;k+=.5){const[y,vy]=pitSp(a.w,t+k-a.w.tin);if(y<30&&vy<8)return true}return false});
+      if(c.pitNow&&c.st==='run'&&c.px!=null&&crossed(c.px,x,cum[pe])&&!jam()){c.pitNow=false;
         // back to the moment it crossed the entry line (this step took it a little past), at the speed it had then
         const ov=((x-cum[pe])%Lr+Lr)%Lr,dd=Math.max(((x-c.px)%Lr+Lr)%Lr,ov,1e-3),vs=Math.max(0,2*dd/dt-c.v),vc=vs+(c.v-vs)*(1-ov/dd);
         const slow=rand()<0.04*(c.sk??1)?3+rand()*6:0,pen=c.pen,stop=2.2+Math.abs(gs())*0.25+slow+pen;c.pen=0; /* (stationary 2.2 s at best, about 2.4 s typically, as a good F1 crew manages) */ /* (a time penalty is served first: the car sits in the box for it before the crew may touch it) */
@@ -3205,6 +3210,10 @@ function simRace(r,S,M,seed,full){
         const s0=c.s-ov,sx=lap*Lr+cum[px],w={tin,e:pe,stop,pen,sd:pg.sd,lo:lap*ncp,s0,sx,k:(sx-s0)/Lp,ti:c.ti,...P};
         pitFollow(S.pr,cars,w);
         w.tout=tin+w.TI+stop+w.TO;
+        /* (and its way down the lane checked step by step against the cars in it as they now go, as a car behind one held up is (pitYield): kept
+           behind the one entered before it alone, a car coming in stopped on top of one standing in the lane, waiting outside the box before its
+           own, or of the queue backed up to the entry behind the safety car) */
+        pitYield(S.pr,[...cars,{st:'pit',w,ti:c.ti,pits:c.pits}],{w:{tin:tin-1e-9}},t);
         const why=c.why||'worn',on=c.whyT!=null?cars[c.whyT]:null;c.why=null;c.whyT=null;w.why=why;w.on=on?on.name:'';
         c.w=w;c.pw.set(w.lo,w);c.pits.set(w.lo,w.tout-w.tin);c.st='pit';c.att=null;setPm(c,0,t);c.om=0;
         c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.xw=0;c.ht=0;c.gr=0;c.grL=0;c.fl0=0;if(full)c.grs.push([t,0]);c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
@@ -3925,7 +3934,7 @@ function pitFollow(routes,cars,w){
 function pitXY(routes,w,tau){const R=w.queue?routes[w.ti].stack:routes[w.ti],[sp]=pitSp(w,tau-w.tin),at=x=>{const u=clamp(x/R.h,0,R.n),i=Math.min(R.n-1,Math.floor(u)),a=R.xy[i],b=R.xy[i+1];
   return[a[0]+(b[0]-a[0])*(u-i),a[1]+(b[1]-a[1])*(u-i)]},p=at(sp),f=at(sp+.5),b=at(sp-.5),l=Math.hypot(f[0]-b[0],f[1]-b[1])||1;return{x:p[0],z:p[1],dx:(f[0]-b[0])/l,dz:(f[1]-b[1])/l}}
 // two cars' footprints apart (5.8 m by 2.1 m with 0.3 m to spare, as boxes turned each its own way)
-function pitClear(a,b){const hl=3.05,hw=1.2,x=b.x-a.x,z=b.z-a.z,c=Math.abs(a.dx*b.dx+a.dz*b.dz),s=Math.abs(a.dx*b.dz-a.dz*b.dx);
+function pitClear(a,b,hl=3.05,hw=1.2){const x=b.x-a.x,z=b.z-a.z,c=Math.abs(a.dx*b.dx+a.dz*b.dz),s=Math.abs(a.dx*b.dz-a.dz*b.dx);
   return Math.abs(x*a.dx+z*a.dz)>hl+hl*c+hw*s||Math.abs(x*a.dz-z*a.dx)>hw+hl*s+hw*c||Math.abs(x*b.dx+z*b.dz)>hl+hl*c+hw*s||Math.abs(x*b.dz-z*b.dx)>hw+hl*s+hw*c}
 // A queued car (q) that has to wait longer than planned for its box: the cars still coming down the lane behind it were planned against the
 // earlier green, and its pull to the box, or the car itself waiting, can now be in their way. Each of them (in the order they came in, so a
@@ -4040,7 +4049,7 @@ function pitReleaseClear(routes,cars,w){
     /* (nor does one held in its box for a queued car of this team, waiting in its way for this car to leave: at Monaco's 10 m boxes a queued car
        waits just in front of the next box, and that box's car, this one and the queued car waited for each other for good) */
     if(c.w.blk&&c.w.blk.ti===w.ti&&c.w.blk.w.queue)continue;
-    const b=c.w,B=b.queue?routes[b.ti].stack:routes[b.ti],other=b.tin+b.TI+b.stop;
+    const b=c.w,other=b.tin+b.TI+b.stop;
     const priority=other<leave||other===leave&&b.ti<w.ti;
     for(let dt=0;dt<w.TO&&leave+dt<b.tout;dt+=.1){
       const t=leave+dt;
@@ -4048,8 +4057,12 @@ function pitReleaseClear(routes,cars,w){
       if(t>=b.tin+b.TI&&t<other)continue;
       const [x]=profAt(w,w.OUT,dt),[y]=pitSp(b,t-b.tin);
       if(Math.abs(x-y)>14)continue;
-      const p=at(R,x),q=at(B,y);
-      if(Math.hypot(p[0]-q[0],p[1]-q[1])<7.2){w.blk=c;return false}
+      /* (in the way only where the two cars, each pointing its own way, would come within 7.2 m nose to tail or 40 cm side by side: before, any car
+         within 7.2 m in any direction held the release, a car standing in the lane beside the box, waiting for its own team's, with it. When the
+         whole field came in together behind the safety car, one car's release waited on a car stacked outside the next box, whose team-mate's
+         waited on the next, and so down the lane: up to 56 s at Las Vegas and 35 s at Monaco) */
+      const p=at(R,x),f=at(R,x+.5),k=at(R,x-.5),l=Math.hypot(f[0]-k[0],f[1]-k[1])||1,pa={x:p[0],z:p[1],dx:(f[0]-k[0])/l,dz:(f[1]-k[1])/l};
+      if(!pitClear(pa,pitXY(routes,b,t),3.6,1.2)){w.blk=c;return false}
     }
   }
   w.blk=null;return true
