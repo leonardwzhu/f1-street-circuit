@@ -50,7 +50,7 @@ window.checkPhysics = async () => {
         const d1=Math.atan2(-(b.x-a.x),-(b.z-a.z)),d2=Math.atan2(-(q.x-b.x),-(q.z-b.z)),k=wp(d2-d1)/((l1+l2)/2),v=(l1+l2)/(2*dt);n++;
         const he=Math.abs(wp(b.yaw+wp(q.yaw-b.yaw)/2-(d1+wp(d2-d1)/2)));if(he>wh[0])wh=[he,c.code,+t.toFixed(2)];
         const se=Math.abs(Math.atan(SNAP.WB*k)-b.sa);if(v>10&&se>ws[0])ws=[se,c.code,+t.toFixed(2)];
-        const g=v*v*Math.abs(k)/ayMaxB(Math.max(v,5),0,bkAt(r,p.i));if(g>wa[0])wa=[g,c.code,+t.toFixed(2)]}}}
+        const g=v*v*Math.abs(k)/ayMaxB(Math.max(v,5),0,bkCar(r,p.i,p));if(g>wa[0])wa=[g,c.code,+t.toFixed(2)]}}}
   check(n>20000,'Too few samples');
   check(wh[0]<3*Math.PI/180,'Car not pointing where it goes: '+deg(wh[0])+' deg, '+wh.slice(1));
   check(ws[0]<6*Math.PI/180,'Steering does not match the path: '+deg(ws[0])+' deg, '+ws.slice(1));
