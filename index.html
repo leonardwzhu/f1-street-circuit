@@ -9166,7 +9166,8 @@ function buildScene(r){
   // Staff the existing digital flag stations. Cabinets, high-visibility
   // overalls and fire bottles share a single mesh across the lap.
   const marshals=venueBatch(sc);
-  for(const {i,s} of marshalSites){
+  ob.mSites=[];
+  for(const [k,{i,s}] of marshalSites.entries()){
     const si=s>0?0:1,p=obPos(r,i,s*(W[i]/2+RO[si][i]+2.72));
     if(EV?.[i]||!clearOf(p.x,-p.z,i)||ob.zones.some(([x,y,d])=>Math.hypot(p.x-x,p.z+y)<d+1.5))continue;
     const point=(x,y,h)=>new T.Vector3(p.x+x*p.dx+y*s*p.dz,p.y+h,p.z+x*p.dz-y*s*p.dx);
@@ -9183,16 +9184,13 @@ function buildScene(r){
     box(0,0,2.9,3.42,2.3,.13,0xe4e7ee);
     for(const a of [-1,1]){
       box(a*1.44,-.88,1.62,.09,.09,2.42,0x343c4a);
-      const x=a*.57,orange=0xff5e08;
-      for(const side of [-1,1]){
-        box(x+side*.105,0,.85,.16,.2,.82,orange);
-        box(x+side*.24,-.07,1.52,.115,.21,.57,orange)
-      }
-      box(x,0,1.56,.41,.28,.62,orange);box(x,0,1.65,.42,.29,.09,0xf1ead9);
-      box(x,0,2,.205,.22,.27,0xb8805e);box(x,0,2.12,.267,.29,.135,0xf8f9fc);
-      box(x,-.112,2.01,.21,.02,.068,0x141b2a);
       box(a*1.15,-.54,.81,.24,.24,.73,0xe12328);box(a*1.15,-.54,1.21,.12,.13,.13,0x1b202a)
     }
+    /* its two marshals (marshalStep) stand in front of it, either side of the light panel's post, turned to the track and towards the cars coming */
+    /* (each on a step half a metre up, to see over the barrier and be seen from the cars) */
+    {const tx=-s*p.dz,tz=s*p.dx,c=Math.cos(.5),n=Math.sin(.5),yaw=Math.atan2(tx*c-p.dx*n,tz*c-p.dz*n);
+      for(const a of [-1,1]){box(a*1.0,-1.45,.25,.8,.75,.5,0x5d646e);box(a*1.0,-1.82,.49,.8,.03,.02,0xff691e)}
+      ob.mSites.push({k,x:p.x,z:p.z,slots:[-1,1].map(a=>{const q=point(a*1.0,-1.45,.5);return[q.x,q.y,q.z,yaw]})})}
     ob.zones.push([p.x,-p.z,2.4])
   }
   marshals.add(frameMat,'marshal shelters');
@@ -12474,7 +12472,7 @@ function obFrame(ts){
     {const Hs=ob.hs,onT=H.mode!=='pit'&&(Hs.ph==='fly'||Hs.ph==='out'||Hs.ph==='cool'||Hs.ph==='in');let me=null; // the onboard car, where it's on the track, for the others to keep clear of
       if(Hs.e)me={fi:Hs.e.fi,lat:Hs.e.lat,v:Hs.e.v,act:Hs.e};
       else if(onT){const q=obPos(r,fi,0),ii=Math.floor(fi)%N,o=(H.p.x-q.x)*q.dz-(H.p.z-q.z)*q.dx;me={fi:((fi%N)+N)%N,lat:o-(r.rl.off[ii]+(r.rl.off[(ii+1)%N]-r.rl.off[ii])*(fi-Math.floor(fi))),v}}
-      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,ob.play?dt*ob.speed:0);pitSignals([],0);garCrew(r,ob.play?dt*ob.speed:0);blueHot(r,me);flagPanels(r);if(ob.play)reactStep(r,me,dt*ob.speed,ts);
+      tfStep(r,ob.play?dt*ob.speed:0,me);tfDraw(r,ob.play?dt*ob.speed:0);pitSignals([],0);garCrew(r,ob.play?dt*ob.speed:0);blueHot(r,me);flagPanels(r);marshalStep(r,ob.play?dt*ob.speed:0);if(ob.play)reactStep(r,me,dt*ob.speed,ts);
       gestDraw(car,ob.play?dt*ob.speed:0,handsFree(car.userData)&&ob.hs.ph!=='esc')}
   }else{
     const res=st.race.res,previous=rp.t;
@@ -12510,8 +12508,8 @@ function obFrame(ts){
       fxStep(fdt)}
     // start lights: one more every 0.9 s, all out at -T0
     const lit=rp.t<-T0?clamp(Math.floor((rp.t-PRE-0.6)/0.9)+1,0,5):0;ob.lights.forEach((l,k)=>l.material.color.setHex(k<lit?0xff1a1a:0x330000));
+    raceBlue(res,list);flagPanels(r);marshalStep(r,raceDt);
     // safety car: joins ahead of the leader, leads the train, pulls in before the restart
-    flagPanels(r);
     {const R=res.rec,u=Math.round((rp.t-R.t0)/R.dt),u0=Math.floor((rp.t-R.t0)/R.dt),a=R.sc[u0],b=R.sc[u0+1],ss=isNaN(a)?NaN:isNaN(b)?a:a+(b-a)*((rp.t-R.t0)/R.dt-u0);
       if(!isNaN(ss)){const sfi=idxOfS(res.S,ss),su=ob.sc.userData,LLs=res.S.Lr;let tg=0;
         /* (lapped cars coming by: it keeps to the queue's side of the road, easing across at a walking pace) */
@@ -13602,10 +13600,10 @@ function blueHot(r,me){const N=r.N,TL=N*DS,H=ob.hs,C=[];for(const e of ob.tf||[]
   for(const X of C){if(X.fly)continue;for(const Y of C){if(!Y.fly||Y===X)continue;const g=((X.fi-Y.fi)*DS%TL+TL)%TL;if(g<0.5||g>Math.max(80,2.5*Y.v)||Y.v<X.v+2&&g>40)continue;B.push(X.fi);if(X.me)mine=true;break}}
   ob.blueFi=B;ob.myBlue=mine}
 /* the marshal posts' light panels: blue, flashing, at the posts a car being shown blue is coming up to (from just behind it to about 240 m on),
-   yellow round the lap under the safety car or the VSC, and dark otherwise */
-function flagPanels(r){const L=ob.flagLed;if(!L||!L.userData.fi)return;const TL=r.N*DS,F=L.userData.fi,B=ob.blueFi||[],on=(performance.now()/320|0)%2,y=!!ob.flag;
-  const cols=F.map(f=>{if(y)return 1;for(const b of B){const d=((f-b)*DS%TL+TL)%TL;if(d<240||d>TL-30)return on?2:0}return 0}),key=cols.join('');if(key===L.userData.key)return;L.userData.key=key;
-  const C=new THREE.Color();cols.forEach((c,k)=>{C.setHex(c===1?0xf5c400:c===2?0x1f5bff:L.userData.off);L.setColorAt(k,C)});L.instanceColor.needsUpdate=true}
+   yellow round the lap under the safety car or the VSC and before an incident, green as the race goes green again, and dark otherwise (postFlags) */
+function flagPanels(r){const L=ob.flagLed;if(!L||!L.userData.fi)return;const on=(performance.now()/320|0)%2,F=postFlags(r);
+  const cols=F.map(f=>f==='b'?(on?2:0):f==='g'?3:f?1:0),key=cols.join('');if(key===L.userData.key)return;L.userData.key=key;
+  const C=new THREE.Color();cols.forEach((c,k)=>{C.setHex(c===1?0xf5c400:c===2?0x1f5bff:c===3?0x19c43a:L.userData.off);L.setColorAt(k,C)});L.instanceColor.needsUpdate=true}
 function reactStep(r,me,dt,ts){if(!ob.tf||!(dt>0))return;const N=r.N,TL=N*DS,X=ob.reac||(ob.reac={P:new Map()}),H=ob.hs,nm=m=>{const u=m.userData;return(u.name||u.code||'Car').split(' ').pop()};
   const C=[];for(const e of ob.tf)if(!e.st||e.st==='run')C.push({id:e.id,fi:e.fi,lat:e.lat,v:e.v,m:e.m,e,fly:e.ph==='push'&&e.fp});
   if(me)C.push({id:'me',fi:me.fi,lat:me.lat,v:me.v,m:ob.hot,me:true,fly:H.ph==='fly'&&H.n>0});
@@ -14881,13 +14879,7 @@ function crewRig(t,gun){const T=THREE,K=crewRig.c||(crewRig.c={}),key=(t?t.id:'x
     add(new T.BoxGeometry(.11,.18,.14),dark,6,-.26,.73,.05);
     add(new T.CylinderGeometry(.052,.052,.17,10),'#9aa0a8',6,-.26,.57,.05);
     add(new T.CylinderGeometry(.03,.03,.22,6),'#c43c2c',6,-.26,.76,-.1,-.6)}
-  const Pp=[],Nn=[],C=[],UV=[],SI=[],SW=[],col=new T.Color(),grp=[];P.sort((a,b)=>a.mi-b.mi);
-  for(const{g,c,b,mi}of P){const pa=g.attributes.position,na=g.attributes.normal,ua=g.attributes.uv;col.set(c);
-    const last=grp[grp.length-1];if(last&&last[2]===mi)last[1]+=pa.count;else grp.push([Pp.length/3,pa.count,mi]);
-    for(let i=0;i<pa.count;i++){Pp.push(pa.getX(i)*CREW_S,pa.getY(i)*CREW_S,pa.getZ(i)*CREW_S);Nn.push(na.getX(i),na.getY(i),na.getZ(i));C.push(col.r,col.g,col.b);UV.push(ua?ua.getX(i):0,ua?ua.getY(i):0);SI.push(b,0,0,0);SW.push(1,0,0,0)}}
-  const g=new T.BufferGeometry();for(const[s0,n,mi]of grp)g.addGroup(s0,n,mi);g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));g.setAttribute('position',new T.Float32BufferAttribute(Pp,3));g.setAttribute('normal',new T.Float32BufferAttribute(Nn,3));
-  g.setAttribute('color',new T.Float32BufferAttribute(C,3));g.setAttribute('skinIndex',new T.Uint16BufferAttribute(SI,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(SW,4));
-  g.computeBoundingSphere();g.boundingSphere.radius+=.6;return K[key]=g}
+  return K[key]=rigGeo(P,.6)}
 function crewSkinMat(){return crewSkinMat.m||(crewSkinMat.m=new THREE.MeshLambertMaterial({vertexColors:true,skinning:true}))}
 function crewBody(){const T=THREE,bones=CREW_J.map(([n])=>{const b=new T.Bone();b.name=n;return b});
   CREW_J.forEach(([,pa,x,y,z],i)=>{const b=bones[i];if(pa<0)b.position.set(x*CREW_S,y*CREW_S,z*CREW_S);else{const q=CREW_J[pa];b.position.set((x-q[2])*CREW_S,(y-q[3])*CREW_S,(z-q[4])*CREW_S);bones[pa].add(b)}});
@@ -14937,6 +14929,107 @@ function crewAct(p,since,until,held,P,mv,ph,look,inBox){
   if(kneel>0){lL=ma(lL,[1.45,1.5],kneel);lR=ma(lR,[.08,1.6],kneel)} /* (down on the right knee, left foot planted forward) */
   const pump=.55*g*(1-carry);aL=[aL[0]-pump*sw,aL[1]+.5*g*(1-carry),aL[2]];aR=[aR[0]+pump*sw,aR[1]+.5*g*(1-carry),aR[2]];
   return{lL,lR,aL,aR,kneel,lean:lean+.28*g,twist:.25*look,hy:.75*look,hp,bob:.025*g*Math.abs(c2)}}
+/* ---------- marshals ----------
+   Two at each staffed post, in orange overalls with silver bands, ear defenders and a cap (or none), standing in front of the shelter behind the
+   barrier, angled towards the cars coming. They watch the cars go by and show the post's flag (postFlags, the same as its light panel): yellow
+   waved before an incident up the road (both waving, double yellow, at the post nearest it), an SC or VSC board beside a waved yellow round the lap,
+   blue waved ahead of a car about to be lapped, green waved round the lap as the race goes green again. At a wrecked car a team of three runs out
+   from the barrier, stands by it and pushes it to the side as the race has it pushed (from 12 s to 20 s after it stops). Jointed as the pit crew
+   (crewPoseSet), drawn at the posts and wrecks nearest the camera */
+function rigGeo(P,pad=1.2){const T=THREE,Pp=[],Nn=[],C=[],UV=[],SI=[],SW=[],col=new T.Color(),grp=[];P.sort((a,b)=>a.mi-b.mi);
+  for(const{g,c,b,mi}of P){const pa=g.attributes.position,na=g.attributes.normal,ua=g.attributes.uv;col.set(c);
+    const last=grp[grp.length-1];if(last&&last[2]===mi)last[1]+=pa.count;else grp.push([Pp.length/3,pa.count,mi]);
+    for(let i=0;i<pa.count;i++){Pp.push(pa.getX(i)*CREW_S,pa.getY(i)*CREW_S,pa.getZ(i)*CREW_S);Nn.push(na.getX(i),na.getY(i),na.getZ(i));C.push(col.r,col.g,col.b);UV.push(ua?ua.getX(i):0,ua?ua.getY(i):0);SI.push(b,0,0,0);SW.push(1,0,0,0)}}
+  const g=new T.BufferGeometry();for(const[s0,n,mi]of grp)g.addGroup(s0,n,mi);g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));g.setAttribute('position',new T.Float32BufferAttribute(Pp,3));g.setAttribute('normal',new T.Float32BufferAttribute(Nn,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(C,3));g.setAttribute('skinIndex',new T.Uint16BufferAttribute(SI,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(SW,4));
+  g.computeBoundingSphere();g.boundingSphere.radius+=pad;return g}
+const MARSHAL_V=[['#d9a77f','#ff6a13'],['#a8714c','#f2f2ee'],['#f0c8a8',null],['#7a5038','#ff6a13'],['#e2b48e','#f2f2ee']]; /* (skin, and the cap: orange, white or none) */
+function marshalRig(v){const T=THREE,K=marshalRig.c||(marshalRig.c={});if(K[v])return K[v];
+  const[skin,cap]=MARSHAL_V[v%MARSHAL_V.length],or='#ff5e08',band='#d8dade',dark='#22252b',P=[];
+  const add=(g,c,b,x,y,z,rx=0,rz=0)=>{g.rotateX(rx);g.rotateZ(rz);g.translate(x,y,z);g.computeVertexNormals();P.push({g:g.index?g.toNonIndexed():g,c,b,mi:0})};
+  for(const[sx,leg,shin]of[[1,7,8],[-1,9,10]]){const x=sx*.11;
+    add(new T.CylinderGeometry(.09,.079,.45,8),or,leg,x,.645,0);add(new T.CylinderGeometry(.078,.066,.43,8),or,shin,x,.235,0);
+    add(new T.SphereGeometry(.077,7,5),or,shin,x,.43,.01);add(new T.CylinderGeometry(.08,.08,.05,8),band,shin,x,.3,0);
+    add(new T.BoxGeometry(.15,.11,.29),dark,shin,x,.055,.055)}
+  add(new T.CylinderGeometry(.195,.175,.22,9),or,0,0,.9,0);
+  add(new T.CylinderGeometry(.215,.18,.58,12),or,1,0,1.18,0);
+  add(new T.CylinderGeometry(.212,.2,.05,12),band,1,0,1.05,0);add(new T.CylinderGeometry(.218,.214,.05,12),band,1,0,1.3,0);
+  add(new T.BoxGeometry(.05,.3,.02),band,1,0,1.2,.205); /* (the zip) */
+  for(const sx of[1,-1])add(new T.SphereGeometry(.09,8,6),or,1,sx*.21,1.39,0);
+  add(new T.CylinderGeometry(.06,.068,.13,8),skin,2,0,1.5,0);
+  add(new T.SphereGeometry(.112,12,9),skin,2,0,1.6,.01);
+  add(new T.SphereGeometry(.118,12,8,0,Math.PI*2,0,Math.PI*.42),cap?cap:'#2a221c',2,0,1.615,-.005);
+  if(cap)add(new T.BoxGeometry(.19,.018,.11),cap,2,0,1.655,.12,.12);
+  for(const sx of[1,-1]){add(new T.CylinderGeometry(.05,.05,.05,10),'#c8281e',2,sx*.115,1.6,0,0,Math.PI/2);add(new T.TorusGeometry(.12,.012,4,12,Math.PI),'#1b1d22',2,0,1.6,0,0,0)}
+  for(const[sx,arm,fore]of[[1,3,4],[-1,5,6]]){const x=sx*.26;
+    add(new T.CylinderGeometry(.06,.052,.32,8),or,arm,x,1.255,0);add(new T.CylinderGeometry(.052,.046,.28,8),or,fore,x,.96,0);
+    add(new T.SphereGeometry(.066,7,5),'#e9e9e4',fore,x,.8,.01)}
+  return K[v]=rigGeo(P)}
+function marshalBody(v){const T=THREE,bones=CREW_J.map(([n])=>{const b=new T.Bone();b.name=n;return b});
+  CREW_J.forEach(([,pa,x,y,z],i)=>{const b=bones[i];if(pa<0)b.position.set(x*CREW_S,y*CREW_S,z*CREW_S);else{const q=CREW_J[pa];b.position.set((x-q[2])*CREW_S,(y-q[3])*CREW_S,(z-q[4])*CREW_S);bones[pa].add(b)}});
+  const m=new T.SkinnedMesh(marshalRig(v),crewSkinMat());m.add(bones[0]);m.updateMatrixWorld(true);m.bind(new T.Skeleton(bones));m.castShadow=true;m.userData.b=bones;m.frustumCulled=false;
+  /* the flag, held at the foot of its pole in the right hand, and a board held up in both in front of the chest */
+  const K=marshalBody.k||(marshalBody.k={pole:new T.CylinderGeometry(.013,.013,.95,6).translate(0,-.66,0),pm:new T.MeshLambertMaterial({color:0x3a3d44}),
+    fm:{y:0xffd400,b:0x1f5bff,g:0x19a33a}}),hand=(.8-1.1)*CREW_S;
+  const fl=new T.Group();fl.add(new T.Mesh(K.pole,K.pm));const cg=new T.PlaneGeometry(.7,.48,7,3);cg.translate(-.35,0,0);cg.rotateZ(Math.PI/2);cg.translate(0,-.9,0); /* (along the pole's top half, out to the side) */
+  const cm=new T.MeshLambertMaterial({color:0xffd400,emissive:0x5a4a00,side:T.DoubleSide});const cl=new T.Mesh(cg,cm);fl.add(cl);fl.position.y=hand+.04;fl.visible=false;bones[6].add(fl);
+  cl.rotation.y=Math.PI/2; /* (the cloth flies out sideways, across the body) */
+  const bd=new T.Mesh(new T.PlaneGeometry(.56,.4),new T.MeshLambertMaterial({map:marshalBoard('SC'),side:T.DoubleSide}));bd.position.set(0,(1.12-.9)*CREW_S,.36);bd.visible=false;bones[1].add(bd);
+  Object.assign(m.userData,{fl,cl,cm,cg,c0:Float32Array.from(cg.attributes.position.array),bd,ph:Math.random()*6,fc:K.fm});return m}
+function marshalBoard(t){const C=marshalBoard.c||(marshalBoard.c={});return C[t]||(C[t]=canvasTex(256,192,(x,w,h)=>{x.fillStyle='#f4f4f0';x.fillRect(0,0,w,h);x.strokeStyle='#15151e';x.lineWidth=12;x.strokeRect(6,6,w-12,h-12);
+  x.fillStyle='#15151e';x.font='900 '+(t.length>2?92:120)+'px Titillium Web,Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t,w/2,h/2+6)}))}
+/* what each post shows: 'sc' or 'vsc' round the lap; 'y2' at the post nearest an incident (within 130 m before it) and 'y1' at those up to 330 m
+   before that; 'b' up to 240 m ahead of a car about to be lapped (ob.blueFi); 'g' round the lap for 25 s as the race goes green again */
+function postFlags(r){const L=ob.flagLed;if(!L||!L.userData.fi)return[];const TL=r.N*DS,F=L.userData.fi,B=ob.blueFi||[],res=ob.mode==='race'&&st.race?st.race.res:null;
+  const Y=[];if(res)for(const e of ob.list||[]){const s=e.s;if(s&&s.inc&&s.fi!=null&&(s.cl!=null||s.state==='out'))Y.push(s.fi)}
+  const gr=res&&!ob.flag&&res.scs.some(q=>rp.t>=q.t1&&rp.t<q.t1+25);
+  return F.map(f=>{if(ob.flag==='SC')return'sc';if(ob.flag)return'vsc';let y='';for(const fi of Y){const d=((fi-f)*DS%TL+TL)%TL;if(d<130||d>TL-15)return'y2';if(d<330)y='y1'}if(y)return y;
+    for(const b of B){const d=((f-b)*DS%TL+TL)%TL;if(d<240||d>TL-30)return'b'}return gr?'g':''})}
+/* blue flags in the race: a car with one a lap or more up on it within 60 m behind */
+function raceBlue(res,list){const LL=res.S.Lr,B=[];for(const X of list){const s=X.s;if(!s||s.state!=='run'||s.inc||s.fi==null)continue;const lx=Math.floor(Math.max(s.k||0,0)/res.ncp);
+    for(const Y of list){const q=Y.s;if(Y===X||!q||q.state!=='run'||q.fi==null)continue;const d=((X.D-Y.D)%LL+LL)%LL;if(d>0.5&&d<60&&Math.floor(Math.max(q.k||0,0)/res.ncp)>lx){B.push(s.fi);break}}}
+  ob.blueFi=B}
+function mStride(q,mv,ph,crouch,carry){const g=clamp(mv/2.6,0,1),sw=Math.sin(ph),ca=Math.acos(clamp(1-crouch*.42,0,1));
+  q.lL=[ca+.62*g*sw,2*ca+.95*g*Math.max(0,-Math.sin(ph-1.1))];q.lR=[ca-.62*g*sw,2*ca+.95*g*Math.max(0,Math.sin(ph-1.1))];
+  const pump=.55*g*(1-carry);q.aL=[q.aL[0]-pump*sw,q.aL[1]+.5*g*(1-carry),q.aL[2]];q.aR=[q.aR[0]+pump*sw,q.aR[1]+.5*g*(1-carry),q.aR[2]];q.lean+=.28*g;q.bob=.025*g*Math.abs(Math.cos(ph));return q}
+function marshalStep(r,dt){const M=ob.mar||(ob.mar={});if(!ob.scene||!ob.mSites)return;
+  if(M.scene!==ob.scene){M.scene=ob.scene;M.pool=[];M.t=0}
+  M.t+=dt;const t=M.t,cp=ob.cam.position,fl=postFlags(r),pool=M.pool,cars=[];let used=0;
+  for(const e of ob.list||[])if(e.m&&e.m.visible)cars.push(e.m.position);if(ob.mode==='hot'&&ob.hot&&ob.hot.visible)cars.push(ob.hot.position);
+  const get=()=>{let m=pool[used];if(!m){m=marshalBody(used);ob.scene.add(m);pool.push(m)}used++;m.visible=true;return m};
+  const face=(m,x,y,z,yaw)=>{m.position.set(x,y,z);m.rotation.set(0,yaw,0)};
+  const look=(m,yaw,rg)=>{let best=rg*rg,a=0;for(const p of cars){const dx=p.x-m.position.x,dz=p.z-m.position.z,d=dx*dx+dz*dz;if(d<best){best=d;a=Math.atan2(dx,dz)-yaw}}a=Math.atan2(Math.sin(a),Math.cos(a));return clamp(a,-1.3,1.3)};
+  const smooth=(m,k,v)=>{const u=m.userData;u[k]=u[k]==null?v:u[k]+(v-u[k])*Math.min(1,dt*4);return u[k]};
+  const prop=(m,flag,board)=>{const u=m.userData;u.fl.visible=!!flag;u.bd.visible=!!board;if(flag){u.cm.color.setHex(u.fc[flag]);u.cm.emissive.setHex(u.fc[flag]).multiplyScalar(.3);
+      const P=u.cg.attributes.position,A=P.array,c0=u.c0;for(let i=0;i<P.count;i++){const x=c0[i*3],y=c0[i*3+1],o=Math.max(0,x);A[i*3+2]=c0[i*3+2]+.11*o/.48*Math.sin(9*o-11*t+u.ph)+.04*Math.sin(5*t+u.ph+y*4)}P.needsUpdate=true}
+    if(board)u.bd.material.map=marshalBoard(board==='vsc'?'VSC':'SC')};
+  const wave=(q,u)=>{const w=Math.sin(2*Math.PI*1.25*t+u.ph);q.aR=[2.25+.1*w,.12,.62+.5*w];q.twist=.08*w;return q}; /* (the arm up and out, swept from side to side about once a second) */
+  // the posts nearest the camera, two marshals each
+  const near=ob.mSites.map(S=>[S,(S.x-cp.x)**2+(S.z-cp.z)**2]).filter(a=>a[1]<420*420).sort((a,b)=>a[1]-b[1]).slice(0,8);
+  for(const[S]of near){const f=fl[S.k]||'';S.slots.forEach((P,j)=>{const m=get(),u=m.userData;face(m,P[0],P[1],P[2],P[3]);u.ppK=null;
+      const q={lL:[.03,.06],lR:[.03,.06],aL:[.1,.18,.07],aR:[.1,.18,.07],kneel:0,lean:.03,twist:0,hy:0,hp:0,bob:0};
+      let flag='',board='';
+      if(f==='sc'||f==='vsc'){if(j===0){flag='y';wave(q,u)}else{board=f;q.aL=[1.2,.55,.16];q.aR=[1.2,.55,.16];q.lean=0}}
+      else if(f==='y2'||f==='y1'&&j===0){flag='y';wave(q,u)}
+      else if(f==='b'&&j===0){flag='b';wave(q,u)}
+      else if(f==='g'&&j===0){flag='g';wave(q,u)}
+      else if(f==='y1'){q.aL=[.25,.9,.1];q.aR=[.25,.9,.1]} /* (the other ready with the second flag) */
+      const lk=smooth(m,'lk',look(m,P[3],160));q.hy=.8*lk;q.twist+=.25*lk;
+      crewPoseSet(m,q);prop(m,flag,board)})}
+  // the team at a wrecked car: out from the barrier on its side, to the road side of it, pushing it across as the race does
+  if(ob.mode==='race'&&st.race){const N=r.N,LL=st.race.res.S.Lr;let teams=0;
+    for(const e of ob.list||[]){const s=e.s;if(teams>=2||!s||s.state!=='out'||!s.inc||s.inc==='spin'||s.fi==null||!e.m.visible)continue;
+      const I=(e.c.incs||[]).filter(I=>I.t0<=rp.t&&I.stop!=null).pop();if(!I||rp.t<I.stop+3)continue;
+      if((e.m.position.x-cp.x)**2+(e.m.position.z-cp.z)**2>300*300)continue;teams++;
+      const since=rp.t-I.stop,cl=s.cl??0,sd=cl>=0?1:-1,k=Math.floor(s.fi)%N,edge=r.W[k]/2+((ob.RO&&ob.RO[sd>0?0:1][k])||1)+.8,fi=s.fi,u0=sm((since-12)/8);
+      [[-1.3,1],[.4,.6],[1.9,.8]].forEach(([al,ar],j)=>{const m=get(),u=m.userData,dist=Math.abs(al-(al<0?-6:6))+Math.abs(edge-cl)+1.4,run=dist/4.2,a=clamp((since-3-j*.4)/run,0,1);
+        const al0=al<0?-6.5:6.5,AL=al0+(al-al0)*sm(a),LAT=sd*edge+((cl-sd*1.35)-sd*edge)*sm(a),f2=((fi+AL/DS)%N+N)%N,p=obPos(r,f2,LAT);
+        const key=e.c.id+':'+j,pv=u.ppK===key?u.pp:null;u.pp=[p.x,p.z];u.ppK=key;const mv=pv&&dt>0?Math.hypot(p.x-pv[0],p.z-pv[1])/dt:0;u.ph=(u.ph||0)+Math.PI*Math.min(mv,6)*dt;
+        face(m,p.x,p.y,p.z,a<1&&mv>.3&&pv?Math.atan2(p.x-pv[0],p.z-pv[1]):Math.atan2(sd*p.dz,-sd*p.dx));
+        const push=a>=1&&since>12&&since<20.5;const q={lL:[0,0],lR:[0,0],aL:[.15,.2,.07],aR:[.15,.2,.07],kneel:0,lean:.05,twist:0,hy:0,hp:0,bob:0};
+        if(push){q.aL=[1.35,.3,.12];q.aR=[1.35,.3,.12];q.lean=.55}else if(a>=1){q.aL=[.35,.6,.1];q.aR=[.2,.3,.1]}
+        mStride(q,Math.min(mv,6),u.ph,push?.32:.05,push?1:0);crewPoseSet(m,q);prop(m,'','')})}}
+  for(let i=used;i<pool.length;i++)pool[i].visible=false}
 function crewMat(){return crewMat.m||(crewMat.m=new THREE.MeshLambertMaterial({vertexColors:true}))}
 // Red for the approach and service, green once the stop has elapsed.
 // Derive the state from race time so rewinding or skipping clips is safe.
