@@ -5625,6 +5625,91 @@ function carMesh(key,code,tyre){
    shows through, as it is in the drivers' own onboard footage; from outside, the solid part */
 function haloLook(u,ck){if(!u.halo)return;const md=ck?ob.halo||'soft':'out';u.halo.visible=md!=='off';if(u.haloCk===md)return;u.haloCk=md;ck=md==='soft'; /* the setting: soft (as the onboard footage shows it), solid, or off */const G=carKit.hg||(carKit.hg=new THREE.MeshBasicMaterial({color:0x0d1017,transparent:true,opacity:0.66,depthWrite:false}));
   u.halo.traverse(m=>{if(!m.isMesh)return;if(!m.userData.m0)m.userData.m0=m.material;m.material=ck?G:m.userData.m0;m.renderOrder=ck?3:0})}
+/* the safety car: a front-engined GT coupé in silver with a red flash and SAFETY CAR down each side, across the bonnet and over the tail; its
+   light bar on the roof flashes amber left and right in turn, with amber flashers in the grille and lights front and rear. The body is a side
+   profile extruded across the car with rounded edges, narrowed towards the nose and tail and in at the glass; the wheels roll with it */
+function scMesh(){
+  const T=THREE,g=new T.Group(),V=(x,y)=>new T.Vector2(x,y),sm=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  const paint=new T.MeshPhysicalMaterial({color:0x98a0aa,metalness:0.72,roughness:0.27,clearcoat:1,clearcoatRoughness:0.04,envMapIntensity:1.2});
+  const black=new T.MeshStandardMaterial({color:0x121317,metalness:0.2,roughness:0.65});
+  const carbon=new T.MeshPhysicalMaterial({color:0x1b1c21,metalness:0.35,roughness:0.3,clearcoat:0.9,clearcoatRoughness:0.1});
+  const glass=new T.MeshPhysicalMaterial({color:0x07090d,metalness:0.1,roughness:0.03,clearcoat:1,envMapIntensity:1.5});
+  const lit=c=>{const m=new T.MeshBasicMaterial({color:c});m.toneMapped=false;return m}; /* (lamps at full brightness, not toned down with the daylight) */
+  const add=(geo,m,x=0,y=0,z=0)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);g.add(o);return o};
+  const box=(w,h,d,m,x,y,z)=>add(new T.BoxGeometry(w,h,d),m,x,y,z);
+  /* a side profile (z forward to the nose at -2.36 m, y up) extruded across the car to a width, its edges rounded by bev (which the outline is drawn
+     inside), offset to one side by xo, then narrowed by taper(y,z) */
+  const ext=(pts,width,bev,m,taper,xo=0)=>{const geo=new T.ExtrudeGeometry(new T.Shape(pts),{depth:width-2*bev,bevelEnabled:true,bevelThickness:bev,bevelSize:bev,bevelSegments:4,curveSegments:24});
+    geo.translate(0,0,-(width-2*bev)/2);geo.rotateY(-Math.PI/2);const P=geo.attributes.position;
+    for(let i=0;i<P.count;i++)P.setX(i,(P.getX(i)+xo)*taper(P.getY(i),P.getZ(i)));geo.computeVertexNormals();return add(geo,m)};
+  const WF=-1.42,WR=1.38,RW=0.345,B=0.07;
+  /* the body: a low rounded nose, a long bonnet and a short tail with a kick-up, cut away round the wheels */
+  const top=new T.SplineCurve([V(-2.30,0.30),V(-2.24,0.47),V(-2.0,0.58),V(-1.5,0.66),V(-0.95,0.75),V(-0.2,0.82),V(0.8,0.86),V(1.7,0.89),V(2.16,0.88),V(2.27,0.8)]);
+  const hoodY=z=>{let b=0,d=1e9;for(let i=0;i<=300;i++){const p=top.getPoint(i/300),e=Math.abs(p.x-z);if(e<d){d=e;b=p.y}}return b+B};
+  const arch=(c,o)=>{const R=0.335,y0=0.35,a0=Math.asin((0.16-y0)/R);for(let k=0;k<=16;k++){const a=a0+(Math.PI-2*a0)*k/16;o.push(V(c+R*Math.cos(a),y0+R*Math.sin(a)))}};
+  const out=[...top.getPoints(48),V(2.29,0.55),V(2.24,0.3),V(2.1,0.2)];arch(WR,out);arch(WF,out);out.push(V(-2.16,0.2),V(-2.28,0.24));
+  const bodyT=(y,z)=>(1-0.17*sm((-z-1.65)/0.75)-0.1*sm((z-1.8)/0.55))*(1-0.06*sm((y-0.7)/0.25));
+  ext(out,1.98,B,paint,bodyT);
+  /* the cabin set well back, its glass leaning in to the roof; the roof painted over it, and the rear pillars sweeping down to the tail */
+  const cabT=(y,z)=>(1-0.21*sm((y-0.86)/0.44))*(1-0.09*sm((z-0.9)/0.9));
+  ext([V(-0.8,0.82),V(-0.35,1.04),V(-0.05,1.2),V(0.45,1.25),V(0.9,1.21),V(1.4,1.06),V(1.95,0.9),V(1.85,0.86),V(-0.75,0.8)],1.66,0.05,glass,cabT);
+  ext([V(-0.08,1.205),V(0.45,1.258),V(0.9,1.218),V(1.06,1.17),V(1.04,1.14),V(0.88,1.19),V(0.45,1.228),V(-0.06,1.175)],1.5,0.03,paint,cabT);
+  [-1,1].forEach(s=>ext([V(0.62,1.2),V(0.95,1.18),V(1.4,1.05),V(1.98,0.88),V(1.6,0.86),V(1.15,0.95),V(0.85,1.08)],0.12,0.025,paint,cabT,s*0.8));
+  /* dark wheel wells, so the arches don't show through the car */
+  [WF,WR].forEach(z=>box(1.74,0.42,0.74,black,0,0.47,z));
+  /* splitter, sills, diffuser, grille and intakes, bonnet vents, mirrors, rear wing, exhausts */
+  box(1.8,0.035,0.36,carbon,0,0.155,-2.14);
+  [-1,1].forEach(s=>box(0.06,0.08,1.95,carbon,s*0.965,0.21,0));
+  box(1.5,0.11,0.3,carbon,0,0.2,2.22);for(let k=-2;k<=2;k++)box(0.02,0.09,0.3,carbon,k*0.28,0.19,2.24);
+  {const gr=add(new T.PlaneGeometry(1.0,0.19),black,0,0.3,-2.385);gr.rotation.y=Math.PI}
+  [-1,1].forEach(s=>{const o=add(new T.PlaneGeometry(0.3,0.12),black,s*0.64,0.215,-2.36);o.rotation.set(0.2,Math.PI,0)});
+  [-1,1].forEach(s=>{for(let k=0;k<4;k++){const z=-1.12-k*0.08,o=add(new T.PlaneGeometry(0.3,0.025),black,s*0.42,hoodY(z)+0.003,z);o.rotation.set(-Math.PI/2-0.15,0,0)}});
+  [-1,1].forEach(s=>{const m=box(0.22,0.1,0.13,paint,s*0.94,0.96,-0.5);m.rotation.y=s*0.18;box(0.12,0.03,0.04,black,s*0.84,0.93,-0.48)});
+  {const wy=1.06;const w=box(1.7,0.03,0.28,carbon,0,wy,2.02);w.rotation.x=-0.16;[-1,1].forEach(s=>{box(0.02,0.18,0.34,carbon,s*0.86,wy-0.02,2.02);box(0.04,0.14,0.08,carbon,s*0.45,wy-0.09,2.0)})}
+  {const eg=new T.CylinderGeometry(0.048,0.048,0.12,14);eg.rotateX(Math.PI/2);[-0.58,-0.46,0.46,0.58].forEach(x=>add(eg,black,x,0.3,2.33))}
+  /* lights: headlamps swept back into the wings with a running-light strip beneath, a red bar across the tail, amber flashers in the grille */
+  const lamp=lit(0xf4f7ff),drl=lit(0xdfeaff),tail=lit(0xd00012),amberA=lit(0xff9a00),amberB=lit(0x4a2a00);
+  [-1,1].forEach(s=>{const z=-2.08,y=hoodY(z)-0.06;const h=box(0.46,0.07,0.24,glass,s*0.62,y,z);h.rotation.set(0.45,s*0.3,0);
+    const l=box(0.2,0.05,0.06,lamp,s*0.66,y+0.005,z-0.07);l.rotation.set(0.45,s*0.3,0);const d=box(0.4,0.018,0.04,drl,s*0.6,y-0.045,z-0.08);d.rotation.set(0.45,s*0.3,0);
+    box(0.1,0.04,0.03,s<0?amberA:amberB,s*0.3,0.3,-2.39)});
+  box(1.5,0.035,0.03,tail,0,0.8,2.36);[-1,1].forEach(s=>box(0.24,0.08,0.03,tail,s*0.66,0.76,2.355));
+  /* the light bar: a slim housing across the roof, three amber lamps each side flashing in turn, a green pair in the middle */
+  const ry=1.26;box(1.28,0.05,0.26,black,0,ry+0.025,0.42);
+  const lens=new T.BoxGeometry(0.155,0.08,0.21),la=[],lb=[];
+  [-0.54,-0.38,-0.22].forEach(x=>{la.push(add(lens,amberA,x,ry+0.09,0.42));lb.push(add(lens,amberB,-x,ry+0.09,0.42))});
+  [-0.07,0.07].forEach(x=>add(lens,lit(0x0e5a22),x,ry+0.09,0.42));
+  /* and the glow round each side as it flashes, which carries far down the road, most of all at night */
+  const glowT=canvasTex(64,64,(x,w,h)=>{const gr=x.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);gr.addColorStop(0,'rgba(255,190,90,1)');gr.addColorStop(0.25,'rgba(255,150,20,.55)');gr.addColorStop(1,'rgba(255,120,0,0)');x.fillStyle=gr;x.fillRect(0,0,w,h)});
+  const glow=x=>{const m=new T.SpriteMaterial({map:glowT,blending:T.AdditiveBlending,depthWrite:false,transparent:true});m.toneMapped=false;const o=new T.Sprite(m);o.scale.set(1.1,0.7,1);o.position.set(x,ry+0.1,0.42);o.userData.noShadow=1;g.add(o);return o};
+  const ga=glow(-0.38),gb=glow(0.38);
+  /* the colours: a red flash rising along each door with SAFETY CAR on it, and the words again across the bonnet and the tail */
+  const flash=fw=>canvasTex(1024,256,(x,w,h)=>{x.clearRect(0,0,w,h);const L=fw?w:0,R=fw?0:w,X=t=>L+(R-L)*t; /* (from the nose, t=0, back) */
+      const gr=x.createLinearGradient(X(0),0,X(1),0);gr.addColorStop(0,'#ff5a00');gr.addColorStop(0.4,'#e10600');gr.addColorStop(1,'#a3000f');
+      x.fillStyle=gr;x.beginPath();x.moveTo(X(0),h*0.7);x.bezierCurveTo(X(0.35),h*0.62,X(0.7),h*0.4,X(1),h*0.18);x.lineTo(X(1),h*0.97);x.lineTo(X(0),h*0.97);x.closePath();x.fill();
+      x.strokeStyle='#15151e';x.lineWidth=10;x.beginPath();x.moveTo(X(0),h*0.62);x.bezierCurveTo(X(0.35),h*0.54,X(0.7),h*0.32,X(1),h*0.1);x.stroke();
+      x.fillStyle='#fff';x.font='italic 900 104px Titillium Web,Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('SAFETY CAR',X(0.56),h*0.79,w*0.8)});
+  [-1,1].forEach(s=>{const m=new T.MeshStandardMaterial({map:flash(s>0),transparent:true,depthWrite:false,roughness:0.3,metalness:0.25,polygonOffset:true,polygonOffsetFactor:-2});
+    const p=add(new T.PlaneGeometry(2.2,0.55),m,s*0.992,0.5,0.05);p.rotation.y=s*Math.PI/2;p.userData.noCast=true});
+  const word=canvasTex(512,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='#e10600';x.fillRect(0,0,w,12);x.fillRect(0,h-12,w,12);x.fillStyle='#15151e';x.font='italic 900 76px Titillium Web,Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('SAFETY CAR',w/2,h/2+2,w-24)});
+  const wm=new T.MeshStandardMaterial({map:word,transparent:true,depthWrite:false,roughness:0.3,metalness:0.25,polygonOffset:true,polygonOffsetFactor:-2});
+  {const z0=-1.95,z1=-1.45,y0=hoodY(z0),y1=hoodY(z1),p=add(new T.PlaneGeometry(1.15,0.29),wm,0,(y0+y1)/2+0.006,(z0+z1)/2);p.userData.noCast=true;p.rotation.set(-Math.PI/2-Math.atan2(y1-y0,z1-z0),0,Math.PI,'XYZ')}
+  add(new T.PlaneGeometry(0.8,0.2),wm,0,0.58,2.372).userData.noCast=true;
+  /* wheels: tyres, ten-spoke rims over a drilled disc and a red caliper, rolling with the car (the calipers stay put) */
+  const tg=new T.CylinderGeometry(RW,RW,0.26,32);tg.rotateZ(Math.PI/2);const tyreM=new T.MeshStandardMaterial({color:0x141417,roughness:0.9});
+  const rimT=canvasTex(256,256,(x,w,h)=>{x.clearRect(0,0,w,h);const c=w/2;x.fillStyle='#c4c9d0';x.beginPath();x.arc(c,c,c*0.99,0,7);x.fill();
+      x.globalCompositeOperation='destination-out';for(let k=0;k<10;k++){const a=k*2*Math.PI/10;x.beginPath();x.moveTo(c+Math.cos(a+0.12)*c*0.3,c+Math.sin(a+0.12)*c*0.3);x.arc(c,c,c*0.88,a+0.1,a+0.5);x.lineTo(c+Math.cos(a+0.48)*c*0.3,c+Math.sin(a+0.48)*c*0.3);x.closePath();x.fill()}
+      x.globalCompositeOperation='source-over';x.strokeStyle='#e4e7ec';x.lineWidth=6;x.beginPath();x.arc(c,c,c*0.94,0,7);x.stroke();
+      x.fillStyle='#2b2d32';x.beginPath();x.arc(c,c,c*0.13,0,7);x.fill();x.fillStyle='#d8dce2';for(let k=0;k<5;k++){const a=k*1.2566;x.beginPath();x.arc(c+Math.cos(a)*c*0.2,c+Math.sin(a)*c*0.2,5,0,7);x.fill()}});
+  const rimM=new T.MeshStandardMaterial({map:rimT,transparent:true,alphaTest:0.5,metalness:0.85,roughness:0.25,side:T.DoubleSide});
+  const discM=new T.MeshStandardMaterial({color:0x6a6d73,metalness:0.7,roughness:0.5}),calM=new T.MeshStandardMaterial({color:0xd01020,roughness:0.35,metalness:0.2}),wellM=new T.MeshStandardMaterial({color:0x0c0c0e,roughness:0.95});
+  const spin=[];[[-1,WF],[1,WF],[-1,WR],[1,WR]].forEach(([s,z])=>{const w=new T.Group();w.position.set(s*0.86,RW,z);g.add(w);
+    const sp=new T.Group();w.add(sp);sp.add(new T.Mesh(tg,tyreM));
+    const rim=new T.Mesh(new T.CircleGeometry(0.27,32),rimM);rim.position.x=s*0.133;rim.rotation.y=s*Math.PI/2;sp.add(rim);
+    const disc=new T.Mesh(new T.CylinderGeometry(0.2,0.2,0.03,28),discM);disc.rotation.z=Math.PI/2;disc.position.x=s*0.075;sp.add(disc);
+    const back=new T.Mesh(new T.CylinderGeometry(0.27,0.27,0.02,28),wellM);back.rotation.z=Math.PI/2;back.position.x=s*0.035;sp.add(back);
+    const cal=new T.Mesh(new T.BoxGeometry(0.06,0.15,0.1),calM);cal.position.set(s*0.1,0.09,z<0?0.11:-0.11);cal.rotation.x=z<0?0.5:-0.5;w.add(cal);spin.push(sp)});
+  carBlob();{const b=new T.Mesh(new T.PlaneGeometry(2.4,5.2),carKit.blob);b.rotation.x=-Math.PI/2;b.position.set(0,0.005,0);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
+  g.userData={la,lb,spin,amberA,amberB,ga,gb};return g}
 function carBlob(){
   if(carKit.blob)return carKit.blob;
   // One transparent quad for the floor, diffuser and four tyre contact patches.
@@ -9127,13 +9212,7 @@ function buildScene(r){
   // the other cars out in the same session: both of each team's drivers, as in real qualifying, and the onboard car's team-mate (which of the two that is, tfInit picks)
   {ob.tfM=[];const M=getMatch(),seen=new Set();for(const d of M.drivers){const ti=TEAMS.findIndex(t=>t.name===d.team.name);if(ti<0||seen.has(d.code)||ob.tfM.length>=22)continue;seen.add(d.code);
     const m=carMesh(TEAMS[ti].id,d.code,wxTY());m.visible=false;m.userData.code=d.code;m.userData.ti=ti;m.userData.bay=ob.tfM.filter(o=>o.userData.ti===ti).length;m.userData.col=TEAMS[ti].col;m.userData.name=d.name;ob.carGroup.add(m);ob.tfM.push(m)}ob.tf=null}
-  {const g=new T.Group(),bm=new T.MeshPhongMaterial({color:0xc8ccd2,shininess:70}),dm=new T.MeshPhongMaterial({color:0x111216,shininess:90}),gm=new T.MeshLambertMaterial({color:0x101012}),B=(w,h,d,x,y,z,m)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o);return o};
-    B(1.95,0.62,4.6,0,0.6,0,bm);B(1.7,0.5,2.1,0,1.15,0.35,dm);B(1.72,0.06,1.6,0,1.42,0.45,bm);B(1.9,0.05,0.3,0,1.0,2.35,dm);
-    const wg=new T.CylinderGeometry(0.36,0.36,0.3,14);wg.rotateZ(Math.PI/2);[[-0.86,-1.45],[0.86,-1.45],[-0.86,1.45],[0.86,1.45]].forEach(([x,z])=>{const w=new T.Mesh(wg,gm);w.position.set(x,0.36,z);g.add(w)});
-    const la=B(0.55,0.12,0.22,-0.32,1.52,0.25,new T.MeshBasicMaterial({color:0xff9a00})),lb=B(0.55,0.12,0.22,0.32,1.52,0.25,new T.MeshBasicMaterial({color:0x553000}));
-    const tx=canvasTex(256,64,(x,w,h)=>{x.fillStyle='#c8ccd2';x.fillRect(0,0,w,h);x.fillStyle='#15151e';x.font='900 40px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('SAFETY CAR',w/2,h/2)});
-    [-1,1].forEach(sd=>{const p=new T.Mesh(new T.PlaneGeometry(2.4,0.6),new T.MeshBasicMaterial({map:tx}));p.position.set(sd*0.985,0.62,0.2);p.rotation.y=sd*Math.PI/2;g.add(p)});
-    g.userData={la,lb};g.visible=false;ob.sc=g;ob.carGroup.add(g)}
+  {const g=scMesh();g.visible=false;ob.sc=g;ob.carGroup.add(g)}
   if(st.race)st.race.res.cars.forEach(c=>{const t=TEAMS.find(t=>t.name===c.team),m=carMesh(t?t.id:'F1',c.code,c.stints[0].c);ob.carGroup.add(m);ob.cars[c.id]=m});
   /* TV cameras, placed as a broadcaster places them, on towers and platforms behind the barriers: at each corner a long-lens camera on the outside,
      8 m up, looking back up the road at the cars braking towards it from as far as it can see (up to 500 m); one on the outside of the exit, 5 m up,
@@ -12447,7 +12526,7 @@ function obFrame(ts){
             tg=sd>0?Math.min(Math.max(tg,wl+2.7),Math.max(hi,0)):Math.max(Math.min(tg,wl-2.7),Math.min(lo,0));dodge=true}}
         const ddt=rp.t-(su.ltT??-1e9),rate=dodge?4:1.5;su.ltT=rp.t;if(su.lt==null||!(ddt>=0&&ddt<0.5))su.lt=tg;else su.lt+=clamp(tg-su.lt,-rate*ddt,rate*ddt);
         const q=rlPos(r,sfi,su.lt);ob.sc.visible=true;ob.sc.position.set(q.x,q.y,q.z);ob.sc.rotation.set(Math.atan((hAt(sfi+0.5)-hAt(sfi-0.5))/DS),Math.atan2(-q.dx,-q.dz),0,'YXZ');
-        const on=(performance.now()/260|0)%2;ob.sc.userData.la.material.color.setHex(on?0xff9a00:0x553000);ob.sc.userData.lb.material.color.setHex(on?0x553000:0xff9a00)}else ob.sc.visible=false}
+        const on=(performance.now()/260|0)%2;su.amberA.color.setHex(on?0xff9a00:0x4a2a00);su.amberB.color.setHex(on?0x4a2a00:0xff9a00);su.ga.visible=!!on;su.gb.visible=!on;su.spin.forEach(w=>w.rotation.x=-(ss/0.345)%(2*Math.PI)) /* (the wheels roll with it) */}else ob.sc.visible=false}
     if(!me)return;car=ob.cars[me.c.id];fi=me.s.fi;const mine=list.find(e=>e.c===me.c);ob.me=mine||null;if(mine){
       fi=mine.drawFi;
       // Follow the final contact with the road, including wall clearance and kerbs.
