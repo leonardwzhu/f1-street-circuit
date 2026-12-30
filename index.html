@@ -5245,7 +5245,7 @@ function cineMats(C){const T=THREE,P=POST,K=C.K;
   if(!C.u)C.u={pVP:{value:new T.Matrix4()},hr:{value:new T.Vector2()}};
   const vs='varying vec2 vU;void main(){vU=position.xy*0.5+0.5;gl_Position=vec4(position.xy,0.0,1.0);}',
     M=(u,fs)=>new T.ShaderMaterial({uniforms:{tS:{value:null},px:{value:new T.Vector2()},k:{value:0},...u},vertexShader:vs,fragmentShader:'#define K '+K+'\nuniform sampler2D tS;uniform vec2 px;uniform float k;varying vec2 vU;'+CINE_GL+fs,depthTest:false,depthWrite:false,blending:T.NoBlending});
-  for(const k of['mVZ','mPrep','mTH','mTV','mNM','mMB'])C[k]?.dispose();
+  for(const k of['mVZ','mPrep','mTH','mTV','mNM','mMB','dDown','dNt','dNd','dFar','dNear','dComp'])C[k]?.dispose();dofMats(C,M);
   /* every pixel's movement over the shutter, in pixels: a car's own from the velocity pass; anything else, from where its point of the world
      was on the last frame's screen. The wheel and hands are marked to stay sharp, as if right at the lens */
   C.mVZ=M({tD:{value:null},iVP:{value:new T.Matrix4()},pVP:C.u.pVP,hr:C.u.hr,kS:{value:0},cn:{value:.25},cf:{value:2500},zm:{value:0}},
@@ -5295,6 +5295,7 @@ function cineScene(){const P=POST,F=P.f||{},R=ob.ren,T=THREE,cam=ob.cam,C=cineTa
   const jumped=!P.pp||P.pn!==P.fn-1||F.key!==P.key||pos.distanceTo(P.pp)>3+150*Math.max(sdt,dt)||dir.dot(fw)<Math.cos(0.5);
   P.mbOn=!!(QL[ob.qL||0]||{}).mb&&sdt>0&&!jumped&&!F.cut;
   const shut=CINE.sh*Math.min(1,sdt/dt),kS=shut/Math.max(sdt,1e-6);
+  cineFocus(F,jumped||!!F.cut);
   if(P.mbOn){C.u.pVP.value.copy(P.pVP);C.u.hr.value.set(P.w/2,P.h/2);cineVel(C,F,kS,shut)}
   else cineVel(C,F,0,0,true);
   {const m=C.mVZ;m.uniforms.tD.value=P.rt.depthTexture;m.uniforms.iVP.value.copy(VP).invert();m.uniforms.kS.value=P.mbOn?kS:0;m.uniforms.cn.value=cam.near;m.uniforms.cf.value=cam.far;
@@ -5332,11 +5333,72 @@ function cineVel(C,F,kS,shut,dry){const P=POST,R=ob.ren,T=THREE,own=F.mounted?F.
   R.autoClear=ac}
 /* the post chain's cinematic part: the frame into linear light, blurred, and back. Returns the target holding the result for the bloom, or null
    once it has gone to the screen */
-function cinePost(){const P=POST,C=P.C,L=QL[ob.qL||0]||{};if(!P.mbOn)return P.rt;
-  cinePass(C.mPrep,P.rt,C.l);
+function cinePost(){const P=POST,C=P.C,L=QL[ob.qL||0]||{};if(!P.mbOn&&!P.dofOn)return P.rt;
+  cinePass(C.mPrep,P.rt,C.l);const out=P.bl?C.m:null;
+  /* depth of field first, as the lens forms the image; the shutter then smears what the lens made */
+  if(P.dofOn){dofTargets(C);dofPost(C.l,P.mbOn?C.l2:out,P.mbOn?2:P.bl?0:1);if(!P.mbOn)return out}
   cinePass(C.mTH,C.vz,C.th);cinePass(C.mTV,C.th,C.tv);cinePass(C.mNM,C.tv,C.nm);
   const m=C.mMB;m.uniforms.tV.value=C.vz.texture;m.uniforms.tN.value=C.nm.texture;m.uniforms.n.value=L.mb;m.uniforms.cs.value=P.bl?0:1;
-  cinePass(m,C.l,P.bl?C.m:null);return P.bl?C.m:null}
+  cinePass(m,P.dofOn?C.l2:C.l,out);return out}
+/* Depth of field. The trackside cameras (the TV's and the highlights') shoot as a cinema camera would: a full-frame sensor, 24 mm tall,
+   behind a fast lens wide open at f/1.4. The circle of confusion is the thin
+   lens's: c = f^2/(N(S-f)) |z-S|/z, from the focal length the shot's field of view gives on that sensor, so a long lens on a car 100 m off
+   softens what's behind it while a wide shot stays sharp all through, and a fence a few metres from the lens melts away entirely. Focus is
+   on the car the director follows; with another car close to it in the picture, on the distance that blurs both equally, stopped down until
+   neither is soft. The focus puller racks smoothly to a new distance, a little behind (a critically damped pull, about a third of a second),
+   and a cut starts sharp. The blur is a gather at half resolution, the far field and the near field apart: a sample only adds to a pixel if
+   its own disc reaches it, so the sharp car never bleeds into the background behind it, while a blurred fence in front spreads over the
+   car as it does through a real lens. Bright lights keep their HDR values, so out of focus they come out as round discs. */
+const DOF={sh:0.024,N:1.4};
+function cineFocus(F,jumped){const P=POST,cam=ob.cam,car=F.subj,L=QL[ob.qL||0]||{};P.dofOn=false;
+  if(!F.dof||!L.dof||!car||!car.visible){P.fz=null;return}
+  const cp=P.cp,d=P.cd,depth=o=>(o.position.x-cp.x)*d.x+(o.position.y+0.5-cp.y)*d.y+(o.position.z-cp.z)*d.z,zA=depth(car);if(zA<2){P.fz=null;return}
+  /* the subject: the car, nose to tail; in a fight, both cars (another car within 25 m of it, in the picture) */
+  let zN=zA-2.8,zF=zA+2.8;const V=P.v3||(P.v3=new THREE.Vector3());
+  for(const m of[...Object.values(ob.cars||{}),...(ob.tf||[]).map(e=>e.m),ob.hot]){if(!m||m===car||!m.visible||!m.parent||m.position.distanceTo(car.position)>25)continue;
+    V.copy(m.position).project(cam);if(Math.abs(V.x)>1||Math.abs(V.y)>1||V.z>1)continue;const z=depth(m);zN=Math.min(zN,z-2.8);zF=Math.max(zF,z+2.8)}
+  zN=Math.max(zN,1);const S=2*zN*zF/(zN+zF),f=DOF.sh/2/Math.tan(cam.fov*Math.PI/360),H=P.h,
+    N=clamp(f*f/Math.max(S-f,1e-3)*(S-zN)/zN/DOF.sh*H/1.0,DOF.N,16); /* (the stop that leaves the nearest end a pixel's blur at most) */
+  if(jumped||P.fz==null){P.fz=Math.log(S);P.fv=0;P.fN=N}
+  else{const dt=Math.min(F.sdt||0,0.05);if(dt>0){const w=7,a=w*w*(Math.log(S)-P.fz)-2*w*P.fv;P.fv+=a*dt;P.fz+=P.fv*dt;P.fN+=(N-P.fN)*(1-Math.exp(-dt/0.3))}}
+  const Sf=Math.exp(P.fz);P.dofOn=true;P.dS=Sf;P.dK=f*f/(P.fN*Math.max(Sf-f,1e-3))/DOF.sh*H/2; /* (radius in pixels per unit of |z-S|/z) */
+  P.dR=Math.round(H/24)}
+function dofTargets(C){if(C.dw!==C.w||C.dh!==C.h)cineAlloc(()=>dofTargets0(C))}
+function dofTargets0(C){const T=THREE,w=C.w,h=C.h,hw=Math.ceil(w/2),hh=Math.ceil(h/2);C.dw=w;C.dh=h;
+  for(const k of['h0','hn','hn2','hf','hN','l2'])C[k]?.dispose();
+  const o=f=>({type:T.HalfFloatType,format:T.RGBAFormat,minFilter:f,magFilter:f,generateMipmaps:false,depthBuffer:false,stencilBuffer:false}),N=T.NearestFilter,Li=T.LinearFilter;
+  C.h0=new T.WebGLRenderTarget(hw,hh,o(N));C.hf=new T.WebGLRenderTarget(hw,hh,o(N));C.hN=new T.WebGLRenderTarget(hw,hh,o(Li));
+  C.hn=new T.WebGLRenderTarget(Math.ceil(hw/8),Math.ceil(hh/8),o(N));C.hn2=new T.WebGLRenderTarget(Math.ceil(hw/8),Math.ceil(hh/8),o(N));C.l2=new T.WebGLRenderTarget(w,h,o(Li))}
+function dofMats(C,M){const T=THREE,U=()=>({tV:{value:null},fS:{value:100},fK:{value:0},mR:{value:24}}),coc='uniform sampler2D tV;uniform float fS,fK,mR;float coc(float z){return clamp(fK*(z-fS)/z,-mR,mR);}';
+  /* half resolution: the colour, and the circle of the nearest of the four pixels (signed: behind the focus positive, in front negative) */
+  C.dDown=M(U(),coc+'void main(){ivec2 o=ivec2(gl_FragCoord.xy)*2,S=textureSize(tS,0)-1;vec3 c=vec3(0.0);float z=1e9;for(int j=0;j<2;j++)for(int i=0;i<2;i++){ivec2 q=min(o+ivec2(i,j),S);c+=texelFetch(tS,q,0).rgb;z=min(z,texelFetch(tV,q,0).z);}gl_FragColor=vec4(c*0.25,coc(z));}');
+  /* how far the near field reaches: the largest near circle in each 8-pixel tile, then over two tiles round it */
+  C.dNt=M({},'void main(){ivec2 o=ivec2(gl_FragCoord.xy)*8,S=textureSize(tS,0)-1;float m=0.0;for(int j=0;j<8;j++)for(int i=0;i<8;i++)m=max(m,-texelFetch(tS,min(o+ivec2(i,j),S),0).a);gl_FragColor=vec4(m,0.0,0.0,1.0);}');
+  C.dNd=M({},'void main(){ivec2 o=ivec2(gl_FragCoord.xy),S=textureSize(tS,0)-1;float m=0.0;for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++)m=max(m,texelFetch(tS,clamp(o+ivec2(i,j),ivec2(0),S),0).r);gl_FragColor=vec4(m,0.0,0.0,1.0);}');
+  /* the far field: a disc of samples on a golden-angle spiral, turned per pixel; a sample counts if it's behind the focus and its own disc
+     reaches this pixel, each spread over its disc's area */
+  C.dFar=M({n:{value:32}},'uniform int n;void main(){vec4 c=texelFetch(tS,ivec2(gl_FragCoord.xy),0);float r=c.a*0.5;if(r<0.5){gl_FragColor=vec4(c.rgb,0.0);return;}'+
+    'float j=ign(gl_FragCoord.xy)*6.2832,W=1.0/max(r*r,1.0);vec3 A=c.rgb*W;'+
+    'for(int i=0;i<64;i++){if(i>=n)break;float q=(float(i)+0.5)/float(n),rho=r*sqrt(q),th=float(i)*2.39996+j;vec4 s=texture2D(tS,vU+vec2(cos(th),sin(th))*rho*px);float rs=s.a*0.5;'+
+    'float w=smoothstep(rho-1.0,rho,rs)/max(rs*rs,1.0);A+=s.rgb*w;W+=w;}gl_FragColor=vec4(A/W,1.0);}');
+  /* the near field: as far as the nearest blurred thing reaches, its colour and how much of this pixel it covers */
+  C.dNear=M({tM:{value:null},n:{value:32}},'uniform sampler2D tM;uniform int n;void main(){float R=texelFetch(tM,ivec2(gl_FragCoord.xy)/8,0).r*0.5;if(R<0.5){gl_FragColor=vec4(0.0);return;}'+
+    'float j=ign(gl_FragCoord.xy)*6.2832,W=0.0,al=0.0;vec3 A=vec3(0.0);'+
+    'for(int i=0;i<64;i++){if(i>=n)break;float q=(float(i)+0.5)/float(n),rho=R*sqrt(q),th=float(i)*2.39996+j;vec4 s=texture2D(tS,vU+vec2(cos(th),sin(th))*rho*px);float ns=-s.a*0.5;'+
+    'float cv=smoothstep(rho-1.0,rho,ns)*smoothstep(0.5,1.5,ns),w=cv/max(ns*ns,1.0);A+=s.rgb*w;W+=w;al+=cv*R*R/max(ns*ns,1.0);}'+
+    'gl_FragColor=vec4(W>0.0?A/W:vec3(0.0),clamp(al/float(n),0.0,1.0));}');
+  /* back at full resolution: the sharp pixel, the far field where this pixel is behind the focus (from the half-resolution pixels round it that
+     are blurred, so the sharp car's edge doesn't come back in), and the near field over it all */
+  C.dComp=M({...U(),tF:{value:null},tN:{value:null},cs:{value:0}},coc+'uniform sampler2D tF,tN;uniform float cs;void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec3 c=texelFetch(tS,p,0).rgb;float cf=coc(texelFetch(tV,p,0).z);'+
+    'if(cf>1.0){vec2 hp=gl_FragCoord.xy*0.5-0.5,b=floor(hp),f=hp-b;ivec2 S=textureSize(tF,0)-1;vec3 A=vec3(0.0);float W=0.0;'+
+    'for(int j=0;j<2;j++)for(int i=0;i<2;i++){vec4 s=texelFetch(tF,clamp(ivec2(b)+ivec2(i,j),ivec2(0),S),0);float w=(i==0?1.0-f.x:f.x)*(j==0?1.0-f.y:f.y)*s.a;A+=s.rgb*w;W+=w;}'+
+    'if(W>1e-3)c=mix(c,A/W,smoothstep(1.0,2.5,cf));}'+
+    'vec4 nr=texture2D(tN,vU);c=mix(c,nr.rgb,nr.a);gl_FragColor=vec4(cs>1.5?c:cs>0.5?min(toD(c),vec3(1.0)):toD(c),1.0);}')}
+function dofPost(src,dst,cs){const P=POST,C=P.C,L=QL[ob.qL||0]||{},n=L.dof>1?48:32;dofTargets(C);
+  const set=m=>{m.uniforms.tV.value=C.vz.texture;m.uniforms.fS.value=P.dS;m.uniforms.fK.value=P.dK;m.uniforms.mR.value=P.dR};
+  set(C.dDown);cinePass(C.dDown,src,C.h0);cinePass(C.dNt,C.h0,C.hn);cinePass(C.dNd,C.hn,C.hn2);
+  C.dFar.uniforms.n.value=n;cinePass(C.dFar,C.h0,C.hf);C.dNear.uniforms.n.value=n;C.dNear.uniforms.tM.value=C.hn2.texture;cinePass(C.dNear,C.h0,C.hN);
+  const m=C.dComp;set(m);m.uniforms.tF.value=C.hf.texture;m.uniforms.tN.value=C.hN.texture;m.uniforms.cs.value=cs;cinePass(m,src,dst)}
 function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;t.encoding=THREE.sRGBEncoding;return t}
 // ---- detailed procedural F1 car (metres; forward is -z, right is +x) ----
 // Unbranded 2026 liveries. Colour blocks follow the bodywork in model space.
@@ -11943,7 +12005,7 @@ controlsHeight.observe($('.obctl'));controlsHeight.observe($('#obscrub'));
 // Drop quality promptly on sustained slow highlight frames. A single shader
 // compilation, the city loading or a tab switch should never cause a drop on its own;
 // and quality comes back as soon as the device has room for it (50 fps).
-const QL=[{pr:2,sh:1,far:1,bl:1,mb:16,dof:1},{pr:1.5,sh:1,far:1,bl:1,mb:12,dof:1},{pr:1.25,sh:0,far:1,bl:1,mb:8},{pr:1,sh:0,far:0.75},{pr:0.8,sh:0,far:0.55},{pr:0.67,sh:0,far:0.55}];
+const QL=[{pr:2,sh:1,far:1,bl:1,mb:16,dof:2},{pr:1.5,sh:1,far:1,bl:1,mb:12,dof:1},{pr:1.25,sh:0,far:1,bl:1,mb:8},{pr:1,sh:0,far:0.75},{pr:0.8,sh:0,far:0.55},{pr:0.67,sh:0,far:0.55}];
 function obQual(ts){if(!ob.ren||!ob.sun)return;let Q=ob.q;
   if(!Q){Q=ob.q={l:0,sh0:!!ob.sun.castShadow&&ob.ren.shadowMap.enabled,n:0,t0:ts,last:ts,good:0,ban:{},ty:16.7,hr:0};qApply(Math.max(0,(ob.qL||0)-1));return} /* (a new scene starts a step better than where the last one settled, and finds its level again if it must) */
   const gap=ts-Q.last;Q.last=ts;
@@ -12933,7 +12995,8 @@ function obFrame(ts){
   let post=false;
   /* what the cinematic effects need to know of this frame: how much simulated time it covers, whether the shot has just changed, and the car
      the camera rides on, if it does */
-  POST.f={sdt:ob.mode==='race'?raceDt:ob.play?dt*ob.speed:0,dt,car,mounted,cut,key:cam+'|'+(ob.tv?ob.tv.mode+'.'+ob.tv.k+'.'+ob.tv.t0:'')+'|'+(ob.cap?ob.cap.t0:'')+'|'+ob.follow+'|'+ob.view};
+  POST.f={sdt:ob.mode==='race'?raceDt:ob.play?dt*ob.speed:0,dt,car,subj:car,mounted,cut,dof:cam==='tv'&&ob.tv?.mode==='cam'&&ob.view!=='free',
+    key:cam+'|'+(ob.tv?ob.tv.mode+'.'+ob.tv.k+'.'+ob.tv.t0:'')+'|'+(ob.cap?ob.cap.t0:'')+'|'+ob.view}; /* (a new car to follow on the same camera isn't a cut: the focus racks to it) */
   if(face){
     // Clip the centre halo pillar in the world pass. The wheel pass
     // needs the near end of the steering column and has its own helmet.
@@ -14992,7 +15055,7 @@ function tvCam(r,p,fi,v,dt){
     /* its height: from 60 m, climbing (in 30 m steps, checked once a second) until nothing stands between it and the car or over it */
     if(S.hy==null||S.clk-(S.hyT||-9)>1){S.hyT=S.clk;let y=Math.max(S.hy||0,p.y+60);for(let k=0;k<6;k++){const P=new T.Vector3(want.x,y,want.z);if(losClear(P,new T.Vector3(p.x,p.y+1,p.z))&&losClear(new T.Vector3(P.x,y+200,P.z),P))break;y+=30}S.hy=y}
     want.y=S.hy;if(!S.hp)S.hp=want.clone();S.hp.lerp(want,e(1.6));pos=S.hp;frame=34+span;lbl('Live · Aerial · '+tvWho())}
-  else{const c=C[S.k];pos=new T.Vector3(c.x,c.y,c.z);frame=(c.kind==='long'?8.5:11)+span*0.9;lbl('Live · '+tvWho())} /* (the height of the picture, in metres where the car is: the car a third of its width or so, room to lead it) */
+  else{const c=C[S.k];pos=new T.Vector3(c.x,c.y,c.z);frame=(c.kind==='long'?8.5:11)*(ob.cine?0.75:1)+span*0.9;lbl('Live · '+tvWho())} /* (the height of the picture, in metres where the car is: the car a third of its width or so, room to lead it; with the cinematic effects on, the operator zooms in tighter, the car near half the width, and the long lens's shallow focus shows) */
   const tt=S.clk,hs=S.mode==='heli' ? .65 : .12;
   const drift=new T.Vector3(Math.sin(tt*.9+S.t0)*hs,Math.sin(tt*1.3+1)*hs*.4,Math.cos(tt*.7+S.t0)*hs);
   const dist=pos.distanceTo(car),aspect=Math.min(1,ob.cam.aspect);
