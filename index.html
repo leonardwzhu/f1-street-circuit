@@ -4987,7 +4987,7 @@ function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
   if(eng&&S.thr0>=0.45&&thr===0&&rpm>7500&&Math.random()<0.8)for(let j=0,n=3+Math.floor(Math.random()*5);j<n;j++)sndBurst(S,t+0.04+Math.random()*0.7,0.035+Math.random()*0.03,400+Math.random()*1300,1.3,(0.6+Math.random()*1.1)*gMe);
   S.thr0=thr;
   const ins=inside?1:sp&&sp.chase?0.35:0;
-  u(S.kg.gain,kerb?1.5*Math.max(ins,gMe*0.6):0,0.02);u(S.ko.frequency,clamp(v/1.1,6,85),0.05);u(S.rg.gain,0.35*ins*Math.min(1,v/40),0.1);u(S.wg.gain,0.5*ins*(v/VMAX)**2,0.1);
+  u(S.kg.gain,1.5*Math.min(1,+kerb||0)*Math.max(ins,gMe*0.6),0.02); /* (kerb: 0 to 1, how many wheels are on the ridges, from the car's ride) */u(S.ko.frequency,clamp(v/1.1,6,85),0.05);u(S.rg.gain,0.35*ins*Math.min(1,v/40),0.1);u(S.wg.gain,0.5*ins*(v/VMAX)**2,0.1);
   u(S.sq.gain,1.4*squeal*Math.max(ins,gMe),0.05);if(t>S.sqT){S.sqT=t+0.3+Math.random()*0.5;S.sf[0].frequency.setTargetAtTime(1950+400*Math.random(),t,0.25);S.sf[1].frequency.setTargetAtTime(2850+500*Math.random(),t,0.25)} /* the screech's pitch drifts, it doesn't jump every frame */
   u(S.cg.gain,0.16*crowd*(inside?0.3:1),0.6); /* (in the cockpit, through a helmet and earplugs, it's faint) */
 }
@@ -6605,7 +6605,8 @@ function driverBody(liv,y,code){
 }
 /* the head under g: nodding forward under braking and back a touch under power, tilted into a corner against the load, as a driver
    holds it: a few degrees at most */
-function headMove(u){const h=u.helmet,p=u.hp0;if(!h||!p)return;h.rotation.x=clamp(.011*u.og,-.07,.025);h.rotation.z=clamp(.009*u.lg,-.055,.055);h.position.z=p.z+clamp(.004*u.og,-.022,.006)}
+function headMove(u){const h=u.helmet,p=u.hp0;if(!h||!p)return;u.hY=clamp(-0.00035*(u.rA||0),-0.004,0.004); /* (the neck gives a little as the body hits a bump: the head lags behind it) */
+  h.rotation.x=clamp(.011*u.og,-.07,.025)+clamp(-0.00012*(u.rPA||0),-0.012,0.012);h.rotation.z=clamp(.009*u.lg,-.055,.055);h.position.z=p.z+clamp(.004*u.og,-.022,.006);h.position.y=p.y+u.hY}
 function cameraPaint(code){
   const T=THREE;
   if(code&&TEAM_OF[code]?.d[1]?.[1]===code)return carKit.tcY||(carKit.tcY=new T.MeshStandardMaterial({color:0xe8ff1a,roughness:.5,emissive:0x2a3300}));
@@ -7482,6 +7483,57 @@ function steerUprights(u){
   const t=Math.tan(u.sa);
   for(const w of u.fw)w.rotation.y=Math.atan2(t,1+.72*w.position.x*t/SNAP.WB)
 }
+/* ---- the ride: the body on its springs over a road whose bumps are fixed to the track ----
+   The road's roughness is a seeded profile laid along the lap (lanes 0.8 m apart across it, points 0.25 m apart along it), the same for every car
+   and every replay; street circuits (patched, with manholes, joints and drains) are about two and a half times rougher than permanent ones.
+   The body's heave, pitch and roll are each a spring and damper on the wheels, stiffer and lower with downforce, with the plank's skid blocks as
+   a hard stop. Their state isn't carried from frame to frame: each frame it is worked out afresh, in fixed 1/240 s steps, from the road under
+   the wheels over the last third of a second at the car's speed and braking (the springs have forgotten anything older). So the pose is the
+   same at any frame rate, paused, rewound, jumped to or in a highlight */
+const RIDE={h:1/240,n:80,res:0.25,lw:0.8};
+function rideRoad(r){
+  if(r.rough)return r.rough;
+  const L=r.N*DS,res=RIDE.res,M=Math.ceil(L/res),S=r.S;let wMax=0;for(let i=0;i<r.N;i++)wMax=Math.max(wMax,r.Wd[i]);
+  const half=Math.ceil((wMax/2+1.2)/RIDE.lw),nl=2*half+1,P=new Float32Array(nl*M);
+  let sd=r.N*7919;for(const k of[0,r.N>>2,r.N>>1,(3*r.N)>>2])sd=(sd*31+Math.round(S[k][0]*10)*17+Math.round(S[k][1]*10))%2147483000;
+  const rnd=rng(Math.abs(sd)+1),street=!(st.G&&st.G.real&&!st.G.real.street);
+  // fine undulation: smooth noise in octaves 16 m down to 1 m long, each as high as it is long (a road's roughness, mostly long waves);
+  // shorter than a metre the tyre spans it
+  for(let l=0;l<nl;l++){const o=l*M;for(const lam of[16,8,4,2,1]){const n=Math.max(4,Math.round(L/lam)),q=new Float32Array(n),d=L/n;for(let k=0;k<n;k++)q[k]=rnd()*2-1;
+    for(let m=0;m<M;m++){const x=m*res/d,k=Math.floor(x),f=x-k,t=f*f*(3-2*f);P[o+m]+=lam*(q[k%n]*(1-t)+q[(k+1)%n]*t)}}}
+  let e=0;for(let k=0;k<P.length;k++)e+=P[k]*P[k];const sc=(street?0.0026:0.001)/Math.sqrt(e/P.length||1);for(let k=0;k<P.length;k++)P[k]*=sc;
+  // and things on it: patches, manhole covers, joints and drains on a street; on a permanent circuit a few bumps where the ground has moved
+  const nf=Math.round(L/(street?38:260));
+  for(let k=0;k<nf;k++){const s0=rnd()*L,y=(rnd()*2-1)*(wMax/2),w=0.6+rnd()*(street?2.4:5),len=0.8+rnd()*(street?2.2:6),hh=(rnd()<0.65?1:-1)*(street?0.0025+rnd()*0.0065:0.002+rnd()*0.003);
+    for(let l=0;l<nl;l++){const ly=(l-half)*RIDE.lw,ax=Math.abs(ly-y);if(ax>w/2+RIDE.lw)continue;const wl=clamp((w/2+RIDE.lw-ax)/RIDE.lw,0,1);
+      for(let m=Math.floor(s0/res);m<=Math.ceil((s0+len)/res);m++){const f=(m*res-s0)/len;if(f<0||f>1)continue;P[l*M+(m%M)]+=hh*wl*0.5*(1-Math.cos(2*Math.PI*f))}}}
+  return r.rough={P,M,half,nl,street}}
+function ride(u,r,fi,o,v,mode){
+  const R=rideRoad(r),P=R.P,M=R.M,res=RIDE.res,L=r.N*DS,N=r.N,h=RIDE.h,n=RIDE.n,vr=Math.min(1.1,v/VMAX),st2=1+0.5*vr*vr,
+    wh=28*st2,wp=31*st2,wr=34*st2,z=0.5,wb=150,pit=mode==='pit',kOn=!pit&&mode!=='grid'&&v>8,rs=pit?0.4:1,
+    hT=-0.025*vr*vr,pT=(u.og<0?0.0045:0.004)*u.og,rT=-0.0035*u.lg,a=clamp(u.og,-6.5,2)*g;
+  // the six points that touch the road: the four contact patches (1.8 m either side of the middle, 0.8 m left and right), and the plank's front and back
+  const X=[1.8,1.8,-1.8,-1.8,1.0,-1.4],O=[o+0.8,o-0.8,o+0.8,o-0.8,o,o],LI=[0,0,0,0,0,0],LW=[0,0,0,0,0,0],U=[0,0,0,0,0,0],KF=[0,0,0,0];
+  for(let k=0;k<6;k++){const q=clamp(O[k]/RIDE.lw+R.half,0,R.nl-1.001),l=Math.floor(q);LI[k]=l*M;LW[k]=q-l}
+  const kerbAt=(sw,ow)=>{if(!kOn)return 0;const i=((Math.floor(sw/DS)%N)+N)%N,kb=r.rl.kb[i];if(!kb)return 0;const w=r.Wd[i]/2,al=Math.abs(ow);
+    if(al<=w-1.1||al>=w||!(kb&(ow>0?1:2)))return 0;const t=al-(w-1.1);return 0.015*Math.min(1,t/0.12)+0.065*clamp(t/1.08,0,1)};
+  let xh=0,vh=0,xp=0,vp=0,xr=0,vrl=0,ph=0,pp=0,pr=0,th=0,tp=0,tr=0,TY=1-Math.exp(-h/0.012),ah=0,ap=0,pen=0,pf0=0,pr0=0,kc=0,penF=0,penR=0;const s0=fi*DS;
+  for(let t=n;t>=0;t--){const tt=t*h,d=v-a*tt>0?v*tt-a*tt*tt/2:(a>0?v*v/(2*a):v*tt),s=s0-d;
+    for(let k=0;k<6;k++){let sw=(s+X[k])/res;sw=((sw%M)+M)%M;const i0=Math.floor(sw),f=sw-i0,i1=(i0+1)%M,b=LI[k],c=b+M,wl=LW[k];
+      U[k]=rs*((P[b+i0]*(1-f)+P[b+i1]*f)*(1-wl)+(P[c+i0]*(1-f)+P[c+i1]*f)*wl);if(k<4){const kf=kerbAt(s+X[k],O[k]);KF[k]=kf;U[k]+=kf;if(t<12&&kf>0)kc++}}
+    // the tyres give a little too (their sidewalls and contact patches), so a kerb's edge reaches the body over about a hundredth of a second
+    const Uh0=(U[0]+U[1]+U[2]+U[3])/4+hT,Up0=((U[0]+U[1])-(U[2]+U[3]))/2/3.6+pT,Ur0=((U[1]+U[3])-(U[0]+U[2]))/2/1.6+rT;
+    if(t===n){xh=ph=th=Uh0;xp=pp=tp=Up0;xr=pr=tr=Ur0}th+=(Uh0-th)*TY;tp+=(Up0-tp)*TY;tr+=(Ur0-tr)*TY;const Uh=th,Up=tp,Ur=tr;
+    // the plank: 22 mm clear at its front at rest, 36 mm at its back (the car's rake), less the road under it
+    const gF=0.022+xh+1.0*xp-0.25*Math.abs(xr)-U[4],gR=0.036+xh-1.4*xp-0.25*Math.abs(xr)-U[5],qF=Math.max(0,-gF),qR=Math.max(0,-gR);
+    const cF=wb*wb*qF+1.2*wb*Math.max(0,qF-pf0)/h*(qF>0?1:0),cR=wb*wb*qR+1.2*wb*Math.max(0,qR-pr0)/h*(qR>0?1:0);pf0=qF;pr0=qR;
+    ah=wh*wh*(Uh-xh)+2*z*wh*((Uh-ph)/h-vh)+(cF+cR);ap=wp*wp*(Up-xp)+2*z*wp*((Up-pp)/h-vp)+(cF*1.0-cR*1.4)/1.44;
+    const ar=wr*wr*(Ur-xr)+2*z*wr*((Ur-pr)/h-vrl);ph=Uh;pp=Up;pr=Ur;
+    vh+=ah*h;xh+=vh*h;vp+=ap*h;xp+=vp*h;vrl+=ar*h;xr+=vrl*h;
+    if(t<8){pen=Math.max(pen,qF,qR);penF=Math.max(penF,qF);penR=Math.max(penR,qR)}}
+  // relative to the car's frame, which already stands on the kerbs (not on the fine bumps)
+  u.rY=xh-(KF[0]+KF[1]+KF[2]+KF[3])/4;u.rP=xp-((KF[0]+KF[1])-(KF[2]+KF[3]))/2/3.6;u.rR=xr-((KF[1]+KF[3])-(KF[0]+KF[2]))/2/1.6;
+  u.rA=ah;u.rPA=ap;u.rB=pen;u.rBF=penF>=penR;u.rK=Math.min(1,kc/24)*Math.min(1,v/28)}
 function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spin wheels, work the DRS flap; the body moves on its suspension
   const u=m.userData,y0=Math.atan2(-p.dx,-p.dz),ex=(u.slip||0)+(u.yaw||0);let yaw=y0+ex;
   if((mode===''||mode==='launch')&&!u.noWall&&st.track){
@@ -7506,7 +7558,6 @@ function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spi
   const aK=vv*vv*(p.k+(u.kx||0)),tB=bkCar(r,fi,p); /* (on a banking, what the driver feels across the car: the road takes the rest) */
   let lat=mode==='pit'||mode==='grid'?0:tB?Math.sign(aK)*(Math.abs(aK)*Math.cos(tB)-g*Math.sin(tB))/g:aK/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:u.ax!=null?u.ax/g:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
   const e=1-Math.exp(-Math.max(dt,1e-4)/0.12);u.lg+=(clamp(lat,-6,6)-u.lg)*e;u.og+=(clamp(lon,-6.5,2)-u.og)*e;
-  const ew=r.Wd[i]/2-1.1,kerb=vv>8&&mode!=='pit'&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2)),bump=kerb?0.28*Math.sin(fi*DS*4.2)*Math.min(1,vv/28):0;
   // ~1.3 deg of dive at 5 g braking, a little squat under power, ~1 deg of roll at 5 g, 25 mm of aero squat at top speed
   // the body points a little into the corner (slip angle): more at low speed, where there's less downforce, and more again on the throttle out of slow corners
   {const low=clamp((190-vv*3.6)/110,0,1),lg=u.lg,pw=u.og>0.3&&Math.abs(lg)>0.5?Math.sign(lg)*0.016*Math.min(u.og,1.5)*Math.min(Math.abs(lg),2)/2*low:0,want=mode==='pit'||mode==='grid'?0:lg*(0.0075*low+0.003*(1-low))+pw;
@@ -7514,7 +7565,10 @@ function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spi
   if(!draw)return;
   if(u.light){const L=u.light,want=(mode==='pit'&&v>0.05)||(mode!=='grid'&&u.og<-0.8&&vv>15)||(WXG.w>0.15&&mode!=='grid'&&v>0.05),on=want&&Math.floor(performance.now()/100)%2===0; // flashes five times a second
     if(on)POST.lit=performance.now();if(on!==L.on||(on&&L.g!==POST.on)){L.on=on;L.g=POST.on;L.m.color.setHex(on?0xff2a1a:0x2a0606);if(on&&POST.on)L.m.color.multiplyScalar(2.2);L.gl.visible=on}}
-  const ch=u.ch;ch.rotation.x=(u.og<0?0.0045:0.004)*u.og+bump*0.006;ch.rotation.z=-0.0035*u.lg+bump*0.01;ch.position.y=CARLIFT-0.025*(vv/VMAX)**2+bump*0.02;headMove(u);
+  // on its springs: near the camera worked out over the bumps; further off (where a few millimetres can't be seen) only its squat, dive and roll
+  const ch=u.ch,cp=ob.cam&&ob.cam.position,far=!cp||(m.position.x-cp.x)**2+(m.position.z-cp.z)**2>160*160;
+  if(far){u.rY=-0.025*Math.min(1.1,vv/VMAX)**2;u.rP=(u.og<0?0.0045:0.004)*u.og;u.rR=-0.0035*u.lg;u.rA=u.rPA=u.rB=u.rK=0}else ride(u,r,fi,p.o||0,vv,mode);
+  ch.rotation.x=u.rP;ch.rotation.z=u.rR;ch.position.y=CARLIFT+u.rY;headMove(u);
 }
 // ---- sparks and tyre smoke: one pool each, points with their own size and fade, stepped in race time ----
 const FX={};
@@ -7551,14 +7605,13 @@ function fxStep(dt){if(!FX.spark)return;
     B.live=live;B.o.visible=live>0;if(live)for(const a of['position','color','size','alpha'])B.g.attributes[a].needsUpdate=true}
 }
 // what one car throws up this frame: sparks off the plank at speed (over the bumps, and as it squats under braking), smoke from locked or spinning tyres
-const bumpy=i=>{const h=Math.sin((i>>2)*12.9898)*43758.5453;return h-Math.floor(h)};
 function fxCar(m,v,a,fi,dt,o){if(!FX.spark||dt<=0)return;const u=m.userData,T=THREE,V=FX.v;
   const hd=m.rotation.y,fx=-Math.sin(hd),fz=-Math.cos(hd),vx=fx*v,vz=fz*v,gy=m.position.y+0.02;
   const at=(x,y,z)=>{V.set(x,y,z);m.localToWorld(V);return V};
   const n=(rate)=>{const q=rate*dt;let k=Math.floor(q);if(Math.random()<q-k)k++;return k};
-  // sparks: the titanium skid blocks touch down at high speed, worst over bumpy patches and when the nose dives at the braking point
-  const i=Math.floor(fi),bp=bumpy(i);let sr=0;if(v>62)sr+=(v-62)*(bp>0.82?9:bp>0.6?1.2:0.15);if(a<-25&&v>55)sr+=(-a-25)*2.2;if(o.impact)sr+=900;
-  for(let k=n(sr);k>0;k--){const p=at((Math.random()-0.5)*0.9,0.04,o.impact?0:(a<-25?-0.6:1.3)+Math.random()*0.8),sp=0.55+Math.random()*0.35,
+  // sparks: the titanium skid blocks touch down, where the ride says the plank meets the road (bumps at speed, the nose diving at the braking point)
+  let sr=Math.min(240,(u.rB||0)*1000*120)*Math.min(1,v/45);if(o.impact)sr+=900; /* (120 a second for each millimetre the plank is pressed into the road, from where it touches) */
+  for(let k=n(sr);k>0;k--){const p=at((Math.random()-0.5)*0.9,0.04,o.impact?0:(u.rBF?-0.9:1.0)+Math.random()*0.8),sp=0.55+Math.random()*0.35,
     j=o.impact?8:2.2;fxAdd(FX.spark,p.x,p.y,p.z,vx*sp+(Math.random()-0.5)*j,0.6+Math.random()*(o.impact?6:2.6),vz*sp+(Math.random()-0.5)*j,0.22+Math.random()*0.35,0.1,0.06,1,1,0.9,0.6,gy)}
   // smoke: a locked front tyre, both rears in a spin or a slide, wheelspin at the start, dust when a car hits the wall
   const puff=(x,z,rate,big,dark,col)=>{for(let k=n(rate);k>0;k--){const p=at(x+(Math.random()-0.5)*0.3,0.3,z),sp=0.15+Math.random()*0.25,c=dark?0.55:0.86,C=col||[c,c,c*1.02];
@@ -12595,14 +12648,15 @@ function obFrame(ts){
   F.x=p.x;F.z=p.z;F.v+=(v-F.v)*ease(0.1);v=F.v;
   const acc=!run?0:hotAx!=null?hotAx:me&&me.s.launch?(me.s.lv>0?10:0):me?.s.visit?(me.s.parked||me.s.waiting?0:(roadSpeed-pitSp(me.s.visit,rp.t-me.s.visit.tin-.05)[1])/.05):me&&me.s.a!=null?me.s.a:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]);
   F.lat+=(v*v*p.k/g-F.lat)*ease(0.12);F.lon+=(acc/g-F.lon)*ease(0.15);
-  const ew=r.Wd[i]/2-1.1,kerb=v>8&&!p.pit&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2));
+  const ew=r.Wd[i]/2-1.1,kerbP=v>8&&!p.pit&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2)),cu=car&&car.visible&&car.userData,
+    kerb=cu&&cu.rK!=null?cu.rK:kerbP?1:0,jolt=cu?Math.min(1,Math.abs(cu.rA||0)/40):0; /* (the kerbs and bumps as the car's own ride feels them: how many wheels are on the kerb's ridges, and how hard the body is jolted) */
   // camera
   const cameraDt=ob.mode==='race'?raceDt:dt;
   const cp=ob.view==='tv'&&ob.mode==='race'?ob.cap:null;
   const tvOb=ob.view==='tv'?tvTick(cameraDt):null;
   let cam=ob.view==='driver'?'driver':(ob.mode==='race'&&ob.cap?.replay?ob.cap.view:null)||cp?.view||(cp?.shot&&rp.t<cp.shot.t&&rp.t>=cp.shot.t-8?(cp.pre||'chase'):tvOb||ob.view);
   const vr=v/VMAX,t=ob.mode==='race'?rp.t:ts/1000,fln=ob.mode==='race'&&me&&me.c.flats?me.c.flats.reduce((a,f)=>rp.t>=f[0]+1.5&&rp.t<f[2]?Math.max(a,f[1]):a,0):0, /* (a flat-spotted tyre: a vibration that grows with speed) */
-    shake=(0.001*vr*vr+(kerb?0.005:0)+0.006*fln*vr)*(run?1:0);
+    shake=(0.001*vr*vr+0.005*kerb+0.002*jolt+0.006*fln*vr)*(run?1:0);
   const cameraFov=target=>{
     F.fov=F.cam!==cam?target:F.fov+(target-F.fov)*ease(.32);
     ob.cam.fov=F.fov;
@@ -12636,10 +12690,11 @@ function obFrame(ts){
         tx=px-30*Math.sin(F.hy);tz=pz-30*Math.cos(F.hy)
       }
     }
-    const P=ch.localToWorld(new T.Vector3(px,pos[1],pz)),Q=ch.localToWorld(new T.Vector3(tx,tgt[1],tz)),wq=new T.Quaternion();ch.getWorldQuaternion(wq);
+    const hy=cam==='cockpit'?car.userData.hY||0:0; /* (the driver's eyes go with their head, which lags a little behind the body over a bump) */
+    const P=ch.localToWorld(new T.Vector3(px,pos[1]+hy,pz)),Q=ch.localToWorld(new T.Vector3(tx,tgt[1]+hy,tz)),wq=new T.Quaternion();ch.getWorldQuaternion(wq);
     ob.cam.up.set(0,1,0).applyQuaternion(wq);ob.cam.position.copy(P);ob.cam.lookAt(Q);ob.cam.near=face?.55:cam==='cockpit'?.08:.25;
     // vibration: fine buzz that grows with speed, bigger hits over kerbs; the nose camera gets it worst
-    const amp=(.0003+.0016*vr*vr+(kerb ? .005 : 0))*(run?1:0)*(cam==='wing'?1.7:cam==='cockpit'?1:0.8);
+    const amp=(.0003+.0016*vr*vr+.005*kerb+.0015*jolt)*(run?1:0)*(cam==='wing'?1.7:cam==='cockpit'?1:0.8);
     const n1=Math.sin(t*83.1)*0.5+Math.sin(t*127.3)*0.3+Math.sin(t*41.7)*0.2,n2=Math.sin(t*97.9)*0.5+Math.sin(t*151.1)*0.3+Math.sin(t*33.3)*0.2;
     ob.cam.rotateX(n1*amp);ob.cam.rotateZ(n2*amp*0.7);ob.cam.translateY(n2*amp*0.4);
     // Keep both grips in shot on portrait displays.
