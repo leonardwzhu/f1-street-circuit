@@ -5242,7 +5242,7 @@ function cineTargets0(w,h,C){const P=POST,T=THREE;
   C.th=new T.WebGLRenderTarget(tw,h,o(N));C.tv=new T.WebGLRenderTarget(tw,th,o(N));C.nm=new T.WebGLRenderTarget(tw,th,o(N));
   Object.assign(C,{w,h});if(C.K!==K){C.K=K;cineMats(C)}return C}
 function cineMats(C){const T=THREE,P=POST,K=C.K;
-  if(!C.u)C.u={pVP:{value:new T.Matrix4()},hr:{value:new T.Vector2()}};
+  if(!C.u)C.u={pVP:{value:new T.Matrix4()},hr:{value:new T.Vector2()},vM:{value:20}};
   const vs='varying vec2 vU;void main(){vU=position.xy*0.5+0.5;gl_Position=vec4(position.xy,0.0,1.0);}',
     M=(u,fs)=>new T.ShaderMaterial({uniforms:{tS:{value:null},px:{value:new T.Vector2()},k:{value:0},...u},vertexShader:vs,fragmentShader:'#define K '+K+'\nuniform sampler2D tS;uniform vec2 px;uniform float k;varying vec2 vU;'+CINE_GL+fs,depthTest:false,depthWrite:false,blending:T.NoBlending});
   for(const k of['mVZ','mPrep','mTH','mTV','mNM','mMB','dDown','dNt','dNd','dFar','dNear','dComp'])C[k]?.dispose();dofMats(C,M);
@@ -5281,9 +5281,11 @@ function cineMats(C){const T=THREE,P=POST,K=C.K;
   /* the velocity pass: where each point of a car is on the screen now, where it was on the last frame (scaled to the shutter by kS), and where
      it was a shutter's turn of its wheel ago */
   const vvs='uniform mat4 mP,mS,pVP;varying vec4 vN,vP,vS;void main(){vec4 p=vec4(position,1.0);vN=projectionMatrix*(modelViewMatrix*p);vP=pVP*(mP*p);vS=projectionMatrix*(viewMatrix*(mS*p));gl_Position=vN;}',
-    vfs='uniform vec2 hr;uniform float kS;varying vec4 vN,vP,vS;void main(){vec2 a=vN.xy/vN.w,v=vec2(0.0);if(vP.w>1e-4)v+=(a-vP.xy/vP.w)*kS;if(vS.w>1e-4)v+=a-vS.xy/vS.w;gl_FragColor=vec4(v*hr,0.0,1.0);}';
+    vfs='uniform vec2 hr;uniform float kS,vM;varying vec4 vN,vP,vS;void main(){vec2 a=vN.xy/vN.w,v=vec2(0.0);if(vP.w>1e-4)v+=(a-vP.xy/vP.w)*kS;if(vS.w>1e-4)v+=a-vS.xy/vS.w;v*=hr;float l=length(v);if(l>vM)v*=vM/l;gl_FragColor=vec4(v,0.0,1.0);}';
+  /* (a car's own streak is held to a fiftieth of the picture's height: a car passing close to the lens at speed would smear right across it at 1/100 s,
+     and the car in a fight is the story, so it stays readable. The road and the crowd behind keep their full streak) */
   /* each mesh has its own (its matrices are its own uniforms) */
-  C.vMat=()=>cineAlloc(()=>new T.ShaderMaterial({uniforms:{mP:{value:new T.Matrix4()},mS:{value:new T.Matrix4()},kS:{value:0},pVP:C.u.pVP,hr:C.u.hr},vertexShader:vvs,fragmentShader:vfs,
+  C.vMat=()=>cineAlloc(()=>new T.ShaderMaterial({uniforms:{mP:{value:new T.Matrix4()},mS:{value:new T.Matrix4()},kS:{value:0},pVP:C.u.pVP,hr:C.u.hr,vM:C.u.vM},vertexShader:vvs,fragmentShader:vfs,
     depthWrite:false,depthFunc:T.LessEqualDepth,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
   if(!C.mask)C.mask=new T.ShaderMaterial({vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'void main(){gl_FragColor=vec4(0.0,0.0,0.0,2.0);}',depthTest:false,depthWrite:false});
   P.vm=new WeakMap();if(!P.pw)P.pw=new WeakMap()}
@@ -5296,7 +5298,7 @@ function cineScene(){const P=POST,F=P.f||{},R=ob.ren,T=THREE,cam=ob.cam,C=cineTa
   P.mbOn=!!(QL[ob.qL||0]||{}).mb&&sdt>0&&!jumped&&!F.cut;
   const shut=CINE.sh*Math.min(1,sdt/dt),kS=shut/Math.max(sdt,1e-6);
   cineFocus(F,jumped||!!F.cut);
-  if(P.mbOn){C.u.pVP.value.copy(P.pVP);C.u.hr.value.set(P.w/2,P.h/2);cineVel(C,F,kS,shut)}
+  if(P.mbOn){C.u.pVP.value.copy(P.pVP);C.u.hr.value.set(P.w/2,P.h/2);C.u.vM.value=P.h/50;cineVel(C,F,kS,shut)}
   else cineVel(C,F,0,0,true);
   {const m=C.mVZ;m.uniforms.tD.value=P.rt.depthTexture;m.uniforms.iVP.value.copy(VP).invert();m.uniforms.kS.value=P.mbOn?kS:0;m.uniforms.cn.value=cam.near;m.uniforms.cf.value=cam.far;
     /* (from the cockpit, the T-cam and the driver's face, anything this close is the car itself, even an edge pixel the velocity pass missed) */
@@ -15108,7 +15110,7 @@ function obHud(m){const O=$('#onboard');m=['full','min','off'].includes(m)?m:'mi
 obHud((()=>{try{return localStorage.getItem('obhud')}catch(e){return null}})());
 $('#obhud').onchange=e=>obHud(e.target.value);
 /* the cinematic effects (motion blur, depth of field): on unless the device is a phone or tablet, where the frame time is better spent */
-{const v=localStorage.getItem('obcine');ob.cine=v?v==='on':!matchMedia('(pointer: coarse)').matches;$('#obcine').value=ob.cine?'on':'off';$('#obcine').onchange=e=>{ob.cine=e.target.value==='on';localStorage.setItem('obcine',e.target.value)}}
+{const v=localStorage.getItem('obcine');ob.cine=v?v==='on':!matchMedia('(pointer: coarse)').matches;$('#obcine').value=ob.cine?'on':'off';$('#obcine').onchange=e=>{ob.cine=e.target.value==='on';try{localStorage.setItem('obcine',e.target.value)}catch(err){}}}
 {const v=localStorage.getItem('obhalo');ob.halo=/^(soft|solid|off)$/.test(v||'')?v:'soft';$('#obhalo').value=ob.halo;$('#obhalo').onchange=e=>{ob.halo=e.target.value;localStorage.setItem('obhalo',ob.halo)}}
 $('#tower header').onclick=()=>{rp.towerAll=!rp.towerAll;paint(true)};
 document.querySelectorAll('#tower .tmode button').forEach(b=>b.onclick=()=>{rp.gapMode=b.dataset.g;document.querySelectorAll('#tower .tmode button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});paint(true)});
