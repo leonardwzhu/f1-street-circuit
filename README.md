@@ -537,6 +537,19 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
   - With the effects on, the post chain runs every frame, also on a dry day when nothing glows (the bloom chain itself is still skipped then). Measured cost: see *Rendering performance*.
 - Rendering performance
   - The quality levels, from the top: up to 2 pixels per screen point with shadows, bloom, motion blur (16 samples) and depth of field (48 samples); up to 1.5 with shadows, bloom, motion blur (12 samples) and depth of field (32 samples); 1.25 with bloom and motion blur (8 samples); then 1, 0.8 and 0.67 with none of them, and a shorter drawing distance.
+  - Cost of the cinematic effects, measured at the second level (1.5 pixels per point, 12 motion-blur and 32 depth-of-field samples) in a 1280 by 720 window. The test machine renders in software (no graphics card), so the milliseconds are far above a laptop's; only the ratios between rows mean anything. Median frame times in ms:
+
+    | | Cockpit | TV | Helicopter | Highlights | Trackside |
+    |---|---|---|---|---|---|
+    | Day, effects off | 576 | 411 | 425 | 555 | 488 |
+    | Day, effects off, post forced on | 573 | 406 | 424 | 563 | 485 |
+    | Day, effects on | 690 | 567 | 444 | 733 | 665 |
+    | Night, before | 476 | 281 | 291 | 409 | 384 |
+    | Night, effects on | 633 | 419 | 294 | 575 | 521 |
+    | Wet, before | 680 | 463 | 512 | 586 | 524 |
+    | Wet, effects on | 790 | 603 | 474 | 693 | 692 |
+
+    Keeping the post chain on during a dry day costs nothing measurable (the second row matches the first within noise). The effects add about a fifth to a third, most in the trackside and highlight shots where depth of field and motion blur both run, and almost nothing in the helicopter view. On a slow device, automatic quality first drops to the level with motion blur only, then to the levels with neither.
   - The app measures frame rate every two seconds. During highlights it can respond after 0.6 seconds of sustained slow frames. Below about 26 fps it reduces resolution, shadow quality or drawing distance, skipping settings that would look identical on the current display. A one-off long frame (a shader compiling, the city's buildings arriving, a garbage collection) isn't counted, nor its time: only a run of slow frames is, so a fast machine no longer drops to a blurry picture while the city loads. It restores quality a step at a time once it holds 50 fps, and the next scene starts one step better than the last one settled.
   - Large groups of buildings are divided into 320 m squares so the renderer can skip buildings outside the shot. The TV director ranks cameras before checking sightlines and stops once it finds a clear shot.
   - Trees are drawn by area: every tree as a plain 20-triangle crown in 800 m blocks, and full trees with trunks only within 300 m, each block drawn only when the camera faces it and it is nearer than the haze. Only trees near the car go into the shadow map. Before, thousands of trees were drawn every frame, twice with shadows (on Baku that was over a million triangles a frame; now about 300,000 with shadows).
