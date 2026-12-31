@@ -5318,7 +5318,9 @@ function cineVel(C,F,kS,shut,dry){const P=POST,R=ob.ren,T=THREE,own=F.mounted?F.
   const ac=R.autoClear;R.autoClear=false;
   for(const g of cars){if(!g||!g.visible||!g.parent||!g.parent.visible)continue;const u=g.userData,k0=g===own?0:kS;
     const walk=(o,q)=>{if(!o.visible)return;const k=u.spin?u.spin.indexOf(o):-1;
-      if(k>=0&&!dry){const lk=k<2&&u.lk&&(u.lk===2||(k===0)===(u.lk===1)),a=lk?0:clamp((u.wv||0)*shut/(u.wr||0.36),-0.7,0.7);
+      /* (past WHEEL_BLUR the wheel is drawn already blurred, the same all the way round: turned over the shutter as well, it only gained speckles and an
+         edge that came and went) */
+      if(k>=0&&!dry){const lk=k<2&&u.lk&&(u.lk===2||(k===0)===(u.lk===1)),a=lk||Math.abs(u.wv||0)/(u.wr||0.36)/60>WHEEL_BLUR?0:clamp((u.wv||0)*shut/(u.wr||0.36),-0.7,0.7);
         if(Math.abs(a)>1e-4){q=new T.Matrix4();I.copy(o.matrixWorld).invert();Rx.makeRotationX(a);q.multiplyMatrices(o.matrixWorld,Rx).multiply(I)}else q=null}
       if(o.isMesh&&!o.isInstancedMesh){const m=Array.isArray(o.material)?o.material[0]:o.material,pr=P.pw.get(o);
         if(m&&m.transparent&&!m.depthWrite){if(!dry){hide.push(o);o.visible=false}return}
@@ -7790,6 +7792,7 @@ function ride(u,r,fi,o,v,mode){
   // relative to the car's frame, which already stands on the kerbs (not on the fine bumps)
   u.rY=xh-(KF[0]+KF[1]+KF[2]+KF[3])/4;u.rP=xp-((KF[0]+KF[1])-(KF[2]+KF[3]))/2/3.6;u.rR=xr-((KF[1]+KF[3])-(KF[0]+KF[2]))/2/1.6;
   u.rA=ah;u.rPA=ap;u.rB=pen;u.rBF=penF>=penR;u.rK=Math.min(1,kc/24)*Math.min(1,v/28)}
+const WHEEL_BLUR=.45; /* (radians a frame at 60 a second, about 35 km/h: past this the rim is drawn blurred and the tyre held still) */
 function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spin wheels, work the DRS flap; the body moves on its suspension
   const u=m.userData,y0=Math.atan2(-p.dx,-p.dz),ex=(u.slip||0)+(u.yaw||0);let yaw=y0+ex;
   if((mode===''||mode==='launch')&&!u.noWall&&st.track){
@@ -7807,10 +7810,10 @@ function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spi
   steerCar(u,r,p,fi,v,dt,mode);pedalStep(u,fi,v,dt,mode,drs);
   if(draw)steerUprights(u);
   {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wv=v; /* (the road speed, for the wheels' motion blur) */u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);if(draw)u.spin.forEach((s,k)=>{if(!(k<2&&u.lk&&(u.lk===2||(k===0)===(u.lk===1))))s.rotation.x=u.wrot}); /* (a locked front wheel stops turning: lk 1 the front left, -1 the front right, 2 both) */
-    if(draw&&u.blurM){const st=Math.abs(v)/(u.wr||0.36)/60,o=sm((st-0.25)/0.65);u.blurM.opacity=o;for(let k=0;k<u.rims.length;k+=2){u.rims[k].visible=o<0.9;u.rims[k+1].visible=o>0}
-      /* a tyre turning more than half a radian a frame is only a blur to the eye, but its corners and marks would land somewhere new each frame and the
+    if(draw&&u.blurM){const st=Math.abs(v)/(u.wr||0.36)/60,o=sm((st-0.1)/0.35);u.blurM.opacity=o;for(let k=0;k<u.rims.length;k+=2){u.rims[k].visible=o<0.9;u.rims[k+1].visible=o>0}
+      /* a tyre turning more than WHEEL_BLUR radians a frame is only a blur to the eye, but its corners and marks would land somewhere new each frame and the
          wheel would seem to shake. It is the same all the way round, so at speed the tyre and the blurred rim are held still in the turning hub */
-      u.tyM.forEach((t,k)=>{const a=st>0.5?-u.spin[k].rotation.x:0;t.rotation.x=a;u.rims[2*k+1].rotation.x=a})}} /* Keep the same rim blur at a given road speed, even at low frame rates. */
+      u.tyM.forEach((t,k)=>{const a=st>WHEEL_BLUR?-u.spin[k].rotation.x:0;t.rotation.x=a;u.rims[2*k+1].rotation.x=a})}} /* Keep the same rim blur at a given road speed, even at low frame rates. */
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);if(draw)u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
   const vv=Math.max(0,v);
@@ -12992,7 +12995,7 @@ function obFrame(ts){
   const tvOb=ob.view==='tv'?tvTick(cameraDt):null;
   let cam=ob.view==='driver'?'driver':(ob.mode==='race'&&ob.cap?.replay?ob.cap.view:null)||cp?.view||(cp?.shot&&rp.t<cp.shot.t&&rp.t>=cp.shot.t-8?(cp.pre||'chase'):tvOb||ob.view);
   const vr=v/VMAX,t=ob.mode==='race'?rp.t:ts/1000,fln=ob.mode==='race'&&me&&me.c.flats?me.c.flats.reduce((a,f)=>rp.t>=f[0]+1.5&&rp.t<f[2]?Math.max(a,f[1]):a,0):0, /* (a flat-spotted tyre: a vibration that grows with speed) */
-    shake=(0.001*vr*vr+0.005*kerb+0.002*jolt+0.006*fln*vr)*(run?1:0);
+    shake=(0.0012*kerb+0.0005*jolt+0.006*fln*vr)*(run?1:0); /* (no buzz of its own on a smooth road: it made the wheels look as if they were shaking) */
   const cameraFov=target=>{
     F.fov=F.cam!==cam?target:F.fov+(target-F.fov)*ease(.32);
     ob.cam.fov=F.fov;
@@ -13029,8 +13032,8 @@ function obFrame(ts){
     const hy=cam==='cockpit'?car.userData.hY||0:0; /* (the driver's eyes go with their head, which lags a little behind the body over a bump) */
     const P=ch.localToWorld(new T.Vector3(px,pos[1]+hy,pz)),Q=ch.localToWorld(new T.Vector3(tx,tgt[1]+hy,tz)),wq=new T.Quaternion();ch.getWorldQuaternion(wq);
     ob.cam.up.set(0,1,0).applyQuaternion(wq);ob.cam.position.copy(P);ob.cam.lookAt(Q);ob.cam.near=face?.55:cam==='cockpit'?.08:.25;
-    // vibration: fine buzz that grows with speed, bigger hits over kerbs; the nose camera gets it worst
-    const amp=(.0003+.0016*vr*vr+.005*kerb+.0015*jolt)*(run?1:0)*(cam==='wing'?1.7:cam==='cockpit'?1:0.8);
+    // steady on a smooth road (the car's own ride already moves it): a tremor over kerbs and hard bumps only; the nose camera gets it worst
+    const amp=(.0012*kerb+.0004*jolt+.004*fln*vr)*(run?1:0)*(cam==='wing'?1.7:cam==='cockpit'?1:0.8);
     const n1=Math.sin(t*83.1)*0.5+Math.sin(t*127.3)*0.3+Math.sin(t*41.7)*0.2,n2=Math.sin(t*97.9)*0.5+Math.sin(t*151.1)*0.3+Math.sin(t*33.3)*0.2;
     ob.cam.rotateX(n1*amp);ob.cam.rotateZ(n2*amp*0.7);ob.cam.translateY(n2*amp*0.4);
     // Keep both grips in shot on portrait displays.
@@ -13938,9 +13941,13 @@ function tyreTex(col){ /* the tyre seen close up: sidewalls with the compound's 
     x.fillStyle=col;[4,22].forEach(j=>x.fillRect(0,row(j)-3,w,6));
     x.fillStyle='rgba(255,255,255,.07)';[2,24].forEach(j=>x.fillRect(0,row(j)-1,w,2))})} /* (the lettering as a faint even ring: marks round the wall would strobe as it turns) */
 function scrubTex(){ /* a scrubbed tread: the slick surface worn matt and streaked round the tyre, a little darker in the middle where it does most of the work */
-  if(carKit.scT)return carKit.scT;return carKit.scT=canvasTex(512,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='rgba(44,44,48,.9)';x.fillRect(0,0,w,h);
+  if(carKit.scT)return carKit.scT;const sharp=canvasTex(512,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='rgba(44,44,48,.9)';x.fillRect(0,0,w,h);
     for(let k=0;k<4200;k++){const y=Math.random()*h;x.fillStyle=Math.random()<0.55?'rgba(0,0,0,.28)':'rgba(255,255,255,.05)';x.fillRect(Math.random()*w,y,3+Math.random()*10,1)}
-    const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(0.5,'rgba(0,0,0,.12)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,w,h)})}
+    const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(0.5,'rgba(0,0,0,.12)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,w,h)});
+  /* (and as it looks turning fast: each streak drawn out all the way round) */
+  const cv=sharp.image,d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data,blur=canvasTex(8,cv.height,(x,w,h)=>{
+    for(let y=0;y<h;y++){const q=[0,0,0,0];for(let u=0;u<cv.width;u++)for(let k=0;k<4;k++)q[k]+=d[(y*cv.width+u)*4+k]/cv.width;x.fillStyle=`rgba(${q[0]|0},${q[1]|0},${q[2]|0},${(q[3]/255).toFixed(3)})`;x.fillRect(0,y,w,1)}});
+  return carKit.scT={sharp,blur}}
 function grainTex(){ /* the graining: short ridges of torn rubber across the tread, and the same smeared round the tyre as it spins */
   if(carKit.grT)return carKit.grT;const W=1024,Hh=128,cv=document.createElement('canvas');cv.width=W;cv.height=Hh;const x=cv.getContext('2d');
   for(let k=0;k<2600;k++){const v0=Math.random(),dens=0.55+0.45*Math.sin(v0*Math.PI*3+1.3);if(Math.random()>dens)continue;
@@ -13953,7 +13960,7 @@ function grainTex(){ /* the graining: short ridges of torn rubber across the tre
 function tyreDetail(car){const T=THREE,U=car.userData;U.tg=[];const G=grainTex();
   for(let k=0;k<2;k++){const sp=U.spin[k],base=U.tyM&&U.tyM[k];if(!sp||!base)continue;const Ct=carTyre(),Lg=Ct.lg||(Ct.lg=tyreLathe(Ct.R+0.0018,Ct.W,0,true).g);
     const bm=new T.MeshStandardMaterial({roughness:0.5,metalness:0,side:T.DoubleSide});base.material=bm;base.userData.own=1; /* (this car's own front tyres, to scrub and grain) */
-    const mC=new T.MeshLambertMaterial({map:scrubTex(),transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),sc=new T.Mesh(Lg,mC);sc.renderOrder=1;sp.add(sc); /* (the scrubbing, over the new tread) */
+    const mC=new T.MeshLambertMaterial({map:scrubTex().sharp,transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),sc=new T.Mesh(Lg,mC);sc.renderOrder=1;sp.add(sc); /* (the scrubbing, over the new tread) */
     const mS=new T.MeshLambertMaterial({map:G.sharp,transparent:true,opacity:0,depthWrite:false}),mB=new T.MeshLambertMaterial({map:G.blur,transparent:true,opacity:0,depthWrite:false});
     const gs=new T.Mesh(Lg,mS);gs.renderOrder=2;sp.add(gs);const gb=new T.Mesh(Lg,mB);gb.scale.copy(sp.scale);gb.position.copy(sp.position);sp.parent.add(gb);[gs,gb].forEach(m=>m.userData.noShadow=0);
     U.tg.push({bm,mS,mB,mC})}U.tgTy=null}
@@ -13988,7 +13995,7 @@ function grainStep(car,lat,v,dt,sl,ts,RS){const U=car.userData;if(!U.spin||U.spi
     if(RS&&RS.gr!=null){const hi=G[0]>=G[1]?0:1;for(let k=0;k<2;k++){const tg=clamp(RS.gr*1.25*(k===hi?1:0.8),0,1);if(tg>G[k])G[k]+=(tg-G[k])*Math.min(1,dt*0.4)}}
     const m=Math.max(G[0],G[1]);if(m>0.4&&!U.grSaid&&ob.rad&&H&&H.ph==='fly'){U.grSaid=1;const sd=G[0]>G[1]?'left':'right';
       obSay(rv('gr',[`Front-${sd}'s starting to grain. I've got a bit of understeer.`,`I'm getting graining on the front-${sd}. Understeer's coming in.`,`Front-${sd}'s graining, the front end's washing out.`]),'gr'+(H.run||1)+sd,ts,myDrvName(),2);obSay(rv('grr',[`Copy, we can see the front-${sd}. Keep pushing, it should clean up.`,`Copy, front-${sd} graining. Stay with it, it'll clean up.`,`Understood. We see it on the front-${sd}, it should clean up in a lap.`]),'grr'+(H.run||1)+sd,ts,null,2,'gr'+(H.run||1)+sd)}}
-  const b=clamp((v-2)/6,0,1);U.tg.forEach((t,k)=>{const a=clamp((G[k]-0.06)*1.5,0,0.95);t.mS.opacity=a*(1-b);t.mB.opacity=a*b*0.9;t.mC.opacity=Sc[k]*0.95;t.mS.visible=t.mS.opacity>0;t.mB.visible=t.mB.opacity>0;t.mC.visible=t.mC.opacity>0;t.bm.roughness=0.5+0.38*Sc[k]})}
+  const b=clamp((v-2)/6,0,1);U.tg.forEach((t,k)=>{const a=clamp((G[k]-0.06)*1.5,0,0.95);t.mS.opacity=a*(1-b);t.mB.opacity=a*b*0.9;t.mC.opacity=Sc[k]*0.95;t.mC.map=v/(U.wr||.36)/60>WHEEL_BLUR?scrubTex().blur:scrubTex().sharp;t.mS.visible=t.mS.opacity>0;t.mB.visible=t.mB.opacity>0;t.mC.visible=t.mC.opacity>0;t.bm.roughness=0.5+0.38*Sc[k]})}
 function gestSet(m,ty,delay=0){if(ob.sim)return false;const u=m&&m.userData;if(!u||u.gest)return false;u.gest={ty,t:-delay,dur:ty==='shake'?1.3:ty==='fist'?1.7:1.5,e:0};return true}
 // One gesture clock for the driver's view, T-cam and trackside cameras.
 function gesturePose(G){
