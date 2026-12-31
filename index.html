@@ -5991,9 +5991,10 @@ vec3 driverPaint(vec3 c,vec3 p,vec3 n){
   }
   return c;}`).replace('#include <color_fragment>','#include <color_fragment>\nif(vLiv>0.5){vec3 n=normalize(vLn);vec3 paint=driverPaint(livCol(vLp,n),vLp,n);float occlusion=smoothstep(0.08,0.65,vLp.y);diffuseColor.rgb=srgbL(diffuse*paint*mix(0.57,0.91,occlusion));}'+
       /* from the driver's seat: the inside of the cockpit and its rim in bare carbon, up to where the paint starts */
-      '\nif(lCk>0.5&&vLiv>-0.5&&abs(vLp.x)<0.325&&vLp.z>-1.0&&vLp.z<0.5&&vLp.y>0.40){ckI=1.0;diffuseColor.rgb=ckCol(vLp,normalize(vLn));}')
+      '\nif(lCk>0.5&&vLiv<1.5&&(abs(vLp.x)<0.405&&vLp.z>-1.03&&vLp.z<0.55&&vLp.y>0.30||abs(vLp.x)<0.68&&vLp.y>0.7125&&vLp.z>-0.95&&vLp.z<-0.6))discard;'+
+      '\nif(lCk>0.5&&vLiv>-0.5&&vLiv<1.5&&abs(vLp.x)<0.325&&vLp.z>-1.0&&vLp.z<0.5&&vLp.y>0.40){ckI=1.0;diffuseColor.rgb=ckCol(vLp,normalize(vLn));}')
       /* the mirrors' glass: dark, and as smooth as it comes, so it shows the sky and the road round it */
-      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nif(vLiv<-0.5){roughnessFactor=0.06;metalnessFactor=1.0;}if(ckI>0.5){roughnessFactor=ckM.x;metalnessFactor=ckM.y;}else if(lCk>0.5&&vLp.z<-0.9&&abs(vLp.x)<0.3&&vLn.y>0.3)roughnessFactor=0.8; /* (the nose ahead of the driver, in matt paint) */')
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nif(vLiv<-0.5){roughnessFactor=0.06;metalnessFactor=1.0;}if(ckI>0.5){roughnessFactor=ckM.x;metalnessFactor=ckM.y;}else if(lCk>0.5&&vLp.z<-0.9&&abs(vLp.x)<0.3&&vLn.y>0.3||vLiv>1.5)roughnessFactor=0.8; /* (the nose ahead of the driver, in matt paint) */')
       // Roll off hot highlights so the contours of pale paint survive direct sun.
 };
   m.customProgramCacheKey=()=>'livery10';return K[id]=m}
@@ -6021,8 +6022,8 @@ function carMesh(key,code,tyre){
 }
 /* from the driver's seat the halo is a hand's breadth from the eyes while they look far down the road: out of focus, a soft dark shape the track
    shows through, as it is in the drivers' own onboard footage; from outside, the solid part */
-function haloLook(u,ck){if(!u.halo)return;const md=ck?ob.halo||'soft':'out';u.halo.visible=md!=='off';if(u.haloCk===md)return;u.haloCk=md;ck=md==='soft'; /* the setting: soft (as the onboard footage shows it), solid, or off */const G=carKit.hg||(carKit.hg=new THREE.MeshBasicMaterial({color:0x0d1017,transparent:true,opacity:0.66,depthWrite:false}));
-  u.halo.traverse(m=>{if(!m.isMesh)return;if(!m.userData.m0)m.userData.m0=m.material;m.material=ck?G:m.userData.m0;m.renderOrder=ck?3:0})}
+function haloLook(u,ck){if(!u.halo)return;const md=ck?ob.halo||'soft':'out',C=ob.ckpit&&ob.ckpit.parent===u.ch?ob.ckpit.userData:null; /* the setting: soft (as the onboard footage shows it), solid, or off. From the driver's eyes it is the round one (ckTub); the model's own is for every other view */
+  u.halo.visible=!ck;if(ck&&C){C.halo.visible=md!=='off';const m=C.haloM,q=md==='soft';if(m.transparent!==q){m.transparent=q;m.opacity=q?.80:1;m.needsUpdate=true}}else if(C)C.halo.visible=false;u.haloCk=md}
 /* the safety car: a front-engined GT coupé in silver with a red flash and SAFETY CAR down each side, across the bonnet and over the tail; its
    light bar on the roof flashes amber left and right in turn, with amber flashers in the grille and lights front and rear. The body is a side
    profile extruded across the car with rounded edges, narrowed towards the nose and tail and in at the glass; the wheels roll with it */
@@ -7025,49 +7026,50 @@ vec4 rdLap(float s){float f=s/rdS,i=floor(f);int a=int(mod(i,rdN)),b=int(mod(i+1
 vec3 rdCol(){vec2 p=vRd;float o=p.x,s=p.y;vec4 L=rdLap(s);float px=max(length(dFdx(p)),length(dFdy(p)));
   vec4 a=rdHex(p/1.15,dFdx(p)/1.15,dFdy(p)/1.15);
   vec4 m1=texture2D(rdM,p/37.0),m2=texture2D(rdM,p.yx/11.3+0.31),m3=texture2D(rdM,p/2.9+m1.xy*0.2),m4=texture2D(rdM,mat2(0.84,0.54,-0.54,0.84)*p/2.17+m1.ba*0.5),m5=texture2D(rdM,mat2(0.31,-0.95,0.95,0.31)*p/1.37+m2.ba*0.4);
-  /* the stones, then the mottle of the mat, small to large */
-  vec3 c=rdC*(0.52+0.96*a.b)*(1.0+0.44*(m1.r-0.5)+0.34*(m2.g-0.5)+0.24*(m3.b-0.5)+0.26*(m4.r-0.5)+0.26*(m5.g-0.5));c*=mix(vec3(1.03,1.0,0.95),vec3(0.97,1.0,1.04),m1.b);
+  /* the stones, then the mottle of the mat, small to large: faint, as a road laid in one go to racing tolerances is even in tone from end to end, and
+     what shows is the direction the paver went in */
+  vec3 c=rdC*(0.52+0.96*a.b)*(1.0+(0.08+0.20*rdW)*(m1.r-0.5)+(0.05+0.20*rdW)*(m2.g-0.5)+0.07*(m3.b-0.5)+0.09*(m4.r-0.5)+0.09*(m5.g-0.5)+0.13*(texture2D(rdM,vec2(o*0.21+0.13,s*0.0031)).b-0.5)+0.08*(texture2D(rdM,vec2(o*0.9,s*0.012)).r-0.5));
   float ro=0.60+0.36*a.a+0.10*(m2.r-0.5);rdT=(a.rg-0.5)*2.0;
   /* the paver's lanes and its night joints */
-  float lane=abs(abs(o)-1.9),aa=px+0.004,seam=(1.0-smoothstep(0.010,0.010+aa,lane))*min(1.0,0.02/aa)*(0.5+0.5*m2.b);
-  float bay=floor(s/61.0),jt=abs(s-(bay+0.25+0.5*rdH(vec2(bay,3.0)).x)*61.0-0.02*sin(o*9.0));seam=max(seam,(1.0-smoothstep(0.012,0.012+aa,jt))*min(1.0,0.024/aa));
-  c*=1.0+0.07*(rdH(vec2(bay+step((bay+0.25+0.5*rdH(vec2(bay,3.0)).x)*61.0,s),floor((o+1.9)/3.8))).x-0.5);
+  float lane=abs(abs(o)-1.9),aa=px+0.004,seam=(1.0-smoothstep(0.010,0.010+aa,lane))*min(1.0,0.02/aa)*(0.5+0.5*m2.b)*(0.22+0.5*rdW);
+  float bay=floor(s/61.0),jt=abs(s-(bay+0.25+0.5*rdH(vec2(bay,3.0)).x)*61.0-0.02*sin(o*9.0));seam=max(seam,(1.0-smoothstep(0.012,0.012+aa,jt))*min(1.0,0.024/aa)*rdW);
+  c*=1.0+(0.02+0.05*rdW)*(rdH(vec2(bay+step((bay+0.25+0.5*rdH(vec2(bay,3.0)).x)*61.0,s),floor((o+1.9)/3.8))).x-0.5);
   c*=1.0-0.55*seam;
   /* patches cut out and filled: newer, blacker, finer, sealed round the edge with bitumen */
-  for(int k=0;k<2;k++){float z=k==0?27.0:43.0,q=floor(s/z);vec2 h=rdH(vec2(q,float(k)*7.0+1.0)),h2=rdH(vec2(q,float(k)*5.0+11.0));if(h.x>0.5)continue;
+  for(int k=0;k<2;k++){float z=k==0?27.0:43.0,q=floor(s/z);vec2 h=rdH(vec2(q,float(k)*7.0+1.0)),h2=rdH(vec2(q,float(k)*5.0+11.0));if(h.x>0.55*rdW)continue; /* (on the streets: a circuit is resurfaced, not patched) */
     vec2 hs=vec2(0.35+0.9*h2.x,0.7+2.6*h2.y),d=abs(p-vec2((h.y-0.5)*2.0*(L.w-1.6),(q+0.5)*z+(h2.x-0.5)*8.0))-hs;float e=max(d.x,d.y)+0.012*(m3.r-0.5);
     float in1=1.0-smoothstep(-aa,aa,e),bd=(1.0-smoothstep(0.022,0.022+aa,abs(e)))*min(1.0,0.044/aa);
-    c=mix(c,c*(h.y>0.6?1.22:0.70),in1);ro=mix(ro,ro-0.04,in1);c=mix(c,vec3(0.010),bd*0.85);ro=mix(ro,0.42,bd);rdT*=1.0-0.8*bd;}
+    c=mix(c,c*(h.y>0.6?1.08:0.84),in1);ro=mix(ro,ro-0.04,in1);c=mix(c,vec3(0.010),bd*0.3);ro=mix(ro,0.5,bd);rdT*=1.0-0.8*bd;}
   /* cracks, sealed or not, and oil */
   float cell=floor(s/20.0),fs=s-cell*20.0,wn=smoothstep(0.0,1.0,fs)*smoothstep(20.0,19.0,fs);vec2 h=rdH(vec2(cell,19.0));
   vec2 fu=vec2(o/20.0+h.x,(h.y>0.5?fs:20.0-fs)/20.0);vec3 f=texture2DGradEXT(rdF,fu,dFdx(p)/20.0,dFdy(p)/20.0).rgb*wn*rdW;
   float old=smoothstep(0.42,0.6,m1.a);f.g*=old;f.r*=smoothstep(0.40,0.5,m1.a);
   c=mix(c,vec3(0.009),min(1.0,f.r*1.3)*0.86);ro=mix(ro,0.36,f.r);rdT*=1.0-0.85*min(1.0,f.r*1.3);c*=1.0-0.55*f.g;c=mix(c,c*0.42,f.b*0.8);ro=mix(ro,0.40,f.b*0.7);
-  /* rubber: two lanes where the tyres run and a film between them, patchy and streaked along the lap, thickest where they brake */
+  /* rubber: one broad band laid down lap after lap, soft at its edges, a little darker where the tyres themselves run, and thickest where they brake */
   float d=o-L.x,st1=texture2D(rdM,vec2(o*0.42,s*0.0043)).r,st2=texture2D(rdM,vec2(o*1.7+0.3,s*0.017)).g;
-  vec2 g=vec2(d-0.8,d+0.8)/0.40;float ln=exp(-g.x*g.x)+exp(-g.y*g.y),film=exp(-d*d/2.6);
-  float rub=clamp((0.54*ln+0.44*film)*(0.62+0.76*st1)*(0.8+0.4*m2.a)*(1.0+0.55*L.y),0.0,0.90);
+  vec2 g=vec2(d-0.8,d+0.8)/0.52;float ln=exp(-g.x*g.x)+exp(-g.y*g.y),film=exp(-d*d/4.6);
+  float rub=clamp((0.14*ln+0.45*film)*(0.86+0.28*st1)*(0.95+0.10*m2.a)*(1.0+0.45*L.y),0.0,0.74);
   /* tyre marks: long dark strokes laid by locked and sliding tyres, each a tyre's width or less */
   float sk=smoothstep(0.60,0.70,st2+0.05*(m3.g-0.5))*exp(-d*d/2.2)*L.y,sk2=smoothstep(0.66,0.72,texture2D(rdM,vec2(o*0.9+0.09*s*0.05+0.6,s*0.0071)).b)*exp(-d*d/5.0)*(0.25+0.75*L.y);
-  rub=max(rub,0.0)+(1.0-rub)*min(0.62,0.60*sk+0.34*sk2);
-  c=mix(c,vec3(0.0085,0.0085,0.009),rub);ro=mix(ro,0.56,rub*0.8);rdT*=1.0-0.45*rub;
+  rub=max(rub,0.0)+(1.0-rub)*min(0.40,0.34*sk+0.12*sk2);
+  c=mix(c,vec3(0.0105,0.0105,0.0112),rub);ro=mix(ro,0.58,rub*0.8);rdT*=1.0-0.45*rub;
   /* marbles: crumbs of rubber thrown clear of the line, out where nobody drives; far off, only the grey they make */
   float side=sign(L.z),off=side*o,z0=max(side*L.x+1.9,L.w-5.0),mk=abs(L.z)*smoothstep(z0,z0+1.3,off)*(1.0-0.6*smoothstep(L.w-1.2,L.w-0.4,off))*(0.35+1.1*smoothstep(0.35,0.7,m2.b));
-  mk+=0.10*smoothstep(2.3,3.4,abs(d))*m2.b;
+  mk+=0.05*smoothstep(2.3,3.4,abs(d))*m2.b;
   if(mk>0.01){vec2 q=p/vec2(0.075,0.095),i=floor(q),r=rdH(i+7.0),e=(fract(q)-0.25-0.5*rdH(i+31.0));float an=r.y*6.28;e=mat2(cos(an),sin(an),-sin(an),cos(an))*e;
     float sz=0.06+0.15*r.y,on=step(r.x,mk*0.55),dt=1.0-smoothstep(sz,sz+0.12+px/0.08,length(e*vec2(1.0,2.2))),near=1.0-smoothstep(0.02,0.06,px);
     c=mix(c,vec3(0.012),0.9*mix(mk*0.10,on*dt,near));ro=mix(ro,0.8,on*dt*near);}
   /* dust off the line dulls it, and lightens it a touch */
-  c*=1.0+0.13*smoothstep(1.6,4.5,abs(d))*(1.0-abs(L.z));
+  c*=1.0+0.09*smoothstep(1.6,6.0,abs(d))*(1.0-abs(L.z));
   /* the water: rdQ on the line the cars drive, rdO off it, with a ragged edge between where the line is drying; darker where it lies (rdK: in the
      other weathers the whole road is one wetness, and the material's own colour darkens it) */
-  if(rdQ+rdO>0.0){float dl=smoothstep(1.35,2.5,abs(d)+0.9*(m2.r-0.5)+0.5*(m3.g-0.5));rdV=mix(rdQ,rdO,dl);float pool=smoothstep(0.35,0.75,rdV+0.5*(m1.g-0.5)+0.3*(m2.b-0.5));c*=mix(vec3(1.0),mix(vec3(0.66,0.68,0.71),vec3(0.46,0.48,0.52),pool),min(1.0,rdV*1.3)*rdK);rdP=rdK*rdV*(0.10+0.90*smoothstep(0.42,0.72,m2.b*0.6+m1.g*0.4+0.12*(rdV-0.5)));}
+  if(rdQ+rdO>0.0){float dl=smoothstep(1.35,2.5,abs(d)+0.9*(m2.r-0.5)+0.5*(m3.g-0.5));rdV=mix(rdQ,rdO,dl);float pool=smoothstep(0.35,0.75,rdV+0.5*(m1.g-0.5)+0.3*(m2.b-0.5));c*=mix(vec3(1.0),mix(vec3(0.78,0.80,0.83),vec3(0.57,0.59,0.63),pool),min(1.0,rdV*1.3)*rdK);rdP=rdK*rdV*(0.10+0.90*smoothstep(0.42,0.72,m2.b*0.6+m1.g*0.4+0.12*(rdV-0.5)));}
   rdT*=1.0-smoothstep(0.004,0.02,px);rdR=ro;return c;}
 `;
 function tarmacMat(at,N,night,perm){const T=THREE,H=Math.ceil(N/256),D=new Float32Array(256*H*4),m=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:1,metalness:0,envMapIntensity:.2});
   const tx=new T.DataTexture(D,256,H,T.RGBAFormat,T.FloatType);tx.minFilter=tx.magFilter=T.NearestFilter;
   m.userData={at:{set needsUpdate(v){D.set(at);tx.needsUpdate=true}},wet:{value:0},wetO:{value:0},wetK:{value:0},wetY:{value:new T.Color(0,0,0)}};
-  const u={...tarmacTex(),rdL:{value:tx},rdN:{value:N},rdS:{value:DS},rdW:{value:perm?.55:1},rdC:{value:new T.Color(night?0x36363a:perm?0x555453:0x525150).convertSRGBToLinear()},rdE:{value:night?1.3:0},rdQ:m.userData.wet,rdO:m.userData.wetO,rdK:m.userData.wetK,rdY:m.userData.wetY};
+  const u={...tarmacTex(),rdL:{value:tx},rdN:{value:N},rdS:{value:DS},rdW:{value:perm?0:.4},rdC:{value:new T.Color(night?0x303135:perm?0x414245:0x454648).convertSRGBToLinear()},rdE:{value:night?1.3:0},rdQ:m.userData.wet,rdO:m.userData.wetO,rdK:m.userData.wetK,rdY:m.userData.wetY};
   m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,u);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vRd;').replace('#include <begin_vertex>','#include <begin_vertex>\nvRd=uv*16.0;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float rdE,rdQ,rdO,rdK;uniform vec3 rdY;\n'+RDGL)
@@ -7130,11 +7132,6 @@ function ckShade(f,on){return f.replace('#include <common>','#include <common>\n
 reflectedLight.directSpecular+=directionalLights[0].color*0.022*ckM.z*ckA*ckAniso(normalize(normalMatrix*ckTan),directionalLights[0].direction,normalize(vViewPosition))*max(0.0,dot(normal,directionalLights[0].direction));
 #endif
 }`)}
-function ckMat(){const T=THREE,m=new T.MeshPhysicalMaterial({color:0xffffff,roughness:.4,metalness:0,clearcoat:.8,envMapIntensity:.9});
-  m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,ckTex());sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vLp;varying vec3 vLn;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLp=position;vLn=normal;');
-    sh.fragmentShader=ckShade(sh.fragmentShader,'').replace('#include <common>','#include <common>\nvarying vec3 vLp;varying vec3 vLn;')
-      .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=ckCol(vLp,normalize(vLn));').replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nroughnessFactor=ckM.x;metalnessFactor=ckM.y;')};
-  m.customProgramCacheKey=()=>'ckpit';return m}
 /* the two mirrors, from the driver's seat: what a camera behind each glass sees, looking back down the car, small (192 by 96), 170 m far, with no
    shadows of its own drawn and no post effects. Each is redrawn every third frame, on different frames. The glass turns the picture left to right
    as a mirror does, is slightly convex (more of the road squeezed in towards its edges), and shivers a little with the car */
@@ -7538,7 +7535,7 @@ function wheelMake(){
   const blade=(w,h,sk)=>{const s=new T.Shape();s.moveTo(0,-h/2);s.lineTo(w*.75,-h/2);s.quadraticCurveTo(w,-h/2,w,-h/2+sk);s.lineTo(w,h/2-sk*.5);s.quadraticCurveTo(w,h/2,w*.75,h/2);s.lineTo(0,h/2);s.lineTo(0,-h/2);
     return new T.ExtrudeGeometry(s,{depth:.003,bevelEnabled:true,bevelThickness:.0008,bevelSize:.0008,bevelSegments:1})};
   const pads=[-1,1].map(sd=>{const g=new T.Group();g.position.set(sd*.05,.014,-.02);const m=new T.Mesh(blade(.068,.031,.012),carbon);m.scale.x=sd;m.position.z=-.0015;g.add(m);rot.add(g);return g});
-  [-1,1].forEach(sd=>{const m=new T.Mesh(blade(.054,.014,.006),alu);m.scale.x=sd;m.position.set(sd*.055,-.036,-.024);rot.add(m)});
+  [-1,1].forEach(sd=>{const m=new T.Mesh(blade(.054,.014,.006),carbon);m.scale.x=sd;m.position.set(sd*.055,-.036,-.024);rot.add(m)});
   const hands=[-1,1].map(sd=>{
     const H=driverGlove(sd,'F1'),rest=new T.Vector3(sd*.129,-.038,.064);
     const y=new T.Vector3(sd*.34,.64,-.76).normalize();
@@ -7591,6 +7588,65 @@ function wheelMask(car){const u=car.userData,S=ob.scene,bg=S.background;for(cons
 // A single close-up cockpit insert in the wheel pass. The exterior model
 // is closed across the cockpit, so the harness, gloves and wheel need to
 // share depth with the helmet here, above that shell.
+/* the cockpit round the driver, for the view from their eyes: the model's own is a few flat boxes, so there it is cut away (lCk, in the livery's shader)
+   and this stands in its place, in the car's own coordinates. The opening is one smooth curve, wide at the shoulders and rounded at the front just
+   ahead of the wheel (C); the top of the chassis falls from it to meet the bodywork (O), in the car's own paint; inside, matt walls go down into the
+   dark; foam pads lie along both sides of the helmet; a low lip on the front edge throws the air over it; then the halo, and the mirrors on their stalks */
+function ckTub(){const T=THREE,g=new T.Group(),V=(x,y,z)=>new T.Vector3(x,y,z),
+  half=a=>new T.CatmullRomCurve3([...a.map(([x,y,z])=>V(-x,y,z)),...a.slice(0,-1).reverse().map(([x,y,z])=>V(x,y,z))]),
+  C=half([[.262,.800,.30],[.268,.800,.06],[.270,.787,-.18],[.264,.758,-.42],[.246,.732,-.62],[.208,.716,-.78],[.145,.709,-.875],[.072,.707,-.912],[0,.706,-.92]]),
+  O=half([[.405,.630,.50],[.405,.655,.10],[.405,.665,-.18],[.405,.674,-.42],[.404,.700,-.64],[.365,.694,-.84],[.255,.682,-.985],[.12,.682,-1.04],[0,.684,-1.045]]),
+  N=112,P=[],Q=[],D=[];
+  for(let k=0;k<=N;k++){const u=k/N,c=C.getPoint(u),t=C.getTangent(u);P.push(c);Q.push(O.getPoint(u));D.push(V(-t.z,0,t.x).normalize().multiplyScalar(-1))} /* (D: outward, across the edge) */
+  if(D[N/2].z>0)D.forEach(d=>d.negate());
+  /* a surface through rows of points, a row for each place along the edge; col, if any, shades it */
+  const loft=(row,up,col)=>{const pos=[],c=[],ix=[],uv=[],m=row(0).length;let along=0,q0=null;for(let k=0;k<=N;k++)row(k).forEach((q,i,a)=>{if(!i){if(q0)along+=q0.distanceTo(q);q0=q}const e=i?uv[uv.length-1]+a[i-1].distanceTo(q)/.032:0;uv.push(along/.032,e);pos.push(q.x,q.y,q.z);const v=col?col(i/(m-1),k/N,q):1;c.push(v,v,v)});
+      for(let k=0;k<N;k++)for(let i=0;i<m-1;i++){const a=k*m+i,b=a+m;ix.push(a,b,a+1,b,b+1,a+1)}
+      const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(pos,3));G.setAttribute('color',new T.Float32BufferAttribute(c,3));G.setAttribute('uv',new T.Float32BufferAttribute(uv,2));G.setIndex(ix);G.computeVertexNormals();
+      const n=G.attributes.normal,mid=(N/2)*m+(m>>1);if(up(V(n.getX(mid),n.getY(mid),n.getZ(mid)))<0){for(let i=0;i<ix.length;i+=3){const t=ix[i];ix[i]=ix[i+1];ix[i+1]=t}G.setIndex(ix);G.computeVertexNormals()}return G},
+    add=(G,m)=>{const o=new T.Mesh(G,m);g.add(o);return o},off=(k,d,y)=>V(P[k].x+D[k].x*d,P[k].y+y,P[k].z+D[k].z*d);
+  const twill=canvasTex(128,128,(x,w,h)=>{const n=8,a=w/n;for(let j=0;j<n;j++)for(let i=0;i<n;i++){const on=(i+j)%4<2,l=on?58:34;x.fillStyle=`rgb(${l},${l},${l+3})`;x.fillRect(i*a,j*a,a,a);x.fillStyle='rgba(0,0,0,.35)';on?x.fillRect(i*a,j*a,1.5,a):x.fillRect(i*a,j*a,a,1.5)}});twill.wrapS=twill.wrapT=T.RepeatWrapping;twill.anisotropy=8;
+  const dark=new T.MeshStandardMaterial({map:twill,color:0xb4b6ba,roughness:.62,metalness:0,envMapIntensity:.45,vertexColors:true,side:T.DoubleSide}),satin=new T.MeshStandardMaterial({color:0x0c0d0f,roughness:.42,metalness:.1,envMapIntensity:.6});
+  /* the top of the chassis, rolling over from the edge, then the side of it going down out of sight */
+  const deck=loft(k=>{const a=off(k,.004,.0025),z=Q[k],r=[a];for(let i=1;i<=9;i++){const t=i/9,e=t*t*(3-2*t);r.push(V(a.x+(z.x-a.x)*t,a.y+(z.y-a.y)*(.55*t+.45*e)+.006*Math.sin(Math.PI*t),a.z+(z.z-a.z)*t))}r.push(V(z.x+D[k].x*.006,z.y-.03,z.z+D[k].z*.006),V(z.x+D[k].x*.006,.34,z.z+D[k].z*.006));return r},n=>n.y);
+  {const n=deck.attributes.position.count;deck.setAttribute('liv',new T.Float32BufferAttribute(new Float32Array(n).fill(2),1))}
+  g.userData.dark=dark;const dk=g.userData.deck=add(deck,dark);dk.name='cockpit deck';
+  /* inside: matt walls, darker the further down */
+  add(loft(k=>[[.004,.0025],[-.010,-.012],[-.016,-.045],[-.022,-.12],[-.026,-.21],[-.03,-.36]].map(([d,y])=>off(k,d,y)),n=>n.z,(t)=>1-.86*Math.min(1,t*1.25)),dark);
+  /* the edging along the opening */
+  {const e=new T.TubeGeometry(new T.CatmullRomCurve3(P.map((_,k)=>off(k,-.001,.002)).filter((_,k)=>k%2===0)),150,.0062,8);add(e,satin)}
+  /* the bolts that hold the edging down */
+  {const b=new T.InstancedMesh(new T.CylinderGeometry(.0042,.0042,.003,14),new T.MeshStandardMaterial({color:0x6d7077,roughness:.4,metalness:.7,envMapIntensity:.6}),18),M=new T.Matrix4(),q=new T.Quaternion(),e=new T.Vector3(1,1,1),up=V(0,1,0);
+    for(let i=0;i<18;i++){const k=Math.round((.17+.66*i/17)*N),a=off(k,-.0135,-.030),n=V(-D[k].x,.12,-D[k].z).normalize();M.compose(a,q.setFromUnitVectors(up,n),e);b.setMatrixAt(i,M)}b.frustumCulled=false;g.add(b)}
+  /* the lip on the front edge, highest in the middle, leaning forward */
+  {const L=Array.from({length:41},(_,k)=>k/40),pos=[],ix=[],F=[];L.forEach((t,k)=>{const u=.5+(t-.5)*.30,c=C.getPoint(u),q=C.getTangent(u),n=V(q.z,0,-q.x).normalize();if(n.z>0)n.negate();const h=.021*Math.pow(Math.sin(Math.PI*t),.6);
+      [[.006,.002],[.012,h*.6],[.021,h],[.024,h-.001],[.016,h*.5],[.013,.001]].forEach(([d,y])=>pos.push(c.x+n.x*d,c.y+y,c.z+n.z*d))});
+    for(let k=0;k<40;k++)for(let i=0;i<5;i++){const a=k*6+i,b=a+6;ix.push(a,b,a+1,b,b+1,a+1)}const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(pos,3));G.setIndex(ix);G.computeVertexNormals();const m=satin.clone();m.side=T.DoubleSide;add(G,m)}
+  /* the pads either side of the helmet: foam in a dark cloth cover, square-shouldered and rounded, running out to nothing at the front */
+  {const cloth=canvasTex(256,256,(x,w,h)=>{x.fillStyle='#1c1d20';x.fillRect(0,0,w,h);for(let y=0;y<h;y+=2)for(let q=(y/2)%2;q<w;q+=2){const l=20+Math.random()*20;x.fillStyle=`rgb(${l},${l},${l+2})`;x.fillRect(q,y,1,1)}});
+    cloth.wrapS=cloth.wrapT=T.RepeatWrapping;cloth.repeat.set(9,4);cloth.anisotropy=8;const m=new T.MeshStandardMaterial({map:cloth,roughness:.96,metalness:0,envMapIntensity:.4,side:T.DoubleSide}),st=new T.MeshStandardMaterial({color:0x34363b,roughness:.95});
+    for(const s of[-1,1]){const n=48,r=28,pos=[],uv=[],ix=[],seam=[];for(let k=0;k<=n;k++){const t=k/n,z=.34-.86*t,e=Math.min(1,(1-t)/.30),q=Math.pow(Math.max(0,1-(1-e)*(1-e)),.5),u0=C.getPoint(s<0?t*.335:1-t*.335);let lo=0,hi=.5;for(let i=0;i<18;i++){const a=(lo+hi)/2;C.getPoint(a).z>z?lo=a:hi=a}const c=C.getPoint(lo),
+          hw=.006+.041*q,hh=.012+.048*q,cx=-c.x-.010-hw,cy=c.y+.014*q-hh+.004;
+        for(let i=0;i<=r;i++){const a=i/r*Math.PI*2,ca=Math.cos(a),sa=Math.sin(a),f=v=>Math.sign(v)*Math.pow(Math.abs(v),.62);pos.push(s*(cx+hw*f(ca)),cy+hh*f(sa),z);uv.push(t,i/r)}
+        if(t<.93&&t>.03)seam.push(V(s*(cx-hw*.84),cy+hh*.86,z))}
+      for(let k=0;k<n;k++)for(let i=0;i<r;i++){const a=k*(r+1)+i,b=a+r+1;s>0?ix.push(a,a+1,b,b,a+1,b+1):ix.push(a,b,a+1,b,b+1,a+1)}
+      const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(pos,3));G.setAttribute('uv',new T.Float32BufferAttribute(uv,2));G.setIndex(ix);G.computeVertexNormals();add(G,m);
+      add(new T.TubeGeometry(new T.CatmullRomCurve3(seam),60,.0011,5),st)}}
+  /* the mirrors: a rounded shell round each glass (the picture in it is mirrorsUpdate's), on a stalk from the chassis */
+  {const rr=(p,w,h,r)=>{p.moveTo(-w+r,-h);p.lineTo(w-r,-h);p.quadraticCurveTo(w,-h,w,-h+r);p.lineTo(w,h-r);p.quadraticCurveTo(w,h,w-r,h);p.lineTo(-w+r,h);p.quadraticCurveTo(-w,h,-w,h-r);p.lineTo(-w,-h+r);p.quadraticCurveTo(-w,-h,-w+r,-h);return p};
+    for(const s of[-1,1]){const f=rr(new T.Shape(),.0605,.0315,.013);f.holes.push(rr(new T.Path(),.0545,.0262,.009));const fr=new T.ExtrudeGeometry(f,{depth:.012,bevelThickness:.003,bevelSize:.003,bevelSegments:3,curveSegments:10}).translate(0,0,-.010);
+      const bk=new T.SphereGeometry(1,24,14,0,Math.PI*2,0,Math.PI/2).rotateX(-Math.PI/2).scale(.0615,.0325,.055).translate(0,0,-.010);
+      for(const G of[fr,bk]){G.rotateX(-.039).translate(s*.515,.7472,-.7555);add(G,satin)}
+      const k=new T.TubeGeometry(new T.CatmullRomCurve3([V(s*.385,.690,-.80),V(s*.42,.716,-.795),V(s*.462,.738,-.785)]),12,.0065,8);k.scale(1,1,1);add(k,satin)}}
+  /* the halo, as round as the real one: the hoop over and ahead of the driver, and the one slim pillar down to the chassis */
+  {const h=g.userData.halo=new T.Group(),sec=(cv,n,a,b)=>{const G=new T.TubeGeometry(cv,n,1,16),p=G.attributes.position,U=G.attributes.uv;for(let i=0;i<p.count;i++){const u=U.getX(i),c=cv.getPointAt(u),w=typeof a==='function'?a(u):a,q=typeof b==='function'?b(u):b;p.setXYZ(i,c.x+(p.getX(i)-c.x)*w,c.y+(p.getY(i)-c.y)*q,c.z+(p.getZ(i)-c.z)*w)}G.computeVertexNormals();return G};
+    const hoop=new T.CatmullRomCurve3([[-.36,.90,.42],[-.352,.955,.18],[-.338,.968,-.08],[-.295,.966,-.34],[-.19,.957,-.555],[0,.951,-.64],[.19,.957,-.555],[.295,.966,-.34],[.338,.968,-.08],[.352,.955,.18],[.36,.90,.42]].map(a=>V(...a))),
+      pil=new T.CatmullRomCurve3([[0,.953,-.650],[0,.920,-.700],[0,.86,-.785],[0,.78,-.87],[0,.70,-.965]].map(a=>V(...a)));
+    const m=g.userData.haloM=new T.MeshStandardMaterial({color:0x131417,roughness:.62,metalness:0,envMapIntensity:.28});
+    const wide=u=>.0245+.004*Math.exp(-Math.pow((u-.5)/.07,2));h.add(new T.Mesh(sec(hoop,120,wide,.0215),m));
+    const G=sec(pil,40,1,.02),p=G.attributes.position,U=G.attributes.uv;for(let i=0;i<p.count;i++){const u=U.getX(i),c=pil.getPointAt(u),k=.0105+.016*Math.pow(1-u,6)+.012*Math.pow(u,8);p.setX(i,(p.getX(i)-c.x)*k);p.setZ(i,c.z+(p.getZ(i)-c.z)*.024)}G.computeVertexNormals();h.add(new T.Mesh(G,m));
+    h.children.forEach((o,i)=>o.renderOrder=3+i); /* (the pillar after the hoop, which hides its top) */g.add(h)}
+  g.traverse(o=>{if(o.isMesh)o.userData.noShadow=1});return g}
 function driverSeat(helmet){
   const T=THREE,seat=new T.Group(),head=new T.Mesh(helmet.geometry,helmet.material);
   seat.matrixAutoUpdate=false;seat.add(head);
@@ -7700,25 +7756,9 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
     for(const button of Object.values(U.B))button.position.z=button.userData.z;
     U.padT.fill(0);U.press=null;U.lastDrs=st2.drs;U.lastPit=!!st2.pit;U.bbRoll.rotation.y=(U.bb-56)*-.9}
   if(change){U.car=car;U.driver=driver;const[B,A]=LIV[car.userData.liv]||LIV.F1;U.hands.forEach(H=>H.paint(car.userData.liv,driver));wheelFace(U,new T.Color(A).getStyle());
-    // the cockpit round the driver: the tub's sides rising either side, padded along the top, and the front edge of the opening
-    if(!ob.ckpit){const g=new T.Group(),mB=ckMat();
-      [-1,1].forEach(sd=>{const sh=new T.Shape();[[.05,.45],[.05,.81],[-.2,.79],[-.55,.735],[-.95,.69],[-.95,.45]].forEach(([z,y],k)=>k?sh.lineTo(-z,y):sh.moveTo(-z,y));
-        const geo=new T.ExtrudeGeometry(sh,{depth:.06,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:2});geo.rotateY(Math.PI/2);geo.translate(sd*.3-.03,0,0);const m=new T.Mesh(geo,mB);m.userData.liv=1;g.add(m);
-        });
-      /* the headrest: one padded horseshoe round the driver's head, in dark fire-resistant cloth over foam, quilted, with its seam along the top */
-      {const cv=new T.CatmullRomCurve3([[-.272,.715,-.5],[-.27,.75,-.34],[-.262,.785,-.14],[-.235,.795,.03],[-.14,.8,.13],[0,.802,.155],[.14,.8,.13],[.235,.795,.03],[.262,.785,-.14],[.27,.75,-.34],[.272,.715,-.5]].map(a=>new T.Vector3(...a))),
-        pg=new T.TubeGeometry(cv,72,.037,14),pa=pg.attributes.position,U=pg.attributes.uv;
-        for(let i=0;i<pa.count;i++){const u=U.getX(i),c=cv.getPoint(u),e=Math.min(1,Math.min(u,1-u)/.03),k=.35+.65*Math.sqrt(1-(1-e)*(1-e)),q=1+.05*Math.cos(u*Math.PI*2*26); /* (rounded off at its two ends; swelling a little between the stitching) */
-          pa.setXYZ(i,c.x+(pa.getX(i)-c.x)*k*.8*q,c.y+(pa.getY(i)-c.y)*k*1.05*q,c.z+(pa.getZ(i)-c.z)*k*q)}
-        pg.computeVertexNormals();
-        const cloth=canvasTex(512,128,(x,w,h)=>{x.fillStyle='#1b1c1f';x.fillRect(0,0,w,h);for(let y=0;y<h;y+=2)for(let q=(y/2)%2;q<w;q+=2){const l=16+Math.random()*26;x.fillStyle=`rgb(${l},${l},${l+2})`;x.fillRect(q,y,1,1)}
-          for(let k=0;k<30;k++){const a=Math.random()*w,b=Math.random()*h,q=10+Math.random()*30,gr=x.createRadialGradient(a,b,0,a,b,q);gr.addColorStop(0,'rgba(120,116,108,.10)');gr.addColorStop(1,'rgba(120,116,108,0)');x.fillStyle=gr;x.fillRect(a-q,b-q,2*q,2*q)}
-          for(let k=0;k<2;k++){x.fillStyle='rgba(0,0,0,.75)';x.fillRect(k*w/2+w/4-2,0,4,h);x.fillStyle='rgba(150,150,152,.55)';for(let y=0;y<h;y+=6)x.fillRect(k*w/2+w/4+3,y,1,3)}
-          x.fillStyle='rgba(0,0,0,.8)';x.fillRect(0,h*.25-2,w,3);x.fillStyle='rgba(150,150,152,.5)';for(let q=0;q<w;q+=9)x.fillRect(q,h*.25+3,5,1)});
-        cloth.wrapS=cloth.wrapT=T.RepeatWrapping;cloth.repeat.set(13,1);cloth.anisotropy=8;g.add(new T.Mesh(pg,new T.MeshStandardMaterial({map:cloth,roughness:.97,metalness:0,envMapIntensity:.5})))}
-      const fr=new T.Mesh(new T.CylinderGeometry(.3,.3,.07,24,1,true,-Math.PI/2,Math.PI),mB);fr.rotation.z=Math.PI/2;fr.rotation.y=Math.PI/2;fr.scale.set(1,1,.28);fr.position.set(0,.62,-.93);fr.updateMatrix();fr.geometry.applyMatrix4(fr.matrix);fr.position.set(0,0,0);fr.rotation.set(0,0,0);fr.scale.set(1,1,1);fr.userData.liv=1;g.add(fr);
-      ob.ckpit=g}
-    ch.add(ob.ckpit);ob.ckpit.visible=!ob.wTcam}
+    if(!ob.ckpit)ob.ckpit=ckTub();
+    ob.ckpit.userData.deck.material=car.userData.shell?.material||ob.ckpit.userData.dark;
+    ch.add(ob.ckpit);ob.ckpit.visible=!ob.wTcam;haloLook(car.userData,ob.view==='cockpit')}
   W.matrix.multiplyMatrices(ch.matrixWorld,ob.wLocal);W.matrixWorldNeedsUpdate=true;
   // The grips and both front uprights are driven by the same rack.
   // No camera-local easing, even on the first frame after a cut.
@@ -8655,11 +8695,11 @@ function buildScene(r){
   const fl=(map,c=0xe4ebf5,k=1.3)=>night?{emissive:c,emissiveIntensity:k,emissiveMap:map||null}:{};ob.fl=fl;
   /* (what is on the road where: filled in from the corners below, before anything is drawn) */
   const roadAt=new Float32Array(N*4),raceM=tarmacMat(roadAt,N,night,PERM);for(let i=0;i<N;i++){roadAt[4*i]=L.off[i];roadAt[4*i+3]=W[i]/2}
-  if(WXG.w){raceM.color.setRGB(1-0.42*wk,1-0.4*wk,1-0.36*wk);raceM.userData.wet.value=raceM.userData.wetO.value=wk}if(wxE){wxE.road=raceM;raceM.userData.wetK.value=1} /* a wet road: darker, a little cold blue from the sky in it */
-  band(edge(1,1.0),edge(-1,1.0),0.03,0.03,raceM,{trk:1,uv:(k,o)=>[o/16,k*DS/16]});
+  if(WXG.w){raceM.color.setRGB(1-0.27*wk,1-0.25*wk,1-0.21*wk);raceM.userData.wet.value=raceM.userData.wetO.value=wk}if(wxE){wxE.road=raceM;raceM.userData.wetK.value=1} /* a wet road: darker, a little cold blue from the sky in it */
+  band(edge(1,1.04),edge(-1,1.04),0.03,0.03,raceM,{trk:1,uv:(k,o)=>[o/16,k*DS/16]});
   // white track-limit lines along the edge of the road
-  {const PLe=pitLane(r),ce=i=>PLe.c(PLe.k(i)),inRd=i=>{const k=PLe.k(i);return k<=PLe.b0-PLe.i0||k>=PLe.b1-PLe.i0},mo=i=>inRd(i)&&ce(i)+3>0.03&&ce(i)-3<-0.1; /* (across the pit road's mouths it's yellow and dashed: below, with the pit lane) */
-   for(const s of[1,-1])band(edge(s,-0.12),edge(s,0.03),0.042,0.042,lam({color:0xf0f0f0,...fl(null,0xffffff,0.55),...po(-3)}),{trk:1,uv:()=>[0,0],keep:s===PLe.sd?i=>!mo(i)&&!mo(wrap(i+1)):undefined})}
+  {const PLe=pitLane(r),ce=i=>PLe.c(PLe.k(i)),inRd=i=>{const k=PLe.k(i);return k>=0&&k<=PLe.L&&(k<=PLe.b0-PLe.i0||k>=PLe.b1-PLe.i0)},mo=i=>inRd(i)&&ce(i)+3>0.03&&ce(i)-3<-0.1; /* (across the pit road's mouths it's yellow and dashed: below, with the pit lane) */
+   for(const s of[1,-1])band(edge(s,-0.18),edge(s,0.03),0.042,0.042,lam({color:0xf0f0f0,...fl(null,0xffffff,0.55),...po(-3)}),{trk:1,uv:()=>[0,0],keep:s===PLe.sd?i=>!mo(i)&&!mo(wrap(i+1)):undefined})}
   // the street's own markings: centre line, lane lines and zebra crossings (none over the grid)
   if(!REAL){const us=G.lat0>15&&G.lon0<-50&&G.lon0>-170,pos=[],cols=[],wh=[0.88,0.88,0.86],ye=[0.93,0.72,0.12],gridZ=i=>i>N-Math.round(190/DS)||i<Math.round(15/DS);
     const quad=(f0,f1,o0,o1,c,yy=0.045)=>{const A=obPos(r,f0,o0),B=obPos(r,f0,o1),C=obPos(r,f1,o0),D=obPos(r,f1,o1);for(const q of[A,B,C,B,D,C])pos.push(q.x,q.y+yy,q.z);for(let k=0;k<6;k++)cols.push(...c)};
