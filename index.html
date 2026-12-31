@@ -1119,14 +1119,18 @@ const wxWith=(q,f)=>{const o=WXG;WXG=q;try{return f()}finally{WXG=o}}; // the sp
    same weather. sm: Straight Mode, which race control turns off once the line is wet and back on when it has nearly dried */
 const WXCL=c=>c==='I'?'inter':c==='W'?'wet':'slick';
 function wxRace(seed,T1){const R=rng((seed^0x5bd1e995)>>>0),dt=5,t0=-1200,n=Math.ceil((T1-t0)/dt)+2,sh=[],ez=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
-  for(let k=0,a=R()<0.22?-1000+700*R():500+2100*R();k<3&&a<T1;k++){const len=480+1080*R(),light=R()<0.22;sh.push({a,b:a+len,pk:light?0.1+0.12*R():0.3+0.7*Math.pow(R(),1.2),up:0.2+0.2*R(),ph:6.28*R()});a+=len+900+2400*R()}
-  const X={t0,dt,n,sh,rain:new Float32Array(n),wl:new Float32Array(n),wo:new Float32Array(n),sm:new Uint8Array(n)};
+  for(let k=0,a=R()<0.22?-1000+700*R():500+2100*R();k<3&&a<T1;k++){const len=480+1080*R(),light=R()<0.15;sh.push({a,b:a+len,pk:light?0.1+0.12*R():0.3+0.7*Math.pow(R(),1.2),up:0.2+0.2*R(),ph:6.28*R()});a+=len+900+2400*R()}
+  const X={t0,dt,n,sh,sd:seed%99991,rain:new Float32Array(n),wl:new Float32Array(n),wo:new Float32Array(n),sm:new Uint8Array(n)};
   let l=0,o=0,on=1;for(let i=0;i<n;i++){const t=t0+i*dt;let r=0;
     for(const q of sh){const x=(t-q.a)/(q.b-q.a);if(x>0&&x<1)r=Math.max(r,q.pk*ez(x/q.up)*ez((1-x)/0.4)*(1+0.14*Math.sin(t/47+q.ph)+0.08*Math.sin(t/19+2*q.ph)))}
     const dry=w=>0.0009*(1-0.75*r)*(0.4+0.9*w)*dt;
     l=Math.max(0,Math.min(1,l+r*(1.08-l)/220*dt-dry(l)));o=Math.max(l,Math.min(1,o+r*(1.08-o)/220*dt-0.34*dry(o)));
     if(on&&l>=0.2)on=0;else if(!on&&l<=0.1)on=1;X.rain[i]=r;X.wl[i]=l;X.wo[i]=o;X.sm[i]=on}
   return X}
+/* a team's forecast, tau seconds on from t, of the rain or of the road (k): what is there now, and the change to come, with its timing and its size
+   each off by an error of the team's own that drifts over five minutes or so. The nearer, the surer */
+function wxFc(X,ti,t,tau,k){const u=(t+1200)/300,b=Math.floor(u),f=u-b,e=q=>{const h=j=>2*hash3(ti,b+j,X.sd+q)-1;return h(0)*(1-f)+h(1)*f},n=wxAt(X,k,t);
+  return Math.max(0,Math.min(1,n+(wxAt(X,k,t+tau*(1+0.55*e(1)))-n)*(1+0.5*e(2))))}
 const wxAt=(X,k,t)=>{const A=X[k],u=Math.max(0,Math.min(X.n-1.001,(t-X.t0)/X.dt)),i=u|0;return k==='sm'?A[i]:A[i]+(A[i+1]-A[i])*(u-i)};
 wxSet((()=>{try{return localStorage.getItem('wx')}catch(e){return null}})()||'dry');
 const wxA=v=>WXG.mu*(1-WXG.aq*Math.max(0,Math.min(1,(v-45)/40)));   // the weather's share of the grip at speed v (aquaplaning above 160 km/h)
@@ -2687,7 +2691,7 @@ function simRace(r,S,M,seed,full){
        vibration chews it deeper, lap after lap */
     if(c.flat>0){const f0=c.flat;if(wear<0.6&&c.flat<0.55)c.flat=Math.max(0.5*(c.fl0||c.flat),c.flat-0.05*(1-wear));else if(wear>0.7)c.flat=Math.min(1,c.flat*(1+0.04*(wear-0.5)));
       if(full&&Math.abs(c.flat-f0)>0.01&&c.flats.length){c.flats[c.flats.length-1][2]=t;c.flats.push([t-1.5,c.flat,1e9])}}};
-  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*(c.age+c.xw)*dF(lap-1)+0.0035*Math.max(0,c.age+c.xw-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat*fVib+0.016*c.gr+(WX?wetPace(c.xp,wN):0))}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
+  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*(c.age+c.xw)*dF(lap-1)+0.0035*Math.max(0,c.age+c.xw-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat*fVib+0.016*c.gr+(WX?wetPace(c.xp,wN)+c.wetF*Math.min(1,wN/0.3):0))}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
   /* a safety car or a VSC: the stop costs about half as much (0.45 of the pit loss behind the SC, 0.6 under the VSC), so the strategist works
      out the rest of the race both ways: staying out on the plan it has, or stopping now and running the best of what's left (one more set to the
      flag, or two with a stop between), still using two dry compounds. It stops if that comes out quicker, track position included (the cars
@@ -2695,11 +2699,59 @@ function simRace(r,S,M,seed,full){
   /* (not once it is ending, as teams are told: the safety car "in this lap", or the "VSC ending" warning about 15 s ahead. A stop then is
      made as the field, bunched up behind it, goes racing again: it costs the full time, and every place) */
   const scEnding=()=>sc.inDone||sc.mode==='SC'&&sc.end!=null&&lapOf(leader())>=sc.end||sc.mode==='VSC'&&sc.until!=null&&sc.until-t<15;
+  /* changeable weather: calling the tyres. Each team has its own forecast (fcst): the road as it is now, and how it will change, its timing and its
+     size both off by up to about half, by an error that drifts over a few minutes, so the next lap is nearly sure and ten laps on is a guess. From it
+     (wxPlan) the best way through the laps ahead: stay on these tyres so many laps then change, or change now, a stop between each, set against
+     the time each tyre loses on the road expected. A bold driver (c.bold, -1 to 1) reckons it is drier than it is and moves for less: early onto
+     slicks, late off them. A cautious one waits to be sure, but goes when the rivals round them go */
+  const lapW=(ty,w)=>{const A=S.wx.lap[ty];let k=0;while(k<WXW.length-2&&w>WXW[k+1])k++;return A[k]+(A[k+1]-A[k])*clamp((w-WXW[k])/(WXW[k+1]-WXW[k]),0,1)},TC3=['slick','inter','wet'];
+  const fcst=(ti,tau)=>wxFc(WX,ti,t,tau,'wl');
+  const wxPlan=(c,rem,stop,owed)=>{const H=Math.min(rem,14),cur=WXCL(c.tyre),ty=TY[c.tyre],nz=gs()*0.018,C={},V={},st2=S.pitLoss+0.006*r.lap+0.5*tpS;
+    const w=Array.from({length:H},(_,j)=>Math.max(0,fcst(c.ti,(j+0.4)*1.1*r.lap)-0.06*c.bold+nz));
+    for(const y of TC3)C[y]=w.map(x=>lapW(y,x)+(y==='inter'?5*Math.max(0,1-x/0.22):y==='wet'?5*Math.max(0,1-x/0.48):0)); /* (a wet tyre on a dry line: the wear, too) */
+    for(const y of TC3){V[y]=new Float64Array(H+1)}
+    for(let j=H-1;j>=0;j--)for(const y of TC3){let m=C[y][j]+V[y][j+1];for(const z of TC3)if(z!==y&&j>0)m=Math.min(m,st2+C[z][j]+V[z][j+1]);V[y][j]=m}
+    let stay=1e9,run=0;for(let k=1;k<=H;k++){const a=c.age+c.xw+k-1;run+=C[cur][k-1]+(ty.wet?ty.deg*a+0.0035*Math.max(0,a-ty.life):0)*r.lap;if(k===H)stay=Math.min(stay,run+owed);else for(const y of TC3)if(y!==cur)stay=Math.min(stay,run+st2+V[y][k])}
+    let now=1e9,to=null;for(const y of TC3){if(y===cur&&!ty.wet)continue;const T=stop+V[y][0]+(y===cur?3:0);if(T<now){now=T;to=y}}
+    return{gain:stay-now,to,w,C}};
+  /* which slicks: by how long they will be run, to the flag or to the next rain the forecast has */
+  const slickFor=(w,rem)=>{let n=w.findIndex((x,j)=>j>1&&x>0.16);if(n<0)n=rem;return n<=TY.S.life*0.9?'S':n<=TY.M.life?'M':'H'};
+  const posOf=c=>1+cars.filter(o=>o!==c&&!o.out&&o.s>c.s).length,tNm=x=>({I:'intermediates',W:'full wets'})[x]||'slicks';
+  /* the call, on the run to the pit entry. An object: come in. -1: stay out, and nothing else to decide. 0: on slicks in the dry, the usual strategy */
+  const wxCall=(c,lap)=>{const rem=laps-lap,cur=WXCL(c.tyre),wet=!!TY[c.tyre].wet;if(rem<2||c.inc)return wet?-1:0;
+    const owed=!wet&&!c.wetU&&c.stint<c.plan.length-1?0.7*S.pitLoss:0,cheap=sc&&!scEnding()?(sc.mode==='VSC'?0.6:0.45):1,
+      Q2=wxPlan(c,rem,S.pitLoss*cheap+0.006*r.lap+0.5*tpS,owed),{to,w,C}=Q2,best=wxTyre(wN),lose=lapW(cur,wN)-lapW(best,wN),vm=Lr/r.lap;
+    let thr=3-7*c.bold+3*gs(),cov=null;
+    /* a rival right by it on the road has just changed: a cautious driver goes with them rather than be the odd one out */
+    if(to!==cur)for(const o of cars){if(o===c||o.out||o.ti===c.ti||!o.wxL||lap-o.wxL.lap>1||WXCL(o.wxL.to)!==to||Math.abs(o.wxL.p-posOf(c))>2)continue;cov=o;thr-=5*(1-c.bold)/2+1;break}
+    /* (fresh from a stop, the new tyres are given a few laps unless they are plainly wrong) */
+    if(c.wxL&&lap-c.wxL.lap<4&&lose<9)thr+=25;
+    const go=Q2.gain>thr&&(to!==cur||c.age>8);
+    if(!go){
+      if(!wet&&lose>2.5&&!c.sg&&cars.filter(o=>!o.out&&TY[o.tyre].wet).length>=4){c.sg={lap,p:posOf(c)};log(lap,t,`${c.name} stays out on slicks in the wet, betting that it won't last.`,'wx',c.id,{gam:1})}
+      if(wet||wN>0.1)return -1;
+      /* on slicks with a stop due and rain on the way: wait for it, and make the one stop do for both */
+      if(c.stint<c.plan.length-1&&c.plan[c.stint].end<=lap&&!sc&&c.age<=TY[c.tyre].life+4&&w.slice(0,6).some(x=>x>0.18)){if(!c.wtR)log(lap,t,`${c.name} is due a stop but stays out: the team expects rain.`,'wx',c.id);c.wtR=1;c.plan[c.stint].end=lap+1;return -1}
+      return 0}
+    /* its team-mate on the way in too: stack behind them if a lap on the wrong tyres would cost more than the wait */
+    const mate=cars.find(a=>a!==c&&a.ti===c.ti&&(a.st==='pit'||a.pitNow));
+    if(mate&&!sc&&c.stag!==lap-1&&C[cur][0]-C[to][0]<5){c.stag=lap;log(lap,t,`${c.name} stays out a lap: the team stops ${mate.name} first.`,'pit',c.id);return -1}
+    const x=to==='inter'?'I':to==='wet'?'W':slickFor(w,rem),early=to!==cur&&lapW(cur,wN)<lapW(to,wN)-0.3;
+    c.plan=c.plan.slice(0,c.stint+1);c.plan[c.stint].end=lap;c.plan.push({c:x,end:laps});
+    return{why:to===cur?'worn':early?'gamble':cov&&Q2.gain<thr+5*(1-c.bold)/2+1?'wcover':to==='slick'?'dry':'rain',tgt:cov}};
+  /* what it came to, five laps on: places won or lost by a change made before the road was ready for it, or by staying out */
+  const wxLap=(c,L,tt)=>{const G=c.wxL;if(G&&G.gam&&!G.done&&L-G.lap===5){G.done=1;const d=G.p-posOf(c);G.res=d;if(d>=2)log(L,tt,`${c.name}'s early change to ${tNm(G.to)} has paid off: P${G.p} to P${posOf(c)}.`,'wx',c.id,{gam:1});else if(d<=-2){G.bad=1;log(L,tt,`${c.name}'s early change to ${tNm(G.to)} has cost them: P${G.p} to P${posOf(c)}.`,'wx',c.id,{gam:1})}}
+    if(c.sg&&!TY[c.tyre].wet&&wN<0.12){const p=posOf(c),d=c.sg.p-p;c.sgR.push([c.sg.lap,L,d]);log(L,tt,d>=0?`${c.name} stayed out on slicks and it has paid off: P${c.sg.p} to P${p}.`:`${c.name} stayed out on slicks through the rain and lost ${-d} place${d===-1?'':'s'} by it.`,'wx',c.id,{gam:1});c.sg=null}};
+  /* the grid: what the road is now and what it is about to be. Rain on it, everyone chooses for themselves */
+  const wxGrid=()=>{for(const c of cars){/* (wetF: how at home they and their car are in the wet today, typically a second a lap either way) */c.bold=clamp(2.6*(c.aggr-1)-1.6*(c.cons-1),-1,1);c.wetF=gs()*0.011;c.wxS=[];c.sgR=[];c.wxL=null;c.sg=null;c.wetU=0;
+      const q=wxPlan(c,laps,0,0),b=['slick','inter','wet'].reduce((m,y)=>{const T=q.C[y].slice(0,6).reduce((a,x)=>a+x,0);return!m||T<m.T-0.5?{y,T}:m},null).y;
+      if(b==='slick')continue;const x=b==='inter'?'I':'W';c.wetU=1;c.plan=[{c:x,end:laps}];c.tyre=x;c.stints[0].c=x;c.strat='starting on '+tNm(x)+', then by the weather'}
+    const n=cars.filter(c=>c.wetU).length;if(n)log(0,-T0,n===cars.length?`A wet start: everyone on ${tNm(cars[0].tyre)==='full wets'&&cars.some(c=>c.tyre==='I')?'wet-weather tyres':tNm(cars[0].tyre)}.`:`A damp start: ${n} car${n>1?'s':''} on wet-weather tyres, ${cars.length-n} on slicks.`,'wx')};
   const scCall=(c,lap)=>{const rem=laps-lap;if(lap<=2||rem<4||c.inc||scEnding())return null;const disc=(sc.mode==='VSC'?0.6:0.45)*S.pitLoss+0.006*r.lap+0.5*tpS,used=new Set(c.stints.map(q=>q.c));
     let A=0;{let a=lap;for(let k=c.stint;k<c.plan.length;k++){const e=k===c.plan.length-1?laps:clamp(c.plan[k].end,a+1,laps),n=e-a;A+=stG(c.plan[k].c,a,n,k===c.stint?c.age:0);if(k>c.stint)A+=stopC;a=e}}
     let B=1e9,P=null;const D=['S','M','H'];
-    for(const f of D){const u1=new Set(used).add(f);if(u1.size>=2){const T=stG(f,lap,rem);if(T<B){B=T;P=[{c:f,end:laps}]}}
-      if(rem>=12)for(const f2 of D){if(f2===f||new Set(u1).add(f2).size<2)continue;for(let e=lap+5;e<=laps-5;e++){const T=stG(f,lap,e-lap)+stopC+stG(f2,e,laps-e);if(T<B){B=T;P=[{c:f,end:e},{c:f2,end:laps}]}}}}
+    for(const f of D){const u1=new Set(used).add(f);if(u1.size>=2||c.wetU){const T=stG(f,lap,rem);if(T<B){B=T;P=[{c:f,end:laps}]}}
+      if(rem>=12)for(const f2 of D){if(f2===f||!c.wetU&&new Set(u1).add(f2).size<2)continue;for(let e=lap+5;e<=laps-5;e++){const T=stG(f,lap,e-lap)+stopC+stG(f2,e,laps-e);if(T<B){B=T;P=[{c:f,end:e},{c:f2,end:laps}]}}}}
     if(!P||disc+B>=A-0.5)return null;
     c.plan=c.plan.slice(0,c.stint+1);c.plan[c.stint].end=lap;c.plan.push(...P);return P};
   /* run-off on the outside of each corner, from the barrier plan the 3D view builds: at the apex (room to go straight on) and on the exit (room to
@@ -2836,7 +2888,7 @@ function simRace(r,S,M,seed,full){
     sc=null;restart=lap+1
   }
   const maxT=laps*r.lap*2.2+600;
-  if(WX)wxStep();
+  if(WX){wN=wxAt(WX,'wl',t);wxGrid();wxStep()}
   while(t<maxT){
     if(WX)wxStep();
     if(full&&stp%Math.round(REC/dt)===0){for(const c of cars){c.rs.push(c.s);c.rv.push(c.v)}rec.sc.push(scCar?scCar.s:NaN)}stp++;
@@ -3206,7 +3258,7 @@ function simRace(r,S,M,seed,full){
             if(c.st!=='pit')c.age++;
             if(L>=laps&&(Tf==null||tt<Tf)){Tf=tt} // two cars over the line in one step: the earlier crossing is the flag
             if(Tf!=null&&(tt>=Tf||L>=laps)){c.fin=true;c.done=L;c.ft=tt;lastFin=t}
-            else{if(c.st!=='pit')tyreLap(c,L,tt);setPace(c,L+1);if(rand()<0.0002*(c.fk||1)){retire(c,'Mechanical failure','fail',-1);log(L,tt,`${c.name} retires with a mechanical failure.`,'out',c.id);if(rand()<0.5)deploy(L,tt,'stranded car',0.35)}}
+            else{if(c.st!=='pit')tyreLap(c,L,tt);setPace(c,L+1);if(WX)wxLap(c,L,tt);if(rand()<0.0002*(c.fk||1)){retire(c,'Mechanical failure','fail',-1);log(L,tt,`${c.name} retires with a mechanical failure.`,'out',c.id);if(rand()<0.5)deploy(L,tt,'stranded car',0.35)}}
             if(sc?.inDone&&L>=sc.end&&c===leader())resume(L,tt)}}
         c.K++}
       if(c.fin||c.out)continue;
@@ -3216,8 +3268,9 @@ function simRace(r,S,M,seed,full){
       const toPe=(cum[pe]-x+Lr)%Lr,pl=c.plan[c.stint];
       const keP=Math.round((c.s+toPe-cum[pe])/Lr); /* which pass of the pit entry this is: the lap count can tick over on the run to it, and a second call there would come too late to brake for it */
       if(c.st==='run'&&toPe<450/c.P.mu&&c.decided!==keP&&c.s>0&&(c.decided=keP,toPe>Math.max(0,c.v*c.v-S.pr[c.ti].vIn**2)/(36*c.P.mu)+15)){const can=c.stint<c.plan.length-1&&lap<laps,vA=Lr/r.lap,live=o=>o!==c&&!o.out&&!o.fin&&o.st==='run';
-        let why=null,tgt=null;
-        if(sc&&!wT&&(T=>T&&(why='sc'))(scCall(c,lap))); /* a cheap stop under the safety car or VSC, when it wins time on the rest of the race */
+        let why=null,tgt=null;const wc=WX?wxCall(c,lap):0;
+        if(wc){if(wc!==-1){why=wc.why;tgt=wc.tgt}}
+        else if(sc&&!wT&&(T=>T&&(why='sc'))(scCall(c,lap))); /* a cheap stop under the safety car or VSC, when it wins time on the rest of the race */
         else if(can&&sc&&wT&&pl.end-lap<=7&&lap>2&&!scEnding())why='sc';
         else if(can&&c.age>TY[c.tyre].life+6&&laps-lap>6)why='worn';
         /* a bad flat spot: the vibration costs time every lap and can shake the car apart, so the stop comes forward, or one is added */
@@ -3232,14 +3285,14 @@ function simRace(r,S,M,seed,full){
           if(A&&A.ti!==c.ti&&ag<1.8&&A.stops===c.stops&&A.age>=c.age-2){ /* (never on its own team-mate: the team calls the stops for both, the car ahead first) */const ty=TY[c.tyre],nf=TY[c.plan[c.stint+1].c];let gn=-0.006*r.lap;for(let j=1;j<=1;j++)gn+=(ty.off+ty.deg*(c.age+j)-(nf.off+nf.deg*j))*r.lap;
             if(gn>ag+0.2&&rand()<0.4+0.3*c.aggr){why='undercut';tgt=A}}}
         /* the planned stop, but not into traffic: coming out right behind a car on older tyres, it stays out a lap or two more if its own will last */
-        if(!why&&can&&pl.end<=lap){why='plan';
+        if(!why&&!wc&&can&&pl.end<=lap){why='plan';
           /* its team-mate is already in, or coming in, on the same lap: on green the team staggers them rather than stack them (the second car
              would sit behind the first in the box), so this one stays out a lap if its tyres will do it; under a safety car they double stack */
           {const M=cars.find(a=>a!==c&&a.ti===c.ti&&(a.st==='pit'||a.pitNow));if(!sc&&M&&c.stag!==lap-1&&c.age<=TY[c.tyre].life+1&&laps-lap>3){why=null;c.stag=lap;pl.end=lap+1;log(lap,t,`${c.name} stays out a lap: the team stops ${M.name} first.`,'pit',c.id)}}
           if(why)          if(!sc&&lap-pl.end<2&&c.age<=TY[c.tyre].life+2&&laps-lap>3){const sr=c.s-S.pitLoss*vA;for(const o of cars){if(!live(o)||o.pitNow)continue;const d=((o.s-sr)%Lr+Lr)%Lr;
               if(d<1.3*vA&&o.age>5){why=null;if(c.trf!==lap-1)log(lap,t,`${c.name} stays out another lap rather than come out behind ${o.name}.`,'pit',c.id);c.trf=lap;break}}}}
         if(why){c.pitNow=true;c.why=why;c.whyT=tgt?tgt.id:null}
-        else if(lap<laps-1&&c.age>TY[c.tyre].life-2&&c.stag!==lap){ // tyres going off: stop again when fresh ones win back more than the stop costs
+        else if(!wc&&lap<laps-1&&c.age>TY[c.tyre].life-2&&c.stag!==lap){ // tyres going off: stop again when fresh ones win back more than the stop costs
           const rem=laps-lap,ty=TY[c.tyre],f=wT||(rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H'),nf=TY[f],
             cl=(()=>{let q=0;for(let j=0;j<rem;j++)q+=Math.max(0,c.age+j-ty.life);return q/rem})(),old=ty.off+ty.deg*(c.age+rem/2)+0.0035*cl,neu=nf.off+nf.deg*rem/2,gain=rem*(old-neu)*r.lap*c.pace;
           if(gain>S.pitLoss*(sc?0.55:1.15)+1){if(c.stint<c.plan.length-1)c.plan[c.stint+1].c=f;else{pl.end=lap;c.plan.push({c:f,end:laps})}c.pitNow=true}}}
@@ -3264,10 +3317,14 @@ function simRace(r,S,M,seed,full){
         pitYield(S.pr,[...cars,{st:'pit',w,ti:c.ti,pits:c.pits}],{w:{tin:tin-1e-9}},t);
         const why=c.why||'worn',on=c.whyT!=null?cars[c.whyT]:null;c.why=null;c.whyT=null;w.why=why;w.on=on?on.name:'';
         c.w=w;c.pw.set(w.lo,w);c.pits.set(w.lo,w.tout-w.tin);c.st='pit';c.att=null;setPm(c,0,t);c.om=0;
-        c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.hotL=0;c.xw=0;c.ht=0;c.gr=0;c.grL=0;c.fl0=0;if(full)c.grs.push([t,0]);c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
+        const ty0=c.tyre;c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.hotL=0;c.xw=0;c.ht=0;c.gr=0;c.grL=0;c.fl0=0;if(full)c.grs.push([t,0]);c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
+        if(WX){const from=WXCL(ty0),to=WXCL(c.tyre);if(TY[c.tyre].wet)c.wetU=1;if(from!==to){const p=posOf(c),G=c.wxL;
+            if(G&&lap-G.lap<=5&&WXCL(G.to)!==to){G.bad=1;G.done=1;log(lap,t,`${c.name} is back in after ${lap-G.lap} lap${lap-G.lap===1?'':'s'}: the ${tNm(G.to)} were the wrong call.`,'wx',c.id,{gam:1})}
+            if(c.sg){const d=c.sg.p-p;c.sgR.push([c.sg.lap,lap,Math.min(d,-1)]);if(lap-c.sg.lap>=2)log(lap,t,`${c.name} gives up on the slicks after ${lap-c.sg.lap} laps in the wet.`,'wx',c.id,{gam:1});c.sg=null}
+            c.wxL={lap,t,from:ty0,to:c.tyre,w:wN,why,gam:why==='gamble',p};c.wxS.push(c.wxL)}c.wtR=0}
         if(why==='undercut'&&on){on.thr={by:c.id,lap};c.uc={on:on.id,lap}}
         const tn=TY[c.tyre].name.toLowerCase()+'s',sl=(pen?`, serving a ${pen}-second penalty`:'')+(P.queue?', double stack':'')+(slow?', slow stop ('+(stop-pen).toFixed(1)+' s)':'');
-        log(lap,t,why==='flat'?`${c.name} pits for ${tn}: the flat spot was costing too much${sl}.`:why==='undercut'&&on?`${c.name} pits for ${tn}, ${on.name} just ahead: going for the undercut${sl}.`:why==='cover'&&on?`${c.name} pits for ${tn} to cover ${on.name}'s undercut${sl}.`:`${c.name} pits for ${tn}${sc?' under the '+sc.mode:''}${sl}.`,'pit',c.id,{lo:w.lo});continue}
+        log(lap,t,why==='gamble'?`${c.name} gambles: in for ${tn}, before the track is ready for them${sl}.`:why==='rain'?`${c.name} pits for ${tn} as the rain comes down${sl}.`:why==='dry'?`${c.name} pits for ${tn}: the line is dry enough${sl}.`:why==='wcover'&&on?`${c.name} pits for ${tn}, going with ${on.name}${sl}.`:why==='flat'?`${c.name} pits for ${tn}: the flat spot was costing too much${sl}.`:why==='undercut'&&on?`${c.name} pits for ${tn}, ${on.name} just ahead: going for the undercut${sl}.`:why==='cover'&&on?`${c.name} pits for ${tn} to cover ${on.name}'s undercut${sl}.`:`${c.name} pits for ${tn}${sc?' under the '+sc.mode:''}${sl}.`,'pit',c.id,{lo:w.lo});continue}
       if(c.st!=='run')continue;
       // a car that has lost it goes at the apex: off into the barrier, or round in a spin
       /* (too much throttle at the apex spins it; braking too late, it reaches the turn-in too fast and with the fronts locked) */
@@ -3410,7 +3467,7 @@ function raceWorkerSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO
   `const TY=${JSON.stringify(TY)},PTS=${JSON.stringify(PTS)},TEAMS=${JSON.stringify(TEAMS.map(t=>({name:t.name})))};`,
   `let WXG=${JSON.stringify(WXG)};const WXT=${JSON.stringify(WXT)},wxA=${wxA},fz=${fz},muT=${muT},ayMax=${ayMax},drag=${drag},ell=${ell},acc0=${acc0},acc=${acc},dec=${dec},clamp=${clamp},gauss=${gauss},fmtLap=${fmtLap},WXW=${JSON.stringify(WXW)},WXCL=${WXCL},wxMu=${wxMu},wxTyre=${wxTyre},wxOf=${wxOf},wxWith=${wxWith},wxAt=${wxAt},wetPace=${wetPace},wetErr=${wetErr};`,
   `const SHIFT_UP=${JSON.stringify(SHIFT_UP)},SHIFT_DOWN=${JSON.stringify(SHIFT_DOWN)};`,selectGear,recordShifts,
-  rng,wxRace,idxOfS,trkGeo,`const wrapPi=${wrapPi},BODY=${JSON.stringify(BODY)};`,incidentRoom,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,pitFx,profAt,pitFollow,pitXY,pitClear,pitYield,pitReleaseClear,pitPullClear,blueEsc,startShift,startGrip,startLimit,startPlan,simRace,raceSum,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code,sd,sum:raceSum(res)}}))}`].join('\n')}
+  rng,wxRace,wxFc,`const hash3=${hash3};`,idxOfS,trkGeo,`const wrapPi=${wrapPi},BODY=${JSON.stringify(BODY)};`,incidentRoom,incPhys,rejoinPath,trAt,pitSp,pitProf,pitPlan,pitFx,profAt,pitFollow,pitXY,pitClear,pitYield,pitReleaseClear,pitPullClear,blueEsc,startShift,startGrip,startLimit,startPlan,simRace,raceSum,`onmessage=e=>{const{r,S,M,seeds,full}=e.data;if(full){postMessage({res:simRace(r,S,M,seeds[0],true)});return}postMessage(seeds.map(sd=>{const res=simRace(r,S,M,sd,false);return{ot:res.ot.map(o=>[o.k,o.drs?1:0,o.lap]),w:res.order[0].code,sd,sum:raceSum(res)}}))}`].join('\n')}
 /* a race in a few numbers, for comparing many (Pick the winner): who won; each car's grid slot, result, the lap it retired on and why, its place
    after lap 1, penalties, laps led and its stops (lap, why, seconds stationary); and the safety cars (1 for the car, 0 for the VSC, from and to) */
 function raceSum(res){const p1=res.pos[1]||[];return{w:res.order[0].id,sc:res.scs.map(s=>[s.mode==='SC'?1:0,s.l0,s.l1]),
