@@ -15231,13 +15231,35 @@ function fenceClear(r,c,fi){const N=r.N,RO=ob.RO;if(!RO)return true;const k=((Ma
       side=L>0?0:1,fl=r.Wd[j]/2+RO[side][j],out=Math.abs(L)-fl;
     if(prev!=null&&Math.sign(out)!==Math.sign(prev)&&RO[side][j]<25&&y-o.y<4.3)return false;prev=out}
   return true}
-function camSees(r,c,fi){const T=THREE,k=Math.round(fi),q=obPos(r,k,0);return losClear(new T.Vector3(c.x,c.y,c.z),new T.Vector3(q.x,q.y+1,q.z))}
+/* what else stands by the track in a long lens's way: lamp posts and the banners on them, marshal posts, stands, the pit building, gantries, signs.
+   Listed once for each state of the city; three rays, to the car's middle and to either side of it, so a thin pole across part of it counts too */
+function solidClear(a,b,one){const T=THREE,key=ob.scene.children.length+':'+(ob.city||[]).length;let K=ob.tvSolid;
+  if(!K||K.sc!==ob.scene||K.key!==key){K=ob.tvSolid={sc:ob.scene,key,L:[]};const known=new Set([...(ob.city||[]),...(ob.tvBlock||[])]);
+    const walk=o=>{if(o===ob.carGroup||o===ob.sky||o===ob.terr||o.userData.trk)return;
+      if(o.isMesh&&!known.has(o)&&o.geometry.attributes.position&&!/spectator|people|crew|tyre|suits|line|runoff|cap|grime/.test(o.name)){if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
+        if(o.isInstancedMesh?/lamp|banner|marshal|post|pole|tree|palm/.test(o.name):o.geometry.boundingSphere.radius<25||/stand|building|shelter|gantry|pier/.test(o.name)){o.updateMatrixWorld();K.L.push(o)}}
+      for(const c of o.children)walk(c)};walk(ob.scene)}
+  const rc=ob.rc2||(ob.rc2=new T.Raycaster()),d=new T.Vector3(),hit=[],nx=b.z-a.z,nz=a.x-b.x,nl=Math.hypot(nx,nz)||1;
+  for(const w of one?[0]:[0,1.5,-1.5]){d.set(b.x+nx/nl*w-a.x,b.y-a.y,b.z+nz/nl*w-a.z);const len=d.length();rc.set(a,d.normalize());rc.near=.1;rc.far=Math.max(1,len-4);
+    for(const m of K.L)if(m.visible&&rc.intersectObject(m,false,hit).length)return false}
+  return true}
+function camSees(r,c,fi){const T=THREE,k=Math.round(fi),q=obPos(r,k,0),a=new T.Vector3(c.x,c.y,c.z),b=new T.Vector3(q.x,q.y+1,q.z);return losClear(a,b)&&solidClear(a,b)}
+/* the crew sets each platform up before the cars reach it: a few places round where it was put (along the barrier, and higher), and the one that sees most
+   of its stretch of road is kept. One place of one camera is tried per frame, the next cameras along the lap first */
+function tvSettle(r,i){const C=ob.tvCams,N=r.N,nc=(ob.city||[]).length;let best=null,bd=1e9;
+  for(const c of C){if(c.set===nc)continue;const d=(c.i-i+N)%N;if(d<bd){bd=d;best=c}}
+  if(!best||bd*DS>900)return;const c=best;if(c.tryN!==nc){c.tryN=nc;c.tk=0;c.o0=c.o0||{x:c.x,y:c.y,z:c.z};c.bs=-1}
+  const[al,up]=[[0,0],[4,0],[-4,0],[0,3],[8,2],[-8,2],[0,6]][c.tk],q=obPos(r,c.i,0),a={...c.o0,i:c.i,x:c.o0.x+q.dx*al,y:c.o0.y+up,z:c.o0.z+q.dz*al};let n=0,m=0;
+  for(const f of c.kind==='long'?[-30,-60,-100,-150,-210]:[-90,-50,30,70,130]){if(f<-c.back||f>c.fwd)continue;m++;const k=(c.i+f/DS+N)%N;if(camSees(r,a,k)&&fenceClear(r,a,k))n++}
+  const sc=n/Math.max(1,m)-.004*Math.abs(al)-.012*up;if(sc>c.bs){c.bs=sc;c.bp=a}
+  if(++c.tk>=7||n===m){Object.assign(c,{x:c.bp.x,y:c.bp.y,z:c.bp.z,set:nc,losN:null,frN:null})}}
 /* the TV director. Shots as a Grand Prix broadcast cuts them: a long-lens camera picking the car up far down the road and holding it, tight, as
    it brakes towards the corner; a pan camera on the exit swinging round with it and watching it go away; a cut to an onboard camera (the T-cam
    above the airbox, the nose, or the rear-facing one when there's a car right behind) every half a minute or so; now and then the helicopter,
    high and wide. Each shot runs about 3 to 8 s and the next is a different kind of camera. A camera is framed by an operator: it leads the car
-   a little, follows with a moment's lag, zooms smoothly to keep the car the same size (wider, to take both in, when another car is right with
-   it), and on a long lens trembles very slightly */
+   from a third of the way across the frame, follows with a moment's lag, zooms smoothly as it comes (about a third of the picture's width far off, half
+   at its closest; wider, to take both in, when another car is right with it), and on a long lens trembles very slightly. A shot is used while the car is
+   some way off, coming or going, so the lens stays long and squeezes the road up behind it */
 function tvWho(){return ob.mode==='race'&&ob.me?ob.me.c.code:radDrv().code}
 function tvTick(dt){const S=ob.tv;if(!S)return null;S.clk+=dt;if(S.mode==='ob'){if(S.clk-S.t0>S.dur){S.mode='end';return null}return S.cam}return null}
 function tvCam(r,p,fi,v,dt){
@@ -15247,6 +15269,8 @@ function tvCam(r,p,fi,v,dt){
   const free=c=>{const nc=(ob.city||[]).length;if(c.frN!==nc){c.frN=nc;c.fr=losClear(new T.Vector3(c.x,c.y+150,c.z),new T.Vector3(c.x,c.y+0.5,c.z))}return c.fr}; /* (nothing over the platform: not inside a building, nor under a balcony) */
   const covers=(c,d)=>d>=-c.back&&d<=c.fwd&&free(c)&&see(c,d)&&see(c,Math.min(c.fwd,d+40)); /* (in its range, and it can see the car there and a little further on) */
   const others=()=>{const out=[];for(const m of[...Object.values(ob.cars||{}),...(ob.tf||[]).map(e=>e.m),ob.hot])if(m&&m.visible&&m.parent){const q=m.position,dd=Math.hypot(q.x-p.x,q.z-p.z);if(dd>1.5&&dd<45)out.push({m,dd,ah:(q.x-p.x)*p.dx+(q.z-p.z)*p.dz})}return out};
+  const tele=(c,d)=>d<-40?-26:c.fwd; /* (how far along a shot started here is good for: coming, until it is almost under the camera; going, to the end) */
+  tvSettle(r,i);
   const lbl=t=>{const el=$('#obtv');if(el.textContent!==t)el.textContent=t};
   const cap=(kind)=>{const el=$('#obtvlt');if(!el)return;const d=radDrv(),rc=ob.mode==='race'&&st.race&&st.race.res?st.race.res.cars[ob.follow]:null,tm=ob.gTeam!=null?TEAMS[ob.gTeam]:null;el.style.setProperty('--tc',rc?rc.col:tm?tm.col:'#e10600');
     el.innerHTML=`<b>${esc(d.code)}</b><span>${esc(d.name)}</span>${kind?`<i>${esc(kind)}</i>`:''}`;el.hidden=false;el.classList.remove('out');clearTimeout(ob.tvLt);ob.tvLt=setTimeout(()=>el.classList.add('out'),3800)};
@@ -15260,18 +15284,18 @@ function tvCam(r,p,fi,v,dt){
     const ranked=[],cand=[],spare=[];
     C.forEach((c,k)=>{
       if(S.mode==='cam'&&k===S.k)return;
-      const d=rel(c),rem=(c.fwd-d)/Math.max(v,12);
-      if(d< -c.back||d>c.fwd||rem<=.8)return;
-      const score=Math.min(rem,10)+(c.kind!==S.last?2.5:0)+(c.kind==='long'&&d<-120?1.5:0)+(S.sd&&c.sd===S.sd?3:0);
+      const d=rel(c),end=tele(c,d),rem=(end-d)/Math.max(v,12);
+      if(d< -c.back||d>c.fwd||rem<=.8||c.bs!=null&&c.bs<.25)return;
+      const score=Math.min(rem,10)+(c.kind!==S.last?2.5:0)+(c.kind==='long'&&d<-120?1.5:0)+(d<-60?2:0)+2*(c.bs||0)+(S.sd&&c.sd===S.sd?3:0);
       ranked.push({k,d,rem,score});
     });
     ranked.sort((a,b)=>b.score-a.score);
     for(const {k,d,rem,score} of ranked){
       const c=C[k];
       if(!covers(c,d)){if(see(c,d))spare.push([rem-3,k]);continue}
-      if(rem<4.5){spare.push([rem,k]);continue}
+      if(rem<3){spare.push([rem,k]);continue}
       let ok=true;
-      for(let x=d+20,x1=Math.min(c.fwd,d+Math.max(v,12)*5);x<=x1;x+=20)if(!see(c,x)){ok=false;break}
+      for(let x=d+20,x1=Math.min(tele(c,d),d+Math.max(v,12)*5);x<=x1;x+=20)if(!see(c,x)){ok=false;break}
       if(ok){cand.push([score,k]);break}
       spare.push([rem-4,k]);
     }
@@ -15316,9 +15340,10 @@ function tvCam(r,p,fi,v,dt){
   }
   else if(S.mode==='end'||S.mode===''||S.mode==='chase')cut();
   else if(S.mode==='heli'){if(S.clk-S.t0>S.dur)cut()}
-  else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0,rs=S.clk-(S.rayT??-9)>0.16;if(rs){S.rayT=S.clk;const cp=new T.Vector3(c.x,c.y,c.z),la=v*0.6;S.ray=losClear(cp,new T.Vector3(p.x,p.y+0.6,p.z));S.rayF=losClear(cp,new T.Vector3(p.x+p.dx*la,p.y+0.6,p.z+p.dz*la))} /* (and rays to the car itself, a few times a second, where it is and where it will be in 0.6 s: the racing line in 20 m steps can pass a pillar the car is behind, and the cut is made before the car goes behind it, not after the picture is a wall) */
+  else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0,rs=S.clk-(S.rayT??-9)>0.16;if(rs){S.rayT=S.clk;const cp=new T.Vector3(c.x,c.y,c.z),la=v*0.6;{const to=new T.Vector3(p.x,p.y+0.6,p.z);S.ray=losClear(cp,to)&&solidClear(cp,to,true)}S.rayF=losClear(cp,new T.Vector3(p.x+p.dx*la,p.y+0.6,p.z+p.dz*la))} /* (and rays to the car itself, a few times a second, where it is and where it will be in 0.6 s: the racing line in 20 m steps can pass a pillar the car is behind, and the cut is made before the car goes behind it, not after the picture is a wall) */
     const vis=d>=-c.back-50&&d<=c.fwd+40&&see(c,d)&&S.ray!==false;S.lost=vis?0:(S.lost||0)+dt; /* a shot holds 5 s at least (as a director holds it), cut short only when the camera has really lost the car for a moment */
-    if(S.lost>0.3||S.rayF===false&&age>1.5||age>12||d>c.fwd+15||age>6&&!covers(c,d))cut()} /* (a car gone past the end of a camera's view, going away into the distance behind the fence, is a shot over: cut to the next) */
+    if(S.d0==null||S.d0k!==S.t0){S.d0=d;S.d0k=S.t0}
+    if(S.lost>0.3||S.rayF===false&&age>1.5||age>12||d>c.fwd+15||age>6&&!covers(c,d)||S.d0<-40&&d>-26&&age>3&&S.clk-(S.nearT??-9)>.5){S.nearT=S.clk;cut()}} /* (a car gone past the end of a camera's view, going away into the distance behind the fence, is a shot over: cut to the next) */
   if(S.mode==='ob')return S.cam;
   const e=tau=>1-Math.exp(-dt/tau);
   // Track the actual car centre, including pit and incident motion. Only smooth
@@ -15326,35 +15351,42 @@ function tvCam(r,p,fi,v,dt){
   const car=new T.Vector3(p.x,p.y+.55,p.z);
   const event=ob.mode==='race'?ob.cap?.e:null;
   const opponent=event&&(event.id===ob.follow?event.d:event.id);
-  const nearby=others().filter(o=>o.dd<32);
+  const nearby=others().filter(o=>o.dd<26);
   const other=nearby.find(o=>o.m===ob.cars?.[opponent])||nearby.sort((a,b)=>a.dd-b.dd)[0];
-  const lead=clamp(v*.026,0,2.2),offset=new T.Vector3(p.dx*lead,0,p.dz*lead);
-  let span=0;
-  if(other){
-    const weight=1-sm((other.dd-14)/18);
-    span=weight*other.dd;
-    const q=other.m.position;
-    offset.lerp(new T.Vector3(q.x-p.x,q.y-p.y,q.z-p.z),.42*weight);
-  }
   const first=!S.aim;
-  if(first){S.aim=car.clone();S.offset=offset;S.span=span}
-  else{S.offset.lerp(offset,e(.25));S.span+=(span-S.span)*e(.32)}
-  span=S.span;
+  /* the other car in a fight, as an offset from this one, and how much of a two-shot it makes: all of one within 12 m, none beyond 26 */
+  const pair=other?new T.Vector3(other.m.position.x-p.x,other.m.position.y-p.y,other.m.position.z-p.z):new T.Vector3(),wt=other?1-sm((other.dd-12)/14):0;
+  if(first||!S.pair){S.aim=car.clone();S.pair=pair;S.span=wt;S.vs=new T.Vector3(p.dx*v,0,p.dz*v);S.off=null;S.fz=0}
+  else{S.pair.lerp(other?pair:S.pair,e(.35));S.span+=(wt-S.span)*e(.55)}
+  const span=S.span;
   let pos,frame;
   if(S.mode==='heli'){const a=S.ha+(S.clk-S.t0)*0.06,want=new T.Vector3(p.x-p.dx*45+Math.cos(a)*75,0,p.z-p.dz*45+Math.sin(a)*75);
     /* its height: from 60 m, climbing (in 30 m steps, checked once a second) until nothing stands between it and the car or over it */
     if(S.hy==null||S.clk-(S.hyT||-9)>1){S.hyT=S.clk;let y=Math.max(S.hy||0,p.y+60);for(let k=0;k<6;k++){const P=new T.Vector3(want.x,y,want.z);if(losClear(P,new T.Vector3(p.x,p.y+1,p.z))&&losClear(new T.Vector3(P.x,y+200,P.z),P))break;y+=30}S.hy=y}
-    want.y=S.hy;if(!S.hp)S.hp=want.clone();S.hp.lerp(want,e(1.6));pos=S.hp;frame=34+span;lbl('Live · Aerial · '+tvWho())}
-  else{const c=C[S.k];pos=new T.Vector3(c.x,c.y,c.z);frame=(c.kind==='long'?8.5:11)*(ob.cine?0.75:1)+span*0.9;lbl('Live · '+tvWho())} /* (the height of the picture, in metres where the car is: the car a third of its width or so, room to lead it; with the cinematic effects on, the operator zooms in tighter, the car near half the width, and the long lens's shallow focus shows) */
-  const tt=S.clk,hs=S.mode==='heli' ? .65 : .12;
-  const drift=new T.Vector3(Math.sin(tt*.9+S.t0)*hs,Math.sin(tt*1.3+1)*hs*.4,Math.cos(tt*.7+S.t0)*hs);
-  const dist=pos.distanceTo(car),aspect=Math.min(1,ob.cam.aspect);
-  const want=clamp(2*Math.atan(frame/(2*dist*aspect))*180/Math.PI,.9,65);
-  const zoom=want>S.fov ? .12 : .32;
-  S.fov=first?want:Math.exp(Math.log(S.fov)+Math.log(want/S.fov)*e(zoom));
-  // Keep the subject inside the centre of the picture while the zoom catches up.
-  const radius=dist*Math.tan(S.fov*Math.PI/360)*aspect;
-  S.aim.copy(S.offset).add(drift).clampLength(0,radius*.66).add(car);
+    want.y=S.hy;if(!S.hp)S.hp=want.clone();S.hp.lerp(want,e(1.6));pos=S.hp;frame=30+span*S.pair.length();lbl('Live · Aerial · '+tvWho())}
+  else{const c=C[S.k];pos=new T.Vector3(c.x,c.y,c.z);lbl('Live · '+tvWho())}
+  const tt=S.clk,A=ob.cam.aspect,aspect=Math.min(1,A),dist=pos.distanceTo(car),vx=(car.x-pos.x)/dist,vz=(car.z-pos.z)/dist,vh=Math.hypot(vx,vz)||1,right=new T.Vector3(-vz/vh,0,vx/vh);
+  /* how wide the car stands across the picture (5.5 m seen from the side, 2 m from the front), and the share of the frame it is given */
+  const across=p.dx*right.x+p.dz*right.z,wide=5.5*Math.abs(across)+2*Math.sqrt(Math.max(0,1-across*across));let tight=0;
+  if(S.mode!=='heli'){const share=.30+.22*sm((190-dist)/130),one=wide/share,sr=Math.abs(S.pair.dot(right)),deep=Math.sqrt(Math.max(0,S.pair.lengthSq()-sr*sr)),
+      two=Math.max((sr+wide+1.5)/.74,(deep*(pos.y-car.y)/dist+2.4)/.55*Math.max(1,A),one);
+    frame=(one+(two-one)*span)/Math.max(1,A);tight=wide/.6/Math.max(1,A)}
+  const fovOf=h=>clamp(2*Math.atan(h/(2*dist*aspect))*180/Math.PI,.9,65),want=fovOf(frame);
+  /* the zoom: a servo that eases in and out (a critically damped spring on the size of the picture), quicker to pull out than to push in */
+  if(first||!(S.fov>0)){S.fov=want;S.fz=0}
+  else{const w=want>S.fov?4.2:2.4,x0=Math.log(S.fov/want),b=(S.fz||0)+w*x0,ex=Math.exp(-w*dt);S.fov=want*Math.exp((x0+b*dt)*ex);S.fz=((S.fz||0)-w*b*dt)*ex}
+  if(tight)S.fov=Math.max(S.fov,fovOf(tight)); /* (never so tight that the car takes up more than 60% of the width) */
+  const high=2*dist*Math.tan(S.fov*Math.PI/360),broad=high*A;
+  /* where the operator holds it: on the third behind, with the room ahead of it, and a little below the middle; between the two cars of a fight. Their hands
+     answer a change of speed or direction about a sixth of a second late */
+  const hs=S.mode==='heli'?.65:.006*broad,vel=new T.Vector3(p.dx*v,0,p.dz*v);S.vs.lerp(vel,e(.4));
+  const off=right.clone().multiplyScalar(clamp(across*1.6,-1,1)*broad*(S.mode==='heli'?.08:.155)*(1-.8*span)).addScaledVector(S.pair,.5*span);
+  /* (coming down the picture at a camera above it, the room it needs is below) */
+  off.y+=high*(.10-.04*span+.75*clamp((p.dx*vx+p.dz*vz)/vh,-1,0)*clamp((pos.y-car.y)/dist,0,.4));
+  if(!S.off||first)S.off=off;else S.off.lerp(off,e(.45));
+  const lag=S.vs.clone().sub(vel).multiplyScalar(.17).clampLength(0,broad*.07),drift=new T.Vector3(Math.sin(tt*.9+S.t0)*hs,Math.sin(tt*1.3+1)*hs*.4,Math.cos(tt*.7+S.t0)*hs);
+  // Keep the subject inside the picture while the zoom catches up.
+  S.aim.copy(S.off).add(lag).add(drift).clampLength(0,Math.min(high,broad)*.5*(A>1?.72:.6)).add(car);
   ob.cam.position.copy(pos);ob.cam.lookAt(S.aim);ob.cam.fov=S.fov;
   // a long lens on a tripod (or a helicopter's gimbal) is never quite still
   const t=S.clk,amp=S.mode==='heli'?0.0012:(C[S.k].kind==='long'?0.00045:0.0003)*(1+Math.min(2,20/Math.max(S.fov,1))*0.15);
