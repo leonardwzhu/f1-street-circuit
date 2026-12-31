@@ -5098,6 +5098,12 @@ function wetMat(m,U,water){const f=m.onBeforeCompile,ck=m.customProgramCacheKey!
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vWetW;uniform sampler2D wetTex;uniform vec4 wetBox;')
       .replace('void main() {','void main() {\n  {vec2 wu=vec2((vWetW.x-wetBox.x)/wetBox.z,(-vWetW.z-wetBox.y)/wetBox.w);if(wu.x>0.0&&wu.y>0.0&&wu.x<1.0&&wu.y<1.0){float wa=texture2D(wetTex,wu).a;if(wa'+(water?'<0.25':'>0.75')+')discard;}}')};
   m.customProgramCacheKey=()=>'wet'+key;m.needsUpdate=true;return m}
+/* a printed board or wall, readable from whichever side it is seen: where the lettering would come out back to front on the screen (a wall drawn from
+   one side only, seen from the other), it is read from its other end */
+function readMat(m){const f=c=>'vec2 rUv=vUv;{vec2 a=dFdx(vUv),b=dFdy(vUv);if(a.x*b.y-b.x*a.y<0.0)rUv.x=1.0-rUv.x;}\n'+c;
+  m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',f(THREE.ShaderChunk.map_fragment.replace(/vUv/g,'rUv')))
+    .replace('#include <emissivemap_fragment>',THREE.ShaderChunk.emissivemap_fragment.replace(/vUv/g,'rUv'))};
+  m.customProgramCacheKey=()=>'readable';return m}
 function cutMat(m){const U=ob.cutU;if(!U)return m;m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,U);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vCutW;').replace('#include <project_vertex>','#include <project_vertex>\nvCutW=(modelMatrix*vec4(transformed,1.0)).xyz;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vCutW;uniform sampler2D cutTex;uniform vec4 cutBox;uniform vec2 cutH;')
@@ -8398,7 +8404,7 @@ function buildScene(r){
         cols.push(.99,v0,.925,v0,.99,v1,.925,v0,.925,v1,.99,v1)}}
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(cols,2));g.computeVertexNormals();const km=new T.Mesh(g,kerbM);km.userData.trk=1;sc.add(km)}
   // concrete barriers with advertising, debris fence with posts
-  const wallM=[lam({map:tWall,...fl(tWall,0xffffff,0.7)}),lam({map:tWall,...fl(tWall,0xffffff,0.7)})],fenceM=lam({map:tFence,alphaTest:0.35});
+  const wallM=[0,1].map(()=>readMat(lam({map:tWall,...fl(tWall,0xffffff,0.7)}))),fenceM=lam({map:tFence,alphaTest:0.35});
   // concrete walls 1 m off the road edge, as on a real street circuit: the car brushes them on the way out of a corner
   // on a permanent circuit the walls stand back behind grass and run-off, except along the pit wall and where another part of the lap is close
   const EV=ob.el&&ob.el.ev;ob.EV=EV;
@@ -8437,7 +8443,7 @@ function buildScene(r){
     /* the same, measured from the barrier line (out past any car-park run-off) or, for the surface, from where the road or that run-off ends */
     const nTo=(x,y,f)=>{let m=1e9;const cx=Math.floor(x/25),cy=Math.floor(y/25);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of jc.get((cx+dx)*100003+cy+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-f(i));return m},
       roM=i=>Math.max(RO[0][i],RO[1][i]),nTw=(x,y)=>nTo(x,y,roM),nTs=(x,y)=>nTo(x,y,i=>roM(i)>1?roM(i)-0.3:0);
-    const used=new Set(),wM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),cM=lam({color:night?0x6e6d69:0xb8b8b4});
+    const used=new Set(),wM=readMat(lam({map:tWall,...fl(tWall,0xffffff,0.7)})),cM=lam({color:night?0x6e6d69:0xb8b8b4});
     const strip=(P,y0,y1,mat,L=48)=>{const pos=[],uv=[];let acc=0;for(let k=0;k<P.length-1;k++){const A=P[k],Bq=P[k+1],l=Math.hypot(Bq[0]-A[0],Bq[1]-A[1]),u0=acc/L,u1=(acc+l)/L;acc+=l;
         pos.push(A[0],A[2]+y0,-A[1],A[0],A[2]+y1,-A[1],Bq[0],Bq[2]+y0,-Bq[1],A[0],A[2]+y1,-A[1],Bq[0],Bq[2]+y1,-Bq[1],Bq[0],Bq[2]+y0,-Bq[1]);uv.push(u0,0,u0,1,u1,0,u0,1,u1,1,u1,0)}
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();const m=new T.Mesh(g,mat);m.name='escape wall';sc.add(m);return m};
@@ -8615,7 +8621,7 @@ function buildScene(r){
   const PQ=PLn,b0=PQ.b0,b1=PQ.b1,g0=PQ.g0,g1=PQ.g1,cc=i=>PQ.c(PQ.k(i)),PG=PQ.G,DB=free(g0,g1,sd,2.5,32+PG)?32:free(g0,g1,sd,2.5,24+PG)?24:16;ob.pitOn=true;ob.pitDB=DB;ob.pitSd=sd;const edgeP=(s2,x)=>edge(s2,typeof x==='function'?i=>x(i)+PG:x+PG);{ /* edgeP: out from the lane's own edge, the island's width (PG) off the track's */
   {const laneM=lam({map:tRace,...fl(tRace)}),
     lineM=lam({color:0xf2f2f2,...po(-4)}),
-    pwM=lam({map:tWall,...fl(tWall,0xffffff,0.7)}),capW=lam({color:0xb8b8b4});
+    pwM=readMat(lam({map:tWall,...fl(tWall,0xffffff,0.7)})),capW=lam({color:0xb8b8b4});
     // Jointed concrete, with a drainage channel along the edge of the apron.
     const slab=rtex(512,512,(x,w,h)=>{
       x.fillStyle=night?'#737580':'#aaa9a5';x.fillRect(0,0,w,h);grain(x,w,h,27000,.16,.15,1.7);
@@ -9265,7 +9271,7 @@ function buildScene(r){
   // two stair treads per seating row, with a gap in every row of fans.
   ob.stands=[];
   const crowdMat=lam({map:standCrowd(),alphaTest:.45,vertexColors:true}),
-    frameMat=lam({vertexColors:true}),fasciaMat=new T.MeshBasicMaterial({map:tWall,side:T.DoubleSide});
+    frameMat=lam({vertexColors:true}),fasciaMat=readMat(new T.MeshBasicMaterial({map:tWall,side:T.DoubleSide}));
   const stand=(i0,i1,s,main=false)=>{
     const length=i1-i0;
     if(length<6)return false;
@@ -9404,7 +9410,7 @@ function buildScene(r){
   let nb=0;r.C.forEach(c=>{if(nb>=3||c.after<380)return;const m=wrap(c.i1+Math.round(c.after/2/DS));if(m<70||m>N-50)return;
     const p0=obPos(r,m,0),ang=Math.atan2(-p0.dz,p0.dx),g=new T.Group(),gm=lam({color:0x2a2a33}),wd=W[m]+RO[0][m]+RO[1][m]+3.4,shift=(RO[1][m]-RO[0][m])/2;
     [-1,1].forEach(s2=>{const post=new T.Mesh(new T.BoxGeometry(0.6,8,0.6),gm);post.position.set(shift+s2*wd/2,4,0);g.add(post)});
-    const beam=new T.Mesh(new T.BoxGeometry(wd,1.8,0.5),[gm,gm,gm,gm,lam({map:tBan}),lam({map:tBan})]);beam.position.set(shift,7.4,0);g.add(beam);
+    const beam=new T.Mesh(new T.BoxGeometry(wd,1.8,0.5),[gm,gm,gm,gm,readMat(lam({map:tBan})),readMat(lam({map:tBan}))]);beam.position.set(shift,7.4,0);g.add(beam);
     g.position.set(p0.x,p0.y,p0.z);g.rotation.y=ang-Math.PI/2;sc.add(g);nb++});
   // start line, grid slots, gantry
   const s0=obPos(r,0,0),ang=Math.atan2(-s0.dz,s0.dx);
