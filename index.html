@@ -5976,21 +5976,23 @@ function scMesh(){
   g.userData={la,lb,spin,amberA,amberB,ga,gb};return g}
 function carBlob(){
   if(carKit.blob)return carKit.blob;
-  // One transparent quad for the floor, diffuser and four tyre contact patches.
-  const map=canvasTex(128,256,(ctx,w,h)=>{
-    const pool=(x,y,rx,ry,alpha)=>{
-      ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);
-      const g=ctx.createRadialGradient(0,0,0,0,0,1);
-      g.addColorStop(0,'rgba(7,8,12,'+alpha+')');
-      g.addColorStop(0.56,'rgba(7,8,12,'+alpha*0.66+')');
-      g.addColorStop(1,'rgba(7,8,12,0)');
-      ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
-    };
-    pool(w/2,h*.55,w*.49,h*.44,.62);
-    pool(w/2,h*.37,w*.21,h*.35,.52);
-    for(const x of [.19,.81])for(const y of [.20,.78])pool(x*w,y*h,22,24,.88);
+  /* One transparent quad, 2.5 by 6.2 m: the light shut out under the floor, the nose and the front wing, and a tight dark patch round the foot of
+     each tyre, which is what sits the car on the road. Each is a box (centre, half sizes in m, strength) with a soft edge (m) */
+  const parts=[[0,.35,.74,1.6,.86,.34],[0,-1.8,.14,.6,.45,.3],[0,-2.5,.86,.14,.55,.24],[0,2.2,.5,.24,.6,.3]];
+  for(const x of [-.81,.81])parts.push([x,-1.8,.14,.13,.97,.2],[x,1.87,.19,.16,.97,.22]);
+  const map=canvasTex(160,400,(ctx,w,h)=>{
+    const im=ctx.createImageData(w,h);
+    for(let v=0;v<h;v++)for(let u=0;u<w;u++){
+      const x=((u+.5)/w-.5)*2.5,z=.05+((v+.5)/h-.5)*6.2;let open=1;
+      for(const [cx,cz,a,b,k,soft] of parts){
+        const dx=Math.abs(x-cx)-a,dz=Math.abs(z-cz)-b,d=Math.hypot(Math.max(dx,0),Math.max(dz,0))+Math.min(Math.max(dx,dz),0);
+        const t=clamp((soft-d)/(1.4*soft),0,1);open*=1-k*t*t*(3-2*t)
+      }
+      im.data[(v*w+u)*4+3]=255*(1-open)
+    }
+    ctx.putImageData(im,0,0)
   });
-  return carKit.blob=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  return carKit.blob=new THREE.MeshBasicMaterial({map,color:0x000000,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
 }
 function carKitModel(){ // shared pieces the model lacks: suspension arms, and the rear wing's main plane and DRS flap
   if(carKit.mx)return carKit.mx;const T=THREE,rod=(a,b,r)=>{const A=new T.Vector3(...a),B=new T.Vector3(...b),d=B.clone().sub(A),g=new T.CylinderGeometry(r,r,d.length(),6,1);
@@ -7523,6 +7525,13 @@ function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
 function shadowFlags(root){ // everything receives shadows; anything standing up casts them; see-through fences cast their mesh, not a slab
   root.traverse(o=>{if(!o.isMesh||o.userData.shF||o.userData.noShadow)return;o.userData.shF=1;o.receiveShadow=true;const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const bb=g.boundingBox,h=bb.max.y-bb.min.y,flat=o.userData.noCast!=null?o.userData.noCast:h<0.5;
     if(!flat)o.castShadow=true;const m=Array.isArray(o.material)?o.material[0]:o.material;if(o.castShadow&&m&&m.alphaTest>0&&m.map)o.customDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:m.map,alphaTest:m.alphaTest})})}
+/* The sun's shadow map follows the car at p. From a long lens the picture is a narrow strip running away from the camera, so the map is turned along
+   the view and narrowed to that strip: the same 2048 texels fall about 3 cm apart across it instead of 9, and wings and tyres throw shadows with an edge */
+function sunBox(p){const S=ob.sun,c=S.shadow.camera,cam=ob.cam,dx=p.x-cam.position.x,dz=p.z-cam.position.z,d=Math.hypot(dx,dz);
+  const wide=d>25&&ob.tv&&ob.view==='tv'&&/^(cam|heli)$/.test(ob.tv.mode)?Math.tan(cam.fov*Math.PI/360)*cam.aspect*(d+60)+10:95,h=[26,40,60].find(v=>wide<v)||95;
+  if(h<95)c.up.set(dx/d,0,dz/d);else c.up.set(0,1,0);
+  if(c.right!==h){c.left=-h;c.right=h;S.shadow.normalBias=h<95?0.02:0.04;c.updateProjectionMatrix()}
+  const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;S.target.position.set(sx,p.y,sz);S.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
 function surfH(r,x,z,fi0){ // height of the road (or the kerb on it) at world point x,z, near track point fi0: the road is laid at the height of
   // the centreline point beside it, so find that by projecting onto the centreline (a car off it, in a corner, is level with a different point than its own fi)
   const N=r.N,S=r.S,mx=x,my=-z,b=Math.floor(fi0);let best=1e18,f=fi0,lat=0;
@@ -12935,7 +12944,7 @@ function obFrame(ts){
     cameraFov(60+4*vr*vr+4*box);
   }
   F.cam=cam;
-  if(ob.flood)ob.flood.position.set(p.x,p.y+13,p.z);if(ob.sun){const sx=Math.round(p.x/0.5)*0.5,sz=Math.round(p.z/0.5)*0.5;ob.sun.target.position.set(sx,p.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,p.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}
+  if(ob.flood)ob.flood.position.set(p.x,p.y+13,p.z);if(ob.sun)sunBox(p)
   if(ob.view==='free'!==!!ob.exOn)expOn(ob.view==='free');if(ob.view==='free'){freeCam(r,dt);if(ob.flood)ob.flood.position.set(ob.cam.position.x,ob.cam.position.y+13,ob.cam.position.z)}
   if(ob.mode==='race')raceCrew(r,st.race.res,rp.t);
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
@@ -15773,7 +15782,7 @@ function freeCam(r,dt){const F=ob.fc;if(!F)return;const T=THREE,c=ob.cam,N=r.N;
   if(ob.scene.fog&&ob.fog0s===ob.scene){ob.scene.fog.near=ob.fog0[0]+alt*1.2;ob.scene.fog.far=ob.fog0[1]+alt*2.6}
   {const M=expLine(r),dc=Math.max(alt,c.position.distanceTo(F.lap?F.lap.l:F.t)*0.6),op=clamp((alt-120)/250,0,0.85);M.visible=op>0;M.material.uniforms.op.value=op;M.material.uniforms.w.value=clamp(dc*0.0045,3,30)}
   if(ob.expTagS){const S=ob.expTagS,dd=c.position.distanceTo(S.position),hh=clamp(dd*0.045,3,60);S.scale.set(hh*S.userData.ar,hh,1);S.position.y=S.userData.m.top+hh*0.7}
-  const f=F.lap?F.lap.l:F.t;if(ob.sun){const sx=Math.round(f.x/0.5)*0.5,sz=Math.round(f.z/0.5)*0.5;ob.sun.target.position.set(sx,f.y,sz);ob.sun.position.set(sx+ob.sunDir.x*500,f.y+ob.sunDir.y*500,sz+ob.sunDir.z*500)}}
+  const f=F.lap?F.lap.l:F.t;if(ob.sun)sunBox(f)}
 /* Explore's controls work as a map does: drag to move (the ground stays under the pointer), right-drag or Ctrl-drag to turn and tilt, scroll or
    pinch to zoom in on the point under the pointer, double-click (or double-tap) to fly there. WASD or the arrow keys move while held, Q and E turn,
    R and F tilt, Z and X zoom, Shift for faster. Input moves where the camera is going and it glides there, so nothing jumps */
