@@ -7984,7 +7984,7 @@ function venueBatch(scene){
 // terraces. Keep attendance and supporter colours stable across scene rebuilds.
 function standCrowd(){
   const rand=rng(547),pick=a=>a[Math.floor(rand()*a.length)];
-  const shirts=TEAMS.map(t=>t.col).concat(['#fafafa','#e8e2d8','#272838','#fa7315','#cf2723','#eeeef3','#20293a']);
+  const shirts=PEOPLE.SH.concat(PEOPLE.SH,PEOPLE.FAN);
   return canvasTex(2048,1024,(x,w,h)=>{
     for(let row=0;row<8;row++)for(let i=0;i<32;i++){
       if(rand()<.08)continue;
@@ -8004,7 +8004,7 @@ function standCrowd(){
       x.fillStyle='#0003';x.fillRect(8,top+9,10,-top-19);
       if(rand()<.42){x.fillStyle='#ffffffbb';x.fillRect(-12,top+12,8,4)}
       oval(0,top-3,7,9,skin);oval(0,top-14,12,15,skin);
-      const cap=rand()<.55,c=cap?pick([shirt,'#fdfafa','#192333']):hair;
+      const cap=rand()<.55,c=cap?pick(PEOPLE.CP):hair;
       oval(0,top-23,13,8,c);if(cap)oval(2,top-19,14,3,c);
       if(rand()<.6)line(-9,top-13,9,top-13,'#262931',5);
       x.restore()
@@ -10139,10 +10139,8 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     const bs=BUS.slice(0,200);add(mergeG([bx(1.5,0.1,4.3,0,2.5,0),bx(0.08,2.5,0.08,0.62,1.25,2.05),bx(0.08,2.5,0.08,0.62,1.25,-2.05),bx(0.08,2.5,0.08,-0.62,1.25,2.05),bx(0.08,2.5,0.08,-0.62,1.25,-2.05),bx(0.4,0.06,2.4,0.38,0.48,0)]),dark,bs,'bus shelters');
     const gm=add(mergeG([bx(0.04,2.1,4.1,0.62,1.3,0),bx(1.2,2.1,0.04,0.02,1.3,2.05),bx(1.2,2.1,0.04,0.02,1.3,-2.05)]),new T.MeshLambertMaterial({color:0xa9cbe0,transparent:true,opacity:0.32,depthWrite:false}),bs,'bus shelter glass');if(gm)gm.userData.noCast=1;
     ob.peds=null;thin(PED,6000);
-    if(PED.length){const legs=new T.BoxGeometry(0.32,0.84,0.22).translate(0,0.42,0),body=new T.BoxGeometry(0.44,0.6,0.26).translate(0,1.14,0),head=new T.IcosahedronGeometry(0.12,1).translate(0,1.58,0);
-      const SH=['#2d3e5c','#7a1f2b','#e8e4da','#1c1e22','#4f6b4a','#c88a3a','#8c8f96','#b33a3a','#264d73','#d9c7a3','#5a3d5c','#f2f2f2'],LG=['#22324a','#1b1d22','#3e4a5e','#6b5d48','#2a2c30','#8a8f96','#4a3b2e'],SK=['#f1c7a5','#d9a37c','#b37a52','#7a4e32','#e8b48f','#5a3a26'];
-      const NF=night?0.55:1,cc=new T.Color(),ms=[[legs,LG],[body,SH],[head,SK]].map(([g,P],j)=>{const im=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:0xffffff}),PED.length);im.name=['pedestrian legs','pedestrians','pedestrian heads'][j];im.userData.noShadow=1;
-        PED.forEach((p,k)=>im.setColorAt(k,cc.set(P[Math.floor(((p.c*(j+1)*7.31)%1)*P.length)]).multiplyScalar(NF)));if(im.instanceColor)im.instanceColor.needsUpdate=true;im.instanceMatrix.setUsage(T.DynamicDrawUsage);ob.scene.add(im);ob.flat.push(im);return im});
+    if(PED.length){const m=peopleMesh(PED.map(p=>({u:p.c%1,v:(p.c*7.31)%1})),peopleKit().poses[0],peopleMat(),night?0.55:1);
+      m.name='pedestrians';m.instanceMatrix.setUsage(T.DynamicDrawUsage);ob.scene.add(m);ob.flat.push(m);const ms=[m];
       ob.peds={L:PED,m:ms,M:new T.Matrix4(),Q:new T.Quaternion(),E:new T.Euler(),V:new T.Vector3(),S:new T.Vector3(1,1,1)};PED.forEach((p,k)=>pedPose(p,k,ob.peds));ms.forEach(m=>m.instanceMatrix.needsUpdate=true)}}
   ob.stTrees=thin(stT,4000);ob.pave=PAV;
   if(again)return;
@@ -10467,6 +10465,59 @@ function bldGrid(B){ // is a point inside one of the building footprints B (each
     if(x1-x0>600||y1-y0>600)return;for(let i=Math.floor(x0/C);i<=Math.floor(x1/C);i++)for(let j=Math.floor(y0/C);j<=Math.floor(y1/C);j++){const kk=i*100003+j;let a=bc.get(kk);if(!a)bc.set(kk,a=[]);a.push(k)}});
   const inPl=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
   return(x,y)=>(bc.get(Math.floor(x/C)*100003+Math.floor(y/C))||[]).some(k=>inPl(B[k],x,y))}
+/* People in the crowd: one mesh each, with legs, a waist, shoulders, arms in one of five poses (at ease, leaning on the fence, filming, waving, hands
+   on hips) and hair or a cap. Every vertex knows which garment it belongs to, and each person brings four colours (trousers, shirt, skin, cap), with
+   bare shins or forearms for shorts and short sleeves; so a pose is a single draw call. Far away a plainer cut of the same figure stands in */
+const PEOPLE={LG:['#2f3a4e','#24262b','#3d4654','#6e6352','#3a3b3e','#7d776a','#4a4f42'],
+  SH:['#d8d4ca','#c3c0b8','#2b313d','#1f2125','#5f656d','#7f8488','#474d57','#8a7f6c','#56604e','#6d3f3c','#a8a49a','#59606a','#7b5a48','#e2ded6'],
+  FAN:['#8f3430','#a8622f','#3f5754','#424c60','#a7974f'],SK:['#e3bb9c','#c9966f','#a57450','#70492f','#d8a785','#55382a'],
+  HT:['#2a211c','#1d1917','#4b382a','#7f6547','#6b6865'],CP:['#23262d','#d5d1c8','#3b4250','#7a3431','#5d6058','#a0683a']};
+function peopleKit(){
+  if(peopleKit.k)return peopleKit.k;const T=THREE,V=(x,y,z)=>new T.Vector3(x,y,z);
+  const build=(pose,cap,lo)=>{const P=[],N=[],C=[],A=[];
+    const push=(v,n,part,c)=>{P.push(v.x,v.y,v.z);N.push(n.x,n.y,n.z);C.push(c,c,c);A.push(part)};
+    const skin=(R,part)=>{for(let j=1;j<R.length;j++)for(let k=0;k<R[j].length-1;k++){const a=R[j-1][k],b=R[j-1][k+1],c=R[j][k],d=R[j][k+1];for(const q of [a,c,b,b,c,d])push(q.v,q.n,part,q.c)}};
+    /* level rings (x, y, z, half width, half depth): the torso, the head and the cap */
+    const rings=(L,n,part)=>skin(L.map(([x,y,z,w,d,c=1])=>Array.from({length:n+1},(_,k)=>{const a=(k+.5)/n*6.2832,X=Math.cos(a),Z=Math.sin(a);return{v:V(x+X*w,y,z+Z*d),n:V(X,.12,Z).normalize(),c}})),part);
+    const limb=(a,b,r0,r1,n,part)=>{const d=b.clone().sub(a).normalize(),s=V(-d.y,d.x,.01).cross(d).normalize(),t=s.clone().cross(d);
+      skin([[a,r0],[b,r1]].map(([o,r])=>Array.from({length:n+1},(_,k)=>{const w=k/n*6.2832,m=s.clone().multiplyScalar(Math.cos(w)).addScaledVector(t,Math.sin(w));return{v:o.clone().addScaledVector(m,r),n:m,c:.92}})),part)};
+    const n=lo?3:5,lean=pose===1?.1:0,hip=pose===4?.025:pose===0?-.02:0;
+    for(const s of [-1,1]){const kn=V(s*.1+hip,.48,(s*hip>0?.05:.01)),an=V(s*(pose===3?.15:.115),.07,(s>0?.05:-.03)),hp=V(s*.085+hip,.88,0);
+      limb(hp,kn,.092,.062,n,0);limb(kn,an,.06,.04,n,4);if(!lo)rings([[an.x,0,an.z+.05,.045,.13,.5],[an.x,.075,an.z+.03,.035,.085,.5]],4,0)
+      /* arms: shoulder, elbow, wrist; the forearm is its own part, bare or sleeved */
+      const sh=V(s*.185,1.4,lean),[e,h]=[
+        [V(s*.25,1.13,-.01),V(s*.235,.88,.07)],
+        [V(s*.24,1.16,.2),V(s*.1,1.12,.42)],
+        [V(s*.2,1.24,.2),V(s*.06,1.56,.3)],
+        s>0?[V(.36,1.56,.03),V(.33,1.83,.06)]:[V(-.25,1.13,0),V(-.22,.9,.1)],
+        [V(s*.37,1.17,-.05),V(s*.2,.98,.06)]][pose];
+      limb(sh,e,.058,.042,lo?3:4,1);limb(e,h,.039,.028,lo?3:4,5);if(!lo){const u=h.clone().sub(e).normalize();limb(h,h.clone().addScaledVector(u,.1),.036,.02,3,2)}}
+    if(pose===2&&!lo)rings([[0,1.58,.33,.075,.008,.12],[0,1.67,.33,.075,.008,.12]],4,0); /* (the phone) */
+    const m=lo?4:8;
+    rings(lo?[[hip,.84,0,.17,.12],[0,1.08,lean*.4,.145,.105],[0,1.41,lean,.2,.115],[0,1.5,lean,.06,.06]]
+      :[[hip,.82,0,.165,.125,.85],[hip*.7,.93,0,.17,.125,.95],[0,1.07,lean*.35,.15,.108],[0,1.27,lean*.8,.182,.125],[0,1.4,lean,.198,.108],[0,1.46,lean,.14,.085],[0,1.495,lean,.06,.06]],m,1);
+    const z=lean+.015,h=lo?5:7;
+    rings(lo?[[0,1.47,z,.05,.05,.8],[0,1.6,z+.01,.076,.09],[0,1.74,z,.05,.06]]
+      :[[0,1.46,z,.052,.055,.75],[0,1.525,z,.05,.055,.75],[0,1.545,z+.02,.058,.075],[0,1.61,z+.012,.076,.093],[0,1.68,z,.078,.094],[0,1.735,z,.055,.066]],h,2);
+    rings(cap?[[0,1.665,z-.004,.086,.102],[0,1.725,z-.006,.076,.09],[0,1.762,z-.008,.03,.035],[0,1.765,z-.008,0,0]]
+      :[[0,1.6,z-.03,.08,.076,.85],[0,1.685,z-.012,.087,.1],[0,1.74,z-.01,.065,.078],[0,1.768,z-.012,0,0]],h,3);
+    if(cap&&!lo){const b=[V(-.07,1.668,z+.07),V(.07,1.668,z+.07),V(.05,1.652,z+.175),V(-.05,1.652,z+.175)];for(const k of [0,2,1,0,3,2,0,1,2,0,2,3])push(b[k],V(0,1,.2).normalize(),3,.85)}
+    const at=(a,k)=>new T.Float32BufferAttribute(a,k);return{position:at(P,3),normal:at(N,3),color:at(C,3),part:at(A,1)}};
+  const poses=[[0,0],[1,1],[2,0],[3,1],[4,1],[0,1]].map(([p,c])=>({cap:c,hi:build(p,c,0),lo:build(p,c,1)}));
+  return peopleKit.k={poses}}
+function peopleMat(){const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});m.onBeforeCompile=s=>{
+    s.vertexShader='attribute float part;attribute vec4 pLeg,pTop;attribute vec3 pSkin,pHat;\n'+s.vertexShader.replace('#include <color_vertex>',
+      'vColor=color*(part<.5?pLeg.rgb:part<1.5?pTop.rgb:part<2.5?pSkin:part<3.5?pHat:part<4.5?mix(pLeg.rgb,pSkin,pLeg.a):mix(pTop.rgb,pSkin,pTop.a));')};
+  m.customProgramCacheKey=()=>'people';return m}
+/* the instanced mesh for the people in L ({u,v}: two random numbers each) in one pose; its geometry can be swapped between near and far (userData.g) */
+function peopleMesh(L,pose,mat,NF){const T=THREE,K=pose,n=L.length,a=[4,4,3,3].map(k=>new Float32Array(n*k)),cc=new T.Color(),pick=(P,x)=>cc.set(P[Math.floor((x%1)*P.length*.9999)]).multiplyScalar(NF);
+  L.forEach(({u,v},k)=>{const f=(q,x)=>(u*q+v*x)%1;
+    pick(PEOPLE.LG,f(7.3,3.1)).toArray(a[0],k*4);a[0][k*4+3]=f(13.7,5.9)<.24?1:0;
+    pick(f(5.1,17.3)<.17?PEOPLE.FAN:PEOPLE.SH,f(11.9,2.3)).toArray(a[1],k*4);a[1][k*4+3]=f(3.7,19.1)<.62?1:0;
+    pick(PEOPLE.SK,f(23.1,9.7)).toArray(a[2],k*3);pick(K.cap?PEOPLE.CP:PEOPLE.HT,f(4.3,29.3)).toArray(a[3],k*3)});
+  const inst=['pLeg','pTop','pSkin','pHat'].map((nm,j)=>[nm,new T.InstancedBufferAttribute(a[j],j<2?4:3)]);
+  const g=[K.hi,K.lo].map(G=>{const b=new T.BufferGeometry();for(const nm in G)b.setAttribute(nm,G[nm]);for(const [nm,at] of inst)b.setAttribute(nm,at);return b});
+  const m=new T.InstancedMesh(g[1],mat,n);m.userData.g=g;m.userData.noShadow=1;return m}
 function crowdLayer(r,B,night){const T=THREE,N=r.N,W=r.Wd;if(!ob.RO||st.G.real&&!st.G.real.street)return;
   const inB=bldGrid(B);
   const tc=new Map();r.S.forEach((q,i)=>{const k=Math.floor(q[0]/30)*100003+Math.floor(q[1]/30);let a=tc.get(k);if(!a)tc.set(k,a=[]);a.push(i)});
@@ -10481,33 +10532,25 @@ function crowdLayer(r,B,night){const T=THREE,N=r.N,W=r.Wd;if(!ob.RO||st.G.real&&
         for(let k=0;k<8;k++){if(rnd()>pr)continue;const f=(k+rnd()*0.6)/8,a=obPos(r,i,sd*(W[i]/2+ro+1.7+row*0.8+rnd()*0.35)),b=obPos(r,(i+1)%N,sd*(W[(i+1)%N]/2+ro+1.7+row*0.8));
           const x=a.x+(b.x-a.x)*f,y=-(a.z+(b.z-a.z)*f);
           if(out(x,y)<0.9||inB(x,y)||ob.zones.some(z=>Math.hypot(x-z[0],y-z[1])<z[2])||(ob.esc||[]).some(z=>Math.hypot(x-z[0],y-z[1])<z[2]+1.5)||ob.inPit&&ob.inPit(x,y))continue;
-          ppl.push([x,y,Math.atan2(sd*a.dx,sd*a.dz)+(rnd()-0.5)*0.9,rnd(),rnd()])}}}}
+          const c=obPos(r,i,0);ppl.push([x,y,Math.atan2(c.x-x,c.z+y)+(rnd()-0.5)*0.9,rnd(),rnd()]) /* (facing the track) */}}}}
   if(!ppl.length)return;
-  const legs=new T.BoxGeometry(0.34,0.84,0.22);legs.translate(0,0.42,0);const body=new T.BoxGeometry(0.46,0.6,0.27);body.translate(0,1.14,0);const head=new T.IcosahedronGeometry(0.125,0);head.translate(0,1.58,0);
-  const SH=['#d33a2c','#f08a24','#1f5fbf','#ffffff','#1c1e22','#e8d23a','#2c8a4b','#7a7f88','#0d2b5c','#c21f2f','#ff7a00','#00a3a0','#f2f2f2','#3b3f46'],LG=['#2b3a55','#1b1d22','#3e4a5e','#6b5d48','#2a2c30','#8a8f96'],SK=['#f1c7a5','#d9a37c','#b37a52','#7a4e32','#e8b48f','#5a3a26'];
-  const NF=night?0.6:1,M=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler(),V=new T.Vector3(),S=new T.Vector3(),cc=new T.Color();
+  const NF=night?0.6:1,M=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler(),V=new T.Vector3(),S=new T.Vector3(),K=peopleKit(),mat=peopleMat();
   // Three r128 does not frustum-cull an InstancedMesh. Keep the crowd in
-  // local sections with a single bounding sphere shared by all three layers.
+  // local sections with a single bounding sphere shared by all its poses.
   const cells=new Map();
   for(const p of ppl){
     const id=Math.floor(p[0]/110)*100003+Math.floor(p[1]/110);
     if(!cells.has(id))cells.set(id,[]);
     cells.get(id).push(p);
   }
-  const mat=new T.MeshLambertMaterial({color:0xffffff});
   for(const people of cells.values()){
-    const layers=[legs,body,head].map(g=>{
-      const m=new T.InstancedMesh(g,mat,people.length);
-      m.name='spectators';m.userData.cityBatch=true;m.visible=false;m.userData.noShadow=1;m.userData.noLos=1;
-      ob.scene.add(m);ob.city.push(m);return m;
-    });
-    const bounds=new T.Box3();
-    people.forEach(([x,y,a,u,v],k)=>{
-      const sc=0.92+u*0.16;Q.setFromEuler(E.set(0,a,0));V.set(x,tH(x,y),-y);
-      bounds.expandByPoint(V);M.compose(V,Q,S.set(sc,sc,sc));
-      const colours=[LG[Math.floor(u*LG.length*0.999)],SH[Math.floor(v*SH.length*0.999)],SK[Math.floor((u*0.7+v*0.3)*SK.length*0.999)]];
-      layers.forEach((m,j)=>{m.setMatrixAt(k,M);m.setColorAt(k,cc.set(colours[j]).multiplyScalar(NF))});
-    });
+    const bounds=new T.Box3(),layers=[],sorted=K.poses.map(()=>[]);
+    people.forEach(([x,y,a,u,v])=>sorted[Math.floor(((u*31.7+v*12.9)%1)*sorted.length*.9999)].push({x,y,a,u,v}));
+    sorted.forEach((L,q)=>{if(!L.length)return;const m=peopleMesh(L,K.poses[q],mat,NF);
+      m.name='spectators';m.userData.cityBatch=true;m.visible=false;m.userData.noLos=1;m.castShadow=m.receiveShadow=true;
+      L.forEach(({x,y,a,u,v},k)=>{const h=(v*9.7)%1<.07?.72+u*.12:.91+u*.17,w=h*(.93+((u*17.3)%1)*.2);
+        Q.setFromEuler(E.set(0,a,0));V.set(x,tH(x,y),-y);bounds.expandByPoint(V);m.setMatrixAt(k,M.compose(V,Q,S.set(w,h,w)))});
+      ob.scene.add(m);ob.city.push(m);layers.push(m)});
     const sphere=bounds.expandByScalar(2).getBoundingSphere(new T.Sphere());
     ob.spectators.push({layers,sphere});
   }
@@ -12080,7 +12123,8 @@ function treeCull(car){if(!ob.trees?.length&&!ob.spectators?.length)return;const
   ob.cam.updateMatrixWorld();Mx.multiplyMatrices(ob.cam.projectionMatrix,ob.cam.matrixWorldInverse);F.setFromProjectionMatrix(Mx);
   for(const {layers,sphere} of ob.spectators||[]){
     const on=F.intersectsSphere(sphere)&&sphere.center.distanceToSquared(cp)<(far+sphere.radius)**2;
-    for(const m of layers)m.visible=on;
+    const near=on&&(sphere.center.distanceTo(cp)-sphere.radius)*ob.cam.fov<4200; /* (the full figures within 70 m at a 60-degree view, further on a long lens) */
+    for(const m of layers){m.visible=on;if(on)m.geometry=m.userData.g[near?0:1]}
   }
   for(const C of ob.trees||[]){const d=C.c.distanceTo(cp)-C.r;Sp.set(C.c,C.r);let on;
     if(C.hi){const shad=sh&&C.c.distanceTo(cx)-C.r<140;on=shad||d<hiD&&F.intersectsSphere(Sp)}else on=d<far&&F.intersectsSphere(Sp);
