@@ -765,12 +765,12 @@ window.checkHighlights=async()=>{
     prepareNextHighlight(st.track,st.race.res);
     check(JSON.stringify(models())===visible,'Preparation moved live cars');
     const prep=ob.reel.prep;
-    for(let j=0;j<140;j++){
+    for(let j=0;j<240&&prep.k<prep.count;j++){
       const k=prep.k;
       tickFrame();
       check(prep.k-k<=1,'Lead-in ran in a burst');
     }
-    check(prep.k===prep.count&&prep.count===40,'Next clip was not ready');
+    check(prep.k===prep.count&&prep.count===100,'Next clip was not ready');
     FX.smoke.A[0]=1;
     reelNext();tickFrame();
     check(!ob.reel.prep&&ob.bkO===prep.bkO,'Prepared clip was discarded');
