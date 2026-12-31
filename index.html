@@ -5603,12 +5603,12 @@ function carGLB(){ // [{name,t,mat,geo}] for the body and the four wheels (each 
     carKit.glb.push(...out);
   }catch(e){console.warn('car model',e);carKit.glb=null}
   return carKit.glb}
-function carGCol(name,key){const[B,A]=LIV[key]||LIV.F1;return name==='body'?B:name==='Livery Colour 2'?A:{Grey:0x2c2d31,black:0x0e0e10,dark:0x1c1d20,tyre:0x19191b,rims:0x3a3d43,'mirror.001':0xb5b8be,exhaust:0x8c8e94,backlight:0xff2a1a}[name]??0x222222}
+function carGCol(name,key){const[B,A]=LIV[key]||LIV.F1;return name==='body'?B:name==='Livery Colour 2'?A:{Grey:0x2c2d31,black:0x0e0e10,dark:0x1c1d20,tyre:0x19191b,rims:0x3a3d43,'mirror.001':0x4a5058,exhaust:0x8c8e94,backlight:0xff2a1a}[name]??0x222222}
 function carGPiece(nm,key){ // one vertex-coloured geometry for the body or halo in a livery, or a wheel: one draw each
   const c=carKit.gp||(carKit.gp={}),k=nm+(/^w/.test(nm)?'':key);if(c[k])return c[k];
   const ps=carGLB().filter(q=>q.name===nm&&q.mat!=='tyre type colour'&&q.mat!=='backlight'&&q.mat!=='tyre');if(!ps.length)return c[k]=null;const L=LIVS[key]||LIVS.F1,lv=q=>q.mat==='body'||q.mat==='Livery Colour 2';
   const g=mergeCol(ps.map(q=>({g:q.geo,c:nm==='halo'&&lv(q)?L.h:carGCol(q.mat,key)})));
-  if(nm==='body'){const f=[];ps.forEach(q=>{const n=q.geo.attributes.position.count,v=lv(q)?1:0;for(let i=0;i<n;i++)f.push(v)});g.setAttribute('liv',new THREE.Float32BufferAttribute(f,1))} /* (which surfaces carry the paint) */
+  if(nm==='body'){const f=[];ps.forEach(q=>{const n=q.geo.attributes.position.count,v=lv(q)?1:q.mat==='mirror.001'?-1:0;for(let i=0;i<n;i++)f.push(v)});g.setAttribute('liv',new THREE.Float32BufferAttribute(f,1))} /* (which surfaces carry the paint; -1: the mirrors' glass) */
   return c[k]=g}
 const RACE_BASE={MER:'BRACKLEY',FER:'MARANELLO',RBR:'MILTON KEYNES',MCL:'WOKING',RB:'FAENZA',
   ALP:'ENSTONE',HAA:'KANNAPOLIS',AUD:'HINWIL',WIL:'GROVE',AST:'SILVERSTONE',CAD:'FISHERS'};
@@ -5869,9 +5869,11 @@ vec3 driverPaint(vec3 c,vec3 p,vec3 n){
     vec4 num=texture2D(lNumber,uv);c=mix(c,num.rgb,num.a);
   }
   return c;}`).replace('#include <color_fragment>','#include <color_fragment>\nif(vLiv>0.5){vec3 n=normalize(vLn);vec3 paint=driverPaint(livCol(vLp,n),vLp,n);float occlusion=smoothstep(0.08,0.65,vLp.y);diffuseColor.rgb=srgbL(diffuse*paint*mix(0.57,0.91,occlusion));}')
+      /* the mirrors' glass: dark, and as smooth as it comes, so it shows the sky and the road round it */
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nif(vLiv<-0.5){roughnessFactor=0.06;metalnessFactor=1.0;}')
       // Roll off hot highlights so the contours of pale paint survive direct sun.
 };
-  m.customProgramCacheKey=()=>'livery8';return K[id]=m}
+  m.customProgramCacheKey=()=>'livery9';return K[id]=m}
 function carMesh(key,code,tyre){
   if(carGLB())return carModel(key,code,tyre);
   const T=THREE;carParts();const g=new T.Group(),[B,A]=LIV[key]||LIV.F1;
@@ -6867,6 +6869,30 @@ function carModel(key,code,tyre){ // the same car as carMesh builds, from the mo
   {const b=new T.Mesh(new T.PlaneGeometry(2.5,6.2),carBlob());b.rotation.x=-Math.PI/2;b.position.set(0,CARLIFT+0.005,0.05);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
   const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow&&!o.userData.unsprung)ch.add(o)});ch.position.y=CARLIFT;g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g}
+/* the two mirrors, from the driver's seat: what a camera behind each glass sees, looking back down the car, small (192 by 96), 170 m far, with no
+   shadows of its own drawn and no post effects. Each is redrawn every third frame, on different frames. The glass turns the picture left to right
+   as a mirror does, is slightly convex (more of the road squeezed in towards its edges), and shivers a little with the car */
+function mirrorsUpdate(car,on,v,cut){let M=ob.mir;
+  if(!on||!car||!car.userData.ch){if(M)M.g.visible=false;return}
+  const T=THREE,R=ob.ren;
+  if(!M){M=ob.mir={g:new T.Group(),n:0,S:[]};
+    for(const s of[-1,1]){const rt=new T.WebGLRenderTarget(192,96,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false});rt.texture.encoding=T.sRGBEncoding;
+      const cam=new T.PerspectiveCamera(21,2.1,.12,170),u={tD:{value:rt.texture},j:{value:new T.Vector2()}};cam.position.set(s*.6,.765,-.7);
+      const m=new T.Mesh(new T.PlaneGeometry(.1145,.0565),new T.ShaderMaterial({uniforms:u,toneMapped:false,vertexShader:'varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+        fragmentShader:'uniform sampler2D tD;uniform vec2 j;varying vec2 vU;void main(){vec2 c=vU*2.0-1.0,q=c*vec2(-1.0,1.0);float r=dot(c,c);q=q*(0.76+0.12*r)+j;'+
+          'vec2 e=abs(c)-vec2(0.9,0.8);float d=length(max(e,0.0)*vec2(2.1,1.0));vec3 k=sRGBToLinear(texture2D(tD,q*0.5+0.5)).rgb;'+
+          'k=k*vec3(0.80,0.84,0.88)*(1.0-0.16*r);gl_FragColor=vec4(mix(k,vec3(0.006),smoothstep(0.13,0.2,d)),1.0);\n#include <encodings_fragment>\n}'}));
+      m.position.set(s*.515,.7472,-.7555);m.rotation.x=-.039;m.name='mirror';m.userData.noShadow=1;M.g.add(m);M.S.push({s,rt,cam,u})}}
+  if(M.g.parent!==car.userData.ch){car.userData.ch.add(M.g);cut=true}
+  M.n++;M.g.visible=false;
+  const sky=ob.sky,p0=sky&&sky.position.clone(),au=R.shadowMap.autoUpdate,ch=car.userData.ch,t=ob.mode==='race'?rp.t:performance.now()/1000,a=.012*Math.min(1,v/80);
+  car.updateMatrixWorld(true);R.shadowMap.autoUpdate=false;
+  M.S.forEach((e,k)=>{e.u.j.value.set(a*Math.sin(t*61+k*2),a*Math.sin(t*73+k));if(!cut&&M.n%3!==k)return;
+    const c=e.cam;c.position.set(e.s*.6,.765,-.7);ch.localToWorld(c.position);c.up.set(0,1,0).transformDirection(ch.matrixWorld);c.lookAt(ch.localToWorld(new T.Vector3(e.s*1.85,.5,9)));
+    if(sky){sky.position.copy(c.position);sky.scale.setScalar(.07)}
+    R.setRenderTarget(e.rt);R.render(ob.scene,c)});
+  R.setRenderTarget(null);if(sky){sky.position.copy(p0);sky.scale.setScalar(1);sky.updateMatrixWorld(true)}
+  R.shadowMap.autoUpdate=au;M.g.visible=true}
 /* ---------- the steering wheel in the cockpit view: it turns with the car, its lights, screen, paddles and buttons work ---------- */
 // Unbranded racewear, separate from the garage uniforms. Colours run
 // from the suit through the side insert, piping, glove and knuckles.
@@ -13143,7 +13169,7 @@ function obFrame(ts){
       helmet.visible=shown;if(arm)arm.visible=raised;
       ob.cam.near=.08;ob.cam.updateProjectionMatrix()
     }
-  }else{post=postBegin(true);ob.ren.render(ob.scene,ob.cam);if(post&&POST.cn)cineScene()}
+  }else{mirrorsUpdate(car,cam==='cockpit'&&car&&car.visible,v,cut);post=postBegin(true);ob.ren.render(ob.scene,ob.cam);if(post&&POST.cn)cineScene()}
   if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n ? .62 : .8;ob.wDir.intensity=n ? .7 : 1.1;ob.ren.autoClear=false;ob.ren.clearDepth();if(ob.wTcam&&car)wheelMask(car);ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   if(post)postEnd();
   const grip=ayMaxB(v,0,bkCar(r,fi,p))/g,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?Math.max(clamp((load-0.93)/0.07,0,1),clamp(Math.abs(car&&car.userData.slide||0)*22-0.1,0,1)):0;
