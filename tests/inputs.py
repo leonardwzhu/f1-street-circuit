@@ -14,13 +14,13 @@ import onboard as O
 
 RUN = r"""(()=>{
   const res=st.race.res,r=st.track,N=r.N,n0=res.cars.length,DT=1/60,t0=-T0-1,lead=res.order[0];
-  const t1=lead.X[2*res.ncp],F=Math.min(Math.round((t1-t0)/DT),60*200),V=['x','z','v','sa','sh','fl','thr','brk','lat','yb','yaw'],A={};
+  const t1=lead.X[2*res.ncp],F=Math.min(Math.round((t1-t0)/DT),60*200),V=['x','z','v','sa','sh','fl','thr','brk','lat','yb','gr'],A={};
   for(const k of V)A[k]=new Float64Array(n0*F);
   const state={scene:ob.scene,cars:res.cars.map(()=>({userData:{wr:.337}})),follow:0};
   let id=0,f=0,raw=null;const pose=carPose,keep=wallKeep;let first=null;
-  wallKeep=(r,p,y,fi)=>{const q=keep(r,p,y,fi);if(first){first.hit||=q!==p;first=first.done?first:first}return q};
+  wallKeep=(r,p,y,fi)=>{const q=keep(r,p,y,fi);if(first&&q!==p)first.hit=true;return q};
   carPose=(m,p,fi,v,drs,dt,mode,draw)=>{const x=p.x,z=p.z,u=m.userData;first={hit:false};pose(m,p,fi,v,drs,dt,mode,draw);const q=state.cars.indexOf(m)*F+f;
-    A.x[q]=p.x;A.z[q]=p.z;A.v[q]=v;A.sa[q]=u.sa;A.sh[q]=Math.hypot(p.x-x,p.z-z);A.yb[q]=first.hit?1:0;first=null;A.lat[q]=u.lat||0};
+    A.x[q]=p.x;A.z[q]=p.z;A.v[q]=v;A.sa[q]=u.sa;A.sh[q]=Math.hypot(p.x-x,p.z-z);A.yb[q]=first.hit?1:0;first=null;A.lat[q]=u.lat||0;A.gr[q]=9.81*(hAt(fi+1)-hAt(fi-1))/(2*DS)};
   const clock=performance.now();
   try{for(;f<F;f++){const t=t0+f*DT,T=raceStep(r,res,state,t,f?DT:0,false);
     for(const {c,s,m} of T.list){const q=c.id*F+f,u=m.userData,v=A.v[q],a=s.a||0;
@@ -46,7 +46,7 @@ RUN = r"""(()=>{
       const e=Math.abs(s-Math.atan(SNAP.WB*kP[q])*D);if(e>2)O.steerOff++;if(e>O.steerWorst){O.steerWorst=e;O.steerAt=[c,+(t0+k*DT).toFixed(2)]}
       if(calm>60&&turns.length>3){O.saw++;sawn=1}
       /* the pedals against what the car does: a: its speed's rate of change, over a tenth of a second; coast: what it would be off both pedals */
-      const v=A.v[q],a=aP[q],coast=-drag(v,0)/MASS,T=A.thr[q],B=A.brk[q],need=(a-coast)/Math.min(15,PWHEEL/MASS/v);
+      const v=A.v[q],a=aP[q],coast=-drag(v,0)/MASS-A.gr[q],T=A.thr[q],B=A.brk[q],need=(a-coast)/Math.min(15,PWHEEL/MASS/v);
       const off=T>.1&&a<coast-1.5||B>.05&&a>coast+1.5||B<.02&&a<coast-2.5||T<.05&&a>coast+2.5||T>.9&&need<.5||T<.35&&need>.75;
       if(off)O.pedalsOff++;if(T>.9&&B>.9)O.both++}
     O.sawCars+=sawn}

@@ -7627,22 +7627,29 @@ function carDetail(m){
 }
 // One steering rack. Positive is left, in both the X/-Z world and
 // the driver's view. The centre angle is the bicycle-model equivalent.
-const RACK={ratio:9.5,lock:.385};
+const RACK={ratio:9.5,lock:.385},HANDS=sty=>20+5*sty; /* (HANDS: how quickly a driver winds the wheel, per second) */
 function handsFree(u){
   return Math.abs(u.handwheel||0)<.48&&Math.abs(u.rackRate||0)<.24
 }
-// Sample the bend a fraction of a second ahead. This compensates for the
-// driver's finite winding speed. Preserve the inside/outside radius of
-// the actual line and don't look through an entire slow chicane.
-function steerBend(r,p,fi,v){
-  const k=p.k||0;
-  if(p.routeK!=null)return p.routeK;
-  const n=r.N,K=r.rl.kr;
-  const step=clamp(.105*v/Math.max(2,r.rl.ds[p.i]||DS),.15,2.2);
-  const at=f=>{const j=Math.floor(f),a=(j%n+n)%n;return K[a]+(K[(a+1)%n]-K[a])*(f-j)};
-  const offset=(p.o||0)-r.rl.off[p.i];
-  const ahead=f=>{const b=at(f);return b/Math.max(.3,1-b*offset)};
-  return .25*k+.5*ahead(fi+step)+.25*ahead(fi+2*step)
+// How a driver differs from another, 0 (smooth) to 1 (aggressive): their own, with a little of the lap in it. The same every time it is replayed.
+function drvStyle(id,lap){return .85*hash3(id,77,1)+.15*hash3(id,lap,2)}
+/* the bend of the path the car really drives. Two parts: the curve of the racing line as it is drawn, at the distance off it the car is (lineBend,
+   which can be read ahead of the car), and whatever turns the car besides: moving over for a wall, a pass or a rival, a blend from another road
+   (u.kx). That second part is measured, not guessed: the curve through the last three places the car was, after the walls and all, less the curve
+   of the line through the same three points */
+const beside=(L,f,lat)=>{const q=lineFrame(L,f);return{x:q.x+q.dz*lat,z:q.z-q.dx*lat}}; /* (the line, lat to the left of it all along) */
+function lineBend(r,f,lat,v){
+  const w=Math.max(2.5,.06*v)/(r.rl.ds[((Math.floor(f)%r.N)+r.N)%r.N]||DS);
+  return routeBend(beside(r.rl,f-w,lat),beside(r.rl,f,lat),beside(r.rl,f+w,lat))
+}
+function pathExtra(u,r,p,fi,v,h){
+  const H=u.trail||(u.trail=[]),lat=(p.o||0)-lineAt(r.N,fi)(r.rl.off),n=H.length,q={x:p.x,z:p.z,f:fi};
+  /* (a point every quarter of a metre or more: at a crawl, frame to frame is too short to tell a bend from) */
+  if(n&&Math.hypot(p.x-H[n-1].x,p.z-H[n-1].z)<.25)return;
+  H.push(q);if(H.length<3)return;if(H.length>3)H.shift();
+  const [a,b,c]=H,lim=Math.min(.1,12/(v*v));
+  if(Math.hypot(c.x-a.x,c.z-a.z)>12)return;
+  u.kxT=clamp(routeBend(a,b,c)-routeBend(beside(r.rl,a.f,lat),beside(r.rl,b.f,lat),beside(r.rl,c.f,lat)),-lim,lim)
 }
 // Signed curvature of the actual pit or escape-road curve, including
 // the lateral move to the marks. A rear jack can pivot the car in place.
@@ -7656,40 +7663,38 @@ function steerCar(u,r,p,fi,v,dt,mode){
   const reset=u.sa==null||!(dt>0)||dt>.35,h=reset?0:dt;
   const pit=mode==='pit',grid=mode==='grid',yo=u.yaw||0;
   const dy=reset?0:wrapPi(yo-(u.yawP??yo));u.yawP=yo;
-  // The change of heading relative to the line accounts for steering
-  // out of a slipstream and unwinding back into the lane. Keep spins
-  // separate from deliberate steering and reject zero-distance noise.
-  const spinning=u.spinning&&v>2;
-  const extra=pit||grid||spinning||v<2||p.routeK!=null||!h?0:
-    clamp(dy/(v*h),-Math.min(.1,12/(v*v)),Math.min(.1,12/(v*v)));
-  u.kx=reset||pit||grid?0:(u.kx||0)+(extra-(u.kx||0))*(1-Math.exp(-h/.055));
+  const spinning=u.spinning&&v>2,onLine=!pit&&!grid&&p.routeK==null;
+  if(reset||!onLine){u.trail=null;u.kxT=0;u.kx=0;u.kxD=0}
+  else{if(v>1)pathExtra(u,r,p,fi,v,h);
+    const k0=u.kx||0;u.kx=k0+((u.kxT||0)-k0)*(1-Math.exp(-h/.04));
+    u.kxD=(u.kxD||0)+(clamp((u.kx-k0)/h,-.3,.3)-(u.kxD||0))*(1-Math.exp(-h/.04))}
+  const lat=onLine?(p.o||0)-lineAt(r.N,fi)(r.rl.off):0,sty=u.sty??.5;
+  u.pk=onLine?lineBend(r,fi,lat,v)+u.kx:p.routeK||0; /* (the bend it is in now: what the body leans to) */
   const side=Math.sign(p.k||u.lg||1);
   if(reset||!u.sdir||Math.abs(u.slide||0)<.003)u.sdir=side;
   const slide=(u.slide||0)*(u.slideSide||u.sdir);
   u.sld=reset?slide:(u.sld||0)+(slide-(u.sld||0))*(1-Math.exp(-h/.03));
   let target=0;
   if(!grid&&v>.05){
-    const k=pit?p.routeK||0:steerBend(r,p,fi,v)+u.kx;
+    /* the hands turn the wheel for where the car will be by the time they have turned it, and a touch sooner: the front tyres bite before the car
+       turns. An aggressive driver is a little earlier and quicker with it */
+    const wait=2/HANDS(sty)+.012+.016*sty,ds=r.rl.ds[p.i]||DS;
+    const k=onLine?lineBend(r,fi+wait*v/ds,lat,v)+u.kx+u.kxD*(wait+.04):p.routeK||0;
     const load=clamp(v*v*k/ayMaxB(Math.max(v,5),0,bkCar(r,fi,p)),-1,1); /* (on a banking, a smaller share of the grip) */
     // Front slip builds with lateral load. Power oversteer takes lock
     // out. The yaw simulation supplies the driver's delayed correction.
-    const slip=pit?0:.024*load-(u.pslip||0)+(u.correction||0);
+    const slip=pit?0:.014*load-(u.pslip||0)+(u.correction||0);
     target=Math.atan(SNAP.WB*k)+slip;
     if(spinning)target=-Math.sign(Math.abs(dy)>.001?dy:wrapPi(yo))*RACK.lock;
     if(pit)target*=sm(v/2)
   }
   target=clamp(target,-RACK.lock,RACK.lock);
-  if(reset||grid){u.sa=target;u.rackRate=0;u.tgP=target;u.tgD=0}
+  if(reset||grid){u.sa=target;u.rackRate=0}
   else{
     // Critically damped hands, with a faster catch than normal turn-in.
     // Small integration steps keep the rate limit the same at 30/60 Hz.
     const catchSlide=spinning||Math.abs(u.correction||0)>.008;
-    const omega=catchSlide?38:pit?25:22,rate=catchSlide?1.55:pit?1.2:1.05;
-    /* the hands lead the car: the wheel is turned before the car turns, not after it. So the hands aim where the steering is going (how fast the
-       turn the path asks for is changing, a moment ahead), and wound like this they arrive in step with the car rather than a tenth of a second
-       behind it */
-    const dT=h>0?(target-(u.tgP??target))/h:0;u.tgP=target;u.tgD=(u.tgD||0)+(clamp(dT,-3,3)-(u.tgD||0))*(1-Math.exp(-h/.03));
-    if(!catchSlide&&!pit)target=clamp(target+u.tgD*2/omega,-RACK.lock,RACK.lock);
+    const omega=catchSlide?38:pit?25:HANDS(sty),rate=catchSlide?1.55:pit?1.2:1.05;
     const steps=Math.ceil(h*180),q=h/steps;
     for(let n=0;n<steps;n++){
       const a=omega*omega*(target-u.sa)-2*omega*u.rackRate;
@@ -7780,7 +7785,7 @@ function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spi
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);if(draw)u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
   const vv=Math.max(0,v);
-  const aK=vv*vv*(p.k+(u.kx||0)),tB=bkCar(r,fi,p); /* (on a banking, what the driver feels across the car: the road takes the rest) */
+  const aK=vv*vv*(u.pk??p.k),tB=bkCar(r,fi,p); /* (on a banking, what the driver feels across the car: the road takes the rest) */
   let lat=mode==='pit'||mode==='grid'?0:tB?Math.sign(aK)*(Math.abs(aK)*Math.cos(tB)-g*Math.sin(tB))/g:aK/g,lon=mode==='launch'?1.25:mode==='pit'||mode==='grid'?0:u.ax!=null?u.ax/g:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i])/g;
   const e=1-Math.exp(-Math.max(dt,1e-4)/0.12);u.lg+=(clamp(lat,-6,6)-u.lg)*e;u.og+=(clamp(lon,-6.5,2)-u.og)*e;
   // ~1.3 deg of dive at 5 g braking, a little squat under power, ~1 deg of roll at 5 g, 25 mm of aero squat at top speed
@@ -12759,7 +12764,7 @@ function raceTraffic(r,res,dt,time=rp.t,state=ob){
       if(s.cl==null&&s.state!=='pit'){const lt=u.lv||0,vv=Math.max((s.v||0)-(u.bv||0),1),mx=rawPose.dx*vv+rawPose.dz*lt,mz=rawPose.dz*vv-rawPose.dx*lt,ml=Math.hypot(mx,mz)||1;rawPose.mdx=mx/ml;rawPose.mdz=mz/ml}
       const p=blendPose(u,s.cl!=null?'incident':s.state==='pit'?'pit':'track',rawPose,ds2,s.v);
       e.p=p;e.m.visible=true;u.noWall=false;u.yaw=(s.yaw||0)+(p.yo||0);u.lk=s.lock>0.25&&s.v>3?s.lockW||2:0;u.ax=s.launch||s.state!=='run'?null:s.a;
-      u.spinning=!!s.spin;
+      u.spinning=!!s.spin;u.sty=drvStyle(e.c.id,Math.floor(Math.max(s.k??0,0)/res.ncp)+1);
       if(s.correction!=null||s.state!=='run'||s.launch||s.cl!=null||state.flag){
         u.slide=s.slide||0;u.slideSide=s.slideSide||0;u.correction=s.correction||0
       }else u.slide=raceMo(r,e.c,s,fi,u);
@@ -12948,7 +12953,7 @@ function obFrame(ts){
   const roadSpeed=me?raceSpeed(me.c,me.s,rp.t):v;
   F.x=p.x;F.z=p.z;F.v+=(v-F.v)*ease(0.1);v=F.v;
   const acc=!run?0:hotAx!=null?hotAx:me&&me.s.launch?(me.s.lv>0?10:0):me?.s.visit?(me.s.parked||me.s.waiting?0:(roadSpeed-pitSp(me.s.visit,rp.t-me.s.visit.tin-.05)[1])/.05):me&&me.s.a!=null?me.s.a:(r.v[j]**2-r.v[i]**2)/(2*r.rl.ds[i]);
-  F.lat+=(v*v*p.k/g-F.lat)*ease(0.12);F.lon+=(acc/g-F.lon)*ease(0.15);
+  F.lat+=(v*v*(car?.userData.pk??p.k)/g-F.lat)*ease(0.12);F.lon+=(acc/g-F.lon)*ease(0.15);
   const ew=r.Wd[i]/2-1.1,kerbP=v>8&&!p.pit&&((p.o>ew&&r.rl.kb[i]&1)||(p.o<-ew&&r.rl.kb[i]&2)),cu=car&&car.visible&&car.userData,
     kerb=cu&&cu.rK!=null?cu.rK:kerbP?1:0,jolt=cu?Math.min(1,Math.abs(cu.rA||0)/40):0; /* (the kerbs and bumps as the car's own ride feels them: how many wheels are on the kerb's ridges, and how hard the body is jolted) */
   // camera
