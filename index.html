@@ -6017,7 +6017,7 @@ function carKitModel(){ // shared pieces the model lacks: suspension arms, and t
 /* the tyre on every wheel: turned from a profile, so it stays perfectly round as it spins (0.337 m radius, 0.36 m wide on an 18 inch rim), and
    a disc for the rim at speed, as a camera sees a wheel turning thirty times a second: a blur, not spokes */
 function carTyre(){if(carKit.cty)return carKit.cty;const T=THREE,L=tyreLathe(0.337,0.36,0.19,false),b=new T.CylinderGeometry(0.192,0.192,0.345,40,1,false);b.rotateZ(Math.PI/2);
-  return carKit.cty={g:L.g,distant:tyreLathe(0.337,0.36,0.19,false,16).g,blur:b,R:0.337,W:0.36}}
+  return carKit.cty={g:L.g,distant:tyreLathe(0.337,0.36,0.19,false,36).g,blur:b,R:0.337,W:0.36}}
 function tyreMat(c){const K=carKit.tyMat||(carKit.tyMat={});return K[c]||(K[c]=new THREE.MeshStandardMaterial({map:tyreTex((TY[c]||TY.S).col),roughness:0.62,metalness:0,side:THREE.DoubleSide}))}
 // Helmet paint follows the driver across constructors, sessions and camera cuts.
 // Unbranded paint, visor strip and mirror tint. Profiles describe visible
@@ -7547,9 +7547,13 @@ function surfH(r,x,z,fi0){ // height of the road (or the kerb on it) at world po
   for(const k of[Math.floor(f),Math.floor(f)-1,Math.floor(f)+1]){const i0=((k%N)+N)%N,i1=(i0+1)%N,w0=r.Wd[i0]/2+1,w1=r.Wd[i1]/2+1,A=obPos(r,i0,w0),B=obPos(r,i0,-w0),C=obPos(r,k+1,w1),D=obPos(r,k+1,-w1),h0=hAt(k),h1=hAt(k+1);
     const q=tri(A,B,C,h0,h0,h1)??tri(B,D,C,h0,h1,h1);if(q!=null){h=q;break}}
   h+=bkH(r,f,lat); /* (and on a banking, tilted across as the road is laid) */
-  const i=((Math.floor(f)%N)+N)%N,kb=r.rl.kb[i],w=r.Wd[i]/2,al=Math.abs(lat);let up=0.03; // the racing surface is laid 3 cm up
-  if(kb&&al>w-1.1&&al<w&&(kb&(lat>0?1:2)))up=Math.max(up,0.045+0.065*clamp((al-(w-1.1))/1.08,0,1)); // the kerb: 4.5 cm at its inner edge, 11 cm at the outer
-  return h+up}
+  return h+0.03+kerbUp(r,f,lat)} // the racing surface is laid 3 cm up, and the kerb on it
+/* how far the kerb lifts a wheel above the road at track point f (a fraction runs on to the next), lat metres to the side: 1.5 cm at its inner edge, 8 cm
+   at the outer. A tyre is a third of a metre in radius and rolls up onto a kerb and off it again, so the edges are ramps: 0.35 m across the road, and
+   the 5 m to the next track point along it. As steps, they threw all four wheels up or down 4 cm in a single frame */
+function kerbUp(r,f,lat){const N=r.N,i=((Math.floor(f)%N)+N)%N,j=(i+1)%N,b=lat>0?1:2,p=r.rl.kb[i]&b?1:0,q=r.rl.kb[j]&b?1:0;if(!p&&!q)return 0;
+  const t=f-Math.floor(f),w=(r.Wd[i]*(1-t)+r.Wd[j]*t)/2,a=Math.abs(lat)-(w-1.1);if(a<=-0.35||a>=1.45)return 0;
+  return(p+(q-p)*sm(t))*(0.015+0.065*clamp(a/1.08,0,1))*sm(clamp((a+0.35)/0.35,0,1))*sm(clamp((1.45-a)/0.35,0,1))}
 // Store the actual track-facing edges, after the mesh builder trims loops
 // around hairpins and cuts openings for the pits and escape roads.
 function wallSegment(a,b){
@@ -7734,8 +7738,7 @@ function ride(u,r,fi,o,v,mode){
   // the six points that touch the road: the four contact patches (1.8 m either side of the middle, 0.8 m left and right), and the plank's front and back
   const X=[1.8,1.8,-1.8,-1.8,1.0,-1.4],O=[o+0.8,o-0.8,o+0.8,o-0.8,o,o],LI=[0,0,0,0,0,0],LW=[0,0,0,0,0,0],U=[0,0,0,0,0,0],KF=[0,0,0,0];
   for(let k=0;k<6;k++){const q=clamp(O[k]/RIDE.lw+R.half,0,R.nl-1.001),l=Math.floor(q);LI[k]=l*M;LW[k]=q-l}
-  const kerbAt=(sw,ow)=>{if(!kOn)return 0;const i=((Math.floor(sw/DS)%N)+N)%N,kb=r.rl.kb[i];if(!kb)return 0;const w=r.Wd[i]/2,al=Math.abs(ow);
-    if(al<=w-1.1||al>=w||!(kb&(ow>0?1:2)))return 0;const t=al-(w-1.1);return 0.015*Math.min(1,t/0.12)+0.065*clamp(t/1.08,0,1)};
+  const kerbAt=(sw,ow)=>kOn?kerbUp(r,sw/DS,ow):0;
   let xh=0,vh=0,xp=0,vp=0,xr=0,vrl=0,ph=0,pp=0,pr=0,th=0,tp=0,tr=0,TY=1-Math.exp(-h/0.012),ah=0,ap=0,pen=0,pf0=0,pr0=0,kc=0,penF=0,penR=0;const s0=fi*DS;
   for(let t=n;t>=0;t--){const tt=t*h,d=v-a*tt>0?v*tt-a*tt*tt/2:(a>0?v*v/(2*a):v*tt),s=s0-d;
     for(let k=0;k<6;k++){let sw=(s+X[k])/res;sw=((sw%M)+M)%M;const i0=Math.floor(sw),f=sw-i0,i1=(i0+1)%M,b=LI[k],c=b+M,wl=LW[k];
@@ -7770,7 +7773,10 @@ function carPose(m,p,fi,v,drs,dt,mode='',draw=true){ // place, pitch, steer, spi
   steerCar(u,r,p,fi,v,dt,mode);
   if(draw)steerUprights(u);
   {let d=fi-(u.lfi??fi);if(d<-N/2)d+=N;if(d>N/2)d-=N;u.lfi=fi;u.wv=v; /* (the road speed, for the wheels' motion blur) */u.wrot=((u.wrot||0)-d*DS/(u.wr||0.36))%(2*Math.PI);if(draw)u.spin.forEach((s,k)=>{if(!(k<2&&u.lk&&(u.lk===2||(k===0)===(u.lk===1))))s.rotation.x=u.wrot}); /* (a locked front wheel stops turning: lk 1 the front left, -1 the front right, 2 both) */
-    if(draw&&u.blurM){const st=Math.abs(v)/(u.wr||0.36)/60,o=sm((st-0.25)/0.65);u.blurM.opacity=o;for(let k=0;k<u.rims.length;k+=2){u.rims[k].visible=o<0.9;u.rims[k+1].visible=o>0}}} /* Keep the same rim blur at a given road speed, even at low frame rates. */
+    if(draw&&u.blurM){const st=Math.abs(v)/(u.wr||0.36)/60,o=sm((st-0.25)/0.65);u.blurM.opacity=o;for(let k=0;k<u.rims.length;k+=2){u.rims[k].visible=o<0.9;u.rims[k+1].visible=o>0}
+      /* a tyre turning more than half a radian a frame is only a blur to the eye, but its corners and marks would land somewhere new each frame and the
+         wheel would seem to shake. It is the same all the way round, so at speed the tyre and the blurred rim are held still in the turning hub */
+      u.tyM.forEach((t,k)=>{const a=st>0.5?-u.spin[k].rotation.x:0;t.rotation.x=a;u.rims[2*k+1].rotation.x=a})}} /* Keep the same rim blur at a given road speed, even at low frame rates. */
   const want=drs?-.08:-.6;u.flapA+=(want-u.flapA)*Math.min(1,dt*10);if(draw)u.flap.rotation.x=u.flapA;
   // accelerations this car feels: lateral from the line's curvature, longitudinal from the speed profile
   const vv=Math.max(0,v);
