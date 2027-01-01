@@ -5111,7 +5111,19 @@ function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
   u(S.sq.gain,1.4*squeal*Math.max(ins,gMe),0.05);if(t>S.sqT){S.sqT=t+0.3+Math.random()*0.5;S.sf[0].frequency.setTargetAtTime(1950+400*Math.random(),t,0.25);S.sf[1].frequency.setTargetAtTime(2850+500*Math.random(),t,0.25)} /* the screech's pitch drifts, it doesn't jump every frame */
   u(S.cg.gain,0.16*crowd*(inside?0.3:1),0.6); /* (in the cockpit, through a helmet and earplugs, it's faint) */
 }
-function loadThree(){return window.THREE?Promise.resolve(colourInit()):new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onload=()=>{colourInit();res()};s.onerror=()=>rej(new Error('Could not load the 3D engine. Check your connection and try again.'));document.head.appendChild(s)})}
+/* three.js works out every object's place in the world afresh each time it draws, and a frame draws the scene several times over (the mirrors, the cars' movement
+   for the blur). Nearly all of it stands still, so an object whose own place hasn't changed since, under a parent that hasn't moved, is left as it was */
+function quietMatrices(){const P=THREE.Object3D.prototype;if(P.quiet)return;P.quiet=1;let draw=false;
+  P.updateMatrixWorld=function(force){
+    if(this.matrixAutoUpdate){const p=this.position,q=this.quaternion,s=this.scale,c=this._was||(this._was=[NaN,0,0,0,0,0,0,0,0,0,null]);
+      if(c[0]!==p.x||c[1]!==p.y||c[2]!==p.z||c[3]!==q._x||c[4]!==q._y||c[5]!==q._z||c[6]!==q._w||c[7]!==s.x||c[8]!==s.y||c[9]!==s.z||c[10]!==this.parent){
+        c[0]=p.x;c[1]=p.y;c[2]=p.z;c[3]=q._x;c[4]=q._y;c[5]=q._z;c[6]=q._w;c[7]=s.x;c[8]=s.y;c[9]=s.z;c[10]=this.parent;this.updateMatrix()}}
+    if(this.matrixWorldNeedsUpdate||force){if(this.parent===null)this.matrixWorld.copy(this.matrix);else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld,this.matrix);this.matrixWorldNeedsUpdate=false;force=true}
+    /* (drawing a scene: what is hidden is passed over, and caught up with when it's shown again) */
+    const C=this.children,top=this.isScene&&!draw;if(top)draw=true;
+    for(let i=0;i<C.length;i++){const o=C[i];if(draw&&!o.visible){o._late=true;continue}if(o._late){o._late=false;o.updateMatrixWorld(true)}else o.updateMatrixWorld(force)}
+    if(top)draw=false}}
+function loadThree(){return window.THREE?Promise.resolve(colourInit()):new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onload=()=>{colourInit();quietMatrices();res()};s.onerror=()=>rej(new Error('Could not load the 3D engine. Check your connection and try again.'));document.head.appendChild(s)})}
 const obMsg=t=>{$('#obmsg').className=/^(Loading the city|Loading elevation|Asking|Shadows)/.test(t||'')?'obmsg note':'obmsg'; /* (background loading while you drive: a small note, not a banner over the view) */$('#obmsg').textContent=t||'';$('#obmsg').hidden=!t};
 /* real elevation: AWS Terrain Tiles (terrarium PNGs, global, no key) */
 const elevTiles=new Map();
@@ -5298,7 +5310,7 @@ function postWant(){const R=ob.ren;if(!R||!(QL[ob.qL||0]||{}).bl||!postOk(R))ret
 function postBegin(cine){const want=postWant(),cn=!!cine&&cineWant();postGain(want);POST.bl=want;POST.cn=cn;if(!want&&!cn)return false;const R=ob.ren,T=THREE,sz=R.getDrawingBufferSize(POST.v||(POST.v=new T.Vector2())),w=sz.x,h=sz.y;
   if(!POST.rt||POST.w!==w||POST.h!==h||cn&&!POST.rt.depthTexture){POST.rt?.dispose();(POST.mip||[]).forEach(t=>t.dispose());POST.w=w;POST.h=h;if(POST.C)POST.C.w=0;
     const o={type:T.HalfFloatType,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false,encoding:T.sRGBEncoding};
-    POST.rt=new T.WebGLMultisampleRenderTarget(w,h,{...o,stencilBuffer:true});POST.rt.samples=4; /* (with a stencil buffer, r128 gives it 24-bit depth like the screen's: on its own it would get 16, far too coarse for a city) */
+    POST.rt=new T.WebGLMultisampleRenderTarget(w,h,{...o,stencilBuffer:true});POST.rt.samples=w*h>45e5?2:4; /* (with a stencil buffer, r128 gives it 24-bit depth like the screen's: on its own it would get 16, far too coarse for a city) */
     /* For the cinematic effects the depth is kept as a texture: r128 resolves the multisampled depth into it along with the colour, after
        every draw into the target, so the antialiasing stays and the depth costs no pass of its own */
     if(cn)cineAlloc(()=>{const d=new T.DepthTexture(w,h);d.format=T.DepthStencilFormat;d.type=T.UnsignedInt248Type;POST.rt.depthTexture=d});POST.mip=[];
@@ -5366,12 +5378,11 @@ function cineTargets0(w,h,C){const P=POST,T=THREE;
   C.vo=new T.WebGLRenderTarget(w,h,{...o(N),depthBuffer:true,stencilBuffer:true});C.vo.depthTexture=P.rt.depthTexture;
   C.vz=new T.WebGLRenderTarget(w,h,o(N));C.l=new T.WebGLRenderTarget(w,h,o(Li));C.m=new T.WebGLRenderTarget(w,h,o(Li));
   C.th=new T.WebGLRenderTarget(tw,h,o(N));C.tv=new T.WebGLRenderTarget(tw,th,o(N));C.nm=new T.WebGLRenderTarget(tw,th,o(N));
-  Object.assign(C,{w,h});if(C.K!==K){C.K=K;cineMats(C)}return C}
-function cineMats(C){const T=THREE,P=POST,K=C.K;
-  if(!C.u)C.u={pVP:{value:new T.Matrix4()},hr:{value:new T.Vector2()},vM:{value:20}};
+  Object.assign(C,{w,h});if(!C.u){C.u={pVP:{value:new T.Matrix4()},hr:{value:new T.Vector2()},vM:{value:20},K:{value:K}};cineMats(C)}C.u.K.value=K;return C} /* (the tile's size is handed to the shaders, so a new resolution doesn't mean making them all again) */
+function cineMats(C){const T=THREE,P=POST;
   const vs='varying vec2 vU;void main(){vU=position.xy*0.5+0.5;gl_Position=vec4(position.xy,0.0,1.0);}',
-    M=(u,fs)=>new T.ShaderMaterial({uniforms:{tS:{value:null},px:{value:new T.Vector2()},k:{value:0},...u},vertexShader:vs,fragmentShader:'#define K '+K+'\nuniform sampler2D tS;uniform vec2 px;uniform float k;varying vec2 vU;'+CINE_GL+fs,depthTest:false,depthWrite:false,blending:T.NoBlending});
-  for(const k of['mVZ','mPrep','mTH','mTV','mNM','mMB','dDown','dNt','dNd','dFar','dNear','dComp'])C[k]?.dispose();dofMats(C,M);
+    M=(u,fs)=>new T.ShaderMaterial({uniforms:{tS:{value:null},px:{value:new T.Vector2()},k:{value:0},K:C.u.K,...u},vertexShader:vs,fragmentShader:'uniform int K;uniform sampler2D tS;uniform vec2 px;uniform float k;varying vec2 vU;'+CINE_GL+fs,depthTest:false,depthWrite:false,blending:T.NoBlending});
+  dofMats(C,M);
   /* every pixel's movement over the shutter, in pixels: a car's own from the velocity pass; anything else, from where its point of the world
      was on the last frame's screen. The wheel and hands are marked to stay sharp, as if right at the lens */
   C.mVZ=M({tD:{value:null},iVP:{value:new T.Matrix4()},pVP:C.u.pVP,hr:C.u.hr,kS:{value:0},cn:{value:.25},cf:{value:2500},zm:{value:0}},
@@ -5441,7 +5452,7 @@ function cineVel(C,F,kS,shut,dry){const P=POST,R=ob.ren,T=THREE,own=F.mounted?F.
   const cars=new Set([own,...Object.values(ob.cars||{}),...(ob.tf||[]).map(e=>e.m),ob.hot,ob.sc]);
   if(!dry){R.setRenderTarget(C.vo);const cc=R.getClearColor(P.cc||(P.cc=new T.Color())),ca=R.getClearAlpha();R.setClearColor(0x000000,0);R.clear(true,false,false);R.setClearColor(cc,ca)}
   const ac=R.autoClear;R.autoClear=false;
-  for(const g of cars){if(!g||!g.visible||!g.parent||!g.parent.visible)continue;const u=g.userData,k0=g===own?0:kS;
+  for(const g of cars){if(!g||!g.visible||!g.parent||!g.parent.visible||g!==own&&g.position.distanceTo(ob.cam.position)*Math.min(1,Math.tan(ob.cam.fov*Math.PI/360)*1.732)>250)continue;const u=g.userData,k0=g===own?0:kS;
     const walk=(o,q)=>{if(!o.visible)return;const k=u.spin?u.spin.indexOf(o):-1;
       /* (past WHEEL_BLUR the wheel is drawn already blurred, the same all the way round: turned over the shutter as well, it only gained speckles and an
          edge that came and went) */
@@ -5570,6 +5581,10 @@ function kitInk(t){const c=new THREE.Color(kitCol(t));return c.r*0.3+c.g*0.59+c.
 const NUM={NOR:1,PIA:81,VER:3,HAD:6,ANT:12,RUS:63,LEC:16,HAM:44,LAW:30,LIN:41,GAS:10,COL:43,BEA:87,HUL:27,BOR:5,ALB:23,SAI:55,ALO:14,STR:18,PER:11,BOT:77};
 const carKit={geo:{},tex:null,mat:null};
 const CARLIFT=0.06; // the tyres stand on the road surface and its paint (laid 3-5 cm above the ground line), not sunk into them
+function mergeGeo(gs){ // indexed geometries, all with the same attributes -> one
+  const T=THREE,g=new T.BufferGeometry(),I=[];let o=0;for(const q of gs){for(const i of q.index.array)I.push(i+o);o+=q.attributes.position.count}
+  for(const n of Object.keys(gs[0].attributes)){const k=gs[0].attributes[n].itemSize,A=new Float32Array(o*k);let p=0;for(const q of gs){A.set(q.attributes[n].array,p);p+=q.attributes[n].count*k}g.setAttribute(n,new T.BufferAttribute(A,k))}
+  g.setIndex(I);return g}
 function mergeCol(parts){ // [{g,c}] -> one indexed geometry with vertex colours
   const T=THREE,P=[],Nn=[],C=[],I=[];let o=0;const col=new T.Color();
   parts.forEach(({g,c})=>{if(!g.attributes.normal)g.computeVertexNormals();const pa=g.attributes.position,na=g.attributes.normal;col.set(c);
@@ -5777,7 +5792,7 @@ function carRim(s){const k='rim'+s;if(carKit[k])return carKit[k];const T=THREE,V
    it, 975 mm ahead of the cockpit's back and 660 mm up) and, at the back, by both sides of the cockpit. It is highest in front, flat and wide there to clean up
    the air, and slopes down along both sides until it runs into the bodywork level with the driver's chin. Each place along it: x, y, z, half its width, half its
    height. One shape for the car seen from outside and for the view from the driver's seat */
-function haloShape(){if(carKit.haloG)return carKit.haloG;const T=THREE,
+function haloShape(lo){const kk=lo?'haloL':'haloG';if(carKit[kk])return carKit[kk];const T=THREE,
   sweep=(rows,n,m,X)=>{const cv=new T.CatmullRomCurve3(rows.map(r=>new T.Vector3(r[0],r[1],r[2])),false,'centripetal'),pos=[],ix=[],N=rows.length-1,at=(u,j)=>{const q=u*N,i=Math.min(N-1,Math.floor(q)),f=q-i,e=f*f*(3-2*f);return rows[i][j]+(rows[i+1][j]-rows[i][j])*e};
     for(let k=0;k<=n;k++){const u=k/n,c=cv.getPoint(u),t=cv.getTangent(u),a=X?new T.Vector3(1,0,0):new T.Vector3(-t.z,0,t.x).normalize(),b=new T.Vector3().crossVectors(a,t).normalize(),w=at(u,3),h=at(u,4);
       for(let i=0;i<m;i++){const g=i/m*2*Math.PI,ca=Math.cos(g),sa=Math.sin(g),p=Math.sign(ca)*Math.pow(Math.abs(ca),.9)*w,q=Math.sign(sa)*Math.pow(Math.abs(sa),.9)*h;pos.push(c.x+a.x*p+b.x*q,c.y+a.y*p+b.y*q,c.z+a.z*p+b.z*q)}}
@@ -5785,11 +5800,22 @@ function haloShape(){if(carKit.haloG)return carKit.haloG;const T=THREE,
     const G=new T.BufferGeometry();G.setAttribute('position',new T.Float32BufferAttribute(pos,3));G.setIndex(ix);G.computeVertexNormals();
     const P=G.attributes.position,Q=G.attributes.normal,k=(n>>1)*m,c=cv.getPoint((n>>1)/n);if((P.getX(k)-c.x)*Q.getX(k)+(P.getY(k)-c.y)*Q.getY(k)+(P.getZ(k)-c.z)*Q.getZ(k)<0){for(let i=0;i<ix.length;i+=3){const t=ix[i];ix[i]=ix[i+1];ix[i+1]=t}G.setIndex(ix);G.computeVertexNormals()}return G},
   side=[[.240,.690,.30,.020,.024],[.266,.748,.19,.030,.034],[.286,.800,.07,.034,.038],[.299,.842,-.05,.032,.036],[.303,.878,-.17,.030,.033],[.290,.912,-.31,.031,.030],[.250,.932,-.45,.035,.027],[.180,.939,-.565,.041,.025],[.090,.941,-.635,.047,.024]];
-  return carKit.haloG={hoop:sweep([...side.map(([x,...r])=>[-x,...r]),[0,.942,-.660,.050,.024],...side.slice().reverse()],96,16),
-    pil:sweep([[0,.938,-.630,.040,.016],[0,.931,-.690,.030,.022],[0,.904,-.738,.0165,.028],[0,.850,-.800,.0115,.032],[0,.785,-.872,.0115,.034],[0,.728,-.938,.017,.040],[0,.655,-1.02,.036,.052]],28,14,1)}}
+  return carKit[kk]={hoop:sweep([...side.map(([x,...r])=>[-x,...r]),[0,.942,-.660,.050,.024],...side.slice().reverse()],lo?28:96,lo?6:16),
+    pil:sweep([[0,.938,-.630,.040,.016],[0,.931,-.690,.030,.022],[0,.904,-.738,.0165,.028],[0,.850,-.800,.0115,.032],[0,.785,-.872,.0115,.034],[0,.728,-.938,.017,.040],[0,.655,-1.02,.036,.052]],lo?8:28,lo?6:14,1)}}
 function carHalo(key,open){const K=carKit.halos||(carKit.halos={}),id=key+(open?'-':'');if(K[id])return K[id];const{hoop,pil}=haloShape(),[a,b=a]=(LIVS[key]||LIVS.F1).h.split('|'),n=hoop.index.count;
   const half=i=>{const g=hoop.clone();g.setIndex(Array.from(hoop.index.array).slice(i*n/2,(i+1)*n/2));return g}; /* ('left|right': a car whose two sides differ. open: without the pillar) */
   return K[id]=mergeCol([{g:half(0),c:a},{g:half(1),c:b},...open?[]:[{g:pil.clone(),c:b}]])}
+/* a car far off: its halo, suspension arms and all four wheels as one plain mesh, on one plain material, the compound's ring on the tyres. Seen from as far
+   as it's used it looks the same, and a car is then five draws instead of thirteen */
+function carFar(key,c){const K=carKit.farG||(carKit.farG={}),id=key+c;if(K[id])return K[id];const T=THREE,V=(r,a)=>new T.Vector2(r,a),R=CAR.RW,w=CAR.WR/2,ri=CAR.RIM,lin=h=>new T.Color(h).convertSRGBToLinear(),
+    [a,b=a]=(LIVS[key]||LIVS.F1).h.split('|'),{hoop,pil}=haloShape(1),n=hoop.index.count,half=i=>{const g=hoop.clone();g.setIndex(Array.from(hoop.index.array).slice(i*n/2,(i+1)*n/2));return g.translate(0,CARLIFT,0)},
+    P=[{g:half(0),c:a},{g:half(1),c:b},{g:pil.clone().translate(0,CARLIFT,0),c:b},{g:carArms().clone().translate(0,CARLIFT,0),c:0x111214}],
+    L=(pts,c,x,z,k)=>{const g=new T.LatheGeometry(pts,24);g.rotateZ(-Math.PI/2);g.scale(k,1,1);P.push({g:g.translate(x,R+CARLIFT,z),c})},ty=lin(0x17171a),tr=lin(0x1e1e21),col=lin(TY[c]?TY[c].col:'#dd2222'),q=ri+(R-ri)*.62,e=.014;
+  for(const[x,z]of[[-CAR.XF,CAR.F],[CAR.XF,CAR.F],[-CAR.XR,CAR.R],[CAR.XR,CAR.R]]){const k=z<0?CAR.WF/CAR.WR:1;
+    for(const s of[-1,1]){const o=p=>s<0?p:p.reverse();L(o([V(ri,s*w),V(q-e,s*(w+.011))]),ty,x,z,k);L(o([V(q-e,s*(w+.011)),V(q+e,s*(w+.010))]),col,x,z,k);L(o([V(q+e,s*(w+.010)),V(R-.03,s*w),V(R,s*(w-.03))]),ty,x,z,k);
+      L(o([V(.0001,s*(w-.03)),V(ri,s*(w-.012))]),s===Math.sign(x)?0x2c2e33:0x0e0f11,x,z,k)}
+    L([V(R,-w+.03),V(R,w-.03)],tr,x,z,k)}
+  return K[id]=mergeCol(P)}
 /* the lights at the back: the rain light on the end of the crash structure and the strip down the trailing edge of each rear endplate */
 function carLight(){if(carKit.lgt)return carKit.lgt;const T=THREE,b=(w,h,d,x,y,z)=>({g:new T.BoxGeometry(w,h,d).translate(x,y,z),c:0xffffff});
   return carKit.lgt=mergeCol([b(.072,.118,.012,0,.294,2.335),b(.010,.19,.008,.557,.80,2.398),b(.010,.19,.008,-.557,.80,2.398)])}
@@ -6055,7 +6081,7 @@ vec3 livPaint(vec3 p,vec3 n){
 /* from the driver's seat the halo is a hand's breadth from the eyes while they look far down the road: out of focus, a soft dark shape the track
    shows through, as it is in the drivers' own onboard footage; from outside, the solid part */
 function haloLook(u,ck){if(!u.halo)return;const md=ck?ob.halo||'soft':'out',C=ob.ckpit&&ob.ckpit.parent===u.ch?ob.ckpit.userData:null; /* the setting: soft (as the onboard footage shows it), solid, or off. From the driver's eyes it is the round one (ckTub); the model's own is for every other view */
-  u.halo.visible=!ck;if(ck&&C){C.halo.visible=md!=='off';const m=C.haloM,q=md==='soft';if(m.transparent!==q){m.transparent=q;m.opacity=q?.80:1;m.needsUpdate=true}}else if(C)C.halo.visible=false;u.haloCk=md}
+  u.halo.visible=!ck&&!u.plain;if(ck&&C){C.halo.visible=md!=='off';const m=C.haloM,q=md==='soft';if(m.transparent!==q){m.transparent=q;m.opacity=q?.80:1;m.needsUpdate=true}}else if(C)C.halo.visible=false;u.haloCk=md}
 /* the safety car: a front-engined GT coupé in silver with a red flash and SAFETY CAR down each side, across the bonnet and over the tail; its
    light bar on the roof flashes amber left and right in turn, with amber flashers in the grille and lights front and rear. The body is a side
    profile extruded across the car with rounded edges, narrowed towards the nose and tail and in at the glass; the wheels roll with it */
@@ -6989,7 +7015,7 @@ function carMesh(key,code,tyre){ // one car: its painted body, the moving wings,
   const tc=new T.Mesh(carKit.tcam||(carKit.tcam=mergeCol([{g:new T.BoxGeometry(.17,.026,.055).translate(0,.040,0),c:0xffffff},{g:new T.BoxGeometry(.026,.066,.075).translate(0,.006,.008),c:0xffffff}])),cameraPaint(code));
   tc.position.set(0,1.032,.20);g.add(tc);g.userData.tcam=tc;
   // the suspension arms belong to the wheels' side of the springs: they stay put while the body pitches and rolls on them
-  {const m=new T.Mesh(carArms(),carKit.mat);m.position.y=CARLIFT;m.userData.unsprung=1;g.add(m)}
+  {const m=new T.Mesh(carArms(),carKit.mat);m.position.y=CARLIFT;m.userData.unsprung=1;g.add(m);g.userData.arms=m}
   // the rear lights: red, flashing with the pit limiter on and while the car harvests energy under braking, with a glow when lit
   {const lm=new T.MeshBasicMaterial({color:0x2a0606}),l=new T.Mesh(carLight(),lm);g.add(l);
     if(!carKit.glow)carKit.glow=new T.SpriteMaterial({map:canvasTex(64,64,(x,w,h)=>{const gr=x.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);gr.addColorStop(0,'rgba(255,90,70,1)');gr.addColorStop(0.25,'rgba(255,30,20,.6)');gr.addColorStop(1,'rgba(255,0,0,0)');x.fillStyle=gr;x.fillRect(0,0,w,h)}),blending:T.AdditiveBlending,depthWrite:false,transparent:true});
@@ -7000,8 +7026,9 @@ function carMesh(key,code,tyre){ // one car: its painted body, the moving wings,
     const ty=new T.Mesh(carTyre().g,tyreMat(tyre||'S'));spin.add(ty);g.userData.tyM.push(ty);
     const bl=new T.Mesh(carTyre().blur,blurM);bl.visible=false;spin.add(bl);g.userData.rims.push(rim,bl);
     g.userData.spin.push(spin);if(fr)g.userData.fw.push(steer)}
+  {const f=new T.Mesh(carFar(key,tyre||'S'),carKit.farM||(carKit.farM=new T.MeshStandardMaterial({vertexColors:true,roughness:.6,metalness:.1,side:T.DoubleSide})));f.visible=false;f.name='far wheels and halo';g.add(f);g.userData.farK=f}
   {const b=new T.Mesh(new T.PlaneGeometry(2.5,6.2),carBlob());b.rotation.x=-Math.PI/2;b.position.set(0,CARLIFT+0.005,0.05);b.userData.noShadow=1;b.renderOrder=1;g.add(b)}
-  const ch=new T.Group(),steer=new Set(g.userData.spin.map(s=>s.parent));[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow&&!o.userData.unsprung)ch.add(o)});ch.position.y=CARLIFT;g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
+  const ch=new T.Group(),steer=new Set([...g.userData.spin.map(s=>s.parent),g.userData.farK]);[...g.children].forEach(o=>{if(!steer.has(o)&&!o.userData.noShadow&&!o.userData.unsprung)ch.add(o)});ch.position.y=CARLIFT;g.add(ch);g.userData.ch=ch;g.userData.lg=0;g.userData.og=0;
   return g}
 /* the race surface: asphalt, laid on by where it is on the lap (vRd: metres across from the middle of the road, and along the lap) and lit as a rough
    physical surface. rdA, 1.15 m of it: stones of a few millimetres in dark binder (red and green: which way each spot faces; blue: how pale; alpha: how
@@ -7009,7 +7036,7 @@ function carMesh(key,code,tyre){ // one car: its painted body, the moving wings,
    sizes for the mottling of the rolled mat, streaks and scuffs. rdF: sealed cracks, hairline cracks and oil drips, 20 m of each, shifted at random
    every 20 m. rdL, a point of the lap to a texel: the racing line's offset, how hard cars brake there, the side the marbles gather on, half the width */
 function tarmacTex(){if(carKit.rdU)return carKit.rdU;const T=THREE,rnd=rng(90210),R=(a,b)=>a+rnd()*(b-a),an=ob.ren?ob.ren.capabilities.getMaxAnisotropy():8;
-  const mk=(D,n)=>{const t=new T.DataTexture(D,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.anisotropy=an;t.needsUpdate=true;return t};
+  const mk=(D,n)=>{const t=new T.DataTexture(D,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.anisotropy=Math.min(an,n>300?8:2);t.needsUpdate=true;return t}; /* (the soft noise needs no more: read a dozen times for every point of the road, it was most of what a frame cost) */
   const n=512,H=new Float32Array(n*n),A=new Float32Array(n*n).fill(.36),Q=new Float32Array(n*n).fill(.9);for(let k=0;k<n*n;k++)H[k]=rnd()*.25;
   for(let k=0;k<11500;k++){const cx=R(0,n),cy=R(0,n),a=R(1.1,3.9),b=a*R(.65,1),w=R(0,3.15),c=Math.cos(w),q=Math.sin(w),tone=.5+R(-.2,.2)+(rnd()<.07?R(.15,.4):0),ro=R(.55,.8),h=R(.7,1.15),m=Math.ceil(a);
     for(let y=-m;y<=m;y++)for(let x=-m;x<=m;x++){const u=(x*c+y*q)/a,v=(y*c-x*q)/b,d=u*u+v*v;if(d>1)continue;const z=h*Math.sqrt(1-d*d),i=((Math.floor(cy)+y+n)%n)*n+(Math.floor(cx)+x+n)%n;if(z>H[i]){H[i]=z;A[i]=tone*(1-.25*d);Q[i]=ro}}}
@@ -7024,18 +7051,23 @@ function tarmacTex(){if(carKit.rdU)return carKit.rdU;const T=THREE,rnd=rng(90210
     for(let k=0;k<9;k++){let P=crack(R(100,w-100),R(100,h-200),R(0,6.3),R(60,260),'#0f0',1,.6);for(let b=0;b<3&&P.length>4;b++){const q=P[Math.floor(rnd()*P.length)];crack(q[0],q[1],q[2]+(rnd()<.5?1:-1)*R(.5,1.3),R(20,90),'#0f0',.8,.6)}}
     for(let k=0;k<26;k++){const cx=R(80,w-80),cy=R(80,h-80),q=R(3,17),g=x.createRadialGradient(cx,cy,0,cx,cy,q),a=R(.35,.95);g.addColorStop(0,`rgba(0,0,255,${a})`);g.addColorStop(.55,`rgba(0,0,255,${a*.7})`);g.addColorStop(1,'rgba(0,0,255,0)');x.fillStyle=g;x.beginPath();x.ellipse(cx,cy,q*R(.6,1),q,0,0,7);x.fill();
       if(rnd()<.4)for(let b=0;b<8;b++){x.fillStyle=`rgba(0,0,255,${R(.2,.7)})`;x.beginPath();x.arc(cx+R(-6,6),cy+q+b*R(9,14),R(1,2.6),0,7);x.fill()}}});
-  cv.encoding=T.LinearEncoding;cv.wrapS=cv.wrapT=T.RepeatWrapping;cv.anisotropy=an;
-  return carKit.rdU={rdA:{value:mk(D,n)},rdM:{value:mk(M,m)},rdF:{value:cv}}}
-const RDGL=`uniform sampler2D rdA,rdM,rdF,rdL;uniform float rdN,rdS,rdW;uniform vec3 rdC;varying vec2 vRd;
+  cv.encoding=T.LinearEncoding;cv.wrapS=cv.wrapT=T.RepeatWrapping;cv.anisotropy=Math.min(an,4);
+  return carKit.rdU={rdA:{value:mk(D,n)},rdM:{value:mk(M,m)},rdF:{value:cv},rdD:{value:1}}}
+const RDGL=`uniform sampler2D rdA,rdM,rdF,rdL;uniform float rdN,rdS,rdW,rdD;uniform vec3 rdC;varying vec2 vRd;
 float rdR=0.9,rdV=0.0,rdP=0.0;vec2 rdT=vec2(0.0);
 vec2 rdH(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(0.1031,0.1030,0.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
 vec4 rdHex(vec2 p,vec2 gx,vec2 gy){vec2 s=mat2(1.0,0.0,-0.57735,1.1547)*(p*2.3);vec2 b=floor(s);vec3 t=vec3(fract(s),0.0);t.z=1.0-t.x-t.y;vec2 v1,v2,v3;vec3 w;
   if(t.z>0.0){w=t.zyx;v1=b;v2=b+vec2(0.0,1.0);v3=b+vec2(1.0,0.0);}else{w=vec3(-t.z,1.0-t.y,1.0-t.x);v1=b+1.0;v2=b+vec2(1.0,0.0);v3=b+vec2(0.0,1.0);}
   w=w*w*w;w/=w.x+w.y+w.z;return w.x*texture2DGradEXT(rdA,p+rdH(v1),gx,gy)+w.y*texture2DGradEXT(rdA,p+rdH(v2),gx,gy)+w.z*texture2DGradEXT(rdA,p+rdH(v3),gx,gy);}
 vec4 rdLap(float s){float f=s/rdS,i=floor(f);int a=int(mod(i,rdN)),b=int(mod(i+1.0,rdN));return mix(texelFetch(rdL,ivec2(a%256,a/256),0),texelFetch(rdL,ivec2(b%256,b/256),0),f-i);}
-vec3 rdCol(){vec2 p=vRd;float o=p.x,s=p.y;vec4 L=rdLap(s);float px=max(length(dFdx(p)),length(dFdy(p)));
-  vec4 a=rdHex(p/1.15,dFdx(p)/1.15,dFdy(p)/1.15);
-  vec4 m1=texture2D(rdM,p/37.0),m2=texture2D(rdM,p.yx/11.3+0.31),m3=texture2D(rdM,p/2.9+m1.xy*0.2),m4=texture2D(rdM,mat2(0.84,0.54,-0.54,0.84)*p/2.17+m1.ba*0.5),m5=texture2D(rdM,mat2(0.31,-0.95,0.95,0.31)*p/1.37+m2.ba*0.4);
+vec3 rdCol(){vec2 p=vRd;float o=p.x,s=p.y;vec4 L=rdLap(s);vec2 gx=dFdx(p),gy=dFdy(p);float px=max(length(gx),length(gy));
+  /* each layer of detail is worked out only where a pixel covers little enough of the road to show it, and fades to its own average before that: px,
+     metres of road to a pixel. rdD brings all of it in closer on a device that is short of time */
+  float lp=px*rdD,nA=1.0-smoothstep(0.022,0.045,lp),nB=1.0-smoothstep(0.10,0.20,lp),nC=1.0-smoothstep(0.18,0.34,lp);
+  vec4 a=texture2DLodEXT(rdA,vec2(0.5),9.0);if(nA>0.0)a=mix(a,rdHex(p/1.15,gx/1.15,gy/1.15),nA);
+  vec4 m1=texture2D(rdM,p/37.0),m2=texture2D(rdM,p.yx/11.3+0.31),m3=vec4(0.5),m4=m3,m5=m3;
+  if(nC>0.0)m3=mix(m3,texture2DGradEXT(rdM,p/2.9+m1.xy*0.2,gx/2.9,gy/2.9),nC);
+  if(nB>0.0){mat2 A=mat2(0.84,0.54,-0.54,0.84)/2.17,B=mat2(0.31,-0.95,0.95,0.31)/1.37;m4=mix(m4,texture2DGradEXT(rdM,A*p+m1.ba*0.5,A*gx,A*gy),nB);m5=mix(m5,texture2DGradEXT(rdM,B*p+m2.ba*0.4,B*gx,B*gy),nB);}
   /* the stones, then the mottle of the mat, small to large: faint, as a road laid in one go to racing tolerances is even in tone from end to end, and
      what shows is the direction the paver went in */
   vec3 c=rdC*(0.52+0.96*a.b)*(1.0+(0.08+0.20*rdW)*(m1.r-0.5)+(0.05+0.20*rdW)*(m2.g-0.5)+0.07*(m3.b-0.5)+0.09*(m4.r-0.5)+0.09*(m5.g-0.5)+0.13*(texture2D(rdM,vec2(o*0.21+0.13,s*0.0031)).b-0.5)+0.08*(texture2D(rdM,vec2(o*0.9,s*0.012)).r-0.5));
@@ -7046,15 +7078,15 @@ vec3 rdCol(){vec2 p=vRd;float o=p.x,s=p.y;vec4 L=rdLap(s);float px=max(length(dF
   c*=1.0+(0.02+0.05*rdW)*(rdH(vec2(bay+step((bay+0.25+0.5*rdH(vec2(bay,3.0)).x)*61.0,s),floor((o+1.9)/3.8))).x-0.5);
   c*=1.0-0.55*seam;
   /* patches cut out and filled: newer, blacker, finer, sealed round the edge with bitumen */
-  for(int k=0;k<2;k++){float z=k==0?27.0:43.0,q=floor(s/z);vec2 h=rdH(vec2(q,float(k)*7.0+1.0)),h2=rdH(vec2(q,float(k)*5.0+11.0));if(h.x>0.55*rdW)continue; /* (on the streets: a circuit is resurfaced, not patched) */
+  if(rdW>0.0){for(int k=0;k<2;k++){float z=k==0?27.0:43.0,q=floor(s/z);vec2 h=rdH(vec2(q,float(k)*7.0+1.0)),h2=rdH(vec2(q,float(k)*5.0+11.0));if(h.x>0.55*rdW)continue; /* (on the streets: a circuit is resurfaced, not patched) */
     vec2 hs=vec2(0.35+0.9*h2.x,0.7+2.6*h2.y),d=abs(p-vec2((h.y-0.5)*2.0*(L.w-1.6),(q+0.5)*z+(h2.x-0.5)*8.0))-hs;float e=max(d.x,d.y)+0.012*(m3.r-0.5);
     float in1=1.0-smoothstep(-aa,aa,e),bd=(1.0-smoothstep(0.022,0.022+aa,abs(e)))*min(1.0,0.044/aa);
     c=mix(c,c*(h.y>0.6?1.08:0.84),in1);ro=mix(ro,ro-0.04,in1);c=mix(c,vec3(0.010),bd*0.3);ro=mix(ro,0.5,bd);rdT*=1.0-0.8*bd;}
   /* cracks, sealed or not, and oil */
   float cell=floor(s/20.0),fs=s-cell*20.0,wn=smoothstep(0.0,1.0,fs)*smoothstep(20.0,19.0,fs);vec2 h=rdH(vec2(cell,19.0));
-  vec2 fu=vec2(o/20.0+h.x,(h.y>0.5?fs:20.0-fs)/20.0);vec3 f=texture2DGradEXT(rdF,fu,dFdx(p)/20.0,dFdy(p)/20.0).rgb*wn*rdW;
+  vec2 fu=vec2(o/20.0+h.x,(h.y>0.5?fs:20.0-fs)/20.0);vec3 f=texture2DGradEXT(rdF,fu,gx/20.0,gy/20.0).rgb*wn*rdW;
   float old=smoothstep(0.42,0.6,m1.a);f.g*=old;f.r*=smoothstep(0.40,0.5,m1.a);
-  c=mix(c,vec3(0.009),min(1.0,f.r*1.3)*0.86);ro=mix(ro,0.36,f.r);rdT*=1.0-0.85*min(1.0,f.r*1.3);c*=1.0-0.55*f.g;c=mix(c,c*0.42,f.b*0.8);ro=mix(ro,0.40,f.b*0.7);
+  c=mix(c,vec3(0.009),min(1.0,f.r*1.3)*0.86);ro=mix(ro,0.36,f.r);rdT*=1.0-0.85*min(1.0,f.r*1.3);c*=1.0-0.55*f.g;c=mix(c,c*0.42,f.b*0.8);ro=mix(ro,0.40,f.b*0.7);}
   /* rubber: one broad band laid down lap after lap, soft at its edges, a little darker where the tyres themselves run, and thickest where they brake */
   float d=o-L.x,st1=texture2D(rdM,vec2(o*0.42,s*0.0043)).r,st2=texture2D(rdM,vec2(o*1.7+0.3,s*0.017)).g;
   vec2 g=vec2(d-0.8,d+0.8)/0.52;float ln=exp(-g.x*g.x)+exp(-g.y*g.y),film=exp(-d*d/4.6);
@@ -7160,7 +7192,7 @@ function mirrorsUpdate(car,on,v,cut){let M=ob.mir;
   M.n++;M.g.visible=false;
   const sky=ob.sky,p0=sky&&sky.position.clone(),au=R.shadowMap.autoUpdate,ch=car.userData.ch,t=ob.mode==='race'?rp.t:performance.now()/1000,a=.012*Math.min(1,v/80);
   car.updateMatrixWorld(true);R.shadowMap.autoUpdate=false;
-  M.S.forEach((e,k)=>{e.u.j.value.set(a*Math.sin(t*61+k*2),a*Math.sin(t*73+k));if(!cut&&M.n%3!==k)return;
+  M.S.forEach((e,k)=>{e.u.j.value.set(a*Math.sin(t*61+k*2),a*Math.sin(t*73+k));if(!cut&&(ob.qL>2?M.n%6!==k*3:M.n%3!==k))return;
     const c=e.cam;c.position.set(e.s*.6,.765,-.7);ch.localToWorld(c.position);c.up.set(0,1,0).transformDirection(ch.matrixWorld);c.lookAt(ch.localToWorld(new T.Vector3(e.s*1.85,.5,9)));
     if(sky){sky.position.copy(c.position);sky.scale.setScalar(.07)}
     R.setRenderTarget(e.rt);R.render(ob.scene,c)});
@@ -7594,7 +7626,7 @@ function wheelFace(U,acc){
    depth buffer first, unseen */
 function wheelMask(car,hl){const u=car.userData,S=ob.scene,bg=S.background;for(const o of[u.helmet,u.halo])if(o)o.traverse(x=>hl&&o===u.helmet?x.layers.disable(1):x.layers.enable(1));
   wheelMask.m=wheelMask.m||new THREE.MeshBasicMaterial({colorWrite:false});
-  ob.cam.layers.set(1);S.background=null;S.overrideMaterial=wheelMask.m;ob.ren.render(S,ob.cam);S.overrideMaterial=null;S.background=bg;ob.cam.layers.set(0)}
+  ob.cam.layers.set(1);S.background=null;S.overrideMaterial=wheelMask.m;S.autoUpdate=false;ob.ren.render(S,ob.cam);S.autoUpdate=true;S.overrideMaterial=null;S.background=bg;ob.cam.layers.set(0)}
 // A single close-up cockpit insert in the wheel pass. The exterior model
 // is closed across the cockpit, so the harness, gloves and wheel need to
 // share depth with the helmet here, above that shell.
@@ -7746,12 +7778,13 @@ function driverView(car,F){
     arm.quaternion.setFromUnitVectors(D.up,v.normalize())
   })
 }
-function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
-  const T=THREE;
-  if(!ob.wheel){if(!on)return;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
+function wheelInit(){const T=THREE;ob.wheel=wheelMake();ob.wheel.matrixAutoUpdate=false;
     // the wheel is drawn in its own pass over the scene, so the bodywork round the cockpit opening never cuts into it
     const S=ob.wScene=new T.Scene();S.add(ob.wheel);ob.wHemi=new T.HemisphereLight(lc(0xe8eeff),lc(0x303030),1);S.add(ob.wHemi);ob.wDir=new T.DirectionalLight(0xffffff,0.7);ob.wDir.position.set(0.4,1,0.7);S.add(ob.wDir);
     ob.wLocal=new T.Matrix4().compose(new T.Vector3(0,WHEEL.y,WHEEL.z),new T.Quaternion().setFromEuler(new T.Euler(-.38,0,0)),new T.Vector3(1,1,1))}
+function wheelUpdate(car,on,dts,st2){ // st2: what the car is doing this frame
+  const T=THREE;
+  if(!ob.wheel){if(!on)return;wheelInit()}
   const W=ob.wheel,U=W.userData,ck=ob.ckpit;if(ob.wScene&&ob.scene)ob.wScene.environment=ob.scene.environment;W.visible=!!(on&&car);if(ck)ck.visible=W.visible&&!ob.wTcam;
   {const lk=W.visible&&!ob.wTcam&&car.userData.shell?.material.userData.lCk||null;if(ob.ckL&&ob.ckL!==lk)ob.ckL.value=0;ob.ckL=lk;if(lk)lk.value=1} /* (the shell's own inside, in bare carbon for the driver it carries) */
  if(!W.visible)return;
@@ -7985,6 +8018,10 @@ function carDetail(m){
   if(u.far!==far&&u.drv)u.drv.visible=!far; /* (the driver's body: nothing of it to see from that far) */
   if(u.far!==far){u.far=far;if(!u.small){u.small=[];m.traverse(o=>{if(!o.isMesh||o===u.helmet||o.userData.noShadow||u.rims?.includes(o))return;for(let a=o;a;a=a.parent)if(a.name==='crew screen')return;
     const g=o.geometry,t=(g.index?g.index.count:g.attributes.position.count)/3;if(t<=120)u.small.push(o)})}for(const o of u.small)o.visible=!far}
+  /* further off still, as it looks on the screen (a long lens brings a car near): the wheels, arms and halo as one plain mesh (carFar) */
+  if(u.farK){const a=d2*Math.min(1,Math.tan(ob.cam.fov*Math.PI/360)*1.732)**2,plain=far&&a>(u.plain?62:70)**2;
+    if(plain&&u.farT!==u.tyre){u.farT=u.tyre;u.farK.geometry=carFar(u.liv,u.tyre)}
+    if(plain!==!!u.plain){u.plain=plain;u.farK.visible=plain;u.arms.visible=u.halo.visible=!plain;for(const s of u.spin)s.parent.visible=!plain}}
 }
 // One steering rack. Positive is left, in both the X/-Z world and
 // the driver's view. The centre angle is the bicycle-model equivalent.
@@ -9770,14 +9807,17 @@ function buildScene(r){
   {const bar=new T.BoxGeometry(2.1,0.02,0.16),leg=new T.BoxGeometry(0.14,0.02,1.3);leg.translate(0,0,0.65);const NG=st.race?st.race.res.cars.length:22;
     const gridLine=lineDistances(r.rl);
     const alignment=new T.BoxGeometry(.86,.014,.10),yellow=lam({color:0xffd122});
-    for(let g=0;g<NG;g++){const gl=(g%2?-1:1)*W[0]/5,fi=idxOfS(gridLine,-(8*g+4)),p=rlPos(r,fi,gl-r.rl.off[Math.floor(fi)%N]),G=new T.Group();
-      G.add(new T.Mesh(bar,white));for(const x of[-1,1]){const l=new T.Mesh(leg,white);l.position.x=x*0.98;G.add(l)}
+    const paint=[],guides=[],nums=[],cell=128,cols=8,rows=Math.max(1,Math.ceil(NG/cols)),at=new T.Matrix4(),put=(L,g,x,y,z)=>L.push(g.clone().translate(x,y,z).applyMatrix4(at));
+    for(let g=0;g<NG;g++){const gl=(g%2?-1:1)*W[0]/5,fi=idxOfS(gridLine,-(8*g+4)),p=rlPos(r,fi,gl-r.rl.off[Math.floor(fi)%N]),sd=g%2?-1:1;
+      at.makeRotationY(Math.atan2(-p.dx,-p.dz)).setPosition(p.x,0.06+p.y,p.z);
+      put(paint,bar,0,0,0);for(const x of[-1,1])put(paint,leg,x*0.98,0,0);
       // Front axle alignment mark visible from the cockpit.
-      const guide=new T.Mesh(alignment,yellow);guide.position.set((g%2?-1:1)*1.56,0,.19);G.add(guide);
+      put(guides,alignment,sd*1.56,0,.19);
       // the grid position, painted just ahead of the box on its outer side, upright for the driver lining up
-      {const tx=canvasTex(64,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='#f2f2f2';x.font='900 46px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(String(g+1),w/2,h/2+3)});
-        const n=new T.Mesh(new T.PlaneGeometry(1.1,1.1),new T.MeshLambertMaterial({map:tx,transparent:true,depthWrite:false}));n.rotation.x=-Math.PI/2;n.position.set((g%2?-1:1)*1.75,0.005,-0.2);G.add(n)}
-      G.position.set(p.x,0.06+p.y,p.z);G.rotation.y=Math.atan2(-p.dx,-p.dz);G.traverse(o=>o.userData.trk=1);G.name='grid box';sc.add(G)}}
+      {const q=new T.PlaneGeometry(1.1,1.1).rotateX(-Math.PI/2),u=q.attributes.uv,c=g%cols,k=Math.floor(g/cols);for(let i=0;i<4;i++)u.setXY(i,(c+u.getX(i))/cols,1-(k+1-u.getY(i))/rows);put(nums,q,sd*1.75,0.005,-0.2)}}
+    const tx=canvasTex(cols*cell,rows*cell,x=>{x.fillStyle='#f2f2f2';x.font='900 92px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';for(let g=0;g<NG;g++)x.fillText(String(g+1),(g%cols+.5)*cell,(Math.floor(g/cols)+.5)*cell+6)});
+    /* (all the boxes as three meshes, where they were five each: a hundred and ten draws on the grid) */
+    for(const[L,m]of[[paint,white],[guides,yellow],[nums,new T.MeshLambertMaterial({map:tx,transparent:true,depthWrite:false})]]){const o=new T.Mesh(mergeGeo(L),m);o.userData.trk=1;o.userData.noLos=1;o.userData.noCast=1;o.name='grid box';sc.add(o)}}
   // the start gantry: its legs behind the first line of protection (FIA: structures at least 1 m behind it), or on the pit wall itself,
   // and the beam 6.45 m clear of the road (FIA: at least 4.5 m over the track and verges; light panels no lower than 2.5 m)
   const gan=new T.Group(),gm=new T.MeshLambertMaterial({color:0x2a2a33}),pS=PLn.sd,k0=PLn.k(0),inLane=k0>=PLn.b0-PLn.i0&&k0<=PLn.b1-PLn.i0,inRoad=!inLane&&k0<=PLn.L;
@@ -9834,9 +9874,11 @@ function buildScene(r){
   // a sign on a post, facing the cars that are coming towards it; plain grey on the back
   ob.tvBlock=[]; /* trackside boards: a TV camera's line of sight is checked against them too */
   const boardBack=lam({color:0x3a3c42}),postM=lam({color:0x3a3c42}),board=(p,w,h,y0,tex)=>{const g=new T.Group(),fm=new T.MeshLambertMaterial({map:tex});
-    const b=new T.Mesh(new T.BoxGeometry(w,h,0.08),[boardBack,boardBack,boardBack,boardBack,fm,boardBack]);b.position.y=y0+h/2;g.add(b);ob.tvBlock.push(b);
-    const po=new T.Mesh(new T.BoxGeometry(0.12,y0+h*0.6,0.12),postM);po.position.set(0,(y0+h*0.6)/2,0.1);g.add(po);
-    g.position.set(p.x,p.y,p.z);g.rotation.y=Math.atan2(-p.dx,-p.dz);sc.add(g);return g};
+    /* (the grey sides as one piece, then the face: two draws, not six; and the posts of all the signs as one mesh, signPosts) */
+    const bx=new T.BoxGeometry(w,h,0.08),ix=Array.from(bx.index.array);bx.setIndex([...ix.slice(0,24),...ix.slice(30),...ix.slice(24,30)]);bx.clearGroups();bx.addGroup(0,30,0);bx.addGroup(30,6,1);
+    const b=new T.Mesh(bx,[boardBack,fm]);b.position.y=y0+h/2;g.add(b);ob.tvBlock.push(b);
+    g.position.set(p.x,p.y,p.z);g.rotation.y=Math.atan2(-p.dx,-p.dz);sc.add(g);
+    posts.push(new T.BoxGeometry(0.12,y0+h*0.6,0.12).translate(0,(y0+h*0.6)/2,-0.1).applyMatrix4(new T.Matrix4().makeRotationY(g.rotation.y).setPosition(g.position)));return g},posts=[];
   // the signs at those lines, beside the lane on its wall side: the limit, 80 in a red ring under PIT LANE, and its end, the same
   // struck through under END
   for(const exit of[false,true]){const z=exit?PLn.z1:PLn.z0,q=obPos(r,z,sd*(W[wrap(z)]/2+cc(wrap(z))+4.1));
@@ -9927,6 +9969,7 @@ function buildScene(r){
   r.C.forEach(c=>{let vin=0;for(let d=1;d<=60;d++)vin=Math.max(vin,r.v[(c.i0-d+N)%N]);if(vin-r.v[c.ap]<55/3.6)return;
     let bp=c.i0;for(let d=0;d<120;d++){const i=(c.ap-d+N)%N,a=(r.v[(i+1)%N]**2-r.v[i]**2)/(2*r.rl.ds[i]);if(a<-12)bp=i;else if(d>4&&bp!==c.i0&&a>-1)break}
     [150,100,50].forEach((n,q)=>{const fi=(bp-Math.round(n/DS)+N)%N,sd=c.ang>0?-1:1,ro=ob.RO?ob.RO[sd>0?0:1][fi]:1,p=obPos(r,fi,sd*(W[fi]/2+(ro>=4.4?3.2:ro+1.3))); /* FIA: a sign in front of the barrier stands at least 3 m off the edge; else it goes at least 1 m behind the barrier */board(p,1.1,1.1,1.25,bt[q])})});
+  if(posts.length){const m=new T.Mesh(mergeGeo(posts),postM);m.name='sign posts';sc.add(m)}
   // cars
   ob.bkT=null;ob.cars=[];ob.carGroup=new T.Group();sc.add(ob.carGroup);
   ob.hot=carMesh(ob.gTeam!=null&&TEAMS[ob.gTeam]?TEAMS[ob.gTeam].id:'F1',hotDriverCode(),wxTY());ob.carGroup.add(ob.hot);fxInit(sc);
@@ -12473,10 +12516,10 @@ async function openOnboard(follow){
   if(ob.builtFor===st.track&&ob.bldFor!==st.track)loadBuildings(st.track);
   if(ob.mode==='race'){pause();$('#tower').hidden=false}else{$('#tower').hidden=true;hotInit()}hotBtn();
   ob.f=null;sndInit();obSnd();
-  obSize();ob.play=true;$('#obplay').textContent='Pause';ob.last=0;cancelAnimationFrame(ob.raf);ob.raf=requestAnimationFrame(obFrame);
+  obSize();ob.play=true;$('#obplay').textContent='Pause';ob.last=0;cancelAnimationFrame(ob.raf);ob.raf=requestAnimationFrame(obTick);
 }
 function obSnd(){$('#obsnd').textContent=ob.mute?'Sound off':'Sound on';$('#obsnd').setAttribute('aria-pressed',String(!ob.mute))}
-function closeOnboard(){obSet(false);$('#onboard').classList.remove('idle');endReel(false);showCap(null);if(ob.viewSaved){ob.view=ob.viewSaved;$('#obcam').value=ob.view;$('#obtv').hidden=ob.view!=='tv';ob.viewSaved=null}if(ob.snd){sndSet(false,0,0,0,0);setTimeout(()=>ob.snd&&!ob.open&&ob.snd.ac.suspend(),300)}ob.open=false;$('.mapwrap').classList.remove('obopen');cancelAnimationFrame(ob.raf);$('#onboard').hidden=true;if(tab!=='race')$('#tower').hidden=true;else if(st.race)paint(true)}
+function closeOnboard(){obSet(false);$('#onboard').classList.remove('idle');endReel(false);showCap(null);if(ob.viewSaved){ob.view=ob.viewSaved;$('#obcam').value=ob.view;$('#obtv').hidden=ob.view!=='tv';ob.viewSaved=null}if(ob.snd){sndSet(false,0,0,0,0);setTimeout(()=>ob.snd&&!ob.open&&ob.snd.ac.suspend(),300)}ob.open=false;$('.mapwrap').classList.remove('obopen');cancelAnimationFrame(ob.raf);if(ob.q)qKeep();setTimeout(hzIdle,600);$('#onboard').hidden=true;if(tab!=='race')$('#tower').hidden=true;else if(st.race)paint(true)}
 function obSize(){if(!ob.ren)return;const c=$('#obc'),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;ob.ren.setSize(w,h,false);ob.cam.aspect=w/h;ob.cam.updateProjectionMatrix()}
 const obro=new ResizeObserver(()=>obSize());obro.observe($('#obc'));
 const controlsHeight=new ResizeObserver(()=>{
@@ -12484,40 +12527,84 @@ const controlsHeight=new ResizeObserver(()=>{
   $('#onboard').style.setProperty('--controls',px+'px');
 });
 controlsHeight.observe($('.obctl'));controlsHeight.observe($('#obscrub'));
-// Drop quality promptly on sustained slow highlight frames. A single shader
-// compilation, the city loading or a tab switch should never cause a drop on its own;
-// and quality comes back as soon as the device has room for it (50 fps).
-const QL=[{pr:2,sh:1,far:1,bl:1,mb:16,dof:2},{pr:1.5,sh:1,far:1,bl:1,mb:12,dof:1},{pr:1.25,sh:0,far:1,bl:1,mb:8},{pr:1,sh:0,far:0.75},{pr:0.8,sh:0,far:0.55},{pr:0.67,sh:0,far:0.55}];
-function obQual(ts){if(!ob.ren||!ob.sun)return;let Q=ob.q;
-  if(!Q){Q=ob.q={l:0,sh0:!!ob.sun.castShadow&&ob.ren.shadowMap.enabled,n:0,t0:ts,last:ts,good:0,ban:{},ty:16.7,hr:0};qApply(Math.max(0,(ob.qL||0)-1));return} /* (a new scene starts a step better than where the last one settled, and finds its level again if it must) */
+/* ---- frame rate first, then as sharp as that leaves room for ----
+   The aim is a new picture every time the display is ready for one. HZ.hz is the display's own rate, measured with the page idle. The quality runs down a
+   ladder of small steps (obLadder), each about a seventh fewer pixels than the last, with the costly effects (QL, tier by tier) coming off on the way: the
+   picture's sharpness goes up and down by amounts too small to notice, where it used to jump. A step that missed is not tried again for a while, longer
+   each time. What limits the frame is measured apart: the time this code takes (the processor), and the graphics card's own, where the browser tells it.
+   Fewer pixels do nothing for a slow processor, so there only what it has to draw is cut. On a display faster than 75 Hz that can't be kept up with at a
+   good sharpness, every second refresh is drawn, evenly, rather than some quickly and some late. Where a device settled is remembered (obq) */
+const QL=[{sh:2048,far:1,bl:1,mb:16,dof:2,rd:1},{sh:2048,far:1,bl:1,mb:12,dof:1,rd:1},{sh:2048,far:1,bl:1,mb:8,rd:1.4},{sh:2048,far:.8,rd:2},{sh:1024,far:.65,rd:2.6},{sh:0,far:.5,rd:3.5}];
+const HZ={hz:60,g:[],last:0};
+/* the display's rate, from the quickest quarter of the gaps between frames. In a scene it can only be found faster than thought; idle, either */
+function hzSeen(ts,idle){const H=HZ,g=ts-H.last;H.last=ts;if(!(g>2&&g<60))return;H.g.push(g);if(H.g.length<48)return;const q=H.g.sort((a,b)=>a-b)[12],f=1000/q;H.g=[];
+  const s=[30,48,50,60,72,75,90,100,120,144,165,180,240].reduce((b,v)=>Math.abs(v-f)<Math.abs(b-f)?v:b);if(Math.abs(s-f)>s*.07)return;if(idle||s>H.hz*1.1){H.hz=s;if(ob.q){ob.q.cap=0;ob.q.T=1000/s*ob.q.d}}}
+function hzIdle(){if(document.hidden||ob.open)return;let n=0;HZ.g=[];HZ.last=0;const f=ts=>{if(ob.open)return;hzSeen(ts,1);if(++n<52)requestAnimationFrame(f)};requestAnimationFrame(f)}
+setTimeout(hzIdle,1200);
+/* [tier, pixels per point] from the best this display can show (hi) down. A plain display (one pixel to a point) gives up effects before sharpness */
+function obLadder(hi){const L=[],add=(q,a,b)=>{for(let p=a;;p*=.93){L.push({q,pr:Math.max(.5,hi*p)});if(p*.965<=b)break}};
+  if(hi>1.4){add(0,1,.8);add(1,.8,.7);add(2,.7,.62);add(3,.7,.54);add(4,.54,.44);add(5,.44,.34)}else{add(0,1,.93);add(1,.93,.9);add(2,.93,.86);add(3,.93,.72);add(4,.72,.62);add(5,.62,.5)}return L}
+const obHi=()=>Math.min(devicePixelRatio||1,2),obQKey=()=>{const c=$('#obc');return obHi().toFixed(2)+'|'+Math.round(Math.sqrt(c.clientWidth*c.clientHeight)/150)+'|'+(ob.cine?1:0)+(obNight()?1:0)};
+function obQStart(ts){const hi=obHi(),L=obLadder(hi),c=$('#obc'),A=Math.max(1,c.clientWidth*c.clientHeight),key=obQKey(),Q=ob.q={L,hi,key,l:0,c:0,d:1,T:1000/HZ.hz,n:0,slow:0,t0:ts,last:ts,born:ts,ty:1000/HZ.hz,hr:0,good:0,bad:0,hold:12000,next:0,up:0,cpu:0,gpu:0,skip:4,cap:0,st:null};
+  let m=null;try{const s=JSON.parse(localStorage.getItem('obq')||'null');if(s&&s.k===key&&s.l<L.length)m=s}catch(e){}
+  /* (nothing known yet: a start any recent device can hold, and up from there within a couple of seconds) */
+  if(!m){const want=matchMedia('(pointer: coarse)').matches?9e5:1.7e6;let l=L.findIndex(x=>x.q>=1&&A*x.pr*x.pr<=want);if(l<0)l=L.findIndex(x=>x.q===4);m={l,c:0,d:1,g:1}}
+  Q.d=m.d&&HZ.hz/m.d>=50?m.d:1;if(!m.g)Q.next=ts+15000;qSet(Math.max(0,m.l),m.c||0,Q.d)}
+function qSet(l,c,d){const Q=ob.q;Q.l=clamp(l,0,Q.L.length-1);Q.c=clamp(c||0,0,QL.length-1);Q.d=d||1;Q.T=Q.cap||1000/HZ.hz*Q.d;const e=Math.max(Q.L[Q.l].q,Q.c);qTier(e,Q.L[Q.l].pr);Q.n=Q.slow=0;Q.t0=Q.last;Q.skip=3;Q.gpu=0;Q.good=Q.bad=0}
+function qTier(e,pr){const L=QL[e],S=ob.sun,had=!!S.castShadow;ob.qL=e;ob.tFar=L.far;if(carKit.rdU)carKit.rdU.rdD.value=L.rd;
+  if(Math.abs(ob.ren.getPixelRatio()-pr)>.004)ob.ren.setPixelRatio(pr);
+  if(ob.ren.shadowMap.enabled){if(L.sh&&S.shadow.mapSize.x!==L.sh){S.shadow.mapSize.set(L.sh,L.sh);S.shadow.map?.dispose();S.shadow.map=null}
+    /* (switching them on or off means every lit material's program made again, a stall: only for a device that can't do without it, and back only in a new scene) */
+    if(!L.sh&&had){S.castShadow=false;obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
+/* one of the tiers, at a fixed sharpness (for the tests) */
+function qApply(l){if(!ob.q)obQStart(performance.now());ob.q.l=ob.q.L.findIndex(x=>x.q>=l);qTier(l,Math.min(devicePixelRatio,[2,1.5,1.25,1,.8,.67][l]))}
+function obQual(ts){if(!ob.ren||!ob.sun)return;let Q=ob.q;if(!Q){obQStart(ts);return}
   const gap=ts-Q.last;Q.last=ts;
   if(gap>2000||gap<0||document.hidden){Q.n=Q.slow=0;Q.t0=ts;return}
-  /* a hitch, one long frame among quick ones (a shader compiling, the city's buildings arriving, a garbage collection), says nothing about how
-     fast this device draws the scene: it isn't counted, nor is its time. Only a run of them is */
+  if(Q.skip>0){Q.skip--;Q.t0=ts;Q.n=Q.slow=0;return} /* (the frames that make the new targets say nothing) */
+  /* a hitch, one long frame among quick ones (the city's buildings arriving, a garbage collection), says nothing about how fast this device draws the
+     scene: it isn't counted, nor is its time. Only a run of them is */
   if(gap>Math.max(100,Q.ty*4)&&Q.hr<4){Q.hr++;Q.t0+=gap;return}
-  Q.hr=0;Q.ty=Q.ty*.95+Math.min(gap,250)*.05;
-  Q.n++;if(gap>38)Q.slow=(Q.slow||0)+1;
-  const elapsed=ts-Q.t0;
-  const struggling=ob.cap&&ob.play&&elapsed>=600&&Q.slow>=6&&Q.slow>=Q.n*.6;
-  if(elapsed<2000&&!struggling)return;
-  const fps=Q.n*1000/elapsed;Q.n=Q.slow=0;Q.t0=ts;Q.fps=fps;
-  if(fps<26&&Q.l<QL.length-1){
-    // On a 1x display several pixel ratio limits have the same effect.
-    let next=Math.min(QL.length-1,Q.l+(fps<15?2:1));
-    const current=QL[Q.l];
-    while(next<QL.length-1&&QL[next].pr>=devicePixelRatio&&
-          (!Q.sh0||QL[next].sh===current.sh)&&QL[next].far===current.far)next++;
-    Q.ban[next-1]=ts+60000;qApply(next);Q.good=Q.mid=0;Q.try=null;
-  }
-  /* playable but not smooth, twice in a row: a step comes off (the blur, the sharpness, then the shadows), and another while that hasn't helped. If none
-     of them bought anything, the device is held at this rate by something else (a 30 Hz screen, a power saver): they all go back on, and it isn't tried again */
-  else if(Q.try&&fps<Q.try.f*1.12){if(Q.l<3)qApply(Q.l+1);else{ob.qHeld=1;Q.ban={};qApply(Q.try.l);Q.try=null}Q.good=Q.mid=0}
-  else if(fps<46&&Q.l<3&&!ob.qHeld){Q.good=0;if((Q.mid=(Q.mid||0)+1)>=2){Q.mid=0;Q.try={f:fps,l:Q.l};for(let k=0;k<3;k++)Q.ban[k]=ts+600000;qApply(Q.l+1)}}
-  else if(fps>=50&&Q.l>0){Q.mid=0;Q.try=null;if(++Q.good>=3&&!(Q.ban[Q.l-1]>ts)){qApply(Q.l-1);Q.good=0}}else Q.good=0}
-function qApply(l){const Q=ob.q,L=QL[l],had=!!ob.sun.castShadow,sh=!!(Q.sh0&&L.sh);Q.l=ob.qL=l;ob.tFar=L.far;
-  const ratio=Math.min(devicePixelRatio,L.pr);
-  if(ob.ren.getPixelRatio()!==ratio)ob.ren.setPixelRatio(ratio);
-  if(sh!==had){ob.sun.castShadow=sh;if(!sh){obMsg('Shadows switched off to keep this smooth on your device.');setTimeout(()=>obMsg(''),3500)}}}
+  Q.hr=0;Q.ty=Q.ty*.95+Math.min(gap,250)*.05;Q.n++;const T=Q.T;if(gap>T*1.5)Q.slow++;
+  const el=ts-Q.t0,young=ts-Q.born<7000,poor=(Q.slow>=6||Q.slow>=3&&el>=400)&&Q.slow>=Q.n*.6&&el>=220;
+  if(!poor&&el<(young||ts-Q.up<2500?380:1000))return;
+  const mean=el/Q.n,miss=Q.slow/Q.n,slow=mean>T*1.1||miss>.06&&Q.slow>1,fine=mean<T*1.04&&miss<.035,end=Q.L.length-1,pix=Q.L[Q.l].pr**2;Q.n=Q.slow=0;Q.t0=ts;Q.fps=1000/mean;
+  const cpuB=Q.cpu>T*.8,tier=ob.qL;
+  if(slow){Q.good=0;
+    if(!poor&&mean<T*1.25&&ts-Q.up>2500&&++Q.bad<2)return; /* (only a little slow: once more to be sure, unless it has just been asked for more) */
+    Q.bad=0;
+    /* less to draw and no quicker, though neither the processor nor the card is busy: the display itself is slower than thought (a power saver). Its rate is
+       the aim then, and the picture goes back to what it was */
+    if(!Q.st)Q.st={m:mean,pix,l:Q.l,c:Q.c};else if(pix<Q.st.pix*.62&&mean>Q.st.m*.93&&!cpuB&&!(Q.gpu>T*.8)&&Q.st.m<36){Q.cap=Q.st.m;const s=Q.st;Q.st=null;qSet(s.l,s.c,1);return}
+    if(ts-Q.up<2500){Q.hold=Math.min(3e5,Q.hold*2)}Q.next=ts+Q.hold;
+    const l=Math.min(end,Q.l+clamp(Math.ceil(Math.log(Math.max(mean,Q.gpu)/T)/.145),1,9));
+    if(cpuB&&tier<QL.length-1){qSlower(Q,mean>Q.cpu*1.7?l:Q.l,tier+1);return} /* (much slower than even the processor accounts for: fewer pixels too) */
+    if(Q.l<end)qSlower(Q,l,Q.c);
+    return}
+  Q.bad=0;
+  if(!fine){Q.good=0;return}
+  Q.st=null;Q.good++;
+  if(Q.good===4||Q.good%30===0)qKeep();
+  if(Q.good<(young?1:3)||ts<Q.next)return;
+  /* room to go up? By the card's own time where it's known, as far as that says; otherwise a step at a time, and back if it's missed */
+  const room=Q.gpu?Math.floor(Math.log(T*.8/Q.gpu)/.145):young?2:1,cpuOk=Q.cpu<T*.6;
+  if(Q.l>0&&room>0){let l=Math.max(0,Q.l-Math.min(room,4));if(Q.L[l].q<tier&&!cpuOk)while(l<Q.l&&Q.L[l].q<tier)l++;if(l<Q.l){Q.up=ts;qSet(l,Q.c,Q.d);return}}
+  if(Q.c>0&&Q.cpu<T*.5&&Q.L[Q.l].q<Q.c){Q.up=ts;qSet(Q.l,Q.c-1,Q.d);return}
+  /* at its best at half the display's rate: does it hold the whole of it? */
+  if(Q.d>1&&Q.l<3&&Q.cpu<T/Q.d*.7&&(!Q.gpu||Q.gpu<T/Q.d*.8)&&!(Q.full>=3)){Q.full=(Q.full||0)+1;Q.up=ts;Q.hold=Math.max(Q.hold,2e4);qSet(Q.l,Q.c,1)}}
+/* down the ladder; but on a fast display, before the picture suffers for it, to every second refresh */
+function qSlower(Q,l,c){const g=Q.L.findIndex(x=>x.q>2||x.pr<Q.hi*.72),d=Q.d+1;
+  if(!Q.cap&&HZ.hz/d>=50&&(l>=g||c>2)){qSet(Math.min(Q.l,g),Q.c,d);return}qSet(l,c,Q.d)}
+function qKeep(){const Q=ob.q;try{localStorage.setItem('obq',JSON.stringify({k:Q.key,l:Q.l,c:Q.c,d:Q.d}))}catch(e){}}
+/* the graphics card's time for a frame, one frame in three, where the browser lets it be asked (most don't) */
+function gpuTimer(on){const gl=ob.ren.getContext();let G=ob.gt;if(!G||G.gl!==gl)G=ob.gt={gl,x:gl.getExtension('EXT_disjoint_timer_query_webgl2'),w:[],n:0,on:null};if(!G.x||!ob.q)return;
+  if(!on){if(G.on){gl.endQuery(G.x.TIME_ELAPSED_EXT);G.w.push([G.on,ob.q,ob.q.l+':'+ob.q.c]);G.on=null}return}
+  while(G.w.length&&gl.getQueryParameter(G.w[0][0],gl.QUERY_RESULT_AVAILABLE)){const[q,Q,k]=G.w.shift(),ms=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6,bad=gl.getParameter(G.x.GPU_DISJOINT_EXT);gl.deleteQuery(q);
+    if(!bad&&ms>.05&&ms<500&&Q===ob.q&&k===Q.l+':'+Q.c)Q.gpu=Q.gpu?Q.gpu*.8+ms*.2:ms}
+  if(G.n++%3===0&&G.w.length<4){const q=gl.createQuery();gl.beginQuery(G.x.TIME_ELAPSED_EXT,q);G.on=q}}
+/* each refresh of the display: a frame, or on a fast display that can't be kept up with, every second one */
+function obTick(ts){if(!ob.open)return;hzSeen(ts);const Q=ob.q;if(Q&&Q.d>1&&!Q.cap&&ts-(ob.last||0)<1000/HZ.hz*(Q.d-.5)){ob.raf=requestAnimationFrame(obTick);return}
+  const s=performance.now();obFrame(ts);if(ob.q&&!ob.q.skip){const c=performance.now()-s,q=ob.q;q.cpu=q.cpu?q.cpu+(Math.min(c,q.cpu*3)-q.cpu)*.08:c}}
 function treeCull(car){if(!ob.trees?.length&&!ob.spectators?.length)return;const T=THREE,F=ob.tFr||(ob.tFr=new T.Frustum()),Mx=ob.tMx||(ob.tMx=new T.Matrix4()),Sp=ob.tSp||(ob.tSp=new T.Sphere()),cp=ob.cam.position,far=(ob.scene.fog?ob.scene.fog.far:1500)*(ob.tFar||1),
     sh=ob.sun&&ob.sun.castShadow,cx=car&&car.visible?car.position:cp,hiD=230*(ob.tFar||1)*clamp(.466/Math.tan(ob.cam.fov*Math.PI/360),1,2.2); /* (a long lens brings far trees close) */
   if(TREEU.c.value){TREEU.c.value.copy(cp);TREEU.d.value=hiD}
@@ -13248,8 +13335,40 @@ function racePlayback(r,res,dt){
   for(let k=1;k<=steps;k++)traffic=raceStep(r,res,ob,rp.t-(steps-k)*h,h,k===steps);
   return {...traffic,dt};
 }
+/* ---- ready before it's seen ----
+   The graphics card is sent a shape or a picture, and builds the program that draws a material, when it's first drawn: a stall each time something new comes
+   into view, and a long one on a change of camera. So a new scene is drawn once, all of it, into a target a few pixels across before its first frame
+   (with the cockpit's wheel and the post effects). Whatever joins it later (the city, arriving piece by piece) is brought in a little a frame: drawn
+   out of sight, before the camera turns to it */
+const WARM={seen:new WeakSet(),got:new WeakSet(),q:[],on:[]};
+function warmAll(car){const T=THREE,R=ob.ren,sc=ob.scene,W=WARM,cam=ob.cam,rt=W.rt||(W.rt=new T.WebGLRenderTarget(16,8,{encoding:T.sRGBEncoding})),au=R.shadowMap.autoUpdate,was=R.getRenderTarget(),back=[],extra=new T.Group(),
+    all=(root,show)=>root.traverse(o=>{W.seen.add(o);if(!(o.isMesh||o.isPoints||o.isSprite||o.isLine))return;if(o.frustumCulled){o.frustumCulled=false;back.push(()=>o.frustumCulled=true)}if(show&&!o.visible){o.visible=true;back.push(()=>o.visible=false)}
+      if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])W.got.add(m);if(o.geometry)W.got.add(o.geometry)});
+  W.sc=sc;W.q=[];W.on=[];W.post=0;
+  try{
+    if(!ob.wheel)wheelInit();if(!ob.ckpit){ob.ckpit=ckTub();ob.ckpit.visible=false}
+    /* the cars' plainer shapes for a distance, and the finer ones near to */
+    const add=g=>extra.add(new T.Mesh(g,carKit.mat)),ty=carTyre();extra.scale.setScalar(1e-6);add(carGeo(false).body);add(carGeo(true).body);add(ty.g);add(ty.distant);
+    for(const m of ob.carGroup.children){const u=m.userData;if(!u.farK)continue;if(u.farT!==u.tyre){u.farT=u.tyre;u.farK.geometry=carFar(u.liv,u.tyre)}add(u.farK.geometry);for(const lo of[false,true])add(helmetGeometry(u.helmet.material.userData.driver,lo))}
+    const ckp=ob.ckpit.parent?null:ob.ckpit;if(ckp){ckp.visible=true;extra.add(ckp)}
+    sc.add(extra);all(sc,false);for(const m of ob.carGroup.children)if(m.visible)all(m,false);
+    R.shadowMap.autoUpdate=false;R.setRenderTarget(rt);R.render(sc,cam);
+    sc.remove(extra);if(ckp){extra.remove(ckp);ckp.visible=false}
+    const w=ob.wheel,wv=w.visible;w.visible=true;back.push(()=>w.visible=wv);ob.wScene.environment=sc.environment;all(ob.wScene,true);R.render(ob.wScene,cam);
+    POST.lit=performance.now(); /* (the first frames go through the bloom too, so it's ready for the first spark) */
+  }catch(e){console.warn(e)}finally{for(const f of back)f();if(extra.parent)sc.remove(extra);R.shadowMap.autoUpdate=au;R.setRenderTarget(was);ob.shN=-1}}
+/* the post effects' own programs, each run once over a few pixels */
+function warmPost(){const P=POST,C=P.C,R=ob.ren,T=THREE,W=WARM;if(!P.q||!C||!C.mVZ)return;W.post=1;const li=W.rl||(W.rl=new T.WebGLRenderTarget(16,8)),was=R.getRenderTarget(),ac=R.autoClear;R.autoClear=false;
+  try{for(const k in C)if(C[k]&&C[k].isShaderMaterial&&k!=='mask'){P.q.material=C[k];for(const t of k==='mMB'||k==='dComp'?[li,W.rt]:[li]){R.setRenderTarget(t);R.render(P.s,P.cam)}}}finally{R.autoClear=ac;R.setRenderTarget(was)}}
+/* what something would send the card, in bytes, the first time it's drawn (a program to build counts as a couple of megabytes) */
+function warmCost(o){const W=WARM;let n=0;const g=o.geometry;if(g&&!W.got.has(g)){W.got.add(g);for(const k in g.attributes)n+=(g.attributes[k].array||[]).byteLength||0;if(g.index)n+=g.index.array.byteLength}
+  for(const m of Array.isArray(o.material)?o.material:[o.material])if(m&&!W.got.has(m)){W.got.add(m);n+=2e5;const i=m.map&&m.map.image;if(i&&!W.got.has(i)){W.got.add(i);n+=(i.width*i.height||0)*5}}
+  if(o.isInstancedMesh)n+=o.instanceMatrix.array.byteLength;return n}
+function warmStep(){const W=WARM;for(const o of W.on)o.frustumCulled=true;W.on.length=0;if(!W.post&&POST.cn&&POST.C)warmPost();
+  let b=3e6;while(W.q.length&&b>0){const o=W.q.pop();let a=o;while(a&&a.visible)a=a.parent;if(a||!o.frustumCulled)continue; /* (hidden, or always drawn) */b-=warmCost(o);o.frustumCulled=false;W.on.push(o)}}
+function warmNew(){const W=WARM;ob.scene.traverse(o=>{if(!W.seen.has(o)){W.seen.add(o);if(o.isMesh||o.isPoints)W.q.push(o)}})}
 function obFrame(ts){
-  if(!ob.open)return;ob.raf=requestAnimationFrame(obFrame);
+  if(!ob.open)return;ob.raf=requestAnimationFrame(obTick);
   const r=st.track,N=r.N,dt=Math.min(0.05,(ts-(ob.last||ts))/1000);ob.last=ts;sigTick(ts);pedTick(dt);
   {const tw=ts/1000;if(ob.waveN){ob.waveN.offset.set(tw*0.018,tw*0.011)}if(ob.surfU)ob.surfU.tm.value=tw;if(ob.mills)for(const m of ob.mills)m.rotation.z-=dt*0.5}
   let fi,v,lapT,hotAx,hotDRS=false,me=null,car=ob.hot,idle=false,myP=null,raceDt=0;ob.me=null;ob.flag='';wxFrame();
@@ -13428,7 +13547,7 @@ function obFrame(ts){
   if(ob.view==='free'!==!!ob.exOn)expOn(ob.view==='free');if(ob.view==='free'){freeCam(r,dt);if(ob.flood)ob.flood.position.set(ob.cam.position.x,ob.cam.position.y+13,ob.cam.position.z)}
   if(ob.mode==='race')raceCrew(r,st.race.res,rp.t);
   if(ob.sky)ob.sky.position.copy(ob.cam.position);
-  if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene)}
+  if(ob.scene.children.length!==ob.shN){ob.shN=ob.scene.children.length;shadowFlags(ob.scene);if(WARM.sc===ob.scene)warmNew()}
   obQual(ts);
   if(ob.mode==='hot'&&car&&car===ob.hot)grainStep(car,F.lat,v,ob.play?dt*ob.speed:0,ob.hsl||0,ts);
   else if(ob.mode==='race'&&me&&car&&car===ob.cars[ob.follow]&&car.visible){const res=st.race.res,lap=Math.floor(Math.max(me.s.k,0)/res.ncp)+1,si=me.s.stint??Math.max(0,me.c.stints.findIndex(x=>lap>=x.from&&lap<=x.to)),sn=me.c.stints[si];
@@ -13482,6 +13601,8 @@ function obFrame(ts){
   if(face)driverView(car,F);
   else if(ob.driverSeat)ob.driverSeat.hub.visible=ob.driverSeat.seat.visible=false;
   ob.cam.updateProjectionMatrix();if(FX.spark){const h=ob.ren.domElement.height/(2*Math.tan(ob.cam.fov*Math.PI/360));FX.spark.o.material.uniforms.sc.value=h;FX.smoke.o.material.uniforms.sc.value=h}treeCull(car);
+  if(WARM.sc!==ob.scene)warmAll(car);else warmStep();
+  gpuTimer(1);
   let post=false;
   /* what the cinematic effects need to know of this frame: how much simulated time it covers, whether the shot has just changed, and the car
      the camera rides on, if it does */
@@ -13500,6 +13621,7 @@ function obFrame(ts){
   }else{mirrorsUpdate(car,cam==='cockpit'&&car&&car.visible,v,cut);post=postBegin(true);ob.ren.render(ob.scene,ob.cam);if(post&&POST.cn)cineScene()}
   if(ob.wheel&&ob.wheel.visible&&ob.wScene){const n=obNight();ob.wHemi.intensity=n ? .62 : .8;ob.wDir.intensity=n ? .7 : 1.1;ob.ren.autoClear=false;ob.ren.clearDepth();if(ob.wTcam&&car)wheelMask(car);else if(face){const c=ob.cam;c.near=.25;c.updateProjectionMatrix();wheelMask(car,1);c.near=.08;c.updateProjectionMatrix()} /* (the front of the hoop passes before the top of the helmet) */ob.ren.render(ob.wScene,ob.cam);ob.ren.autoClear=true}
   if(post)postEnd();
+  gpuTimer(0);
   const grip=ayMaxB(v,0,bkCar(r,fi,p))/g,load=Math.hypot(F.lat,Math.min(0,F.lon)*0.8)/grip,squeal=v>7&&!p.pit?Math.max(clamp((load-0.93)/0.07,0,1),clamp(Math.abs(car&&car.userData.slide||0)*22-0.1,0,1)):0;
   let crowd=0;for(const [a,b] of ob.stands||[]){const d=Math.min(...[a,b].map(x=>Math.abs((((x-i)%N)+N+N/2)%N-N/2)));const inside=(((i-a)%N)+N)%N<=(((b-a)%N)+N)%N;crowd=Math.max(crowd,inside?1:clamp(1-d*DS/90,0,1))}
   if(ob.view==='tv')crowd=Math.max(crowd,0.35);
