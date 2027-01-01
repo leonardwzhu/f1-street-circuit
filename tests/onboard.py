@@ -530,11 +530,14 @@ window.checkHotGears=()=>{
       if(!ob.hot.userData.spin.every(s=>s.visible))throw Error('Wheel removed during return');
       const crew=ob.gcP.find(c=>c.G.visible);
       if(!crew)throw Error('Missing garage crew');
+      // The people who wait at the car are the ones out fetching it.
+      if(ob.garAt[0].visible)throw Error('Crew still waiting at the car as it is pushed in');
       for(const m of crew.ms)if(m.visible&&Math.abs(m.position.x)<1.35&&Math.abs(m.position.z)<3.22)
         throw Error('Mechanic walked through the car at '+t)
     }
     for(let i=0;i<420&&h.ph!=='parked';i++)tick();
     if(h.ph!=='parked'||ob.f.gear!==0||ob.f.rpm!==0)throw Error('Pushback failed');
+    tick();if(!ob.garAt[0].visible||!ob.garAtt.visible)throw Error('Parked car without its crew or blankets');
     // Cross the line into a cooldown through the real dashboard, audio
     // and radio loop. The driver can still box before the second push.
     ob.startAs='fly';hotInit();tick();
