@@ -8946,6 +8946,26 @@ function farLamps(W,MM,near,r){const T=THREE,td=trackDist(r,near+20),P=[],C=[],a
     for(let i=1;i<Q.length;i++){const a=Q[i-1],b=Q[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);while(s<l){const x=a[0]+(b[0]-a[0])*s/l,y=a[1]+(b[1]-a[1])*s/l;s+=st;if(td(x,y)<near)continue;P.push(x,W.h(x,y)+8,-y);C.push(c[0]*k,c[1]*k,c[2]*k)}s-=l}});
   if(!P.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));
   const m=new T.Points(g,new T.PointsMaterial({size:2.6*ob.ren.getPixelRatio(),sizeAttenuation:false,vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:true}));m.frustumCulled=false;wideAdd(m,'far street lamps')}
+/* Solid blocks standing in each other. The map often gives a tower as several pieces over one another, all from the ground: drawn as they come, two
+   walls lie in one plane and the two facades flicker through each other. Each of L is {v: outline [[x,y]…], A: area, y0, y1}: one hidden in a bigger
+   one is dropped (drop), one that rises out of a bigger one starts from that one's roof (y0 raised, and on: the block it stands on) */
+const bodyIn=(V,x,y)=>{let k=false;for(let i=0,j=V.length-1;i<V.length;j=i++)if(((V[i][1]>y)!==(V[j][1]>y))&&(x<(V[j][0]-V[i][0])*(y-V[i][1])/(V[j][1]-V[i][1])+V[i][0]))k=!k;return k};
+function bodyBox(o){let cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of o.v){cx+=x;cy+=y;x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}const n=o.v.length;cx/=n;cy/=n;o.bb=[x0,y0,x1,y1];
+  /* points to try it by: its middle, and its corners and the middles of its walls drawn in a little */
+  const T=[],st=Math.max(1,Math.floor(n/10));for(let i=0;i<n;i+=st){const a=o.v[i],b=o.v[(i+1)%n];for(const[x,y]of[a,[(a[0]+b[0])/2,(a[1]+b[1])/2]])T.push([x+(cx-x)*.12,y+(cy-y)*.12])}T.push([cx,cy],[cx,cy]);o.t=T.filter(p=>bodyIn(o.v,p[0],p[1]));o.c=o.t[o.t.length-1]||[cx,cy];return o}
+function bodyGrid(L,C=80){const m=new Map();for(const o of L)for(let x=Math.floor(o.bb[0]/C);x<=Math.floor(o.bb[2]/C);x++)for(let y=Math.floor(o.bb[1]/C);y<=Math.floor(o.bb[3]/C);y++){const k=x*100003+y,a=m.get(k);if(a)a.push(o);else m.set(k,[o])}return(x,y)=>m.get(Math.floor(x/C)*100003+Math.floor(y/C))||[]}
+function bodyStack(L){L.forEach((o,i)=>{bodyBox(o);o.i=i});const at=bodyGrid(L),S=L.slice().sort((a,b)=>b.A-a.A);
+  for(const q of S){const H=at(q.c[0],q.c[1]).filter(o=>o!==q&&!o.drop&&(o.A>q.A||o.A===q.A&&o.i<q.i)&&bodyIn(o.v,q.c[0],q.c[1])&&q.t.filter(p=>bodyIn(o.v,p[0],p[1])).length>=q.t.length*.8).sort((a,b)=>a.y0-b.y0);
+    for(const o of H){if(o.y0>q.y0+.5||o.y1<q.y0+.5)continue;if(q.y1<=o.y1+.3){q.drop=1;break}
+      if(q.A>o.A*.85&&!o.on&&o.y1<=q.y1){o.drop=1;continue} /* (the same outline twice: the taller stays) */
+      q.y0=o.y1;q.on=o}}}
+/* The skyline gives way to the city drawn in detail: a building of its that stands where one of the city's does isn't drawn
+   (at the same height, that is: a deck high across the tops of three towers doesn't stand in for the towers). Asked again whenever the city has
+   changed, as the named landmarks further out come in after the skyline is up */
+function wideYield(){const F=ob.wideFar,C=ob.cityFoot;if(!F||!C||F.sc!==ob.scene||C.sc!==ob.scene)return;const at=bodyGrid(C.L),ch=new Set();
+  for(const o of F.L){let n=0;for(const p of o.t)if(at(p[0],p[1]).some(q=>p[0]>q.bb[0]&&p[0]<q.bb[2]&&p[1]>q.bb[1]&&p[1]<q.bb[3]&&(q.y0<=o.y0+3||Math.min(q.y1,o.y1)-Math.max(q.y0,o.y0)>(o.y1-o.y0)*.5)&&bodyIn(q.v,p[0],p[1])))n++;const hide=n>=Math.max(1,o.t.length*.4);if(hide===!!o.hid)continue;o.hid=hide;
+    for(const[B,a,b]of o.r){const I=B.g&&B.g.index;if(!I)continue;for(let i=a;i<b;i++)I.array[i]=hide?a:i;ch.add(I)}}
+  for(const I of ch)I.needsUpdate=true}
 async function wideTown(W,r,night,near){const T=THREE,G=st.G,e=r.el,B=wideBox(W.c,W.ex+150,W.ey+150);let M;try{M=await wideMap(B,wideZoom(B,14,12))}catch(err){M=W.map}if(ob.wideFor!==ob.scene)return;
   const sc=ob.scene,L=[],td=trackDist(r,near+20),area=Q=>{let a=0;for(let i=0;i<Q.length;i++){const p=Q[i],q=Q[(i+1)%Q.length];a+=p[0]*q[1]-q[0]*p[1]}return a/2};let n=0;
   const take=(MM,skip)=>wideEach(W,MM,'building',3,p=>!p.hide_3d,(Q,pr)=>{if(Q.length>3&&Q[0][0]===Q[Q.length-1][0]&&Q[0][1]===Q[Q.length-1][1])Q.pop();if(Q.length<3)return;let a=-area(Q);if(a<0)return; /* (a courtyard: the tiles' outlines run clockwise here, their y the other way up) */Q.reverse();if(a<35||skip&&skip(Q[0]))return;L.push([Q,a,+pr.render_height||0,pr.colour,+pr.render_min_height||0])});
@@ -8957,23 +8977,27 @@ async function wideTown(W,r,night,near){const T=THREE,G=st.G,e=r.el,B=wideBox(W.
   const look=cityLook(),pal=cityPalette(),rgb=wideRGB(W),wt=winTex(night),cells=new Map(),c=new T.Color(),s=new T.Color();let tri=0,slice=performance.now();
   for(const o of L){let d=near+20;for(const q of o[0]){d=Math.min(d,td(q[0],q[1]));if(d<near)break}o.d=d}
   const keep=L.filter(o=>o.d>=near),TP=[],TC=[];for(const o of keep)o.k=o[1]*Math.max(8,o[2])/(1+((o[0][0][0]-W.c[0])**2+(o[0][0][1]-W.c[1])**2)/4e6);keep.sort((a,b)=>b.k-a.k);
-  for(const[Q0,a,rh,colr,mh]of keep){if(tri>(innerWidth<700?70000:150000))break;if(performance.now()-slice>9){await tick();if(ob.scene!==sc)return;slice=performance.now()}
+  /* how high each is, worked out first, so those that stand in one another can be told */
+  const body=keep.map(o=>{const[Q0,a,rh,,mh]=o,id=Math.abs(Math.round(Q0[0][0]*13.7+Q0[0][1]*7.3)),hv=(id*2654435761>>>0)/4294967296,hm=!mh&&home(Q0,a,rh);return o.b={v:Q0,A:a,y0:mh,y1:rh&&rh!==5?rh:hm?(hv<.35?3:5.7):a<180?5.5+3*hv:a>4000?7+5*hv:look.height*(.45+.75*hv),hm,r:[]}});
+  bodyStack(body);const gOf=b=>{while(b.on)b=b.on;if(b.g==null){b.g=1e9;for(const q of b.v)b.g=Math.min(b.g,W.h(q[0],q[1]))}return b.g},far=[],tops={p:TP};
+  for(const o of keep){const[Q0,a,,colr]=o,bd=o.b,mh=bd.y0;if(bd.drop)continue;if(tri>(innerWidth<700?70000:150000))break;if(performance.now()-slice>9){await tick();if(ob.scene!==sc)return;slice=performance.now()}
     const Q=[];for(let i=0;i<Q0.length;i++){const p=Q[Q.length-1]||Q0[Q0.length-1],q=Q0[i],u=Q0[(i+1)%Q0.length],l=Math.hypot(u[0]-p[0],u[1]-p[1]),dv=Math.abs((q[0]-p[0])*(u[1]-p[1])-(q[1]-p[1])*(u[0]-p[0]))/Math.max(l,.1);if(dv>.9)Q.push(q)}if(Q.length<3)continue;
-    const id=Math.abs(Math.round(Q[0][0]*13.7+Q[0][1]*7.3)),hv=(id*2654435761>>>0)/4294967296;let h=rh&&rh!==5?rh:a<180?5.5+3*hv:a>4000?7+5*hv:look.height*(.45+.75*hv);let g=1e9;const hm=!mh&&home(Q0,a,rh);if(hm&&!(rh&&rh!==5))h=hv<.35?3:5.7;for(const q of Q)g=Math.min(g,W.h(q[0],q[1]));if(W.wet(Q[0][0],Q[0][1]))continue;
-    const glass=h>45||h>22&&hv<pal.mod,key=Math.floor(Q[0][0]/900)*997+Math.floor(Q[0][1]/900);let B2=cells.get(key);if(!B2)cells.set(key,B2={rp:[],rc:[],w:[0,1].map(()=>({p:[],u:[],c:[]}))});const C=B2.w[glass?1:0];
+    const id=Math.abs(Math.round(Q[0][0]*13.7+Q[0][1]*7.3)),hv=(id*2654435761>>>0)/4294967296;const h=bd.y1,hm=bd.hm;if(W.wet(Q[0][0],Q[0][1]))continue;
+    const glass=h>45||h>22&&hv<pal.mod,key=Math.floor(Q[0][0]/900)*997+Math.floor(Q[0][1]/900);let B2=cells.get(key);if(!B2)cells.set(key,B2={rp:[],rc:[],w:[0,1].map(()=>({p:[],u:[],c:[]}))});const C=B2.w[glass?1:0],g=gOf(bd),r0=[C.p.length/3,B2.rp.length/3,TP.length/3],done=()=>{bd.r.push([C,r0[0],C.p.length/3],[B2,r0[1],B2.rp.length/3]);if(TP.length/3>r0[2])bd.r.push([tops,r0[2],TP.length/3]);far.push(bd);n++};
     if(okCol(colr)){c.set(colr);const H=c.getHSL({});c.setHSL(H.h,Math.min(H.s,.42),clamp(H.l,.25,.85))}else c.set(glass&&h>45?[0x8ea6bd,0x9fb0bf,0xb8bcc0,0x6f8396,0xc5c8c6][id%5]:hm&&HY.wall?HY.wall[id%HY.wall.length]:pal.c[id%pal.c.length]);if(night)c.multiplyScalar(1);
     let u=0;for(let i=0;i<Q.length;i++){const A=Q[i],E=Q[(i+1)%Q.length],l=Math.hypot(E[0]-A[0],E[1]-A[1]),u1=u+Math.max(1,Math.round(l/3.4)),k=.86+((i*7+id)%5)*.035,y0=g+mh-(mh?0:2),y1=g+h,v0=(y0-g)/3.3,v1=h/3.3;
       C.p.push(A[0],y0,-A[1],E[0],y0,-E[1],E[0],y1,-E[1],A[0],y0,-A[1],E[0],y1,-E[1],A[0],y1,-A[1]);C.u.push(u,v0,u1,v0,u1,v1,u,v0,u1,v1,u,v1);for(let q=0;q<6;q++)C.c.push(c.r*k,c.g*k,c.b*k);u=u1;tri+=2}
     let ts;const QV=Q.map(q=>new T.Vector2(q[0],q[1]));if(night&&h>32)towerTop(T.ShapeUtils.isClockWise(QV)?QV.slice().reverse():QV,g,g+h,id,TP,TC);try{ts=T.ShapeUtils.triangulateShape(QV,[])}catch(err){continue}
     /* the roof in the colour the satellite sees there, drawn towards the region's */
     let mx=0,my=0;for(const q of Q){mx+=q[0];my+=q[1]}const sp=rgb(mx/Q.length,my/Q.length),NF=night?.35:1;s.set(h>24?0xa9a9a6:pal.roof).lerp(c.setRGB(Math.min(1,sp[0]/255*1.25),Math.min(1,sp[1]/255*1.2),Math.min(1,sp[2]/255*1.15)),.55).multiplyScalar(NF*(.88+.2*hv));
-    if(hm){const H=houseRects(Q);if(H){s.lerp(c.set(HY.roof[id%HY.roof.length]).multiplyScalar(NF),.72);const pt=(...P)=>{for(const p of P){B2.rp.push(...p);B2.rc.push(s.r,s.g,s.b)}tri+=P.length/3};houseCaps(H,g+h,Math.min(HY.tn,.6),hv*7%1<HY.hip,{roof:(p,q,r2,t)=>{pt(p,q,r2);if(r2!==t&&(r2[0]!==t[0]||r2[2]!==t[2]))pt(p,r2,t)},gable:pt},a>160?3:2);n++;continue}}
-    for(const t of ts){for(const q of t)B2.rp.push(Q[q][0],g+h,-Q[q][1]);for(let q=0;q<3;q++)B2.rc.push(s.r,s.g,s.b);tri++}n++}
+    if(hm){const H=houseRects(Q);if(H){s.lerp(c.set(HY.roof[id%HY.roof.length]).multiplyScalar(NF),.72);const pt=(...P)=>{for(const p of P){B2.rp.push(...p);B2.rc.push(s.r,s.g,s.b)}tri+=P.length/3};houseCaps(H,g+h,Math.min(HY.tn,.6),hv*7%1<HY.hip,{roof:(p,q,r2,t)=>{pt(p,q,r2);if(r2!==t&&(r2[0]!==t[0]||r2[2]!==t[2]))pt(p,r2,t)},gable:pt},a>160?3:2);done();continue}}
+    for(const t of ts){for(const q of t)B2.rp.push(Q[q][0],g+h,-Q[q][1]);for(let q=0;q<3;q++)B2.rc.push(s.r,s.g,s.b);tri++}done()}
+  const own=(B,g,n)=>{const I=new Uint32Array(n);for(let i=0;i<n;i++)I[i]=i;g.setIndex(new T.BufferAttribute(I,1));B.g=g}; /* (numbered corner by corner, so one building can be taken out: see wideYield) */
   const mk=k=>new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:k==='c'?wt.day:wt.glass.day,emissive:night?0xffffff:0x000000,emissiveMap:night?(k==='c'?wt.lit:wt.glass.lit):null}),mc=mk('c'),mg=mk('g'),mr=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-  for(const B2 of cells.values()){B2.w.forEach((C,gl)=>{if(!C.p.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(C.p,3));g.setAttribute('uv',new T.Float32BufferAttribute(C.u,2));g.setAttribute('color',new T.Float32BufferAttribute(C.c,3));g.computeVertexNormals();wideAdd(new T.Mesh(g,gl?mg:mc),'far town')});
-    const q=new T.BufferGeometry();q.setAttribute('position',new T.Float32BufferAttribute(B2.rp,3));q.setAttribute('color',new T.Float32BufferAttribute(B2.rc,3));q.computeVertexNormals();wideAdd(new T.Mesh(q,mr),'far roofs')}
-  if(TP.length){const q=new T.BufferGeometry();q.setAttribute('position',new T.Float32BufferAttribute(TP,3));q.setAttribute('color',new T.Float32BufferAttribute(TC,3));wideAdd(new T.Mesh(q,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,blending:T.AdditiveBlending,depthWrite:false})),'far tower tops')}
-  W.town=n}
+  for(const B2 of cells.values()){B2.w.forEach((C,gl)=>{if(!C.p.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(C.p,3));g.setAttribute('uv',new T.Float32BufferAttribute(C.u,2));g.setAttribute('color',new T.Float32BufferAttribute(C.c,3));g.computeVertexNormals();own(C,g,C.p.length/3);wideAdd(new T.Mesh(g,gl?mg:mc),'far town')});
+    const q=new T.BufferGeometry();q.setAttribute('position',new T.Float32BufferAttribute(B2.rp,3));q.setAttribute('color',new T.Float32BufferAttribute(B2.rc,3));q.computeVertexNormals();own(B2,q,B2.rp.length/3);wideAdd(new T.Mesh(q,mr),'far roofs')}
+  if(TP.length){const q=new T.BufferGeometry();q.setAttribute('position',new T.Float32BufferAttribute(TP,3));q.setAttribute('color',new T.Float32BufferAttribute(TC,3));own(tops,q,TP.length/3);wideAdd(new T.Mesh(q,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,blending:T.AdditiveBlending,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6})),'far tower tops')}
+  W.town=n;ob.wideFar={sc,L:far};wideYield()}
 /* boxes, cones and plates put together into one geometry with their own colours: [shape, x,y,z, colour] */
 function partsG(L){const T=THREE,P=[],N=[],C=[],c=new T.Color();for(const[g0,x,y,z,col]of L){const g=(g0.index?g0.toNonIndexed():g0);g.translate(x,y,z);P.push(...g.attributes.position.array);N.push(...g.attributes.normal.array);c.set(col);for(let i=0;i<g.attributes.position.count;i++)C.push(c.r,c.g,c.b)}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('normal',new T.Float32BufferAttribute(N,3));g.setAttribute('color',new T.Float32BufferAttribute(C,3));return g}
@@ -12737,9 +12761,15 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(!partCells.has(key))partCells.set(key,[]);
     partCells.get(key).push({e,v,cx,cy})}
   const plainT=b=>!!b.hi||/^(church|cathedral|chapel|mosque|temple|synagogue|shrine|triumphal_arch|monument|tower|castle|palace|bell_tower|ruins)$/.test(b.bt||'');
-  const prism=(v,ts,y0,y1,col,arrW,uvW,colW,plain,bottom,seed,su=3.4,sv=3.3)=>{if(night&&arrW)towerTop(v,y0,y1,seed,neon,glow);let u=0;const AA=arrW&&WA.get(arrW),sid=Math.abs(seed|0)%4093,kd=AA&&wkOf(arrW,Math.abs(seed|0));for(let i=0;i<v.length;i++){const a=v[i],bb=v[(i+1)%v.length],l=a.distanceTo(bb),whole=AA&&l>su*.7;if(whole)u=Math.ceil(u-1e-6);const u1=u+(whole?Math.max(1,Math.round(l/su)):l/su),sh=0.86+((i*7+seed)%5)*0.035;
+  let sloped=false;const prism=(v,ts,y0,y1,col,arrW,uvW,colW,plain,bottom,seed,su=3.4,sv=3.3)=>{if(night&&arrW&&!sloped)towerTop(v,y0,y1,seed,neon,glow);let u=0;const AA=arrW&&WA.get(arrW),sid=Math.abs(seed|0)%4093,kd=AA&&wkOf(arrW,Math.abs(seed|0));for(let i=0;i<v.length;i++){const a=v[i],bb=v[(i+1)%v.length],l=a.distanceTo(bb),whole=AA&&l>su*.7;if(whole)u=Math.ceil(u-1e-6);const u1=u+(whole?Math.max(1,Math.round(l/su)):l/su),sh=0.86+((i*7+seed)%5)*0.035;
       const q=[a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y];if(plain){ppos.push(...q);for(let k=0;k<6;k++)pcol.push(col.r*sh,col.g*sh,col.b*sh)}else{arrW.push(...q);if(AA)for(let k=0;k<6;k++)AA.push(sid,kd,l/Math.max(u1-u,1e-3),sv);uvW.push(u,0,u1,0,u1,(y1-y0)/sv,u,0,u1,(y1-y0)/sv,u,(y1-y0)/sv);for(let k=0;k<6;k++)colW.push(col.r*sh,col.g*sh,col.b*sh)}u=u1}
     for(const t of ts){for(const q of t){ppos.push(v[q].x,y1,-v[q].y);pcol.push(col.r*0.92,col.g*0.92,col.b*0.92)}if(bottom)for(const q of t.slice().reverse()){ppos.push(v[q].x,y0,-v[q].y);pcol.push(col.r*0.55,col.g*0.55,col.b*0.55)}}};
+  /* a roof so tall and steep that it is the tower's outside (one that leans in all the way up is mapped as walls with a 200 m roof on them): its
+     faces get the walls' windows, bays along them and floors up them, and only what's nearly level stays a roof */
+  const slopeWalls=(gs,y0,col,[P,U,C],seed,su=3.4,sv=3.3)=>{const AA=WA.get(P),sid=Math.abs(seed|0)%4093,kd=wkOf(P,Math.abs(seed|0)),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3(),e=new T.Vector3();
+    for(const x of gs){const g=x.g.index?x.g.toNonIndexed():x.g,Q=g.attributes.position;for(let i=0;i<Q.count;i+=3){a.fromBufferAttribute(Q,i);b.fromBufferAttribute(Q,i+1);c.fromBufferAttribute(Q,i+2);n.copy(b).sub(a).cross(e.copy(c).sub(a));if(n.lengthSq()<1e-6)continue;n.normalize();
+      if(Math.abs(n.y)>.5){for(const v of [a,b,c]){ppos.push(v.x,v.y,v.z);pcol.push(col.r*.92,col.g*.92,col.b*.92)}continue}
+      const l=Math.hypot(n.x,n.z),tx=n.z/l,tz=-n.x/l,sh=.9+.07*n.x/l;for(const v of [a,b,c]){P.push(v.x,v.y,v.z);U.push((v.x*tx+v.z*tz)/su,(v.y-y0)/sv);C.push(col.r*sh,col.g*sh,col.b*sh);AA.push(sid,kd,su,sv)}}}};
   const stoneC=new T.Color(night?0x86817a:0x9a948a);
   const millIds=new Set(data.land?data.land.mill.filter(m=>m.w).map(m=>m.id):[]);
   /* ---- the important buildings, built from what they are. Few landmarks are mapped in 3D (a cathedral is usually just its outline, a name and
@@ -12861,18 +12891,24 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
   }
   const buildingBase=b=>parseFloat(b.mh)>=0?parseFloat(b.mh):Math.max(0,parseFloat(b.ml)||0)*3.3;
   const roofRise=(b,height)=>b.h>0&&b.rh>0&&/^(gabled|hipped|pyramidal|conical|dome|onion|skillion)$/.test(b.rs)?clamp(b.rh,0,Math.max(0,height-2.5)):0;
-  const built=new Set(),rgbS=r.landW?wideRGB(r.landW):null,bDrop=new Set(),bSet=new Map();{const Q=[];for(const b of els){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));
+  const built=new Set(),rgbS=r.landW?wideRGB(r.landW):null,bDrop=new Set(),bSet=new Map(),bRise=new Map(),bBlock=new Set(),offRoad=P=>P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}), /* (every wall, not just its corners, stays off the track) */
+    hasPart=v=>partCells.size&&[...partCells.values()].some(L=>L.some(q=>inP(v,q.cx,q.cy))),wholeB=q=>!q.b.rs&&!q.b.lat&&q.b.bt!=='roof'&&!lmkKind(q.b)&&!plainT(q.b)&&!hasPart(q.v);{const Q=[];for(const b of els){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));
       let A=0,cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;v.forEach((p,i)=>{const q=v[(i+1)%v.length];A+=p.x*q.y-q.x*p.y;cx+=p.x;cy+=p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
       const h=buildingHeight(b);Q.push({b,v,A:Math.abs(A)/2,cx:cx/v.length,cy:cy/v.length,bb:[x0,y0,x1,y1],h})}
     const cell=new Map(),CS=60;Q.forEach((q,k)=>{for(let x=Math.floor(q.bb[0]/CS);x<=Math.floor(q.bb[2]/CS);x++)for(let y=Math.floor(q.bb[1]/CS);y<=Math.floor(q.bb[3]/CS);y++){const kk=x*100003+y;let a=cell.get(kk);if(!a)cell.set(kk,a=[]);a.push(k)}});
     const inside=Q.map(()=>[]);Q.forEach((q,k)=>{const seen=new Set();for(const j of cell.get(Math.floor(q.cx/CS)*100003+Math.floor(q.cy/CS))||[]){if(j===k||seen.has(j))continue;seen.add(j);const o=Q[j];
       if(Math.abs(buildingBase(o.b)-buildingBase(q.b))<.5&&o.A>=q.A*0.85&&q.cx>o.bb[0]&&q.cx<o.bb[2]&&q.cy>o.bb[1]&&q.cy<o.bb[3]&&inP(o.v,q.cx,q.cy))inside[j].push(k)}}); /* (inside[j]: those whose middle is inside j, and no bigger than it) */
+    /* a block that rises out of a lower one: set in a hand's breadth, and its walls started just under that one's roof, not from the ground. (A hand's breadth alone is
+       too little to tell apart from a few hundred metres away, and the two flickered) */
+    const rise=(q,o)=>{bSet.set(q.b,Math.max(bSet.get(q.b)||0,.35));if(o.h<9||q.h<o.h+3||!wholeB(o)||!wholeB(q)||!offRoad(poly(o.b.g)))return;bBlock.add(o.b);bRise.set(q.b,Math.max(bRise.get(q.b)||0,o.h-4))};
     Q.forEach((o,j)=>{const ins=inside[j].filter(k=>!bDrop.has(Q[k].b));if(!ins.length||bDrop.has(o.b))return;
       const same=ins.filter(k=>Q[k].A>o.A*0.85);for(const k of same){const q=Q[k];if(q.h>o.h+0.5||(Math.abs(q.h-o.h)<=0.5&&q.b.id<o.b.id)){bDrop.add(o.b);return}bDrop.add(q.b)}
       const rest=ins.filter(k=>!bDrop.has(Q[k].b));if(!rest.length)return;
       let cov=0,n=0;const[x0,y0,x1,y1]=o.bb,st=Math.max(1,Math.sqrt((x1-x0)*(y1-y0)/300));for(let x=x0+st/2;x<x1;x+=st)for(let y=y0+st/2;y<y1;y+=st){if(!inP(o.v,x,y))continue;n++;if(rest.some(k=>inP(Q[k].v,x,y)))cov++}
       if(rest.length>=2&&cov>0.5*n){bDrop.add(o.b);return} /* (a block outline: its own buildings drawn instead) */
-      for(const k of rest){const q=Q[k];if(q.h<=o.h+0.3)bDrop.add(q.b);else bSet.set(q.b,0.25)}})}
+      for(const k of rest){const q=Q[k];if(q.h<=o.h+0.3)bDrop.add(q.b);else rise(q,o)}});
+    /* and the pieces mapped from some height up (the upper floors of a tower): one inside a block that reaches past it is hidden, one that comes out of the top of it starts there */
+    Q.forEach(q=>{const b0=buildingBase(q.b);if(b0<.5||bDrop.has(q.b))return;for(const j of cell.get(Math.floor(q.cx/CS)*100003+Math.floor(q.cy/CS))||[]){const o=Q[j];if(o===q||bDrop.has(o.b)||o.A<q.A*.85||buildingBase(o.b)>b0-.5&&!(Math.abs(buildingBase(o.b)-b0)<=.5&&o.h>q.h)||o.h<b0+.5||!inP(o.v,q.cx,q.cy)||!offRoad(poly(o.b.g)))continue;if(q.h<=o.h+.3){bDrop.add(q.b);return}rise(q,o)}})}
   /* ---- houses: see houseStyle. Each stands on ground made level for it, with a bank down to the land on the low side; the main part may be two storeys with the
      garage and the wings a storey lower; the garage and the front door face the nearest street, with a drive and a path to it ---- */
   const HY=houseStyle(),yardP=[],streetS=new Map(),sAdd=(P,w)=>{for(let k=1;k<P.length;k++){const a=P[k-1],q=P[k],l=Math.hypot(q[0]-a[0],q[1]-a[1]),m=Math.max(1,Math.ceil(l/4));for(let j=0;j<=m;j++){const x=a[0]+(q[0]-a[0])*j/m,y=a[1]+(q[1]-a[1])*j/m,kk=Math.floor(x/30)*100003+Math.floor(y/30);let s=streetS.get(kk);if(!s)streetS.set(kk,s=[]);s.push([x,y,w])}}};
@@ -12960,7 +12996,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(incremental&&++processed%32===0&&performance.now()-slice>10){
       await tick();if(stale())return;slice=performance.now();
     }
-    if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b))continue;const P=poly(b.g);if(P.length<3)continue;if(!P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}))continue;built.add(b); // every wall, not just its corners, stays off the track
+    if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b))continue;const P=poly(b.g);if(P.length<3)continue;if(!offRoad(P))continue;built.add(b);
     const h=buildingHeight(b);
     const block=Math.floor(P[0][0]/280)*100003+Math.floor(P[0][1]/280);
     if(!detailBlocks.has(block))detailBlocks.set(block,[[],[]]);
@@ -12980,7 +13016,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(!ob.el){gb=0;gt=0}
     // A mapped elevated volume (skyway, cantilever or upper storeys)
     // has a soffit, no foundation or shopfront in the opening below it.
-    const base=buildingBase(b);
+    const up=bRise.get(b)||0,base=buildingBase(b)>.05?Math.max(up,buildingBase(b)):0;
     if(base>.05&&base<h&&b.bt!=='roof'){
       gb=Math.min(gt,gb+8);
       const rise=roofRise(b,h-base),eaves=gb+h-rise,span=h-base-rise;
@@ -12992,9 +13028,9 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     }
     {const A=HY.nw?arP(v2):0;if(HY.nw&&isHouse(b,A)&&!(partCells.size&&[...partCells.values()].some(L=>L.some(q=>inP(v2,q.cx,q.cy))))){const g1=Math.min(gt,gb+8),H1=houseUp(b,v2,ts,g1,gb,h,A);bl.push({id:b.id,v2,gb:g1,h:H1});n++;continue}}
     {const lo=gb,g0=gb-0.6;gb=Math.min(gt,gb+8);
-      if(gb-lo>=1){const O=offP(v2,0.12,0);if(O){const k=stoneC.clone().multiplyScalar(0.94+((b.id*2654435761)>>>0)%1000/1000*0.1);band(O,v2,g0,gb,k,1,1,0,0);if(night&&lmkKind(b)==='civic'&&!b.rs&&h<34){const Q=offP(v2,.16,0),t=new T.Color(k.r*.34,k.g*.26,k.b*.155);if(Q)Q.forEach((p,i)=>{const q=Q[(i+1)%Q.length];lightBand([p.x,g0,-p.y],[q.x,g0,-q.y],[q.x,gb,-q.y],[p.x,gb,-p.y],t)})}}}
+      if(up);else if(gb-lo>=1){const O=offP(v2,0.12,0);if(O){const k=stoneC.clone().multiplyScalar(0.94+((b.id*2654435761)>>>0)%1000/1000*0.1);band(O,v2,g0,gb,k,1,1,0,0);if(night&&lmkKind(b)==='civic'&&!b.rs&&h<34){const Q=offP(v2,.16,0),t=new T.Color(k.r*.34,k.g*.26,k.b*.155);if(Q)Q.forEach((p,i)=>{const q=Q[(i+1)%Q.length];lightBand([p.x,g0,-p.y],[q.x,g0,-q.y],[q.x,gb,-q.y],[p.x,gb,-p.y],t)})}}}
       else if(gb-lo>0.02)prism(v2,[],g0,gb,c.clone().multiplyScalar(0.82),wpos,wuv,wcol,true,false,b.id|0)}
-    if(b.far){const fq=((b.id*2654435761)>>>0)/4294967296;prism(v2,ts,gb,gb+h,c,...WS[h>45?'glass':h>26&&fq<.5||fq<pal.mod?'modern':'classic'],false,false,b.id|0,3.4,h/Math.max(1,Math.round(h/3.3)));n++;continue} /* (a building beyond 200 m: its walls and windows and a flat roof, nothing more) */
+    if(b.far){const fq=((b.id*2654435761)>>>0)/4294967296;prism(v2,ts,gb+up,gb+h,c,...WS[h>45?'glass':h>26&&fq<.5||fq<pal.mod?'modern':'classic'],false,false,b.id|0,3.4,h/Math.max(1,Math.round(h/3.3)));n++;continue} /* (a building beyond 200 m: its walls and windows and a flat roof, nothing more) */
     // mapped building parts (arches, towers, spires, domes) replace the plain block
     let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;v2.forEach(v=>{bx0=Math.min(bx0,v.x);by0=Math.min(by0,v.y);bx1=Math.max(bx1,v.x);by1=Math.max(by1,v.y)});
     const mine=[];
@@ -13003,16 +13039,20 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
       if(parts)for(const q of parts)if(!q.used&&q.cx>bx0&&q.cx<bx1&&q.cy>by0&&q.cy<by1&&inP(v2,q.cx,q.cy))mine.push(q);
     }
     if(b.lat&&h>=30){for(const q of mine)q.used=1;const top=latticeTower(b,v2,gb,h,mine.map(q=>q.e),c.clone(),night);if(top){if(b.n)marks.push({n:b.n,v2,top:gb+top,ic:100});bl.push({id:b.id,v2,gb,h:top});n++;continue}}
-    if(mine.length){const plain=plainT(b);let top=0;
+    if(mine.length){const plain=plainT(b),steepG=[];let top=0;
       /* parts over each other (a tower on its base, mapped from the ground): a lower one inside a bigger one is hidden by it and left out, a
          taller one is set back 20 cm so its walls don't lie on the other's */
       const pH=q=>{const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;return ph},pA=q=>{let a=0;q.v.forEach((p,i)=>{const w=q.v[(i+1)%q.v.length];a+=p.x*w.y-w.x*p.y});return Math.abs(a)/2};
       for(const q of mine){q.used=1;q.A=pA(q);q.H=pH(q)}
       for(const q of mine){if(q.skip)continue;for(const o of mine){if(o===q||o.skip||o.A<q.A*0.85||o.A===q.A&&o.e.id<q.e.id||!inP(o.v,q.cx,q.cy))continue;const om=buildingBase(o.e),qm=buildingBase(q.e);if(Math.abs(om-qm)>0.5)continue;
-        if(q.H<=o.H+0.3){q.skip=1;break}if(!q.set){const sv=offP(q.v,-0.2,q.A);if(sv){q.v=sv;q.set=1}}}}
-      for(const q of mine){if(q.skip)continue;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;const pm=buildingBase(e);if(pm>=ph)continue;top=Math.max(top,ph);
+        if(q.H<=o.H+0.3){q.skip=1;break}if(o.H>6&&q.H>o.H+2&&!o.e.rs&&o.e.wl!=='no'&&o.e.bp!=='roof')q.up=Math.max(q.up||0,o.H-3);if(!q.set){const sv=offP(q.v,-0.35,q.A);if(sv){q.v=sv;q.set=1}}}}
+      /* and two that only partly cover each other but have a stretch of outside wall in common: the smaller steps in behind the other */
+      if(mine.length<160){const S=mine.filter(q=>!q.skip).sort((a,b)=>b.A-a.A);for(const q of S){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of q.v){x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)}q.bb=[x0-.2,y0-.2,x1+.2,y1+.2]}
+        const same=(q,o)=>{for(let i=0;i<q.v.length;i++){const a=q.v[i],b=q.v[(i+1)%q.v.length],l=a.distanceTo(b);if(l<1)continue;const ux=(b.x-a.x)/l,uy=(b.y-a.y)/l;for(let j=0;j<o.v.length;j++){const c=o.v[j],d=o.v[(j+1)%o.v.length],s0=(c.x-a.x)*ux+(c.y-a.y)*uy,s1=(d.x-a.x)*ux+(d.y-a.y)*uy;if(Math.min(l,s1)-Math.max(0,s0)>1&&Math.abs((c.y-a.y)*ux-(c.x-a.x)*uy)<.15&&Math.abs((d.y-a.y)*ux-(d.x-a.x)*uy)<.15)return true}}return false};
+        for(let i=1;i<S.length;i++){const q=S[i];if(q.set)continue;for(let j=0;j<i;j++){const o=S[j];if(o.bb[0]>q.bb[2]||o.bb[2]<q.bb[0]||o.bb[1]>q.bb[3]||o.bb[3]<q.bb[1]||Math.min(q.H,o.H)<Math.max(buildingBase(q.e),buildingBase(o.e))+.5||!same(q,o))continue;const sv=offP(q.v,-.35,q.A);if(sv){q.v=sv;q.set=1}break}}}
+      for(const q of mine){if(q.skip)continue;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;const pm=Math.max(buildingBase(e),q.up||0);if(pm>=ph)continue;top=Math.max(top,ph);
         if(plain||mon){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,marble:0xeeebe4,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}if(night&&okCol(e.c))pc.multiplyScalar(0.62)}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
-        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):/^(gabled|hipped|skillion)$/.test(rs)&&e.bp!=='roof'?Math.min(5,(ph-pm)*.25):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl,wh=wallTop-pm;
+        const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):/^(gabled|hipped|skillion)$/.test(rs)&&e.bp!=='roof'?Math.min(5,(ph-pm)*.25):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl,wh=wallTop-pm,steep=!mon&&!plain&&!e.hi&&wl!=='no'&&rh>20&&rh>1.5*Math.sqrt(q.A)&&/^(skillion|gabled|hipped|pyramidal)$/.test(rs),SW=steep&&e.m==='glass'?WS.glass:[wpos,wuv,wcol];sloped=steep;
         /* a monument's part: round and small (a drum under a dome, a rotunda) it is a colonnade, columns round a plain core under an entablature,
            or a plain band if it is too low for columns; otherwise its walls are the classical facade, a tall window to a bay and a floor (the floors
            as the map counts them, or about 6 m each), with a cornice and a balustrade along a flat top */
@@ -13025,15 +13065,15 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
         else if(wl!=='no'&&mon){const nf=parseFloat(e.l)>0?Math.round(parseFloat(e.l)):Math.max(1,Math.round(wh/6));const[NP,NU,NC]=WS.neo;
           if(wh>=3)prism(q.v,pts,gb+pm,gb+wallTop,pc,NP,NU,NC,false,pm>0.5,e.id,4.2,clamp(wh/nf,3.6,9));else prism(q.v,pts,gb+pm,gb+wallTop,pc,null,null,null,true,pm>0.5,e.id);
           if((!rs||rs==='flat')&&wh>=4){const po=offP(q.v,0.5,q.A);if(po)band(po,q.v,gb+wallTop-0.9,gb+wallTop,coping.copy(pc).multiplyScalar(1.04),1,1,0,1);const pin=offP(q.v,-0.35,q.A);if(pin)band(q.v,pin,gb+wallTop,gb+wallTop+1.0,coping.copy(pc).multiplyScalar(0.97),1,1,1,0)}}
-        else if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,wpos,wuv,wcol,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
-        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:mon?(/^(dome|onion)$/.test(rs)?pc.getHex():0x9ea4a8):rc)}catch(er){}if(night&&mon&&!okCol(e.rc))rc.multiplyScalar(0.62);if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,ro:e.ro,wl,gable:'#'+pc.getHexString()},q.v,gb+wallTop,ph,rc,extra)}}
+        else if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,...SW,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
+        if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:mon?(/^(dome|onion)$/.test(rs)?pc.getHex():0x9ea4a8):rc)}catch(er){}if(night&&mon&&!okCol(e.rc))rc.multiplyScalar(0.62);if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,ro:e.ro,wl,gable:'#'+pc.getHexString()},q.v,gb+wallTop,ph,rc,steep?steepG:extra);if(steep){slopeWalls(steepG,gb+pm,pc,SW,e.id);steepG.length=0}}sloped=false}
       /* parts that cover only a little of the building's footprint at the ground (some of it mapped in 3D, the rest not, or the parts not all
          downloaded) leave the building standing as a whole, at its own height, with the parts on it */
-      {let gH=0;for(const q of mine){const qm=parseFloat(q.e.mh)||0;if(!q.skip&&qm<1)gH=Math.max(gH,q.H)}
+      {let gH=0,gA=0;for(const q of mine){const qm=parseFloat(q.e.mh)||0;if(!q.skip&&qm<1&&q.A>gA){gA=q.A;gH=q.H}}
         /* (how much of the outline the parts cover from above, at any height, sampled on a grid: an arch's legs and the lintels over its openings
            cover it all, so it stays open underneath; a building with half its parts missing does not) */
         let tot=0,cov=0;const sx=(bx1-bx0)/14,sy=(by1-by0)/14;for(let i=0;i<14;i++)for(let j=0;j<14;j++){const x=bx0+(i+0.5)*sx,y=by0+(j+0.5)*sy;if(!inP(v2,x,y))continue;tot++;if(mine.some(q=>inP(q.v,x,y)))cov++}
-        if(tot>0&&cov<tot*0.6){const hb=Math.max(4,gH||Math.min(h,parseFloat(b.l)>0?parseFloat(b.l)*4.5:h)); /* (as tall as its parts at the ground, not its tower or dome) */if(mon){const nf=parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.max(1,Math.round(hb/6)),[NP,NU,NC]=WS.neo;prism(v2,ts,gb-1.5,gb+hb,c,NP,NU,NC,false,false,b.id,4.2,clamp(hb/nf,3.6,9))}
+        if(tot>0&&cov<tot*0.6){const hb=Math.max(4,gH||Math.min(h,parseFloat(b.l)>0?parseFloat(b.l)*4.5:h)); /* (as tall as the biggest of its parts at the ground, not its tower or dome, and set in behind their walls) */{const sv=offP(v2,-.5,arP(v2));if(sv)v2=sv}if(mon){const nf=parseFloat(b.l)>0?Math.round(parseFloat(b.l)):Math.max(1,Math.round(hb/6)),[NP,NU,NC]=WS.neo;prism(v2,ts,gb-1.5,gb+hb,c,NP,NU,NC,false,false,b.id,4.2,clamp(hb/nf,3.6,9))}
           else prism(v2,ts,gb-1.5,gb+hb,c,wpos,wuv,wcol,plain,false,b.id);top=Math.max(top,hb)}}
       if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,6),ic:plain?18:b.wd||b.tr==='attraction'?12:6});bl.push({id:b.id,v2,gb,h:top||h});n++;continue}
     /* a roof on its own (a canopy, a shelter): the roof on slim posts, open underneath, 4 m up unless the map says */
@@ -13057,7 +13097,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     const mans=pal.fr&&!b.rs&&sty==='classic'&&!house&&h>=12&&h<=36&&A2>120?offP(v2,-1.3,A2):null;
     // Give a share of simple high-rises a low podium and recessed floors.
     // Preserve mapped parts, historic buildings and irregular footprints.
-    const tower=!mans&&!civ&&!b.rs&&!b.hi&&!b.wd&&!b.lo&&h>=36&&A2>350&&v2.length<=8&&
+    const tower=!up&&!bBlock.has(b)&&!mans&&!civ&&!b.rs&&!b.hi&&!b.wd&&!b.lo&&h>=36&&A2>350&&v2.length<=8&&
       (sty==='glass'||sty==='modern')&&hr<.65&&oRect(v2)?.ar<A2*1.04?offP(v2,-(1.2+hr*2),A2):null;
     /* a low tiled roof with its eaves, in the towns that have them, on a share of the older blocks with a plain enough outline */
     const tiled=PITCH>0&&!mans&&!tower&&!civ&&!b.rs&&!rise&&sty==='classic'&&h<27&&A2>45&&A2<1100&&v2.length<=16&&hr*1.37%1<PITCH;
@@ -13088,7 +13128,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(b.n)marks.push({n:b.n,v2,top:gb+top,ic:b.tr==='attraction'?12:lk==='civic'?8:b.wd?4:0});bl.push({id:b.id,v2,gb,h:top});
     // Integer storeys leave complete windows under the roof and above storefronts.
     const neo=sty==='neo',hs=sty==='house'||sty==='houseB',
-      g0=Hw>7&&!neo&&!house?4.2:0,levels=Math.round(parseFloat(b.l))-(g0?1:0),
+      g0=Hw>7&&!neo&&!house&&!up?4.2:0,levels=Math.round(parseFloat(b.l))-(g0?1:0),
       wallHeight=Hw-g0,nominal=neo?6:hs?2.9:3.3,
       floors=levels>0&&wallHeight/levels>=2.4&&wallHeight/levels<=(neo?9:4.8)?levels:Math.max(1,Math.round(wallHeight/nominal)),
       FH=wallHeight/floors,SU=neo?4.2:hs?3:3.4,
@@ -13098,7 +13138,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
         /* at night the street lights and the shop windows light the foot of every facade, warm, fading out a few floors up */
         const gw=y=>night?1.5*Math.exp(-Math.max(0,y-gb)/7):0,ga=gw(ya),gB=gw(yb);
         for(const[f,g]of[[fa,ga],[fa,ga],[fb,gB],[fa,ga],[fb,gB],[fb,gB]])col.push(c.r*f*(1+g),c.g*f*(1+g*0.86),c.b*f*(1+g*0.62))};
-      wall(WP,WU,WC,g0?gb+g0:gb-1.5,gb+Hw,vo+(g0?0:-1.5/FH),vo+floors);if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,-1.5/g0,1);c.copy(c0)}
+      wall(WP,WU,WC,g0?gb+g0:gb+(up||-1.5),gb+Hw,vo+(g0?0:(up||-1.5)/FH),vo+floors);if(g0){const c0=c.clone();c.multiplyScalar(0.84);wall(spos,suv,scol,gb-1.5,gb+g0,-1.5/g0,1);c.copy(c0)}
       // Project only from street-facing walls. Use the actual floor pitch
       // and a single local batch for the rails, shades and planted ledges.
       if(g0&&l>5&&!b.lo&&!civ&&dpos.length<135000){
@@ -13223,7 +13263,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
   if(gpos.length){const lt=lancetTex();buildings(gpos,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:lt.day,emissive:night?0xffffff:0x000000,emissiveMap:night?lt.lit:null,emissiveIntensity:night?0.85:0}),guv,gcol)}
   if(neon.length){
     const m=mesh(neon,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,
-      blending:T.AdditiveBlending,depthWrite:false}),null,glow);
+      blending:T.AdditiveBlending,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6}),null,glow);
     m.name='illuminated facades';m.userData.noLos=m.userData.noShadow=1
   }
   // Fan areas between the buildings and catch fencing. Draw the same small
@@ -13336,7 +13376,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
       for(const m of C.m)m.userData.losBounds=bounds;
       ob.trees.push(C)};
     for(const L of cellsOf(800))block(L,false);for(const L of cellsOf(200))block(L,true)}
-  ob.cityData={r,d:data,built};try{groundPaint(r,data)}catch(e){console.warn('ground',e)}
+  ob.cityData={r,d:data,built};ob.cityFoot={sc:ob.scene,L:[...built].map(b=>bodyBox({v:poly(b.g),y0:buildingBase(b),y1:buildingHeight(b)}))};try{wideYield()}catch(e){console.warn('skyline',e)}try{groundPaint(r,data)}catch(e){console.warn('ground',e)}
   ob.cityStats={temporary:!!data.temporary,kind:look.kind,buildings:n,trees:tv.length,avenue:SI.avenue.length};
   if(data.temporary)return;
   /* (with a city from map tiles, the mapped street trees and tree rows come with these too: tiles don't carry them, and the avenues would be bare) */
