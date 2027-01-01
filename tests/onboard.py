@@ -538,6 +538,15 @@ window.checkHotGears=()=>{
     for(let i=0;i<420&&h.ph!=='parked';i++)tick();
     if(h.ph!=='parked'||ob.f.gear!==0||ob.f.rpm!==0)throw Error('Pushback failed');
     tick();if(!ob.garAt[0].visible||!ob.garAtt.visible)throw Error('Parked car without its crew or blankets');
+    // The team-mate's car is taken apart while it waits, and is whole again, on its wheels with its driver in, when it goes out.
+    {const e=traffic.find(e=>e.m.userData.mate),W=ob.garW,u=e.m.userData,was={st:e.st,w:e.w,legs:e.legs,inLap:e.inLap},y=e.m.position.y,clk=ob.tfClk;
+      const on=()=>u.spin.filter(s=>s.parent.visible).length,step=d=>{ob.tfClk+=d;e.w-=d;e.m.position.y=y;u.helmet.visible=true;garWorkStep(W,e,true)} /* (each frame stands it on the floor, driver and all, first) */;
+      Object.assign(e,{st:'gar',w:60,legs:null,inLap:false});u.plain=false;W.t=null;step(0);
+      if(!u.bare||on()||!W.cover.visible||u.helmet.visible||e.m.position.y<y+.25)throw Error('Team-mate not worked on in the garage');
+      while(e.w>.5)step(.1);
+      if(u.bare||on()!==4||W.cover.visible||W.stand.visible||!u.helmet.visible||Math.abs(e.m.position.y-y)>1e-6)throw Error('Team-mate released in pieces');
+      if(W.men.some(m=>!(Math.abs(m.position.x)>1.1||Math.abs(m.position.z)>3.2)))throw Error('Mechanic in the way of the team-mate');
+      Object.assign(e,was);ob.tfClk=clk}
     // Cross the line into a cooldown through the real dashboard, audio
     // and radio loop. The driver can still box before the second push.
     ob.startAs='fly';hotInit();tick();

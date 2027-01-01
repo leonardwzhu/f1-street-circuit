@@ -5695,10 +5695,10 @@ function carTable(T){const n=T.length,m=T[0].length,S=T.map(()=>new Float64Array
     for(let i=0;i<n;i++)S[i][c]=i===0?d[0]:i===n-1?d[n-2]:d[i-1]*d[i]<=0?0:2*d[i-1]*d[i]/(d[i-1]+d[i])}
   return z=>{let i=0;while(i<n-2&&z>T[i+1][0])i++;const h=T[i+1][0]-T[i][0],t=Math.min(1,Math.max(0,(z-T[i][0])/h)),t2=t*t,t3=t2*t;
     return Array.from({length:m},(_,c)=>c?T[i][c]*(2*t3-3*t2+1)+h*S[i][c]*(t3-2*t2+t)+T[i+1][c]*(3*t2-2*t3)+h*S[i+1][c]*(t3-t2):z)}}
-function carBuild(lo){ // {body, flap, front}: the body with its liv and colours, the rear wing's moving pair about its hinge, the front wing's moving pair about theirs
+function carBuild(lo,apart){ // {body, flap, front}: the body with its liv and colours, the rear wing's moving pair about its hinge, the front wing's moving pair about theirs
   const T=THREE,K=0x15161a,DK=0x060607,PI=Math.PI,out=[];
   /* triangles go in as corners (a fourth number, where there is one, is how far round the section the corner is, for the paint); normals are smoothed afterwards across every edge flatter than about 40 degrees */
-  const part=(tri,liv,c,ch)=>out.push({tri,liv,c,ch});
+  let tag=0;const part=(tri,liv,c,ch)=>out.push({tri,liv,c,ch,tag}); /* (tag: 1 the bodywork that lifts off, 2 the tail of the hull, 0 the rest) */
   const grid=(rows,o={})=>{const t=[],m=rows[0].length,n=rows.length,cl=o.closed?m:m-1,q=[];
     for(let k=0;k<n-1;k++)for(let i=0;i<cl;i++){const a=rows[k][i],b=rows[k][(i+1)%m],c=rows[k+1][i],d=rows[k+1][(i+1)%m];q.push([a,c,b],[b,c,d])}
     const cap=(r,f)=>{const s=r[0].map(()=>0);r.forEach(p=>p.forEach((v,j)=>s[j]+=v/r.length));for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];q.push(f?[s,a,b]:[s,b,a])}};
@@ -5739,7 +5739,7 @@ function carBuild(lo){ // {body, flap, front}: the body with its liv and colours
       const v=wrap(L,2+A*1.5+SD,1+A/2,0);return L.map(([x,y],i)=>[x,y,z,v[i]])};
   const full=L=>[...L,...L.slice(1,-1).reverse().map(([x,...r])=>[-x,...r])];
   const zf=zs(-2.93,-.925,lo?7:20,[-2.955,-2.8]),zo=lo?[-.925,-.875,-.72,-.42,.06,.27,.335]:[-.925,-.918,-.905,-.875,-.83,-.78,-.70,-.62,-.52,-.42,-.30,-.18,-.06,.06,.16,.23,.27,.29,.305,.315,.326,.335],zr=zs(.335,2.33,lo?7:18,[.44]);
-  part(grid(zf.map(z=>full(ring(z))),{closed:1,cap0:1}),1,0,'H');part(grid(zr.map(z=>full(ring(z))),{closed:1,cap1:1}),1,0,'H');
+  part(grid(zf.map(z=>full(ring(z))),{closed:1,cap0:1}),1,0,'H');tag=2;part(grid(zr.map(z=>full(ring(z))),{closed:1,cap1:1}),1,0,'H');tag=0;
   {const R=zo.map(z=>ring(z,Math.max(.0004,op(z)[1])));both(grid(R,{}),1,0,'H');
     /* inside the cockpit: bare dark walls to below the driver's elbows, and the padded collar round the head */
     both(grid(zo.map(z=>{const[,w,d]=op(z),y=H(z)[5];return[[w,y,z],[Math.max(0,w-.012),y-.012,z],[Math.max(0,w-.022),y-(y-d)*.45,z],[Math.max(0,w-.03),d,z],[0,d-.02,z]]}),{inside:1}),0,DK)}
@@ -5747,6 +5747,7 @@ function carBuild(lo){ // {body, flap, front}: the body with its liv and colours
       return grid(zs(z0,z1,lo?3:8).map(L),{closed:1,cap0:1,cap1:1})};
     both(pad(.148,.256,.66,.822,-.30,.20),0,0x1b1c20);part(pad(-.235,.235,.66,.838,.135,.315),0,0x1b1c20)}
 
+  tag=1;
   /* 2. the airbox over the driver's head, the engine cover falling away behind it, and the fin along its spine */
   const E=carTable([[.095,.800,.128,.998,.080,.045],[.20,.72,.170,1.006,.084,.05],[.45,.62,.236,.985,.078,.055],[.80,.52,.262,.905,.068,.055],[1.20,.42,.190,.742,.056,.05],[1.48,.38,.118,.592,.050,.045],[1.64,.36,.082,.500,.046,.040]]);
   const er=(z,k=1,dz=0)=>{const[,yb,wb,yt,wt,r]=E(z),cy=(yb+yt)/2,L=[];for(let i=0;i<=(lo?2:5);i++){const t=i/(lo?2:5),x=wb+(wt-wb)*t;L.push([x-.16*(wb-wt)*Math.sin(PI*t),yb+(yt-r-yb)*t])}
@@ -5770,6 +5771,7 @@ function carBuild(lo){ // {body, flap, front}: the body with its liv and colours
     both(grid([m(1,.05),m(1.0,0),m(.95,-.008),m(.86,.002)],{closed:1}),1,0,'P');both(grid([m(.86,.002),m(.80,.16)],{closed:1,inside:1}),0,DK);
     const r=m(.82,.13),t=[];for(let i=0;i<r.length;i++)t.push([.47,.545,-.60],r[(i+1)%r.length],r[i]);both(t,0,DK)}
 
+  tag=0;
   /* 4. the floor: a flat plate with a narrow bib under the chassis, feet running out behind the front wheels with a board standing on each, and the ramp of the diffuser */
   {const h=[[0,-1.29],[.05,-1.29],[.27,-.66],[.60,-.60],[.64,-1.07],[.70,-1.09],[.875,-1.09],[.888,-.93],[.84,-.72],[.765,-.42],[.735,-.20],[.725,.60],[.69,1.20],[.66,1.29],[.40,1.31],[.362,1.34],[.355,1.52],[0,1.52]];
     const sh=new T.Shape();h.concat(h.slice(1,-1).reverse().map(([x,z])=>[-x,z])).forEach(([x,z],i)=>i?sh.lineTo(x,z):sh.moveTo(x,z));
@@ -5842,6 +5844,11 @@ function carBuild(lo){ // {body, flap, front}: the body with its liv and colours
     /* one vertex for corners that agree in everything */
     const I=[],V=new Map(),pi=[],ni=[],ci=[],li=[],ui=[];for(let k=0;k<o;k++){const id=[P[k*3],P[k*3+1],P[k*3+2]].map(v=>Math.round(v*5000)).join()+'|'+[N[k*3],N[k*3+1],N[k*3+2]].map(v=>Math.round(v*40)).join()+'|'+L[k]+'|'+C[k*3]+'|'+Math.round(UV[k*2]*4096)+','+Math.round(UV[k*2+1]*4096);let v=V.get(id);if(v===undefined){v=pi.length/3;V.set(id,v);for(let j=0;j<3;j++){pi.push(P[k*3+j]);ni.push(N[k*3+j]);ci.push(C[k*3+j])}li.push(L[k]);ui.push(UV[k*2],UV[k*2+1])}I.push(v)}
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pi,3));g.setAttribute('normal',new T.Float32BufferAttribute(ni,3));g.setAttribute('color',new T.Float32BufferAttribute(ci,3));g.setAttribute('liv',new T.Float32BufferAttribute(li,1));g.setAttribute('luv',new T.Float32BufferAttribute(ui,2));g.setIndex(I);g.computeBoundingSphere();return g};
+  /* taken apart in the garage: the car without its bodywork (a bulkhead behind the driver, and the gearbox's casing in place of the tail), that bodywork, and a spare nose with its wing */
+  if(apart){const far=(t,f)=>{const q=[];for(let i=0;i<t.length;i+=3)if(f(t[i])&&f(t[i+1])&&f(t[i+2]))q.push(t[i],t[i+1],t[i+2]);return q},sl=r=>r.map(([x,y,z,v])=>[x*.74,.30+(y-.30)*.86,z,v]);
+    const base=out.filter(p=>!p.tag),tail=out.filter(p=>p.tag===2).map(p=>({...p,liv:0,c:0x1d1e22,ch:null,tri:far(p.tri,q=>q[2]>.99).map(([x,y,z])=>[x*(.74+.26*Math.max(0,(z-1)/1.33)),z<2?.30+(y-.30)*.86:y,z])}));
+    return{body:weld([...base,...tail,{tri:grid([full(ring(.334)),full(ring(.335))],{closed:1,cap1:1}),liv:0,c:0x1d1e22},{tri:grid([sl(full(ring(.999))),sl(full(ring(1.0)))],{closed:1,cap0:1}),liv:0,c:0x8b9098}]),cover:weld(out.filter(p=>p.tag===1)),
+      nose:weld([...base.map(p=>({...p,tri:far(p.tri,q=>q[2]<-2.02)})).filter(p=>p.tri.length),{tri:grid([full(ring(-2.03)),full(ring(-2.0277))],{closed:1,cap1:1}),liv:0,c:0x1d1e22},...flaps.flatMap(t=>[{tri:t,liv:5,c:K,ch:'W'},{tri:mir(t),liv:5,c:K,ch:'W'}])])}}
   const body=weld(out);
   /* the rear pair turns about its back edge, drawn at CAR.rest; each face reads left to right from its own side */
   const flap=weld(rf.map(tri=>({tri,liv:0,c:0xffffff})));flap.deleteAttribute('color');flap.deleteAttribute('liv');flap.deleteAttribute('luv');flap.translate(0,-.934,-2.285);
@@ -5850,6 +5857,7 @@ function carBuild(lo){ // {body, flap, front}: the body with its liv and colours
   return{body,flap,front}}
 const CARF=[.150,-2.70]; /* where the front flaps hinge: y, z */
 function carGeo(lo){const k=lo?'geoLo':'geoHi';return carKit[k]||(carKit[k]=carBuild(lo))}
+function carBare(){return carKit.bare||(carKit.bare=carBuild(false,true))}
 /* the parts on the wheels' side of the springs: wishbones, pushrods and track rods, each an aerofoil a few centimetres deep, and the drum inside each wheel */
 function carArms(){if(carKit.arms)return carKit.arms;const T=THREE,P=[];
   const strut=(a,b,ch,th)=>{const A=new T.Vector3(...a),d=new T.Vector3(...b).sub(A),g=new T.CylinderGeometry(1,1,d.length(),8,1,true),Y=d.clone().normalize(),Z=new T.Vector3(0,0,1).addScaledVector(Y,-Y.z).normalize(),X=new T.Vector3().crossVectors(Y,Z);
@@ -8105,14 +8113,14 @@ function carDetail(m){
   const u=m.userData;
   const d2=m.position.distanceToSquared(ob.cam.position),far=d2>(u.far?55:65)**2;
   const low=d2>(u.low?21:27)**2;
-  if(u.tyM&&low!==u.low){u.low=low;u.shell.geometry=carGeo(low).body;u.helmet.geometry=helmetGeometry(u.helmet.material.userData.driver,low);const tyres=carTyre();for(const t of u.tyM)t.geometry=low?tyres.distant:tyres.g}
+  if(u.tyM&&low!==u.low){u.low=low;u.shell.geometry=u.bare?carBare().body:carGeo(low).body;u.helmet.geometry=helmetGeometry(u.helmet.material.userData.driver,low);const tyres=carTyre();for(const t of u.tyM)t.geometry=low?tyres.distant:tyres.g}
   if(u.far!==far&&u.drv)u.drv.visible=!far; /* (the driver's body: nothing of it to see from that far) */
   if(u.far!==far){u.far=far;if(!u.small){u.small=[];m.traverse(o=>{if(!o.isMesh||o===u.helmet||o.userData.noShadow||u.rims?.includes(o))return;for(let a=o;a;a=a.parent)if(a.name==='crew screen')return;
     const g=o.geometry,t=(g.index?g.index.count:g.attributes.position.count)/3;if(t<=120)u.small.push(o)})}for(const o of u.small)o.visible=!far}
   /* further off still, as it looks on the screen (a long lens brings a car near): the wheels, arms and halo as one plain mesh (carFar) */
   if(u.farK){const a=d2*Math.min(1,Math.tan(ob.cam.fov*Math.PI/360)*1.732)**2,plain=far&&a>(u.plain?62:70)**2;
     if(plain&&u.farT!==u.tyre){u.farT=u.tyre;u.farK.geometry=carFar(u.liv,u.tyre)}
-    if(plain!==!!u.plain){u.plain=plain;u.farK.visible=plain;u.arms.visible=u.halo.visible=!plain;for(const s of u.spin)s.parent.visible=!plain}}
+    if(plain!==!!u.plain){u.plain=plain;u.farK.visible=plain;u.arms.visible=u.halo.visible=!plain;u.spin.forEach((s,j)=>{s.parent.visible=!plain&&!(u.offW&&u.offW[j>>1])})}} /* (offW: its front and rear wheels, off in the garage) */
 }
 // One steering rack. Positive is left, in both the X/-Z world and
 // the driver's view. The centre angle is the bicycle-model equivalent.
@@ -14442,7 +14450,7 @@ function obFrame(ts){
     // just inside the door, up at head height and to one side: the car, its blankets, cooling ducts and the crew all in view
     ob.cam.up.set(0,1,0);ob.cam.position.set(q.x,q.y+2.7,q.z);ob.cam.lookAt(car.position.x,car.position.y+0.3,car.position.z);ob.cam.fov=64;ob.cam.near=0.25}
   if(ob.mode==='hot'&&car){carDetail(car);ob.pylon?.update();ob.showBoards?.()}
-  for(const e of ob.list||[])if(e.m.visible)carDetail(e.m);
+  for(const e of ob.list||[])if(e.m.visible)carDetail(e.m);if(ob.mode==='hot')for(const e of ob.tf||[])if(e.st==='gar'&&e.m.visible)carDetail(e.m); /* (and the cars parked in the garages) */
   /* the followed car's driver: in the cockpit and driver cameras the body is drawn in the wheel pass instead (or is behind the eyes), and
      wherever the wheel pass draws the wheel and hands, they replace the plain ones */
   {const show=(c,a,b)=>{const d=c?.userData.drv?.userData;if(d){d.A.visible=a;d.B.visible=b}};if(ob.drvCar&&ob.drvCar!==car)show(ob.drvCar,true,true);ob.drvCar=car;
@@ -16289,10 +16297,10 @@ function garFit(r,k,PQ,sd){const T=THREE,N=r.N,W=r.Wd,PG=PQ.G,f=Math.round(PQ.sl
   return{F,k,l:lo,r:hi,c:[spot(-2.4),spot(2.4)],wall:(s,y)=>{const q=s<0?lo:hi;return q[0]+(q[1]-q[0])*clamp((y-14.5)/9,0,1)}}}
 /* the garage's own light: even, white and from above, by day and by night; a little of what comes in at the door is left. 'floor' (whose mesh stands unturned in the world) adds the paint on the floor and
    the shine of its sealed surface, in which the light frames and the walls are mirrored: worked out from where the lights hang, not drawn a second time */
-function garLit(m,K,floor){m.userData.nl=1;m.extensions={derivatives:true};m.customProgramCacheKey=()=>'garage'+K+(floor?'f':'');
+function garLit(m,K,floor,fin){m.userData.nl=1;m.extensions={derivatives:true};m.customProgramCacheKey=()=>'garage'+K+(floor?'f':'')+(fin?'m':'');
   m.onBeforeCompile=s=>{const k=K.toFixed(3);
-    s.vertexShader=(floor?'attribute vec2 gq;attribute vec4 gf;attribute vec4 ga;varying vec2 gQ;varying vec4 gF;varying vec4 gA;varying vec3 gW;\n':'')+'varying vec3 gN;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ngN=mat3(modelMatrix)*objectNormal;'+(floor?'gQ=gq;gF=gf;gA=ga;gW=mvPosition.xyz*mat3(modelViewMatrix);':''));
-    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 gN;'+(floor?`varying vec2 gQ;varying vec4 gF;varying vec4 gA;varying vec3 gW;
+    s.vertexShader=(floor?'attribute vec2 gq;attribute vec4 gf;attribute vec4 ga;varying vec2 gQ;varying vec4 gF;varying vec4 gA;varying vec3 gW;\n':'')+(fin?'attribute float fin;varying float gFn;varying vec3 gP;varying vec3 gW;\n':'')+'varying vec3 gN;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ngN=mat3(modelMatrix)*objectNormal;'+(floor?'gQ=gq;gF=gf;gA=ga;gW=mvPosition.xyz*mat3(modelViewMatrix);':'')+(fin?'gFn=fin;gP=(modelMatrix*vec4(transformed,1.0)).xyz;gW=mat3(modelMatrix)*(mvPosition.xyz*mat3(modelViewMatrix));':''));
+    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 gN;'+(fin?'varying float gFn;varying vec3 gP;varying vec3 gW;':'')+(floor?`varying vec2 gQ;varying vec4 gF;varying vec4 gA;varying vec3 gW;
 float gBox(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.0))+min(max(d.x,d.y),0.0);}`:'')).replace('#include <color_fragment>',floor?`
 {vec3 tc=srgbL(vColor);float aa=fwidth(gQ.x)+fwidth(gQ.y)+0.002,cx=abs(gQ.x-gF.z)<abs(gQ.x-gF.w)?gF.z:gF.w,d=gBox(gQ-vec2(cx,19.3),vec2(1.36,3.0)),e=min(min(gQ.x-gF.x,gF.y-gQ.x),23.45-gQ.y);
 diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*0.55+tc*0.16,smoothstep(aa,-aa,d)*0.8);
@@ -16300,14 +16308,20 @@ diffuseColor.rgb=mix(diffuseColor.rgb,tc,smoothstep(0.05+aa,0.05,abs(d))*0.95);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.72),smoothstep(0.018+aa,0.018,abs(d-0.13))*0.8);
 float hz=smoothstep(14.86+aa,14.86,gQ.y),st=abs(fract((gQ.x+gQ.y)/0.44)-0.5)*0.44;
 diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(0.012),vec3(0.82,0.5,0.01),smoothstep(0.11-aa*0.5,0.11+aa*0.5,st)),hz*0.95);
-diffuseColor.rgb*=mix(0.42,1.0,smoothstep(0.0,1.0,e))*mix(0.5,1.0,smoothstep(0.0,0.4,gBox(gQ-vec2(0.0,20.0),vec2(0.38,1.3))));}`:'#include <color_fragment>')
+diffuseColor.rgb*=mix(0.42,1.0,smoothstep(0.0,1.0,e))*mix(0.5,1.0,smoothstep(0.0,0.4,gBox(gQ-vec2(0.0,20.0),vec2(0.38,1.3))));}`:fin?`#include <color_fragment>
+/* carbon: its weave, two ways of the cloth catching the light by turns, lost to a flat tone before it is too fine to draw */
+if(gFn>0.5&&gFn<0.7){vec3 a=abs(gN);vec2 p=(a.y>a.x&&a.y>a.z?gP.xz:a.x>a.z?gP.zy:gP.xy)/0.016;float w=max(fwidth(p.x),fwidth(p.y)),c=mod(floor(p.x)+floor(p.y),2.0);diffuseColor.rgb*=mix(1.0,mix(0.55,1.9,c),smoothstep(0.9,0.3,w));}`:'#include <color_fragment>')
      .replace('vec3 outgoingLight =',`reflectedLight.directDiffuse*=${floor?'0.03':'0.22'};reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*${floor?'0.08':'0.3'}+diffuseColor.rgb*(${floor?(K*.8).toFixed(3):k}*(0.64+0.36*normalize(gN).y));
 ${floor?`{vec3 V=normalize(gW);float up=max(-V.y,0.02);vec2 R=vec2(dot(V.xz,gA.xy),dot(V.xz,gA.zw)),q=gQ+R*(4.1/up);
 float tx=(R.x>0.0?gF.y-gQ.x:gF.x-gQ.x)/(abs(R.x)<1e-4?1e-4:R.x),ty=(23.45-gQ.y)/(R.y<1e-4?1e-4:R.y),tw=min(tx,R.y<=0.0?1e3:ty),hw=up*tw,dr=R.y<0.0?(14.5-gQ.y)/R.y:1e3;
 float cx=abs(q.x-gF.z)<abs(q.x-gF.w)?gF.z:gF.w,bl=0.16+0.03*4.1/up,l=smoothstep(0.07+bl,0.0,abs(gBox(q-vec2(cx,19.1),vec2(1.0,2.6))));
 vec3 c=hw<4.1?mix(srgbL(vColor)*0.10,vec3(0.34),smoothstep(3.7,4.1,hw))+vec3(0.9)*smoothstep(0.12,0.02,abs(hw-3.98)):vec3(0.16)+vec3(2.6)*l;
 c=mix(c,vec3(${K>.7?'0.5':'0.06'}),smoothstep(-0.7,0.7,min(tw,4.1/up)-dr));
-reflectedLight.indirectDiffuse+=c*(0.055+0.5*pow(1.0-up,5.0))*smoothstep(14.5,15.0,gQ.y);}`:''}
+reflectedLight.indirectDiffuse+=c*(0.055+0.5*pow(1.0-up,5.0))*smoothstep(14.5,15.0,gQ.y);}`:''}${fin?`
+/* metal, lacquer and carbon mirror the room: darker below, the walls, and the lights overhead. What they mirror is worked out from the way they face */
+if(gFn>0.02){vec3 n=normalize(gN),V=normalize(gW);if(dot(n,V)>0.0)n=-n;vec3 R=reflect(V,n);float f=pow(1.0-max(-dot(V,n),0.0),5.0),me=step(0.8,gFn);
+float e=mix(0.03,0.30,smoothstep(-0.35,0.45,R.y))+(1.1*smoothstep(0.06,0.0,abs(abs(R.x/max(R.y,0.05))-0.5)-0.06)+0.5)*smoothstep(0.45,0.8,R.y);
+vec3 c=diffuseColor.rgb;reflectedLight.indirectDiffuse=mix(reflectedLight.indirectDiffuse+vec3(e)*(0.045+0.5*f)*(gFn>0.5?1.7:1.0),c*(0.25+e*1.5),me*0.85);}`:''}
 vec3 outgoingLight =`)};return m}
 /* the walls' artwork: the team's colour in broad slanted bands over a darker ground, its name, the seams of the panels, a bright rail at the top. back: the wall
    behind the cars, with each car's number and name on its own side, left and right as seen from the lane */
@@ -16318,8 +16332,11 @@ function garWallDraw(x,x0,y0,w,h,t,back,sd){const C=c=>new THREE.Color(c),main=g
   else{band(.02,.3,main,.8);band(.335,.014,hot,1);band(.36,.006,'#fff',.6);band(.72,.1,main,.5);band(.83,.05,main,.35)}
   x.textAlign='center';x.textBaseline='middle';const T=(s,px,u,v,mw,c,it='italic ')=>{x.font=`${it}900 ${px*h}px Titillium Web,sans-serif`;x.fillStyle='rgba(0,0,0,.45)';x.fillText(s,u*w+h*.008,v*h+h*.01,mw*w);x.fillStyle=c;x.fillText(s,u*w,v*h,mw*w)};
   if(back){T(t.name.toUpperCase(),.2,.5,.3,.6,'#fff');x.fillStyle=hot;x.fillRect(w*.36,h*.435,w*.28,h*.016);
-    for(const j of[0,1]){const d=t.d[sd>0?j:1-j],u=j?.9:.1;T(String(NUM[d[1]]??''),.2,u,.3,.17,'#fff');T(d[1],.075,u,.44,.17,'rgba(255,255,255,.85)','')}}
+    for(const j of[0,1]){const d=t.d[sd>0?j:1-j],u=j?.9:.1;T(String(NUM[d[1]]??''),.2,u,.3,.17,'#fff');T(d[1],.075,u,.425,.17,'rgba(255,255,255,.85)','')}}
   else T(t.name.toUpperCase(),.17,.56,.3,.62,'#fff');
+  /* its partners' boards under the name: made-up marks, and the towns the teams call home */
+  {const ids=Object.keys(RACE_BASE),n=back?7:8,y0=back?.475:.455,bh=.062,k0=TEAMS.indexOf(t),u0=back?.045:.07,bw=(1-2*u0)/n;for(let q=0;q<n;q++){const X=(u0+q*bw+bw*.06)*w,Y=y0*h,BW=bw*.88*w,BH=bh*h,z=q%3===1,ink=z?'#14161b':'#f5f6f8';x.fillStyle=z?'#eef0f3':q%3?S(.5,.1):'#14161b';x.fillRect(X,Y,BW,BH);
+      if(q%2===(k0&1))racePatch(x,X+BW/2,Y+BH/2,BW*.52,BH*1.15,q%4===1&&!z?ac:ink,(q*3+k0)%4);else{const nm=q%4===2?RACE_BASE[t.id]||'RACING':RACE_BASE[ids[(k0*3+q*2+1)%ids.length]];racePrint(x,X+BW/2,Y+BH*.54,BW*Math.min(.86,.2+.07*nm.length),BH*.5,ink,nm)}}}
   x.fillStyle='rgba(0,0,0,.3)';for(let q=1;q<8;q++)x.fillRect(q*w/8-1,h*.06,Math.max(1,w/600),h*.9);x.fillStyle='rgba(255,255,255,.08)';for(let q=1;q<8;q++)x.fillRect(q*w/8+Math.max(1,w/600)-1,h*.06,1,h*.9);
   const gl=x.createLinearGradient(0,h*.05,0,h*.26);gl.addColorStop(0,'rgba(255,255,255,.42)');gl.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=gl;x.fillRect(0,h*.05,w,h*.21);
   x.fillStyle='#1b1d22';x.fillRect(0,0,w,h*.06);x.fillStyle='#f6f8ff';x.fillRect(0,h*.045,w,h*.018);x.fillStyle='#8f959e';x.fillRect(0,h*.545,w,h*.012);x.fillStyle='#0c0d10';x.fillRect(0,h*.955,w,h*.045);x.restore()}
@@ -16347,37 +16364,38 @@ const GPOSE={idle:{e:[[.28,1.15,-.03],[-.28,1.15,-.03]],h:[[.285,.9,.07],[-.285,
   hips:{e:[[.41,1.18,-.06],[-.41,1.18,-.06]],h:[[.2,1.0,.05],[-.2,1.0,.05]],f:[[.16,0],[-.14,.04]]},
   tab:{e:[[.26,1.14,.05],[-.26,1.14,.05]],h:[[.12,1.13,.29],[-.12,1.13,.29]],f:[[.11,.02],[-.11,-.03]],tab:1,look:.25},
   ear:{e:[[.36,1.33,.14],[-.28,1.15,-.03]],h:[[.135,1.55,.06],[-.285,.9,.07]],f:[[.12,-.04],[-.12,.05]]},
+  rig:{e:[[.2,1.13,0],[-.2,1.13,0]],h:[[.205,.87,0],[-.205,.87,0]],f:[[.1,.02],[-.1,.02]]},
   desk:{e:[[.3,1.16,.12],[-.3,1.16,.12]],h:[[.2,1.13,.42],[-.2,1.13,.42]],f:[[.12,0],[-.12,-.1]],lean:.34},
   kneel:{e:[[.27,1.13,.14],[-.25,1.14,.16]],h:[[.14,1.08,.4],[-.12,1.05,.42]],dy:-.44,lean:.3,K:[[.14,.52,.3],[-.13,.07,.1]],A:[[.14,.09,.3],[-.13,.09,-.32]]}};
 function garFig(pose,fine){const key=pose+fine,C=garFig.c||(garFig.c={});if(C[key])return C[key];const T=THREE,q=GPOSE[pose],out=[],n=fine?14:9,dy=q.dy||0,Uq=new T.Matrix4().makeTranslation(0,.92+dy,0).multiply(new T.Matrix4().makeRotationX(q.lean||0)).multiply(new T.Matrix4().makeTranslation(0,-.92,0));
-  const add=(g,c,up,uv)=>{if(up)g.applyMatrix4(up===2?HM:Uq);out.push({g:garRaw(g),c,uv})},V=p=>new T.Vector3(...p),HM=Uq.clone().multiply(new T.Matrix4().makeTranslation(0,1.48,0)).multiply(new T.Matrix4().makeRotationX((q.look||0)-(q.lean||0)*.6)).multiply(new T.Matrix4().makeTranslation(0,-1.48,0));
+  let b=1;const add=(g,c,up,uv)=>{if(up)g.applyMatrix4(up===2?HM:Uq);out.push({g:garRaw(g),c,uv,b})} /* (b: the joint it rides on, as GAR_J numbers them) */,V=p=>new T.Vector3(...p),HM=Uq.clone().multiply(new T.Matrix4().makeTranslation(0,1.48,0)).multiply(new T.Matrix4().makeRotationX((q.look||0)-(q.lean||0)*.6)).multiply(new T.Matrix4().makeTranslation(0,-1.48,0));
   const limb=(a,b,r0,r1,c,up,uv)=>{const A=V(a),B=V(b),d=B.clone().sub(A),g=new T.CylinderGeometry(r1,r0,d.length(),fine?9:6,1,true);g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),d.normalize())));g.translate((A.x+B.x)/2,(A.y+B.y)/2,(A.z+B.z)/2);add(g,c,up,uv)};
   const ball=(p,a,b,c,col,up,uv)=>{const g=new T.SphereGeometry(1,fine?8:6,fine?6:4);g.scale(a,b,c);g.translate(...p);add(g,col,up,uv)},bx=(x,y,z,w,h,d,c,up,rx=0)=>{const g=new T.BoxGeometry(w,h,d);g.rotateX(rx);g.translate(x,y,z);add(g,c,up)};
   add(garLoft([[.9,.152,.112],[1.0,.147,.108],[1.1,.153,.111],[1.22,.174,.121],[1.33,.188,.121],[1.41,.172,.104],[1.46,.108,.08],[1.49,.062,.058]],n+2),'w',1,'tor');
-  add(garLoft([[.79+dy,.128,.105],[.87+dy,.156,.118],[.93+dy,.155,.115]],n),'suit');add(garLoft([[.905,.158,.118],[.94,.156,.116]],n),'dark',1);
+  b=0;add(garLoft([[.79+dy,.128,.105],[.87+dy,.156,.118],[.93+dy,.155,.115]],n),'suit');b=1;add(garLoft([[.905,.158,.118],[.94,.156,.116]],n),'dark',1);
   for(const[j,s]of[[0,1],[1,-1]]){const hip=[s*.083,.86+dy,0],K=q.K?q.K[j]:[s*.1+(q.f[j][0]-s*.1)*.5,.48,q.f[j][1]*.5+.025],A=q.A?q.A[j]:[q.f[j][0],.09,q.f[j][1]-.02];
-    limb(K,hip,.059,.086,'suit');limb(A,K,.046,.06,'suit');ball(K,.059,.062,.06,'suit');
+    b=7+2*j;limb(K,hip,.059,.086,'suit');b++;limb(A,K,.046,.06,'suit');ball(K,.059,.062,.06,'suit');
     const sh=new T.BoxGeometry(.09,.085,.27,1,1,2),pa=sh.attributes.position;for(let i=0;i<pa.count;i++)if(pa.getZ(i)>.01){pa.setY(i,pa.getY(i)>0?.0:pa.getY(i));pa.setX(i,pa.getX(i)*.84)}sh.computeVertexNormals();if(q.A&&j)sh.rotateX(.9);sh.translate(A[0],A[1]-.045,A[2]+.055);add(sh,'dark');
-    const S=[s*.192,1.405,0],sl=j?'r':'l';ball(S,.066,.06,.07,'w',1,sl+'y');limb(q.e[j],S,.046,.06,'w',1,sl+'u');ball(q.e[j],.047,.047,.047,'w',1,sl+'e');limb(q.h[j],q.e[j],.033,.046,'w',1,sl+'f');
+    const S=[s*.192,1.405,0],sl=j?'r':'l';b=3+2*j;ball(S,.066,.06,.07,'w',1,sl+'y');limb(q.e[j],S,.046,.06,'w',1,sl+'u');b++;ball(q.e[j],.047,.047,.047,'w',1,sl+'e');limb(q.h[j],q.e[j],.033,.046,'w',1,sl+'f');
     const E=V(q.e[j]),H=V(q.h[j]),d=H.clone().sub(E).normalize();H.addScaledVector(d,.045);const g=new T.SphereGeometry(1,6,4);g.scale(.036,.062,.026);g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),d)));g.translate(H.x,H.y,H.z);add(g,'skin',1)}
-  add(garLoft([[1.45,.056,.058],[1.56,.05,.053]],8),'skin',1);
+  b=1;add(garLoft([[1.45,.056,.058],[1.56,.05,.053]],8),'skin',1);b=2;
   add(garLoft([[1.5,.02,.03,.045],[1.515,.045,.06,.03],[1.56,.064,.083,.016],[1.62,.073,.095,.006],[1.69,.074,.097,0],[1.75,.06,.08,-.005]],fine?14:9),'skin',2);
   bx(0,1.612,.104,.022,.045,.026,'skin',2,-.2);for(const s of[-1,1]){bx(s*.029,1.642,.094,.024,.011,.008,'dark',2);if(fine)bx(s*.029,1.66,.096,.032,.007,.008,'hair',2)}bx(0,1.57,.094,.042,.007,.008,'lip',2);
   add(garLoft([[1.55,.05,.05,-.045],[1.6,.077,.07,-.032],[1.68,.079,.098,-.006]],fine?12:8),'hair',2);
   add(garLoft([[1.664,.081,.105],[1.71,.081,.104],[1.755,.068,.088,-.003],[1.79,.034,.046,-.005],[1.797,.002,.002,-.005]],fine?14:9),'cap',2);{const g=new T.CylinderGeometry(.084,.084,.01,12,1,false,-Math.PI/2,Math.PI);g.scale(1,1,1.15);g.rotateX(.16);g.translate(0,1.672,.082);add(g,'trim',2)}
   for(const s of[-1,1]){const g=new T.CylinderGeometry(.043,.043,.036,fine?12:8);g.rotateZ(Math.PI/2);g.translate(s*.09,1.632,-.002);add(g,'dark',2)}
   {const g=new T.TorusGeometry(1,.1,4,12,Math.PI);g.scale(.094,.172,.1);g.translate(0,1.64,0);add(g,'dark',2)}bx(.07,1.585,.07,.008,.008,.11,'dark',2,.25);
-  if(q.tab){const g=new T.BoxGeometry(.25,.014,.18);g.rotateX(.5);g.translate(0,1.155,.35);add(g,'dark',1)}if(fine)bx(.13,.93+dy,-.1,.07,.1,.03,'dark');return C[key]=out}
+  b=1;if(q.tab){const g=new T.BoxGeometry(.25,.014,.18);g.rotateX(.5);g.translate(0,1.155,.35);add(g,'dark',1)}if(fine)bx(.13,.93+dy,-.1,.07,.1,.03,'dark');return C[key]=out}
 /* one garage. A: the lists everything goes into (vc: solid things in their own colours, suit: the race suits' print, scr: monitors, light: lamps, shade: the soft
    dark under things). fine: the garage the camera stands in */
-function garKit(A,fit,night,fine){const T=THREE,{F,k,c:CX}=fit,t=TEAMS[k],S=garShapes(),L=new T.Matrix4(),E=new T.Euler(),Q=new T.Quaternion(),V=new T.Vector3(),Sc=new T.Vector3(),Nm=new T.Matrix3(),e=F.m.elements,cc=c=>{const H=garKit.h||(garKit.h={});return H[c]||(H[c]=new T.Color(c))};
+function garKit(A,fit,night,fine){const T=THREE,{F,k,c:CX}=fit,t=TEAMS[k],S=garShapes(),L=new T.Matrix4(),E=new T.Euler(),Q=new T.Quaternion(),V=new T.Vector3(),Sc=new T.Vector3(),Nm=new T.Matrix3(),e=F.m.elements,cc=c=>{const H=garKit.h||(garKit.h={});let q=H[c];if(!q){q=H[c]=new T.Color(c[0]==='~'?c.slice(1):c);q.fin=c[0]==='~'?.6:0}return q}; /* ('~' before a colour: carbon) */
   const put=(a,g,M,c,uf,ao=1)=>{const m=M.elements,n=Nm.getNormalMatrix(M).elements,P=g.p,N=g.n,U=g.u;for(let i=0,j=0;i<P.length;i+=3,j+=2){const x=P[i],y=P[i+1],z=P[i+2],X=m[0]*x+m[4]*y+m[8]*z+m[12],Y=m[1]*x+m[5]*y+m[9]*z+m[13],Z=m[2]*x+m[6]*y+m[10]*z+m[14];
       a.p.push(e[0]*X+e[4]*Y+e[8]*Z+e[12],e[1]*X+e[5]*Y+e[9]*Z+e[13],e[2]*X+e[6]*Y+e[10]*Z+e[14]);let p=n[0]*N[i]+n[3]*N[i+1]+n[6]*N[i+2],q=n[1]*N[i]+n[4]*N[i+1]+n[7]*N[i+2],s=n[2]*N[i]+n[5]*N[i+1]+n[8]*N[i+2],l=1/(Math.hypot(p,q,s)||1);p*=l;q*=l;s*=l;
-      a.n.push(e[0]*p+e[8]*s,q,e[2]*p+e[10]*s);if(a.u){if(uf){const w=uf(U[j],U[j+1]);a.u.push(w[0],w[1])}else a.u.push(U?U[j]:0,U?U[j+1]:0)}if(a.c){const w=ao?Y<.6?.62+.38*Math.max(0,Y)/.6:1:1;a.c.push(c.r*w,c.g*w,c.b*w)}}};
+      a.n.push(e[0]*p+e[8]*s,q,e[2]*p+e[10]*s);if(a.u){if(uf){const w=uf(U[j],U[j+1]);a.u.push(w[0],w[1])}else a.u.push(U?U[j]:0,U?U[j+1]:0)}if(a.c){const w=ao?Y<.6?.62+.38*Math.max(0,Y)/.6:1:1;a.c.push(c.r*w,c.g*w,c.b*w)}if(a.mt)a.mt.push(c.fin||0)}};
   const M=(x,y,h,rx,ry,rz,sx,sy,sz)=>L.compose(V.set(x,h,F.zs*y),Q.setFromEuler(E.set(rx*F.zs,ry,rz,'YXZ')),Sc.set(sx,sy,sz));
   const box=(x,y,h,w,d,z,c,ry=0,rx=0)=>put(A.vc,S.box,M(x,y,h,rx,ry,0,w,z,d),cc(c)),rod=(x,y,h,rad,len,ax,c,g=fine?S.cyl:S.cyl8)=>put(A.vc,g,M(x,y,h,ax==='y'?Math.PI/2:0,0,ax==='x'?Math.PI/2:0,rad,len,rad),cc(c));
   const cell=j=>(u,v)=>[(j%2+.004+.992*u)/2,1-((j>>1)+.006+.988*(1-v))/2],scr=(x,y,h,w,z,ry,j)=>put(A.scr,S.quad,M(x,y,h,0,ry,0,w,z,1),null,cell(j)),lamp=(x,y,h,w,d)=>put(A.light,S.quad,M(x,y,h,Math.PI/2*F.zs,0,0,w,d,1),null),shade=(x,y,w,d)=>put(A.shade,S.quad,M(x,y,.012,-Math.PI/2*F.zs,0,0,w*1.5,d*1.5,1),null);
-  const team=garCol(t),two=team===t.col?kitCol(t,1):t.col,dk='#1b1d22',mid='#31343b',al='#a6acb5',wh='#e6e8ec',rub='#131416',toLane=F.toLane,toBack=toLane+Math.PI,ly=(c,l)=>'#'+cc(c).clone().multiplyScalar(l).getHexString(),tk=ly(team,.8);
+  const team=garCol(t),two=team===t.col?kitCol(t,1):t.col,dk='#1b1d22',mid='#31343b',al='#a6acb5',wh='#e6e8ec',rub='#131416',toLane=F.toLane,toBack=toLane+Math.PI,ly=(c,l)=>'#'+cc(c).clone().multiplyScalar(l).getHexString(),tk=ly(team,.8),cb='~#1a1c20';cc(al).fin=cc('#c9a227').fin=1;cc(team).fin=cc(wh).fin=.3; /* (bare metal; lacquer) */
   const wall=(s,a,b=a)=>s*Math.min(Math.abs(fit.wall(s,a)),Math.abs(fit.wall(s,b)));
   box((fit.l[0]+fit.r[0])/2,14.47,0,fit.r[0]-fit.l[0],.08,.16,mid); /* (the sill) */
   /* overhead: cross beams, and over each car a light frame on wires with a service boom in the middle of it */
@@ -16391,7 +16409,7 @@ function garKit(A,fit,night,fine){const T=THREE,{F,k,c:CX}=fit,t=TEAMS[k],S=garS
   for(const s of[-1,1]){const W=wall(s,16.6,21.4),x=W-s*dp/2,fx=W-s*(dp+.004),n=4;shade(x,19,dp+.3,4.9);
     box(x,19,.06,dp-.08,4.72,.12,rub);box(x,19,.52,dp-.02,4.78,.82,dk);box(x-s*.01,19,.955,dp+.04,4.84,.045,al);
     for(let u=0;u<n;u++){const y=17.2+u*1.2,hs=u%2?[.12,.12,.12,.17,.22]:[.17,.17,.4];let h=.93;for(const z of hs){h-=z+.012;box(fx,y,h+z/2,.022,1.14,z,u===(s>0?3:0)?wh:team);box(fx-s*.02,y,h+z-.03,.022,.9,.014,al)}}
-    if(fine||!nar){box(W-s*.03,19,1.5,.03,4.7,1.0,dk);for(let q=0;q<(fine?26:12);q++){const y=16.85+q*4.3/(fine?26:12),z=.16+.2*((q*7)%5)/5;box(W-s*.055,y,1.86-z/2,.02,.028+.02*(q%3),z,q%4===1?two:al);if(q%3===0)box(W-s*.055,y,1.86-z,.022,.075,.05,al)}}
+    if(fine||!nar){box(W-s*.03,19,1.5,.03,4.7,1.0,dk);for(let q=0;q<(fine?26:12);q++){const y=16.85+q*4.3/(fine?26:12),z=.16+.2*((q*7)%5)/5;if(fine&&y<18.05)continue; /* (the wheel guns hang there) */box(W-s*.055,y,1.86-z/2,.02,.028+.02*(q%3),z,q%4===1?two:al);if(q%3===0)box(W-s*.055,y,1.86-z,.022,.075,.05,al)}}
     box(W-s*.15,19,2.05,.3,4.7,.035,al);box(W-s*.27,19,2.02,.03,4.6,.02,'#fff');
     if(s>0){for(let q=0;q<5;q++){const y=17.2+q*.9;put(A.vc,S.dome,M(W-s*.15,y,2.13,0,-s*Math.PI/2,0,1,1,1.08),cc(q%2?wh:team));box(W-s*.265,y,2.16,.05,.17,.05,rub)}}else for(let q=0;q<4;q++)box(W-s*.15,17.3+q*1.1,2.18,.24,.5+.1*(q%2),.22,[dk,team,mid,wh][q]);
     /* on the worktop: a vice, battery chargers, a case of gun sockets, a laptop, rolls and rags */
@@ -16407,27 +16425,44 @@ function garKit(A,fit,night,fine){const T=THREE,{F,k,c:CX}=fit,t=TEAMS[k],S=garS
   {const s=-1,W=wall(s,14.9,16.4);shade(W-s*.25,15.7,.6,1.2);for(let q=0;q<3;q++){const y=15.45+q*.27,c=[mid,'#4b5563',mid][q];rod(W-s*.24,y,.72,.115,1.24,'h',c);put(A.vc,S.cone,M(W-s*.24,y,1.42,0,0,0,.115,.17,.115),cc(c));rod(W-s*.24,y,1.53,.03,.08,'h','#c9a227',S.cyl6)}box(W-s*.24,15.72,.07,.34,.9,.06,two);box(W-s*.38,15.72,.9,.03,.9,.05,two);
     for(const y of[14.9,15.1]){rod(W-s*.16,y,.36,.08,.5,'h','#c8102e');box(W-s*.16,y,.66,.05,.08,.09,rub)}}
   /* between the cars: an island of drawers with monitors facing each of them, and the front jack on its wheels ahead of it */
-  shade(0,20,1.1,3);box(0,20,.06,.62,2.5,.12,rub);box(0,20,.5,.68,2.56,.8,dk);box(0,20,.925,.78,2.64,.045,al);
+  shade(0,20,1.1,3);box(0,20,.06,.62,2.5,.12,rub);box(0,20,.5,.68,2.56,.8,dk);box(0,20,.925,.78,2.64,.045,cb);
   for(const s of[-1,1]){for(let u=0;u<2;u++){let h=.9;for(const z of[.13,.13,.2,.27]){h-=z+.012;box(s*.345,19.38+u*1.24,h+z/2,.022,1.18,z,team);box(s*.365,19.38+u*1.24,h+z-.03,.022,.92,.014,al)}}
     for(const[y,j]of[[19.4,s>0?2:0],[20.6,s>0?1:3]]){box(s*.1,y,1.5,.05,.84,.5,dk);scr(s*.127,y,1.5,.78,.44,s*Math.PI/2,j);box(s*.24,y,.96,.15,.4,.018,mid)}}
   for(const y of[19.4,20.6])box(0,y,1.3,.05,.06,.75,al);rod(0,21.15,1.0,.04,.12,'h',wh);
   {const y='#f2c200';box(0,17.35,.34,.07,1.3,.07,y,0,-.38);box(0,16.72,.13,.66,.3,.08,y);box(0,16.55,.2,.6,.1,.08,rub);for(const s of[-1,1])rod(s*.3,16.8,.07,.07,.05,'x',rub);box(0,17.97,.6,.5,.045,.045,dk);shade(0,17.1,.5,1.5)}
   /* the engineers' desk on the back wall: a row of monitors on a rail, keyboards, a chair or two */
-  {const yb=23.05;shade(0,yb,3.2,.9);box(0,yb,.86,3.1,.62,.05,dk);for(const s of[-1,0,1])box(s*1.5,yb,.42,.05,.56,.84,mid);box(0,23.38,1.42,3.1,.04,.07,al);for(let q=0;q<4;q++){const x=(q-1.5)*.76;box(x,23.33,1.35,.72,.05,.45,dk);scr(x,23.3,1.35,.68,.4,toLane,[0,1,2,3][q]);box(x,22.95,.895,.4,.15,.02,mid)}box(0,22.74,.83,3.12,.02,.09,team);
+  {const yb=23.05;shade(0,yb,3.2,.9);box(0,yb,.86,3.1,.62,.05,cb);for(const s of[-1,0,1])box(s*1.5,yb,.42,.05,.56,.84,mid);box(0,23.38,1.42,3.1,.04,.07,al);for(let q=0;q<4;q++){const x=(q-1.5)*.76;box(x,23.33,1.35,.72,.05,.45,dk);scr(x,23.3,1.35,.68,.4,toLane,[0,1,2,3][q]);box(x,22.95,.895,.4,.15,.02,mid)}box(0,22.74,.83,3.12,.02,.09,team);
     for(const s of[-1,1]){const x=s*1.05;rod(x,22.55,.3,.03,.42,'h',al,S.cyl6);rod(x,22.55,.53,.2,.07,'h',rub);rod(x,22.55,.05,.22,.03,'h',mid)}}
-  /* the crew. In the garage you stand in, four people wait at each car, apart from the rest (A.at): they are the ones who go out to fetch it, so they are not
-     standing there as well while it is brought in. Everyone else, and everyone in the other garages, keeps off the ground a car and the crew pushing it cross */
+  /* and in the garage you stand in, what lies about: wheel guns with their hoses coiled, a parts trolley, flight cases, a drum fan, brackets for the spare noses, cables up to the beams */
+  if(fine){const coil=(x,y,h,r,c,ax)=>{const P=[];for(let q=0;q<=40;q++){const a=q/40*Math.PI*6,z=r*(1+.05*Math.sin(a*2.3)),d=.012*(q/40*6-3);P.push(ax==='x'?[x+d,h+z*Math.cos(a),F.zs*(y+z*Math.sin(a))]:[x+z*Math.cos(a),h+d+.02,F.zs*(y+z*Math.sin(a))])}put(A.vc,S.tube(P,.011,64,5),L.identity(),cc(c))},hang=(P,r,c,n=18)=>put(A.vc,S.tube(P.map(([x,y,h])=>[x,h,F.zs*y]),r,n,5),L.identity(),cc(c));
+    const gun=(x,y,h,ry=0)=>{const q=(a,b)=>[x+a*Math.cos(ry)+b*Math.sin(ry),y+b*Math.cos(ry)-a*Math.sin(ry)];let p=q(0,0);put(A.vc,S.cyl,M(p[0],p[1],h+.09,Math.PI/2,ry,0,.052,.20,.052),cc(two));p=q(0,.145);put(A.vc,S.cyl,M(p[0],p[1],h+.09,Math.PI/2,ry,0,.042,.10,.042),cc(al));p=q(0,.215);put(A.vc,S.cyl,M(p[0],p[1],h+.09,Math.PI/2,ry,0,.056,.055,.056),cc('#c9a227'));p=q(0,-.05);box(p[0],p[1],h+.0,.05,.06,.13,rub,ry);box(p[0],p[1],h-.06,.07,.09,.03,dk,ry);return p};
+    for(const s of[-1,1]){const W=wall(s,16.6,21.4);for(const[y,c]of[[16.95,two],[17.28,dk]]){const p=gun(W-s*.07,y,1.34,s*Math.PI/2);box(W-s*.045,y,1.52,.03,.10,.04,al);hang([[p[0],p[1],1.28],[W-s*.10,y+.12,1.10],[W-s*.08,17.58,1.20],[W-s*.07,17.68,1.33]],.011,s>0?'#2f6fd6':two,12)}coil(W-s*.07,17.75,1.42,.13,s>0?'#2f6fd6':two,'x')}
+    for(const s of[-1,1]){gun(s*.2,18.95,1.02,s*.5);coil(s*.17,20.0,.95,.10,s>0?'#2f6fd6':two,'h')}
+    /* the trolley: three trays of parts, a brake disc or two standing in the top one */
+    {const x=-.35,y=22.02;shade(x,y,.9,.6);for(const a of[-.38,.38])for(const b of[-.2,.2]){box(x+a,y+b,.5,.03,.03,.86,al);rod(x+a,y+b,.045,.045,.03,'x',rub)}for(const h of[.2,.55,.9]){box(x,y,h,.80,.44,.025,cb);for(const b of[-.21,.21])box(x,y+b,h+.03,.80,.015,.05,al)}
+      for(let q=0;q<3;q++){rod(x-.26+q*.13,y,1.035,.115,.028,'x',['#3c3a39','#4a4644','#3c3a39'][q]);rod(x-.26+q*.13,y,1.035,.05,.032,'x',al)}box(x+.22,y-.05,.955,.24,.24,.08,ly(team,.6));box(x+.22,y-.05,1.0,.2,.2,.02,rub);box(x-.15,y,.63,.36,.3,.13,'#2b2e35');box(x+.24,y,.60,.2,.26,.08,two);box(x-.2,y,.27,.3,.32,.12,wh);box(x+.18,y,.29,.3,.3,.15,'#2b2e35')}
+    /* the fan */
+    {const x=-2.55,y=22.95;shade(x,y,.9,.6);rod(x,y,.42,.36,.24,'y','#22252b');rod(x,y-.122,.42,.325,.01,'y','#0b0c0f');for(let q=0;q<5;q++){const a=q*Math.PI*2/5;put(A.vc,S.box,M(x+.15*Math.cos(a),y-.13,.42+.15*Math.sin(a),0,0,a*-F.zs*F.zs,.25,.09,.006),cc(al))}for(const r of[.10,.19,.28])put(A.vc,garRaw(new T.TorusGeometry(r,.005,4,20)),M(x,y-.145,.42,0,0,0,1,1,1),cc(al));rod(x,y-.14,.42,.05,.03,'y',two);for(const s of[-1,1]){box(x+s*.3,y,.05,.05,.46,.05,al);box(x+s*.37,y,.24,.03,.05,.38,al)}}
+    /* flight cases, edged in metal */
+    for(const[x,y,h,w,d,z,c]of[[3.35,23.12,.30,.72,.5,.48,team],[3.40,23.12,.76,.60,.46,.36,dk],[-3.45,23.12,.34,.62,.5,.56,dk]]){if(Math.abs(x)+w/2>Math.abs(wall(Math.sign(x),23.3))-.5)continue;shade(x,y,w*1.1,.7);box(x,y,h,w,d,z,c);for(const a of[-1,1]){box(x,y+a*0,h+a*(z/2),w+.014,d+.014,.022,al);for(const b of[-1,1])box(x+a*w/2,y+b*d/2,h,.03,.03,z+.02,al)}box(x,y-d/2-.008,h,.16,.014,.06,al);if(h<.5)for(const a of[-1,1])rod(x+a*w*.38,y-d*.38,.035,.035,.03,'x',rub)}
+    /* cables: along a beam and down to the island, the desk and each pair of monitors */
+    for(const q of[-.04,0,.045])hang([[.1+q,20.2,4.38],[.12+q,20.25,3.2],[.05+q*1.5,20.5,2.2],[.02+q,20.62,1.72]],.013,['#15161a','#2f6fd6','#15161a'][q<0?0:q>0?1:2]);hang([[-1.2,23.4,4.4],[-1.22,23.38,3],[-1.2,23.39,1.5]],.02,dk,8);
+    for(const c of CX)for(const q of[-.03,.03])hang([[c+.1+q,16.0,4.36],[c+.3+q,15.98,4.02],[c+.5+q,15.94,3.68]],.011,dk,10);
+    for(const c of CX){const a=Math.sign(c);hang([[c-a*.1,18.1,4.36],[c-a*.9,18.15,4.18],[c-a*1.7,18.1,4.30],[.1*a,18.1,4.36]],.018,dk,18);hang([[c-a*.1,20.2,4.36],[c-a*.8,20.24,4.14],[c-a*1.6,20.2,4.27],[.1*a,20.2,4.36]],.014,'#2f6fd6',18)}
+    for(const s of[-1,1]){const W=wall(s,21.72,23.28);for(const y of[22.2,22.8]){box(W-s*.12,y,2.0,.24,.05,.05,al);box(W-s*.02,y,2.1,.03,.07,.34,al)}}}
+  /* the crew. In the garage you stand in, four people wait at your car, apart from the rest (A.at): they are the ones who go out to fetch it, so they are not
+     standing there as well while it is brought in. The four at your team-mate's car are garWork's. Everyone else, and everyone in the other garages, keeps off the ground a car and the crew pushing it cross */
   const CK=crewKit(t),skins=['#e9c3a0','#c98f63','#8d5a3a','#f0d0b4','#6b432c'],hairs=['#2a1d14','#5b3a20','#15110f','#8a6a3c'],sl=side=>{const f=suitUV(k,'sl',side);return f},tor=suitUV(k,'tor');
   const who=(pose,x,y,tx,ty,n,at)=>{const D=at==null?A:A.at[at];const ry=Math.atan2(tx-x,F.zs*(ty-y)),col={skin:skins[(n*3+k)%5],hair:hairs[(n+k*2)%4],suit:CK.suit,cap:CK.panel,trim:CK.trim||CK.panel,dark:'#17181c',lip:ly(skins[(n*3+k)%5],.68),w:'#fff'},z=.955+.05*((n*37+k*11)%7)/7;shade(x,y,.5,.5);
     for(const p of garFig(pose,fine?1:0)){const uv=p.uv;let uf=null;if(uv==='tor')uf=tor;else if(uv){const f=sl(uv[0]==='l'?0:1),q=uv[1];uf=(u,v)=>f(u,q==='y'?.985:q==='e'?.37:q==='u'?.37+.6*v:.02+.35*v)}put(uv?D.suit:D.vc,p.g,M(x,y,0,0,ry,0,z,z,z),cc(col[p.c]),uf)}};
   const out=(s,d)=>{const w=Math.abs(fit.wall(s,23)),c=Math.abs(CX[s<0?0:1]);return s*Math.min(c+d,w-dp-.02>c+1.45?w-dp-.3:c+d)};
   const P=fine?[['tab',out(-1,1.72),17.5,CX[0],19,0,0],['hips',out(-1,1.7),21.35,CX[0],20.4,1,0],['idle',-.86,17.55,CX[0],19.2,2,0],['desk',-.84,20.75,0,20.65,3,0],
-      ['fold',out(1,1.72),17.7,CX[1],19.4,4,1],['ear',.88,18.35,CX[1],19.6,5,1],['tab',out(1,1.7),21.3,CX[1],20,6,1],['hips',.86,21.45,CX[1],20.6,9,1],['desk',.42,22.5,.4,24,7],['fold',-1.3,22.15,-1.1,24,8]]
+      ['desk',.42,22.5,.4,24,7],['fold',-1.3,22.15,-1.1,24,8]]
     :[['tab',0,15.85,CX[1],18.5,1],['fold',-3.3,22.05,CX[0],20,0],['idle',-1.0,22.0,CX[0],20.2,2],['hips',3.3,22.0,CX[1],20,3],['desk',.4,22.5,.4,24,4]];
   for(const p of P)who(...p)}
 /* walls, floor and ceiling, as wide as the garage is where it is measured */
 function garShell(A,fit,own){const{F,k}=fit,T=THREE,w=(x,y,h)=>{const v=new T.Vector3(x,h,F.zs*y).applyMatrix4(F.m);return[v.x,v.y,v.z]},e=F.m.elements,mid=[0,19];
-  const quad=(a,P,U,c,ex)=>{const[p,q,r,s]=P,n=new T.Vector3(q[0]-p[0],q[1]-p[1],q[2]-p[2]).cross(new T.Vector3(s[0]-p[0],s[1]-p[1],s[2]-p[2])).normalize();for(const i of[0,1,2,0,2,3]){a.p.push(...P[i]);a.n.push(n.x,n.y,n.z);if(a.u)a.u.push(...(U?U[i]:[0,0]));if(a.c)a.c.push(c.r,c.g,c.b);if(ex)ex(i)}};
+  const quad=(a,P,U,c,ex)=>{const[p,q,r,s]=P,n=new T.Vector3(q[0]-p[0],q[1]-p[1],q[2]-p[2]).cross(new T.Vector3(s[0]-p[0],s[1]-p[1],s[2]-p[2])).normalize();for(const i of[0,1,2,0,2,3]){a.p.push(...P[i]);a.n.push(n.x,n.y,n.z);if(a.u)a.u.push(...(U?U[i]:[0,0]));if(a.c)a.c.push(c.r,c.g,c.b);if(a.mt)a.mt.push(0);if(ex)ex(i)}};
   /* an upright panel from one corner to another, u from the left of whoever stands inside looking at it */
   const up=(a,x0,y0,x1,y1,c)=>{const ax=x1-x0,ay=(y1-y0)*F.zs,mx=mid[0]-x0,my=(mid[1]-y0)*F.zs;if(ay*mx-ax*my>0)[x0,y0,x1,y1]=[x1,y1,x0,y0];quad(a,[w(x0,y0,0),w(x1,y1,0),w(x1,y1,4.6),w(x0,y0,4.6)],c)};
   const cell=j=>{const u0=(j%4)/4,v1=1-Math.floor(j/4)/8,a=.0006,b=.001;return[[u0+a,v1-.125+b],[u0+.25-a,v1-.125+b],[u0+.25-a,v1-b],[u0+a,v1-b]]},half=j=>[[0,.5-.5*j],[1,.5-.5*j],[1,1-.5*j],[0,1-.5*j]];
@@ -16437,37 +16472,142 @@ function garShell(A,fit,own){const{F,k}=fit,T=THREE,w=(x,y,h)=>{const v=new T.Ve
   quad(A.vc,fl.map(([x,y])=>w(x,y,4.57)),null,new T.Color('#b9bdc4'))}
 /* what is plugged into a parked car, in the car's own measure (x across it, z from nose to tail, 0 at its middle): warmers on its wheels, blowers at the sidepods,
    a hose on the airbox, the umbilical. a: the list it goes into, blanket: one for the warmers in their own print */
-function garPlug(a,t,blanket,lead){const T=THREE,S=garShapes(),M=new T.Matrix4(),E=new T.Euler(),Q=new T.Quaternion(),c=k=>new T.Color(k),put=(A,g,x,h,z,rx,ry,rz,sx,sy,sz,col)=>{M.compose(new T.Vector3(x,h,z),Q.setFromEuler(E.set(rx,ry,rz,'YXZ')),new T.Vector3(sx,sy,sz));const G=new T.BufferGeometry();G.setAttribute('position',new T.BufferAttribute(new Float32Array(g.p),3));G.setAttribute('normal',new T.BufferAttribute(new Float32Array(g.n),3));G.applyMatrix4(M);A.p.push(...G.attributes.position.array);A.n.push(...G.attributes.normal.array);if(A.u)A.u.push(...g.u);if(A.c){const q=c(col);for(let i=0;i<g.p.length;i+=3)A.c.push(q.r,q.g,q.b)}};
-  const tube=(ps,r,col,n,seg,rib)=>put(a,S.tube(ps,r,n,seg,rib),0,0,0,0,0,0,1,1,1,col),dk='#1b1d22',al='#a6acb5',warm=garRaw(new T.CylinderGeometry(1,1,1,lead?28:14));
-  for(const[x,z,w]of[[CAR.XF,CAR.F,CAR.WF],[-CAR.XF,CAR.F,CAR.WF],[CAR.XR,CAR.R,CAR.WR],[-CAR.XR,CAR.R,CAR.WR]]){const R=CAR.RW+.018,s=Math.sign(x);if(blanket)put(blanket,warm,x,CAR.RW,z,0,0,Math.PI/2,R,w+.06,R);else{put(a,warm,x,CAR.RW,z,0,0,Math.PI/2,R,w+.06,R,'#c9c9c9');put(a,warm,x,CAR.RW,z,0,0,Math.PI/2,R+.006,.08,R+.006,'#15151a')}
+function garPlug(a,t,blanket,lead,sides,wheels=true){const T=THREE,S=garShapes(),M=new T.Matrix4(),E=new T.Euler(),Q=new T.Quaternion(),c=k=>new T.Color(k),put=(A,g,x,h,z,rx,ry,rz,sx,sy,sz,col)=>{M.compose(new T.Vector3(x,h,z),Q.setFromEuler(E.set(rx,ry,rz,'YXZ')),new T.Vector3(sx,sy,sz));const G=new T.BufferGeometry();G.setAttribute('position',new T.BufferAttribute(new Float32Array(g.p),3));G.setAttribute('normal',new T.BufferAttribute(new Float32Array(g.n),3));G.applyMatrix4(M);A.p.push(...G.attributes.position.array);A.n.push(...G.attributes.normal.array);if(A.u)A.u.push(...g.u);if(A.c){const q=c(col);for(let i=0;i<g.p.length;i+=3)A.c.push(q.r,q.g,q.b)}};
+  const tube=(ps,r,col,n,seg,rib,A=a)=>put(A,S.tube(ps,r,n,seg,rib),0,0,0,0,0,0,1,1,1,col),dk='#1b1d22',al='#a6acb5',warm=garRaw(new T.CylinderGeometry(1,1,1,lead?28:14));
+  if(wheels)for(const[x,z,w]of[[CAR.XF,CAR.F,CAR.WF],[-CAR.XF,CAR.F,CAR.WF],[CAR.XR,CAR.R,CAR.WR],[-CAR.XR,CAR.R,CAR.WR]]){const R=CAR.RW+.018,s=Math.sign(x);if(blanket)put(blanket,warm,x,CAR.RW,z,0,0,Math.PI/2,R,w+.06,R);else{put(a,warm,x,CAR.RW,z,0,0,Math.PI/2,R,w+.06,R,'#c9c9c9');put(a,warm,x,CAR.RW,z,0,0,Math.PI/2,R+.006,.08,R+.006,'#15151a')}
     if(lead)tube([[x+s*(w/2+.02),.3,z],[x+s*(w/2+.2),.02,z+.2],[x+s*(w/2+.16),.02,z+.9]],.012,dk,8,4)}
-  for(const s of[-1,1]){const x=s*1.32,z=-.62;put(a,S.cyl,x,.66,z,0,0,Math.PI/2,.19,.24,.19,'#3a3d45');put(a,S.cyl,x-s*.05,.66,z,0,0,Math.PI/2,.196,.05,.196,t?t.col:'#ffffff');put(a,S.cyl,x+s*.125,.66,z,0,0,Math.PI/2,.165,.01,.165,'#0b0c0f');put(a,S.cone,x-s*.17,.66,z,0,0,s*Math.PI/2,.15,.14,.15,dk);put(a,S.cyl6,x,.26,z,0,0,0,.02,.5,.02,al);put(a,S.box,x,.03,z,0,0,0,.44,.03,.05,al);put(a,S.box,x,.03,z,0,0,0,.05,.03,.44,al);
-    tube([[x-s*.2,.66,z],[s*.92,.66,z+.05],[s*.74,.6,z+.14],[s*.64,.56,z+.2]],.075,'#2b2e35',lead?22:8,lead?9:6,1)}
+  const a0=s=>sides?sides[s<0?0:1]:a;for(const s of[-1,1]){const x=s*1.32,z=-.62,a=a0(s);put(a,S.cyl,x,.66,z,0,0,Math.PI/2,.19,.24,.19,'#3a3d45');put(a,S.cyl,x-s*.05,.66,z,0,0,Math.PI/2,.196,.05,.196,t?t.col:'#ffffff');put(a,S.cyl,x+s*.125,.66,z,0,0,Math.PI/2,.165,.01,.165,'#0b0c0f');put(a,S.cone,x-s*.17,.66,z,0,0,s*Math.PI/2,.15,.14,.15,dk);put(a,S.cyl6,x,.26,z,0,0,0,.02,.5,.02,al);put(a,S.box,x,.03,z,0,0,0,.44,.03,.05,al);put(a,S.box,x,.03,z,0,0,0,.05,.03,.44,al);
+    tube([[x-s*.2,.66,z],[s*.92,.66,z+.05],[s*.74,.6,z+.14],[s*.64,.56,z+.2]],.075,'#2b2e35',lead?22:8,lead?9:6,1,a)}
   if(lead){tube([[0,3.9,1.0],[.06,3,.95],[.1,2,.7],[.03,1.35,.42],[0,1.02,.3]],.06,'#2b2e35',46,8,1);tube([[0,3.95,-.4],[.35,2.7,-.3],[.62,1.4,-.1],[.5,.72,-.05]],.022,dk,20,6);tube([[0,3.95,-1.3],[-.2,2.4,-1.1],[-.42,1.2,-.5],[-.3,.78,-.35]],.014,t?t.col:al,16,5)}}
-function garMesh(a,mat,name,par){const T=THREE,g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a.p,3));{const N=new Int8Array(a.n.length/3*4);for(let i=0,j=0;i<a.n.length;i+=3,j+=4){N[j]=a.n[i]*127;N[j+1]=a.n[i+1]*127;N[j+2]=a.n[i+2]*127}g.setAttribute('normal',new T.BufferAttribute(N,4,true))}if(a.u)g.setAttribute('uv',new T.Float32BufferAttribute(a.u,2));if(a.c){const C=new Uint8Array(a.c.length);for(let i=0;i<C.length;i++)C[i]=a.c[i]*255+.5;g.setAttribute('color',new T.BufferAttribute(C,3,true))}
+function garMesh(a,mat,name,par){const T=THREE,g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a.p,3));{const N=new Int8Array(a.n.length/3*4);for(let i=0,j=0;i<a.n.length;i+=3,j+=4){N[j]=a.n[i]*127;N[j+1]=a.n[i+1]*127;N[j+2]=a.n[i+2]*127;if(a.mt)N[j+3]=a.mt[i/3]*127}if(a.mt){const B=new T.InterleavedBuffer(N,4);g.setAttribute('normal',new T.InterleavedBufferAttribute(B,3,0,true));g.setAttribute('fin',new T.InterleavedBufferAttribute(B,1,3,true))}else g.setAttribute('normal',new T.BufferAttribute(N,4,true))}if(a.u)g.setAttribute('uv',new T.Float32BufferAttribute(a.u,2));if(a.c){const C=new Uint8Array(a.c.length);for(let i=0;i<C.length;i++)C[i]=a.c[i]*255+.5;g.setAttribute('color',new T.BufferAttribute(C,3,true))}
   for(const[k,n,s]of[['q','gq',2],['f','gf',4],['a','ga',4]])if(a[k])g.setAttribute(n,new T.Float32BufferAttribute(a[k],s));const m=new T.Mesh(g,mat);m.name=name;m.userData.noCast=1;par.add(m);return m}
 /* every garage in the pit lane. ti: the onboard car's team, whose garage the camera stands in: its walls are drawn sharper, and what is plugged into its two cars
    (ob.garAtt its own, ob.garAtt2 its team-mate's) can be told apart. The others' plugs are one instanced set, shown on whichever cars are parked (garPlugs) */
 function buildGarages(sc,r,fits,sd,ti,night){const T=THREE,L=o=>new T.MeshLambertMaterial(o),K=night?.62:.78,N=(...k)=>{const o={p:[],n:[]};for(const q of k)o[q]=[];return o};
-  const A={vc:N('c'),suit:N('u','c'),scr:N('u'),light:N(),shade:N('u'),wall:N('u'),floor:N('u','c','q','f','a'),at:[0,1].map(()=>({vc:N('c'),suit:N('u','c')}))},own=N('u');
+  const A={vc:N('c','mt'),suit:N('u','c'),scr:N('u'),light:N(),shade:N('u'),wall:N('u'),floor:N('u','c','q','f','a'),at:[0,1].map(()=>({vc:N('c','mt'),suit:N('u','c')}))},own=N('u');
   fits.forEach((f,k)=>{if(!f)return;garShell(A,f,k===ti?own:null);garKit(A,f,night,k===ti)});
-  const mV=garLit(L({vertexColors:true}),K),mS=garLit(L({map:suitAtlas(),vertexColors:true}),K);ob.garAt=A.at.map((a,j)=>{const g=new T.Group();g.name='crew waiting at car '+(j+1);garMesh(a.vc,mV,'crew at the car',g);garMesh(a.suit,mS,'crew at the car, suits',g);sc.add(g);return g});
+  const mV=garLit(L({vertexColors:true}),K,false,true),mS=garLit(L({map:suitAtlas(),vertexColors:true}),K);ob.garAt=A.at.map((a,j)=>{const g=new T.Group();g.name='crew waiting at car '+(j+1);if(a.vc.p.length){garMesh(a.vc,mV,'crew at the car',g);garMesh(a.suit,mS,'crew at the car, suits',g)}sc.add(g);return g});
   ob.garIn=[garMesh(A.vc,mV,'garage crew and equipment',sc),garMesh(A.suit,mS,'garage crew suits',sc),garMesh(A.scr,new T.MeshBasicMaterial({map:garScreens(r)}),'garage screens',sc),
     garMesh(A.shade,new T.MeshBasicMaterial({map:canvasTex(64,64,(x,w,h)=>{const g=x.createRadialGradient(32,32,4,32,32,32);g.addColorStop(0,'rgba(0,0,0,.6)');g.addColorStop(.5,'rgba(0,0,0,.38)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,w,h)}),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),'garage shadows',sc)];ob.garMid=fits.filter(Boolean).reduce((v,f,_,l)=>v.add(new T.Vector3().setFromMatrixPosition(f.F.m).divideScalar(l.length)),new T.Vector3());
   garMesh(A.light,glowSrc(new T.MeshBasicMaterial({color:0xffffff,side:T.DoubleSide}),night?1.9:1.3),'garage lights',sc);
   const tW=canvasTex(2048,2048,x=>TEAMS.forEach((t,k)=>{for(const j of[0,1]){const c=k*2+j;garWallDraw(x,c%4*512,Math.floor(c/4)*256,512,256,t,!j,sd)}}));garMesh(A.wall,garLit(L({map:tW}),K*1.05),'garage walls',sc);
   const tF=canvasTex(512,512,(x,w,h)=>{x.fillStyle='#9a9ea6';x.fillRect(0,0,w,h);for(let q=0;q<9000;q++){const v=Math.random();x.fillStyle=v<.5?`rgba(255,255,255,${.05+.1*Math.random()})`:`rgba(20,24,32,${.05+.12*Math.random()})`;const z=1+Math.random()*2.4;x.fillRect(Math.random()*w,Math.random()*h,z,z)}x.fillStyle='rgba(20,22,28,.5)';x.fillRect(0,0,w,1.5);x.fillRect(0,0,1.5,h)});tF.wrapS=tF.wrapT=T.RepeatWrapping;
   garMesh(A.floor,garLit(L({map:tF,vertexColors:true}),K,true),'garage floors',sc);
-  ob.garAtt=ob.garAtt2=null;const f=fits[ti];if(f){const tm=TEAMS[ti],col=kitCol(tm),G=new T.Group();G.matrixAutoUpdate=false;G.matrix.copy(f.F.m);G.name='garage';sc.add(G);
-    const tO=canvasTex(1024,1024,x=>{garWallDraw(x,0,0,1024,512,tm,true,sd);garWallDraw(x,0,512,1024,512,tm,false,sd)});garMesh(own,garLit(L({map:tO}),K*1.05),'own garage walls',sc);
+  ob.garAtt=ob.garAtt2=ob.garW=null;const f=fits[ti];if(f){const tm=TEAMS[ti],col=kitCol(tm),G=new T.Group();G.matrixAutoUpdate=false;G.matrix.copy(f.F.m);G.name='garage';sc.add(G);
+    const z=/Mobi|Android|iPhone|iPad/.test(navigator.userAgent)?1024:2048,tO=canvasTex(z,z,x=>{garWallDraw(x,0,0,z,z/2,tm,true,sd);garWallDraw(x,0,z/2,z,z/2,tm,false,sd)});tO.anisotropy=8;garMesh(own,garLit(L({map:tO}),K*1.05),'own garage walls',sc);
     const blM=garLit(L({map:canvasTex(512,128,(x,w,h)=>{const q=new T.Color(col);x.fillStyle='#'+q.clone().multiplyScalar(.85).getHexString();x.fillRect(0,0,w,h);x.strokeStyle='rgba(0,0,0,.3)';x.lineWidth=2;for(let k=0;k<=w;k+=32){x.beginPath();x.moveTo(k,0);x.lineTo(k,h);x.stroke()}x.fillStyle='rgba(0,0,0,.25)';x.fillRect(0,0,w,7);x.fillRect(0,h-7,w,7);x.fillStyle='#16171b';x.fillRect(0,h*.36,w,h*.28);x.fillStyle=tm.col;x.fillRect(0,h*.35,w,3);x.fillRect(0,h*.63,w,3);
-      x.fillStyle='#fff';x.font='800 24px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';for(const u of[.25,.75])x.fillText(tm.name.toUpperCase(),w*u,h*.5,w*.34)})}),K),pM=garLit(L({vertexColors:true,side:T.DoubleSide}),K);
-    const plug=(c,nm)=>{const g=new T.Group(),a=N('c'),b=N('u');g.name=nm;g.position.set(c,0,f.F.zs*19.5);g.rotation.y=f.F.zs>0?0:Math.PI;garPlug(a,tm,b,true);garMesh(a,pM,'what is plugged into the car',g);garMesh(b,blM,'tyre warmers',g);G.add(g);return g};
+      x.fillStyle='#fff';x.font='800 24px Titillium Web,sans-serif';x.textAlign='center';x.textBaseline='middle';for(const u of[.25,.75])x.fillText(tm.name.toUpperCase(),w*u,h*.5,w*.34)})}),K),pM=garLit(L({vertexColors:true,side:T.DoubleSide}),K,false,true);
+    const plug=(c,nm)=>{const g=new T.Group(),a=N('c','mt'),b=N('u'),two=c!==f.c[0],sd2=two?[N('c','mt'),N('c','mt')]:null;g.name=nm;g.position.set(c,0,f.F.zs*19.5);g.rotation.y=f.F.zs>0?0:Math.PI;garPlug(a,tm,b,true,sd2,!two);const h=garMesh(a,pM,'what is plugged into the car',g);if(two){ob.garW.hose=h;ob.garW.blow=sd2.map(q=>garMesh(q,pM,'blower',g))}else garMesh(b,blM,'tyre warmers',g);G.add(g);return g};
+    const mate=tm.d[1-Math.max(0,ob.lapBy??0)]||tm.d[1];ob.garW=garWork(G,f,ti,mate[1],blM,K,ob.garIn[3].material);
+    /* two spare noses stood on end over the racks at the back */
+    for(const s of[-1,1]){const n=new T.Mesh(carBare().nose,livMat(tm.id,tm.d[s*sd>0?1:0][1])),W=f.wall(s,22.5)-s*.03;n.matrixAutoUpdate=false;n.matrix.makeBasis(new T.Vector3(0,0,s),new T.Vector3(-s,0,0),new T.Vector3(0,-1,0)).setPosition(W+s*.08,1.735-2.02,f.F.zs*22.5);n.name='spare nose';n.userData.noCast=1;G.add(n);ob.garIn.push(n)}
     ob.garAtt=plug(f.c[0],'garage on the car');ob.garAtt2=plug(f.c[1],'garage on the team-mate')}
   const a=N('c');garPlug(a,null,null,false);const g=garMesh(a,garLit(L({vertexColors:true,side:T.DoubleSide}),K),'',new T.Group()),im=new T.InstancedMesh(g.geometry,g.material,TEAMS.length*2);im.name='tyre warmers in the other garages';im.userData.noCast=1;im.frustumCulled=false;im.instanceColor=new T.InstancedBufferAttribute(new Float32Array(TEAMS.length*6),3);im.count=0;im.userData.key='';sc.add(im);ob.garIM=im}
-/* frame by frame: the two sets of people at the cars, and the other teams' parked cars with their warmers on until they go out */
+/* ---- the team-mate's car, worked on while it waits ----
+   Between its runs the car in the other half of the garage stands on trestles with its wheels off and its bodywork lifted away, four mechanics at it; in time
+   for its next run they put it back together. One clock runs it all, W.t, in seconds: at 0 the car is apart; the wheels go on (to 17.5), the bodywork is carried
+   back (to 23), the car is let down (to 26), the blowers are wheeled in and the hoses drop (to GW.end). Taking it apart is the same clock run backwards.
+   Everything here is in the parked car's own measure: x across it, z from nose to tail with 0 at its middle, y up from the floor */
+const GW={end:32,clear:27.4,lift:.3},garEase=(t,a,b)=>{const q=Math.min(1,Math.max(0,(t-a)/(b-a)));return q*q*(3-2*q)};
+/* a mechanic who can move: the same figure as the rest of the crew, each piece on one of eleven joints (numbered as CREW_J), two draw calls */
+const GAR_J=[[-1,0,.86,0],[0,0,.92,0],[1,0,1.48,0],[1,.192,1.405,0],[3,.2,1.13,0],[1,-.192,1.405,0],[5,-.2,1.13,0],[0,.083,.86,0],[7,.1,.48,.035],[0,-.083,.86,0],[9,-.1,.48,.035]];
+function garRig(ti,n,mats){const T=THREE,t=TEAMS[ti],CK=crewKit(t),skins=['#e9c3a0','#c98f63','#8d5a3a','#f0d0b4','#6b432c'],hairs=['#2a1d14','#5b3a20','#15110f','#8a6a3c'],tor=suitUV(ti,'tor'),sl=[suitUV(ti,'sl',0),suitUV(ti,'sl',1)],sk=new T.Color(skins[(n*3+ti)%5]),
+    col={skin:sk,hair:new T.Color(hairs[(n+ti*2)%4]),suit:new T.Color(CK.suit),cap:new T.Color(CK.panel),trim:new T.Color(CK.trim||CK.panel),dark:new T.Color('#17181c'),lip:sk.clone().multiplyScalar(.68),w:new T.Color('#fff')},p=[],nn=[],u=[],c=[],si=[],sw=[],gr=[0];
+  for(const suit of[false,true]){for(const q of garFig('rig',1)){if(!!q.uv!==suit)continue;const g=q.g,k=col[q.c];let uf=null;if(q.uv==='tor')uf=tor;else if(q.uv){const f=sl[q.uv[0]==='l'?0:1],e=q.uv[1];uf=(a,b)=>f(a,e==='y'?.985:e==='e'?.37:e==='u'?.37+.6*b:.02+.35*b)}
+      for(let i=0,j=0;i<g.p.length;i+=3,j+=2){p.push(g.p[i],g.p[i+1],g.p[i+2]);nn.push(g.n[i],g.n[i+1],g.n[i+2]);const w=uf?uf(g.u[j],g.u[j+1]):[0,0];u.push(w[0],w[1]);c.push(k.r,k.g,k.b);si.push(q.b,0,0,0);sw.push(1,0,0,0)}}gr.push(p.length/3)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(nn,3));g.setAttribute('uv',new T.Float32BufferAttribute(u,2));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setAttribute('skinIndex',new T.Uint8BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Uint8BufferAttribute(sw,4));g.addGroup(0,gr[1],0);g.addGroup(gr[1],gr[2]-gr[1],1);g.boundingSphere=new T.Sphere(new T.Vector3(0,.9,0),1.3);
+  const b=GAR_J.map(()=>new T.Bone());GAR_J.forEach(([a,x,y,z],i)=>{if(a<0)b[i].position.set(x,y,z);else{const q=GAR_J[a];b[i].position.set(x-q[1],y-q[2],z-q[3]);b[a].add(b[i])}});
+  const m=new T.SkinnedMesh(g,mats);m.add(b[0]);m.updateMatrixWorld(true);m.bind(new T.Skeleton(b));m.name='mechanic '+(n+1);m.userData={b,noCast:1,s:{x:0,z:0,ry:0,ph:n*1.9,w:0,kn:0,ln:0,hp:0,hy:0,cr:0,T:[null,null],g:[0,0]}};m.scale.setScalar(.97+.045*((n*37)%7)/7);return m}
+/* put a mechanic in a pose. o: w how fast they walk (0 to 1) and ph where in the stride, kn down on one knee, ln the lean from the hips, cr a bend of the knees, hp and hy
+   where the head looks; T: what each hand reaches for, in the mechanic's own measure, g how far it has got there from hanging at the side */
+function garPose(m,o){const V=garPose.v||(garPose.v=Array.from({length:7},()=>new THREE.Vector3())),b=m.userData.b,mx=(a,c,k)=>a+(c-a)*k,leg=(f,k0)=>{const s=Math.sin(f);return[s*.44*o.w+o.cr,(.12+.75*Math.max(0,Math.sin(f+1.9)))*o.w+o.cr*2+k0]},L=leg(o.ph,.02),R=leg(o.ph+Math.PI,.02),k=o.kn;
+  L[0]=mx(L[0],1.5,k);L[1]=mx(L[1],1.5,k);R[0]=mx(R[0],.02,k);R[1]=mx(R[1],1.5,k);const h=q=>.38*Math.cos(q[0])+.39*Math.cos(q[0]-q[1])+.09,hy=mx(Math.max(h(L),h(R)),.45,k);
+  b[0].position.y=hy;b[1].rotation.set(o.ln,0,0);b[2].rotation.set(o.hp,o.hy,0);b[7].rotation.set(-L[0],0,0);b[8].rotation.set(L[1],0,0);b[9].rotation.set(-R[0],0,0);b[10].rotation.set(R[1],0,0);
+  for(const j of[0,1]){const s=j?-1:1,A=b[3+2*j],F=b[4+2*j],[S,T,N,P,U,W,Q]=V,c=Math.cos(o.ln),q=Math.sin(o.ln);S.set(s*.192,.485,0);
+    /* (at the side, swinging against the legs; or out towards what it reaches for) */
+    const sw=-Math.sin(o.ph+(j?Math.PI:0))*.42*o.w;T.set(s*.235,.485-.5*Math.cos(sw),.07+.5*Math.sin(sw)+.05*o.w);if(o.T[j]){const[x,y,z]=o.T[j],Y=y-hy-.06;Q.set(x,c*Y+q*z,c*z-q*Y);T.lerp(Q,o.g[j])}
+    N.subVectors(T,S);const D=Math.min(.572,Math.max(.12,N.length()));N.normalize();const a=(.275*.275-.305*.305+D*D)/(2*D),e=Math.sqrt(Math.max(0,.275*.275-a*a));P.set(s*.55,-1,-.35);P.addScaledVector(N,-P.dot(N)).normalize();
+    U.copy(N).multiplyScalar(a).addScaledVector(P,e);W.copy(N).multiplyScalar(D).sub(U).normalize();U.normalize();A.quaternion.setFromUnitVectors(Q.set(s*.029,-1,0).normalize(),U);F.quaternion.setFromUnitVectors(Q.set(s*.019,-1,0).normalize(),W).premultiply(A.quaternion.clone().invert())}}
+/* what shows when the bodywork is off: the engine between its heads, the plenum and the roll hoop, pipes to the turbo, the coolers canted either side of it and the boxes and looms round them */
+function garEngine(a){const T=THREE,S=garShapes(),M=new T.Matrix4(),E=new T.Euler(),Q=new T.Quaternion(),G=new T.BufferGeometry(),put=(g,x,y,z,w,h,d,c,f=0,rx=0,ry=0,rz=0)=>{M.compose(new T.Vector3(x,y,z),Q.setFromEuler(E.set(rx,ry,rz)),new T.Vector3(w,h,d));const P=new T.BufferAttribute(Float32Array.from(g.p),3),N=new T.BufferAttribute(Float32Array.from(g.n),3);P.applyMatrix4(M);N.applyNormalMatrix(new T.Matrix3().getNormalMatrix(M));const k=new T.Color(c);for(let i=0;i<P.array.length;i++){a.p.push(P.array[i]);a.n.push(N.array[i])}for(let i=0;i<P.count;i++){a.c.push(k.r,k.g,k.b);a.mt.push(f)}},
+    box=(x,y,z,w,h,d,c,f,rx,ry,rz)=>put(S.box,x,y,z,w,h,d,c,f,rx,ry,rz),cyl=(x,y,z,r,l,ax,c,f)=>put(S.cyl,x,y,z,r,l,r,c,f,ax==='z'?Math.PI/2:0,0,ax==='x'?Math.PI/2:0),tube=(ps,r,c,f,n=14)=>put(S.tube(ps,r,n,6),0,0,0,1,1,1,c,f);
+  const al='#a6acb5',dk='#1b1d22',cb='#191b1f',st='#8a7565',gold='#b0935a';
+  box(0,.27,.70,.30,.30,.58,'#4a4d54',1);box(0,.12,.70,.34,.07,.60,dk);cyl(0,.25,.385,.13,.05,'z',al,1);cyl(0,.25,1.00,.15,.05,'z',al,1);
+  for(const s of[-1,1]){box(s*.155,.455,.70,.13,.15,.54,'#6b7079',1,0,0,-s*.72);box(s*.215,.515,.70,.105,.045,.52,'#2c2f36',.3,0,0,-s*.72);for(let k=0;k<3;k++){const z=.52+k*.18;cyl(s*.235,.54,z,.022,.05,'h',dk);tube([[s*.23,.40,z],[s*.315,.35,z+.03],[s*.325,.33,z+.13],[s*.27,.36,.98],[s*.13,.42,1.08]],.021,st,1)}
+    /* a cooler leaning outwards, its tanks above and below, and its two pipes to the engine */
+    box(s*.50,.335,-.08,.05,.40,.62,'#2f3238',.3,0,s*.16,-s*.42);for(let k=0;k<7;k++)box(s*(.475+.0),.165+k*.056+.005,-.08,.062,.007,.60,al,1,0,s*.16,-s*.42);box(s*.585,.525,-.08,.07,.05,.64,al,1,0,s*.16,-s*.42);box(s*.415,.145,-.08,.07,.05,.64,al,1,0,s*.16,-s*.42);
+    tube([[s*.57,.53,.20],[s*.50,.57,.33],[s*.36,.52,.42],[s*.20,.40,.45]],.026,al,1);tube([[s*.42,.16,.20],[s*.44,.14,.40],[s*.30,.15,.50],[s*.16,.16,.52]],.026,dk);
+    box(s*.375,.40,.26,.11,.17,.22,cb,.6);box(s*.375,.495,.26,.075,.02,.15,al,1);tube([[s*.33,.60,-.3],[s*.345,.56,0],[s*.33,.53,.3],[s*.29,.58,.6],[s*.21,.60,.9]],.012,s>0?'#d98a2b':dk);tube([[s*.335,.55,-.3],[s*.35,.51,.05],[s*.31,.60,.45],[s*.22,.62,.8],[s*.10,.60,1.1]],.009,dk)}
+  cyl(0,.60,.68,.095,.50,'z',cb,.6);put(S.ball,0,.60,.43,.095,.095,.07,cb,.6);put(S.ball,0,.60,.93,.095,.095,.07,cb,.6);for(let k=0;k<3;k++)for(const s of[-1,1])box(s*.10,.545,.52+k*.18,.09,.045,.06,cb,.6,0,0,-s*.6);
+  tube([[0,.62,.44],[0,.70,.36],[0,.80,.26],[0,.88,.19]],.07,cb,.6);put(S.cone,0,.895,.165,.115,.09,.095,cb,.6,Math.PI/2*-1);
+  for(const s of[-1,1])tube([[s*.17,.66,.30],[s*.14,.84,.24],[s*.08,.96,.20],[0,.985,.19]],.022,'#5d6168',1); /* (the hoop behind the driver's head) */
+  cyl(0,.44,1.10,.098,.10,'z',st,1);cyl(0,.44,1.19,.075,.09,'z',al,1);cyl(0,.44,1.02,.07,.08,'z',gold,1);tube([[0,.44,1.2],[0,.47,1.34],[0,.46,1.5],[0,.452,1.60]],.056,st,1);tube([[.06,.50,1.1],[.14,.60,1.05],[.13,.66,.95],[.06,.64,.9]],.035,cb,.6);
+  box(0,.50,1.55,.10,.05,.22,dk);for(const s of[-1,1]){cyl(s*.16,.40,1.30,.026,.34,'z',gold,1);cyl(s*.11,.47,1.42,.03,.2,'z',al,1)}}
+/* what is made once for the work: the stands, the trolley the bodywork rests on, the bodywork, the wheels in their blankets, the four who do it. own: the list its two blowers went into */
+function garWork(par,f,ti,drv,blM,K,shadeM){const T=THREE,tm=TEAMS[ti],S=garShapes(),W={t:null,clk:0,o:f.F.zs>0?1:-1,f},N=()=>({p:[],n:[],c:[],mt:[]}),G=new T.Group(),team=garCol(tm),L=o=>new T.MeshLambertMaterial(o),mv=garLit(L({vertexColors:true,side:T.DoubleSide}),K,false,true);G.name='work on the team-mate';G.position.set(f.c[1],0,f.F.zs*19.5);G.rotation.y=f.F.zs>0?0:Math.PI;par.add(G);
+  W.lim=Math.max(1.2,Math.min(1.72,Math.abs(f.wall(1,19))-(Math.min(Math.abs(f.wall(-1,23)),Math.abs(f.wall(1,23)))<4.7?.44:.6)-.3-Math.abs(f.c[1])));
+  const M=new T.Matrix4(),E=new T.Euler(),Q=new T.Quaternion(),put=(a,g,x,y,z,w,h,d,c,fn=0,rx=0,rz=0)=>{M.compose(new T.Vector3(x,y,z),Q.setFromEuler(E.set(rx,0,rz)),new T.Vector3(w,h,d));const P=new T.BufferAttribute(Float32Array.from(g.p),3),R=new T.BufferAttribute(Float32Array.from(g.n),3);P.applyMatrix4(M);R.applyNormalMatrix(new T.Matrix3().getNormalMatrix(M));const k=new T.Color(c);a.p.push(...P.array);a.n.push(...R.array);for(let i=0;i<P.count;i++){a.c.push(k.r,k.g,k.b);a.mt.push(fn)}};
+  /* (the stands are drawn 1 m tall and squeezed to the height the car is at) */
+  {const a=N();for(const z of[-1.0,1.28]){const w=z<0?.30:.24;put(a,S.box,0,.96,z,w*2,.08,.09,'#131416');put(a,S.box,0,.88,z,w*2+.06,.09,.06,team,.3);for(const s of[-1,1])for(const q of[-1,1])put(a,S.box,s*w,.43,z+q*.13,.045,.88,.045,team,.3,-q*.27);for(const s of[-1,1])put(a,S.box,s*w,.03,z,.06,.06,.46,'#a6acb5',1)}W.stand=garMesh(a,mv,'stands under the car',G)}
+  {const a=N(),al='#a6acb5';for(const z of[-.42,.42])for(const s of[-1,1]){put(a,S.box,s*.40,.40,z,.04,.66,.04,al,1);put(a,S.cyl,s*.40,.05,z,.05,.035,.05,'#131416',0,0,Math.PI/2)}for(const s of[-1,1]){put(a,S.box,s*.40,.72,0,.045,.045,1.0,al,1);put(a,S.cyl,s*.40,.757,0,.03,.98,.03,'#2b2e35',0,Math.PI/2);put(a,S.box,s*.40,.16,0,.035,.035,.84,al,1)}for(const z of[-.42,.42])put(a,S.box,0,.16,z,.8,.035,.035,al,1);put(a,S.box,0,.19,0,.78,.02,.86,'#191b1f',.6);put(a,S.box,-.1,.27,.1,.36,.14,.26,team,.3);put(a,S.box,.2,.235,-.15,.2,.07,.3,'#131416');W.dolly=garMesh(a,mv,'bodywork trolley',G)}
+  {const a=N();garEngine(a);W.eng=garMesh(a,mv,'engine and coolers',G);W.eng.visible=false}
+  W.shade=new T.Mesh(new T.PlaneGeometry(3.4,7.4).rotateX(-Math.PI/2),shadeM);W.shade.position.set(0,.014,-.1);W.shade.userData.noCast=1;G.add(W.shade);
+  W.cover=new T.Mesh(carBare().cover,livMat(tm.id,drv));W.cover.name='bodywork off the car';W.cover.userData.noCast=1;G.add(W.cover);
+  {const g=new T.CylinderGeometry(1,1,1,28);g.rotateZ(Math.PI/2);W.wheel=new T.InstancedMesh(g,blM,4);W.wheel.name='wheels in their warmers';W.wheel.userData.noCast=1;W.wheel.frustumCulled=false;G.add(W.wheel)}
+  const mS=[garLit(L({vertexColors:true,skinning:true}),K),garLit(L({map:suitAtlas(),vertexColors:true,skinning:true}),K)];W.men=[0,1,2,3].map(n=>{const m=garRig(ti,n,mS);(ob.garAt[1]||G).add(m);return m});
+  ob.garAt[1].position.copy(G.position);ob.garAt[1].quaternion.copy(G.quaternion);{const g=ob.garAt[1];g.parent&&g.parent.remove(g);par.add(g)}
+  W.G=G;return W}
+/* along a walk: moves [from, to, x, z, x, z ...], each one corner to corner, easing away and up to its end; between them, standing at the last one's end */
+function garWalk(t,L){let m=L[0];for(const q of L)if(t>=q[0])m=q;const P=m.slice(2),n=P.length/2,D=[0];for(let i=1;i<n;i++)D.push(D[i-1]+Math.hypot(P[2*i]-P[2*i-2],P[2*i+1]-P[2*i-1]));const d=D[n-1]*garEase(t,m[0],m[1]);let i=1;while(i<n-1&&D[i]<d)i++;const k=(d-D[i-1])/((D[i]-D[i-1])||1);return[P[2*i-2]+(P[2*i]-P[2*i-2])*k,P[2*i-1]+(P[2*i+1]-P[2*i-1])*k]}
+/* where each of the four is at a moment of the clock, and what they are doing. x is outwards from the car on their own side. 0 (on the wall's side) and 1 see to the wheels
+   and the blowers; 2 (the wall's side) and 3 to the bodywork, and 2 to its trolley. L, R: what their hands are on; H: a wheel held in both */
+function garMan(W,n,t,clk){const s=n%2?-1:1,lim=s>0?Math.min(1.6,W.lim):1.6,ln=s>0?Math.min(1.42,W.lim):1.42,bp=GWB(W,s),e=garEase,li=W.li,F=CAR.F,B=CAR.R,o={kn:0,ln:0,cr:0,hp:0,hy:0,L:null,R:null,f:0},w=Math.sin(clk*1.7+n*2.1),w2=Math.sin(clk*2.9+n);
+  if(n<2){[o.x,o.z]=garWalk(t,[[1,3.3,1.02,n?.35:.74,1.24,1.1,1.24,2.2,1.04,2.95],[4.3,8.2,1.04,2.95,ln,2.3,ln,F],[10.4,14,ln,F,ln,2.3,1.04,2.95],[15.1,16.6,1.04,2.95,ln,2.4,ln,B],[18,19.4,ln,B,lim,1.95],[26,27.3,lim,1.95,bp,.95],[28,29.5,bp,.95,ln,-.05],[30.2,31.9,ln,-.05,lim,1.9]]);
+    if(t<1){const y=.60+li;o.ln=.5+.04*w;o.hp=.25;if(n){o.R=[.43,y-.06+.02*w2,.18+.05*w];o.L=[.36,y+.02,.50+.03*w2]}else{o.L=[.27,y+.06+.02*w,.60];o.R=[.24,y+.02,.88+.05*w2]}}
+    for(const j of[0,1]){const H=W.wh(s,j,t);if(t>=H.a&&t<=H.b){const lo=e(1.05-H.p[1],0,.6);o.H=H.p;o.ln=.12+.42*lo;o.cr=.30*lo;o.hp=.2*lo}}
+    if(t>9.7&&t<10.4||t>17.4&&t<18){const z=t<12?F:B;o.ln=.35;o.cr=.45;o.hp=.2;o.L=[1.0,.38+li,z-s*.06];o.R=[1.0,.38+li,z+s*.06+.02*w2]}
+    if(t>27.4&&t<29.9){const b=W.bl(s);o.ln=.22;o.L=[b[0]-s*.1,.98,b[1]+.14];o.R=[b[0]+s*.1,.98,b[1]+.14];o.f=1}}
+  else{[o.x,o.z]=garWalk(t,n===2?[[1,4,1.30,F,1.34,F-.5,1.14,-3.72],[18.4,19,1.14,-3.72,1.27,-3.72],[19,22,1.27,-3.72,1.27,.33],[23.4,25.6,1.27,.33,1.27,-2.7,.82,-3.75],[25.7,27.2,.82,-3.75,-1.38,-3.75]]:[[1,4,1.02,-.72,1.3,-1.2,1.3,-2.3,1.14,-3.72],[18.4,19,1.14,-3.72,1.27,-3.72],[19,22,1.27,-3.72,1.27,.33],[23.4,25.2,1.27,.33,1.52,-1.15]]);
+    if(t<1){if(n===2){o.kn=1;o.ln=.28+.03*w;o.hp=.1;o.R=[.86,.36+li+.02*w2,F-.07];o.L=[.88,.33+li,F+.10+.03*w];[o.L,o.R]=[o.R,o.L]}else{o.ln=.45+.03*w;o.hp=.3;o.R=[.34,.72+li,-.62+.04*w];o.L=[.34,.72+li,-.34+.03*w2]}}
+    else if(t>17.4&&t<23.4){const c=W.cp(t),y=c[1]+.44;o.ln=.16+.2*e(1.1-y,0,.4);o.cv=1;o.L=[.69,y,c[2]+.33+s*.24];o.R=[.69,y,c[2]+.33-s*.24]}
+    else if(t>4&&t<17.4)o.hy=s*.35*Math.sin(clk*.5+n);
+    if(n===2&&t>25.6&&t<27.3){const k=-2.2*e(t,25.7,27.2);o.ln=.16;o.L=[k+.42,.78,-3.5];o.R=[k+.42,.78,-4.0];o.push=1}}
+  return o}
+/* (where a blower stands out of the way of the car) */
+function GWB(W,s){return s>0?Math.min(1.72,W.lim+.2):1.7}
+function garWorkStep(W,tm,near){const V=THREE,o=W.o,e=garEase,g=!!tm&&tm.st==='gar',u=tm&&tm.m.userData,clk=ob.tfClk||0,d=W.at==null?0:clamp(clk-W.at,0,60);W.at=clk;
+  /* apart while there is time to put it together again; together some fifteen seconds before it is due out; and everything off it as it is about to go */
+  if(W.m!==tm)W.t=null;W.m=tm;W.sit=g?(W.sit||0)+d:0;const long=g&&tm.w>GW.end+14,want=!g?tm?GW.clear:GW.end:tm.w<6?GW.clear:!long?GW.end:W.t===null||W.sit>5||W.t<GW.clear?0:W.t;
+  if(W.t===null||!g)W.t=want;else W.t+=clamp(want-W.t,-d,d);const t=W.t,bare=g&&t<23.2,li=W.li=g?GW.lift*(1-e(t,24,26)):0,up=CARLIFT+li;
+  if(u){W.cover.material=u.shell.material;if(!!u.bare!==bare){u.bare=bare;u.shell.geometry=bare?carBare().body:carGeo(!!u.low).body;if(!bare&&u.tcam)u.tcam.visible=true}
+    if(bare&&u.tcam)u.tcam.visible=false;const seat=!g||t>21;if(!seat)u.helmet.visible=false;if(u.drv)u.drv.visible=seat&&!u.far; /* (the driver gets in late) */
+    if(g)tm.m.position.y+=li;const bl=u.shadeK||(u.shadeK=tm.m.children.find(q=>q.userData.noShadow&&q.isMesh));if(bl)bl.visible=li<.02; /* (the shadow with its four tyre marks) */
+    u.offW=g&&t<17.4?[t<9.7,true]:null;u.spin.forEach((q,j)=>{q.parent.visible=!u.plain&&!(u.offW&&u.offW[j>>1])})}
+  /* the wheels: two flat stacks behind the car, then in somebody's hands, then on. j: 0 the front one of a side, 1 the rear. fl: how far it lies flat, q: how far it is in the hands */
+  W.wh=(s,j,t)=>{const a=j?14.2:3.3,b=j?17.4:9.7,c=j?15.1:4.3,h=j?16.6:8.2,S=W.men[s>0?0:1].userData.s,i=e(t,a+.3,c),r=e(t,h,b-.2),m=(a,b,k)=>a+(b-a)*k,hx=s*o*(S.x+Math.sin(S.ry)*.43),hz=S.z+Math.cos(S.ry)*.43,X=j?CAR.XR:CAR.XF,Z=j?CAR.R:CAR.F,y0=j?.20:.58;
+    return{a:a,b:b,fl:1-e(t,a+.2,c),q:t>a&&t<b?i*(1-r):0,ry:S.ry,w:(j?CAR.WR:CAR.WF)+.06,p:t<=a?[.45,y0,2.95]:t>=b?[X,CAR.RW+up,Z]:t<h?[m(.45,hx,i),m(y0,1,i),m(2.95,hz,i)]:[m(hx,X,r),m(1,CAR.RW+up,r),m(hz,Z,r)]}};
+  W.cp=t=>{const k=e(t,19,22),dn=e(t,22.1,23.2),r=e(t,18.2,19);return[0,(.70+.06*r+.26*Math.sin(Math.PI*k))*(1-dn)+up*dn,-4.1*(1-k)]};
+  W.bl=s=>{const k=e(t,28,29.5);return[GWB(W,s)+(1.32-GWB(W,s))*k,.35-.97*k]};
+  /* (from where nobody can see it, only the clock runs on) */
+  W.G.visible=near;if(!near)return;
+  W.stand.visible=li>.012;W.shade.visible=li>=.02;W.stand.scale.y=Math.max(.01,li+CARLIFT+.03);W.eng.visible=bare;W.eng.position.y=up;
+  W.cover.visible=bare;{const c=W.cp(t);W.cover.position.set(0,c[1],c[2])}
+  W.dolly.position.set(-o*2.2*e(t,25.7,27.2),0,-3.75);
+  {const M=new V.Matrix4(),q=new V.Quaternion(),E=new V.Euler(),R=CAR.RW+.018;let n=0;if(g)for(const s of[1,-1])for(const j of[0,1]){const H=W.wh(s,j,t);let a=H.ry-Math.PI/2;a-=Math.PI*Math.round(a/Math.PI);q.setFromEuler(E.set(0,a*H.q,Math.PI/2*H.fl,'YXZ'));M.compose(new V.Vector3(o*s*H.p[0],H.p[1],H.p[2]),q,new V.Vector3(H.w,R,R));W.wheel.setMatrixAt(n++,M)}W.wheel.count=n;W.wheel.visible=n>0;W.wheel.instanceMatrix.needsUpdate=true}
+  if(W.hose){const k=e(t,30,31.5),y=.1+.9*k;W.hose.scale.y=y;W.hose.position.y=3.95*(1-y)}
+  if(W.blow)W.blow.forEach((m,j)=>{const s=(j?1:-1)*o,b=W.bl(s);m.position.set(o*s*(b[0]-1.32),0,b[1]+.62)});
+  if(!ob.garAt[1].visible)return;const rt=performance.now()/1000,dt=Math.min(.1,Math.max(0,rt-(W.rt||0)));W.rt=rt;const snap=d>1||!W.posed;W.posed=1;W.beat=(W.beat||0)+(ob.play===false?0:dt);
+  const D=Math.max(dt,d),K=q=>snap?1:1-Math.exp(-D*q);
+  W.men.forEach((m,n)=>{const A=garMan(W,n,t,W.beat),s=(n%2?-1:1)*o,S=m.userData.s,x=s*A.x,z=A.z,dx=x-S.x,dz=z-S.z,l=Math.hypot(dx,dz),q=K(7),v=snap||!(D>0)?0:l/D;S.x=x;S.z=z;
+    /* facing the way they walk; standing, towards the car; with the bodywork between two of them, half round to it */
+    const fy=A.cv&&v>.1?Math.atan2(-s,.5):A.push?Math.atan2(-s,0):A.f?Math.PI:v>.25?Math.atan2(dx,dz):Math.atan2(-s,0);let r=fy-S.ry;r=Math.atan2(Math.sin(r),Math.cos(r));S.ry+=r*K(6);
+    S.w+=(Math.min(1,v/1.1)-S.w)*q;S.ph+=Math.min(l,.5)*4.1;for(const a of['kn','ln','hp','hy','cr'])S[a]+=(A[a]-S[a])*q;
+    const k=m.scale.x,c=Math.cos(S.ry),si=Math.sin(S.ry),own=p=>{const X=(s*p[0]-x)/k,Z=(p[2]-z)/k;return[c*X-si*Z,p[1]/k,si*X+c*Z]};let P=[A.L,A.R].map(p=>p&&own(p));if(A.H){const h=own(A.H);P=[[h[0]+.27,h[1]-.02,h[2]-.1],[h[0]-.27,h[1]-.02,h[2]-.1]]}
+    if(P[0]&&P[1]&&P[0][0]<P[1][0])P.reverse();P.forEach((w,j)=>{if(w){const O=S.T[j];if(!O||snap||S.g[j]<.05)S.T[j]=w;else for(let i=0;i<3;i++)O[i]+=(w[i]-O[i])*K(16)}S.g[j]+=((w?1:0)-S.g[j])*q});
+    m.position.set(x,0,z);m.rotation.y=S.ry;garPose(m,S)})}
+/* frame by frame: the two sets of people at the cars, the work on the team-mate's, and the other teams' parked cars with their warmers on until they go out */
 function garPlugs(){const im=ob.garIM;if(!im)return;{const c=ob.cam.position,see=Math.hypot(c.x-ob.garMid.x,c.z-ob.garMid.z)<420;for(const m of ob.garIn)m.visible=see; /* (what stands in them can't be made out from the far side of the lap) */}
-  {const hot=ob.mode==='hot',busy=s=>/^(in|box|push)$/.test(s),tm=hot&&(ob.tf||[]).find(o=>o.m.userData.mate);ob.garAt[0].visible=!(hot&&ob.hs&&busy(ob.hs.ph));ob.garAt[1].visible=!(tm&&busy(tm.st))}
+  {const hot=ob.mode==='hot',busy=s=>/^(in|box|push)$/.test(s),tm=hot&&(ob.tf||[]).find(o=>o.m.userData.mate);ob.garAt[0].visible=!(hot&&ob.hs&&busy(ob.hs.ph));ob.garAt[1].visible=!(tm&&busy(tm.st));const W=ob.garW;if(W){const c=ob.cam.position,n=c.distanceToSquared(W.at0||(W.at0=W.G.getWorldPosition(new THREE.Vector3())))<90*90;if(!n)ob.garAt[1].visible=false;garWorkStep(W,tm,n)}}
   const L=ob.mode==='hot'?(ob.tf||[]).filter(e=>e.st==='gar'&&e.m.visible&&!e.m.userData.mate):[],key=L.map(e=>e.id).join()+(L[0]?Math.round(L[0].m.position.x):'');if(key===im.userData.key)return;im.userData.key=key;
   const c=new THREE.Color(),up=new THREE.Matrix4().makeTranslation(0,.09,0);L.slice(0,TEAMS.length*2).forEach((e,i)=>{e.m.updateMatrix();im.setMatrixAt(i,up.clone().premultiply(e.m.matrix));im.setColorAt(i,c.set(kitCol(TEAMS[e.m.userData.ti])))});im.count=Math.min(L.length,TEAMS.length*2);im.visible=im.count>0;im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true}
 function inDRS(r,i){return r.drs.some(([s0,s1])=>s0<=s1?i>=s0&&i<=s1:i>=s0||i<=s1)}
