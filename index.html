@@ -10539,6 +10539,77 @@ function roadDecks(edges,fixed,key,r,nearest){
   }
   return plans
 }
+/* ---- parked cars ----
+   Everyday cars along the kerbs, front at +x, metres. Each kind is a body lofted through cross-sections (x, half-width, underside, top) and a cabin on
+   it: front glass from fb (foot) to ft (top), back glass from rt to rb, sides leaning in from zb to zt, roof at h, side windows as stretches of its length.
+   All stand on the same wheels (2.7 m apart, one mesh for the lot). Colours are per vertex; aP says what each part is: 1 paint (takes the car's own
+   colour), .5 glass and lamps (shiny), 0 rubber and trim. lite: for cars well away from the track, the same outline in about a third of the triangles */
+const KERB_CARS={
+  saloon:{b:[[2.34,.6,.36,.66],[2.27,.78,.24,.76],[2,.88,.2,.85],[1.45,.9,.2,.93],[.95,.9,.2,.98],[-1,.9,.2,1],[-1.75,.89,.2,1.03],[-2.2,.83,.24,1],[-2.32,.72,.4,.9]],fb:1.36,ft:.3,rt:-.8,rb:-1.98,zb:.8,zt:.58,h:1.45,win:[[.1,.47],[.5,.86]]},
+  hatch:{b:[[2.06,.6,.36,.68],[1.99,.78,.24,.79],[1.75,.88,.2,.88],[1.35,.9,.2,.96],[.95,.9,.2,1],[-1,.9,.2,1.04],[-1.65,.89,.2,1.06],[-1.93,.84,.24,1.02],[-2.02,.76,.4,.9]],fb:1.42,ft:.42,rt:-1.42,rb:-1.94,zb:.81,zt:.62,h:1.5,win:[[.1,.47],[.5,.83]]},
+  suv:{b:[[2.3,.64,.44,.84],[2.23,.82,.32,.98],[2,.89,.28,1.05],[1.45,.9,.28,1.1],[.95,.9,.28,1.13],[-1,.9,.28,1.15],[-1.75,.9,.28,1.16],[-2.17,.86,.32,1.14],[-2.27,.78,.46,1.04]],fb:1.36,ft:.5,rt:-1.74,rb:-2.18,zb:.83,zt:.67,h:1.69,win:[[.07,.38],[.41,.69],[.72,.9]]},
+  pickup:{b:[[2.52,.7,.46,.92],[2.45,.86,.34,1.06],[2.1,.9,.3,1.12],[1.4,.9,.3,1.14],[.95,.9,.3,1.15],[-.8,.9,.3,1.15],[-1.75,.9,.3,1.15],[-2.55,.89,.34,1.15],[-2.62,.86,.46,1.12]],fb:1.25,ft:.52,rt:-.62,rb:-.8,zb:.83,zt:.68,h:1.82,win:[[.08,.5],[.54,.92]],bed:[-.95,-2.5]},
+  van:{b:[[2.38,.66,.38,.78],[2.3,.83,.26,.92],[2.05,.89,.22,1.02],[1.5,.9,.22,1.1],[1,.9,.22,1.1],[-1,.9,.22,1.1],[-1.75,.9,.22,1.1],[-2.36,.89,.26,1.1],[-2.42,.87,.38,1.08]],fb:1.85,ft:1.15,rt:-2.34,rb:-2.4,zb:.87,zt:.8,h:1.96,win:[[.05,.3]]}};
+/* triangles [a,b,c,colour,part] to a mesh: wound to face away from the car, and shaded smoothly across edges of less than 40 degrees */
+function kerbCarGeo(tris){const T=THREE,n=tris.length,P=new Float32Array(n*9),M=new Float32Array(n*9),C=new Float32Array(n*9),A=new Float32Array(n*3),F=[],at=new Map(),c=new T.Color(),key=(p,g)=>Math.round(p[0]*500)+','+Math.round(p[1]*500)+','+Math.round(p[2]*500)+','+g;
+  tris.forEach((t,i)=>{let[p,q,r,col,part,from]=t;const N=(a,b,d)=>{const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[d[0]-a[0],d[1]-a[1],d[2]-a[2]];return[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]};let m=N(p,q,r);
+    const g=[0,1,2].map(k=>(p[k]+q[k]+r[k])/3),o=from||[g[0]*.7,.75,0];if(m[0]*(g[0]-o[0])+m[1]*(g[1]-o[1])+m[2]*(g[2]-o[2])<0){[q,r]=[r,q];m=m.map(x=>-x)}
+    const l=Math.hypot(...m)||1;m.area=l;F.push({v:[p,q,r],m:m.map(x=>x/l),l,part});for(const x of[p,q,r]){const k=key(x,part);let L=at.get(k);if(!L)at.set(k,L=[]);L.push(i)}
+    c.set(col);for(let k=0;k<3;k++){P.set([p,q,r][k],i*9+k*3);C.set([c.r,c.g,c.b],i*9+k*3);A[i*3+k]=part}});
+  F.forEach((f,i)=>f.v.forEach((x,k)=>{const s=[0,0,0];for(const j of at.get(key(x,f.part))){const g=F[j];if(g.m[0]*f.m[0]+g.m[1]*f.m[1]+g.m[2]*f.m[2]>.76)for(let d=0;d<3;d++)s[d]+=g.m[d]*g.l}const l=Math.hypot(...s)||1;M.set(s.map(v=>v/l),i*9+k*3)}));
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('normal',new T.BufferAttribute(M,3));g.setAttribute('color',new T.BufferAttribute(C,3));g.setAttribute('aP',new T.BufferAttribute(A,1));return g}
+function kerbCarBody(K,lite){const t=[],q=(a,b,c,d,col,part)=>t.push([a,b,c,col,part],[b,d,c,col,part]),W='#ffffff',GL='#12161b',TR='#1b1c1f',both=f=>{f(1);f(-1)},mid=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+  const st=lite?[0,2,4,6,8].map(i=>K.b[i]):K.b,ring=([x,w,b,top])=>lite?[[x,b,w],[x,top-.1,w],[x,top,w*.84],[x,top,0]]:[[x,b,w*.93],[x,b+.13,w],[x,top-.14,w],[x,top-.03,w*.95],[x,top,w*.84],[x,top+.025,0]],m=(p,s)=>[p[0],p[1],p[2]*s];
+  both(s=>{for(let i=0;i+1<st.length;i++){const A=ring(st[i]),B=ring(st[i+1]);for(let k=0;k+1<A.length;k++)q(m(A[k],s),m(A[k+1],s),m(B[k],s),m(B[k+1],s),!lite&&!k?TR:W,!lite&&!k?0:1)}
+    for(const i of[0,st.length-1]){const A=ring(st[i]),o=[st[i][0],st[i][2],0];for(let k=0;k+1<A.length;k++)t.push([o,m(A[k],s),m(A[k+1],s),!lite&&!k?TR:W,!lite&&!k?0:1])}});
+  /* the cabin */
+  const y=K.b[4][3]-.05,side=(u,v,s,o=0)=>{const a=mid([K.fb,y,K.zb],[K.rb,y,K.zb],u),b=mid([K.ft,K.h-.05,K.zt],[K.rt,K.h-.05,K.zt],u),p=mid(a,b,v);return[p[0],p[1],(p[2]+o)*s]},end=(f,u,v,o=0)=>{const a=f?[K.fb,y,K.zb]:[K.rb,y,K.zb],b=f?[K.ft,K.h-.05,K.zt]:[K.rt,K.h-.05,K.zt],p=mid(a,b,v);return[p[0]+(f?o:-o),p[1]+o*.6,p[2]*(2*u-1)]};
+  const sv=K===KERB_CARS.van;both(s=>{q(side(0,0,s),side(0,1,s),side(1,0,s),side(1,1,s),lite&&!sv?GL:W,lite&&!sv?.5:1);
+    const r0=side(0,1,s),r1=side(1,1,s),c0=[K.ft-.1,K.h,0],c1=[K.rt+.08,K.h,0];if(lite)q(r0,r1,[r0[0],K.h,0],[r1[0],K.h,0],W,1);else{const e0=[K.ft-.07,K.h-.012,K.zt*.86*s],e1=[K.rt+.06,K.h-.012,K.zt*.86*s];q(r0,r1,e0,e1,W,1);q(e0,e1,c0,c1,W,1);t.push([r0,e0,[K.ft,K.h-.05,0],W,1],[e0,c0,[K.ft,K.h-.05,0],W,1],[r1,e1,[K.rt,K.h-.05,0],W,1],[e1,c1,[K.rt,K.h-.05,0],W,1])}
+    if(!lite)for(const[a,b]of K.win)q(side(a,.1,s,.02),side(a+.02,.88,s,.02),side(b,.1,s,.02),side(b-.02,.88,s,.02),GL,.5)});
+  for(const f of[1,0]){const g=lite&&(f||!sv);q(end(f,0,0),end(f,1,0),end(f,0,1),end(f,1,1),g?GL:W,g?.5:1);if(!lite)q(end(f,.05,.05,.02),end(f,.95,.05,.02),end(f,.06,.92,.02),end(f,.94,.92,.02),GL,.5)}
+  /* lamps, grille, number plates, and the dark of the wheel arches */
+  const F=K.b[0],E=K.b[K.b.length-1],box=(x,z0,z1,y0,y1,c,p)=>q([x,y0,z0],[x,y1,z0],[x,y0,z1],[x,y1,z1],c,p),fh=F[3]-F[2],eh=E[3]-E[2];
+  both(s=>{box(F[0]+.015,s*F[1]*.56,s*F[1]*.97,F[3]-fh*.42,F[3]-.03,'#dfe6ea',.5);box(E[0]-.015,s*E[1]*.58,s*E[1]*.98,E[3]-eh*.5,E[3]-.05,'#8e1218',.5)});
+  if(!lite){box(F[0]+.012,-F[1]*.5,F[1]*.5,F[2]+.04,F[3]-fh*.4,'#15161a',0);box(F[0]+.03,-.25,.25,F[2]+.07,F[2]+.17,'#e4e4de',0);box(E[0]-.015,-.25,.25,E[2]+eh*.28,E[2]+eh*.28+.11,'#e4e4de',0);
+    both(s=>{for(const x of[1.35,-1.35]){const z=.913*s,c=[x,.33,z],p=a=>[x+.43*Math.cos(a),Math.max(.2,.33+.43*Math.sin(a)),z];for(let k=0;k<7;k++)t.push([c,p(-.3+k*.535),p(-.3+(k+1)*.535),'#0c0c0e',0])}
+      const a=side(.04,.06,s);q([a[0]-.05,a[1]+.02,a[2]],[a[0]-.05,a[1]+.15,a[2]],[a[0]-.08,a[1]+.02,a[2]+.19*s],[a[0]-.08,a[1]+.14,a[2]+.19*s],W,1)})}
+  if(K.bed){const z=.74,x0=K.bed[0],x1=K.bed[1],yb=K.b[6][3]+.045;q([x0,yb,-z],[x1,yb,-z],[x0,yb,z],[x1,yb,z],'#1a1b1e',0)}
+  return kerbCarGeo(t)}
+/* four wheels: the tyre's outer wall and lower tread, and an alloy rim */
+function kerbCarWheels(){const t=[];for(const x of[1.35,-1.35])for(const s of[1,-1]){const n=10,R=.335,y=R,p=(r,a,z)=>[x+r*Math.cos(a),y+r*Math.sin(a),z*s],A=k=>k*2*Math.PI/n+.1,o=[x,y,0];
+  for(let k=1;k+1<n;k++)t.push([p(R,A(0),.925),p(R,A(k),.925),p(R,A(k+1),.925),'#141416',0]);for(let k=0;k<5;k++){const a=-2*Math.PI/5+Math.PI/2+k*2*Math.PI/5,b=.44;t.push([p(.02,a+Math.PI,.94),p(.215,a-b,.94),p(.215,a+b,.94),'#73777e',.5])}
+  for(let k=5;k<10;k++){const a=p(R,A(k),.925),b=p(R,A(k+1),.925),c=p(R,A(k),.72),d=p(R,A(k+1),.72);t.push([a,b,c,'#101012',0,o],[b,d,c,'#101012',0,o])}}
+  return kerbCarGeo(t)}
+/* paint and glass: a highlight from the sun, and the sky (or the ground) mirrored in them, stronger the more glancing the view */
+function kerbCarPaint(night){const m=new THREE.MeshPhongMaterial({vertexColors:true,specular:night?0x22242a:0x6a6a66,shininess:70});
+  m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float aP;varying float vSh;').replace('#include <color_vertex>',`#include <color_vertex>
+#ifdef USE_INSTANCING_COLOR
+vColor.xyz=aP>.75?color.xyz*instanceColor.xyz:color.xyz;
+#endif
+vSh=aP>.75?1.:aP>.25?2.:0.;`);
+    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vSh;').replace('#include <specularmap_fragment>','float specularStrength=vSh*.5;').replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+{vec3 cv=normalize(vViewPosition),cr=reflect(-cv,normal);float cu=dot(cr,(viewMatrix*vec4(0.,1.,0.,0.)).xyz),cf=.045+.5*pow(1.-clamp(dot(normal,cv),0.,1.),4.);
+reflectedLight.indirectSpecular+=mix(${night?'vec3(.006,.006,.007),vec3(.012,.014,.022)':'vec3(.10,.10,.09),mix(vec3(.72,.80,.88),vec3(.26,.44,.78),clamp(cu,0.,1.))'},smoothstep(-.1,.14,cu))*cf*vSh;}`)};
+  m.customProgramCacheKey=()=>'parked'+(night?1:0);return m}
+/* whether a country drives on the left, roughly by where it is */
+function leftTraffic(la,lo){return la>49.8&&la<61&&lo>-11&&lo<1.9&&!(la<51.2&&lo>1.45)||la>30.5&&la<46&&lo>129.3&&lo<146||la<-10&&lo>112||la>5&&la<29&&lo>68&&lo<89||la<0&&lo>11.5&&lo<42||la>-11&&la<7.5&&lo>95&&lo<120||la>5.6&&la<20.4&&lo>97.4&&lo<102.4||la>22.1&&la<22.57&&lo>113.52&&lo<114.5||la>34.5&&la<36.1&&(lo>14.1&&lo<14.6||lo>32.2&&lo<34.7)}
+function parkCars(parked,night,out){const T=THREE,G=st.G,us=G.lon0<-50&&G.lat0>15,pk=[],o=[],hv=(p,k)=>{const v=Math.sin(p[0]*(k+12.9898)+p[1]*78.233+k)*43758.5453;return v-Math.floor(v)};
+  const mix=us?['saloon','suv','suv','saloon','pickup','hatch','suv','saloon','pickup','suv']:['hatch','saloon','suv','hatch','van','hatch','suv','saloon','hatch','suv'];
+  const cols=['#eceded','#eceded','#e2e2df','#17181b','#17181b','#23252a','#4a4d53','#5b5e64','#a9acb1','#bcbfc4','#21406e','#2f5a8f','#8a1c20','#a3282a','#33463a','#b7a88a'];
+  /* (two stretches of street can meet or run together: never a car inside another) */
+  const near0=new Map();for(const p of parked){if(pk.length>=3500)break;const a=Math.floor(p[0]/6),b=Math.floor(p[1]/6);let hit=false;for(let i=-1;i<2&&!hit;i++)for(let j=-1;j<2&&!hit;j++)for(const q of near0.get((a+i)*100003+b+j)||[])if(Math.hypot(q[0]-p[0],q[1]-p[1])<5.6){hit=true;break}
+    if(hit)continue;const k=a*100003+b;if(!near0.has(k))near0.set(k,[]);near0.get(k).push(p);pk.push(p)}
+  /* each on the slope of the street it stands on */
+  const M=pk.map(([x,y,a])=>{const c=Math.cos(a),s=Math.sin(a),h=(f,l)=>tH(x+c*f+s*l,y+s*f-c*l),h1=h(1.35,0),h2=h(-1.35,0),h3=h(0,.8),h4=h(0,-.8),X=new T.Vector3(c,clamp((h1-h2)/2.7,-.3,.3),-s).normalize(),Z=new T.Vector3(s,clamp((h3-h4)/1.6,-.2,.2),c),Y=new T.Vector3().crossVectors(Z,X).normalize();Z.crossVectors(X,Y);return new T.Matrix4().makeBasis(X,Y,Z).setPosition(x,(h1+h2)/2+.02,-y)});
+  const L=new Map();pk.forEach(([x,y],k)=>{const q=mix[Math.floor(hv(pk[k],1)*mix.length)]+(out(x,y)<65?'':' far');let l=L.get(q);if(!l)L.set(q,l=[]);l.push(k)});
+  const mat=kerbCarPaint(night),Q=new T.Color(),add=(g,m,I,nm,col)=>{const im=new T.InstancedMesh(g,m,I.length);im.name=nm;I.forEach((k,n)=>{im.setMatrixAt(n,M[k]);if(col)im.setColorAt(n,Q.set(col(pk[k])))});if(im.instanceColor)im.instanceColor.needsUpdate=true;ob.scene.add(im);o.push(im);return im};
+  for(const[q,I]of L){const[n,far]=q.split(' ');add(kerbCarBody(KERB_CARS[n],!!far),mat,I,'parked '+q,p=>cols[Math.floor(hv(p,5)*cols.length)])}
+  const all=pk.map((_,k)=>k);add(kerbCarWheels(),mat,all,'parked car wheels',()=>'#ffffff');
+  /* the soft shade under each */
+  const sh=canvasTex(128,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.lineJoin='round';for(let k=0;k<12;k++){x.globalAlpha=.16;x.fillStyle=x.strokeStyle='#000';const d=12+k,v=2*(11-k);x.lineWidth=v||1;x.beginPath();x.rect(d+5,d+1,w-2*d-10,h-2*d-2);x.fill();x.stroke()}});
+  {const m=add(new T.PlaneGeometry(6.3,3.3).rotateX(-Math.PI/2).translate(0,.02,0),new T.MeshBasicMaterial({map:sh,color:0,transparent:true,opacity:night?.5:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}),all,'parked car shade');m.renderOrder=1}
+  return o}
 function drawStreets(r,hw,again){ // the real side streets from the street download: asphalt and markings, raised pavements with kerbs, junctions, crossings, parked cars
   const T=THREE,G=st.G,inTrack=new Set(r.E),night=obNight(),N=r.N,W=r.Wd;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;r.S.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
@@ -10893,7 +10964,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
        6 m (a lane of nearly 4 m left beside them, as on most city side streets) */
     if(w>=2.9&&!up&&!fw&&(typeof k==='number'||/^(residential|living_street|unclassified|tertiary)$/.test(e.cls))){
       const street=typeof k==='number'?k:e.way,lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of w>=4.2?[1,-1]:[street%2?1:-1])for(let d=lo;d<hi;d+=6.2){const h=Math.abs((Math.sin(street*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
-      const q=at(d,sd*(w-1.15)),q2=at(d+1,sd*(w-1.15));if(out(q[0],q[1])<4||under(q)||ob.inPit&&ob.inPit(q[0],q[1])||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2))continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0]),h])}}}
+      const q=at(d,sd*(w-1.15)),q2=at(d+1,sd*(w-1.15));if(out(q[0],q[1])<4||under(q)||ob.inPit&&ob.inPit(q[0],q[1])||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2))continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0])+(!e.ow&&sd>0!==leftTraffic(G.lat0,G.lon0)?Math.PI:0),h])}}} /* (facing the way that side of the street drives) */
   // the pavement corners at each junction, with their kerbs
   for(const[K,A,Ko,Bc]of corners){if(out(K[0],K[1])<1.5)continue;qd('pave',P(...K,PV),P(...A,PV),P(...Bc,PV),P(...Ko,PV),[[0,0],[0.8,0],[0,0.8],[0.8,0.8]]);
     qd('kerb',P(...A,PV),P(...A,-0.4),P(...Ko,PV),P(...Ko,-0.4));qd('kerb',P(...Ko,PV),P(...Ko,-0.4),P(...Bc,PV),P(...Bc,-0.4))}
@@ -10933,13 +11004,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     ob.scene.add(im);ob.flat.push(im)
   }
   if(ob._tents){ob.flat.push(...ob._tents);ob._tents=null}
-  // parked cars: a body and a glasshouse, in everyday colours
-  if(parked.length){const pk=parked.slice(0,3500),body=new T.BoxGeometry(4.3,0.85,1.78);body.translate(0,0.62,0);const cab=new T.BoxGeometry(2.3,0.62,1.6);cab.translate(-0.2,1.35,0);
-    const cols=['#e8e8e8','#1d1f24','#8a8d93','#b9bcc2','#7a1f22','#1f3d6b','#2f4a36','#c9b99a','#f2f2f2','#3a3c42'],M=new T.Matrix4(),Q=new T.Color();
-    const bi=new T.InstancedMesh(body,new T.MeshLambertMaterial({color:0xffffff}),pk.length),ci=new T.InstancedMesh(cab,new T.MeshLambertMaterial({color:night?0x15181d:0x2a3038}),pk.length),
-      wi=new T.InstancedMesh(mergeG([[1.35,0.8],[1.35,-0.8],[-1.35,0.8],[-1.35,-0.8]].map(([x,z])=>new T.CylinderGeometry(0.33,0.33,0.22,12).rotateX(Math.PI/2).translate(x,0.33,z))),new T.MeshLambertMaterial({color:0x151515}),pk.length);
-    pk.forEach(([x,y,a,h],k)=>{M.makeRotationY(a);M.setPosition(x,tH(x,y),-y);bi.setMatrixAt(k,M);ci.setMatrixAt(k,M);wi.setMatrixAt(k,M);bi.setColorAt(k,Q.set(cols[Math.floor(h*97)%cols.length]))});
-    if(bi.instanceColor)bi.instanceColor.needsUpdate=true;wi.name='parked car wheels';ob.scene.add(bi,ci,wi);ob.flat.push(bi,ci,wi)}
+  if(parked.length)ob.flat.push(...parkCars(parked,night,out));
   // the life of the pavement: lamps, bins, benches, bus shelters and the people walking by
   /* (each kind thinned evenly over the whole city when there are too many, not cut off after the first streets drawn) */
   const thin=(L,n)=>{if(L.length<=n)return L;const K=L.filter((_,k)=>Math.floor(k*n/L.length)!==Math.floor((k-1)*n/L.length));L.length=0;L.push(...K);return L};
