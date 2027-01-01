@@ -53,6 +53,23 @@ window.frame=(view,play=false)=>{
     cars:ob.list.length,position:ob.cam.position.toArray(),fov:ob.cam.fov,
     gear:ob.f.gear,wheelGear:ob.wheel?.userData.gear,triangles:ob.ren.info.render.triangles};
 };
+/* Explore, left alone: what is drawn must go on looking at the point Explore is aimed at. Read as the picture is drawn: later steps of the
+   frame (the blur) can put the camera's matrix right again after the event */
+window.checkExplore=()=>{
+  const saved=ob.view,aim=new THREE.Vector3(),dir=new THREE.Vector3(),draw=ob.ren.render;let worst=0,seen=0,i=0;
+  ob.ren.render=function(sc,cam){
+    draw.call(this,sc,cam);
+    if(sc!==ob.scene||cam!==ob.cam||i<4)return;
+    const m=cam.matrixWorld,e=m.elements;seen++;
+    dir.set(-e[8],-e[9],-e[10]);aim.copy(ob.fc.t).sub(new THREE.Vector3().setFromMatrixPosition(m));
+    worst=Math.max(worst,dir.angleTo(aim));
+  };
+  try{for(;i<12;i++)window.frame('free')}finally{ob.ren.render=draw}
+  window.frame(saved);
+  if(seen<8)throw Error('Explore was not drawn');
+  if(!(worst<0.002))throw Error('Explore looks '+(worst*180/Math.PI).toFixed(0)+' degrees away from its target');
+  return 'aimed';
+};
 window.checkDriverCam=()=>{
   const check=(ok,msg)=>{if(!ok)throw Error(msg)};
   const select=$('#obcam'),saved=ob.view,time=rp.t;
@@ -931,6 +948,7 @@ def run():
         print("Walls", page.evaluate("checkWalls()"), flush=True)
         print("Paint", page.evaluate("checkPaint()"), flush=True)
         print("Visor", page.evaluate("checkVisor()"), flush=True)
+        print("Explore", page.evaluate("checkExplore()"), flush=True)
         for width, height in [(800, 520), (390, 844), (844, 390)]:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_function("""() => {

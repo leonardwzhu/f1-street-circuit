@@ -5114,10 +5114,13 @@ function sndSet(on,rpm,thr,kerb,v,squeal=0,crowd=0,sp=null){
 /* three.js works out every object's place in the world afresh each time it draws, and a frame draws the scene several times over (the mirrors, the cars' movement
    for the blur). Nearly all of it stands still, so an object whose own place hasn't changed since, under a parent that hasn't moved, is left as it was */
 function quietMatrices(){const P=THREE.Object3D.prototype;if(P.quiet)return;P.quiet=1;let draw=false;
+  /* the place written down is always the one the matrix was last made from, whoever asked for it: lookAt makes the matrix before it turns the object, so a camera
+     aimed twice in a frame (in the car, then by Explore) would otherwise seem not to have moved and keep the first aim */
+  const make=P.updateMatrix;P.updateMatrix=function(){const p=this.position,q=this.quaternion,s=this.scale,c=this._was||(this._was=[0,0,0,0,0,0,0,0,0,0,null]);
+    c[0]=p.x;c[1]=p.y;c[2]=p.z;c[3]=q._x;c[4]=q._y;c[5]=q._z;c[6]=q._w;c[7]=s.x;c[8]=s.y;c[9]=s.z;c[10]=this.parent;make.call(this)};
   P.updateMatrixWorld=function(force){
-    if(this.matrixAutoUpdate){const p=this.position,q=this.quaternion,s=this.scale,c=this._was||(this._was=[NaN,0,0,0,0,0,0,0,0,0,null]);
-      if(c[0]!==p.x||c[1]!==p.y||c[2]!==p.z||c[3]!==q._x||c[4]!==q._y||c[5]!==q._z||c[6]!==q._w||c[7]!==s.x||c[8]!==s.y||c[9]!==s.z||c[10]!==this.parent){
-        c[0]=p.x;c[1]=p.y;c[2]=p.z;c[3]=q._x;c[4]=q._y;c[5]=q._z;c[6]=q._w;c[7]=s.x;c[8]=s.y;c[9]=s.z;c[10]=this.parent;this.updateMatrix()}}
+    if(this.matrixAutoUpdate){const p=this.position,q=this.quaternion,s=this.scale,c=this._was;
+      if(!c||c[0]!==p.x||c[1]!==p.y||c[2]!==p.z||c[3]!==q._x||c[4]!==q._y||c[5]!==q._z||c[6]!==q._w||c[7]!==s.x||c[8]!==s.y||c[9]!==s.z||c[10]!==this.parent)this.updateMatrix()}
     if(this.matrixWorldNeedsUpdate||force){if(this.parent===null)this.matrixWorld.copy(this.matrix);else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld,this.matrix);this.matrixWorldNeedsUpdate=false;force=true}
     /* (drawing a scene: what is hidden is passed over, and caught up with when it's shown again) */
     const C=this.children,top=this.isScene&&!draw;if(top)draw=true;
