@@ -10354,14 +10354,18 @@ function buildScene(r){
     const m=carMesh(TEAMS[ti].id,d.code,wxTY());m.visible=false;m.userData.code=d.code;m.userData.ti=ti;m.userData.bay=ob.tfM.filter(o=>o.userData.ti===ti).length;m.userData.col=TEAMS[ti].col;m.userData.name=d.name;ob.carGroup.add(m);ob.tfM.push(m)}ob.tf=null}
   {const g=scMesh();g.visible=false;ob.sc=g;ob.carGroup.add(g)}
   if(st.race)st.race.res.cars.forEach(c=>{const t=TEAMS.find(t=>t.name===c.team),m=carMesh(t?t.id:'F1',c.code,c.stints[0].c);ob.carGroup.add(m);ob.cars[c.id]=m});
-  /* TV cameras, placed as a broadcaster places them, on towers and platforms behind the barriers: at each corner a long-lens camera on the outside,
-     8 m up, looking back up the road at the cars braking towards it from as far as it can see (up to 500 m); one on the outside of the exit, 5 m up,
-     that pans with them as they go by and holds them as they go away; another long lens on the inside, past the apex; and pan cameras every 200 m or so along the straights. All stand on platforms behind the barrier, high enough to see over the catch fence */
-  const tc=[];r.C.forEach((c,k)=>{const sd=c.ang>0?-1:1,nm='Turn '+(k+1);tc.push({i:(c.i0+Math.round(8/DS))%N,sd,kind:'long',name:nm,h:12,back:500,fwd:12});tc.push({i:(c.ap+Math.round(10/DS))%N,sd:-sd,kind:'long',name:nm,h:10,back:350,fwd:20}); /* (and one on the inside, past the apex, looking across at the car as it brakes and turns in: clear of the outside fence the braking line runs along) */
-    tc.push({i:(c.i1+Math.round(25/DS))%N,sd,kind:'pan',name:nm,h:6.5,back:130,fwd:Math.min(420,Math.max(150,(c.after||200)-20))})});
+  /* TV cameras, placed as a broadcaster places them. At each corner: a long lens on a platform outside, just over the catch fence, looking back up
+     the road from as far as it can see (up to 500 m); another inside, past the apex; one at the barrier's foot, lens at knee height, with the whole
+     straight, its stands and the sky stacked up behind the car; a pan camera on the outside of the exit; and at a real corner a crane, high up, that
+     takes in the whole of it. Along the straights every 200 m or so, by turns, a crane beside the road (far enough from the cars to swing round with them as they go by), a pan camera and a low one */
+  const tc=[];r.C.forEach((c,k)=>{const sd=c.ang>0?-1:1,nm='Turn '+(k+1);tc.push({i:(c.i0+Math.round(8/DS))%N,sd,kind:'long',name:nm,h:7,back:500,fwd:12});tc.push({i:(c.ap+Math.round(10/DS))%N,sd:-sd,kind:'long',name:nm,h:6.5,back:350,fwd:20}); /* (and one on the inside, past the apex, looking across at the car as it brakes and turns in: clear of the outside fence the braking line runs along) */
+    tc.push({i:(c.i0+Math.round(14/DS))%N,sd,kind:'low',name:nm,h:.85,back:420,fwd:-14});
+    if(Math.abs(c.ang)>50&&c.va<50)tc.push({i:c.ap,sd,kind:'crane',name:nm,h:12,back:170,fwd:170});
+    tc.push({i:(c.i1+Math.round(25/DS))%N,sd,kind:'pan',name:nm,h:5.6,back:130,fwd:Math.min(420,Math.max(150,(c.after||200)-20))})});
   tc.sort((a,b)=>a.i-b.i);if(!tc.length)tc.push({i:0,sd:1,kind:'pan',name:'Start',h:5,back:150,fwd:150});
-  for(let k=0,n=tc.length;k<n;k++){const a=tc[k],b=tc[(k+1)%n],gap=((b.i-a.i+N)%N||N)*DS,m=Math.floor(gap/200);for(let q=1;q<=m&&gap>250;q++)tc.push({i:(a.i+Math.round(q*gap/(m+1)/DS))%N,sd:q%2?-a.sd:a.sd,kind:'pan',name:'Straight',h:6.5,back:220,fwd:320})}
-  tc.sort((a,b)=>a.i-b.i);ob.tvCams=tc.map(c=>{const ro=ob.RO?ob.RO[c.sd>0?0:1][c.i]:2,p=obPos(r,c.i,c.sd*(r.Wd[c.i]/2+Math.min(ro,25)+1.5));return{...c,x:p.x,y:p.y+c.h,z:p.z}}); /* (on a platform just behind the barrier and its fence, wherever that is) */ob.tv=null;
+  for(let k=0,n=tc.length;k<n;k++){const a=tc[k],b=tc[(k+1)%n],gap=(n>1?(b.i-a.i+N)%N:N)*DS,m=Math.max(1,Math.floor(gap/200));for(let q=1;q<=m&&gap>170;q++){const at=(a.i+Math.round(q*gap/(m+1)/DS))%N,sd=q%2?-a.sd:a.sd;tc.push(q%2?{i:at,sd,kind:'crane',name:'Straight',h:13,back:260,fwd:260}:{i:at,sd,kind:'pan',name:'Straight',h:5.6,back:220,fwd:320});
+    if(q%2===0)tc.push({i:(at+Math.round(60/DS))%N,sd,kind:'low',name:'Straight',h:.85,back:260,fwd:-14})}}
+  tc.sort((a,b)=>a.i-b.i);ob.tvCams=tc.map(c=>{const ro=ob.RO?ob.RO[c.sd>0?0:1][c.i]:2,low=c.kind==='low',lat=r.Wd[c.i]/2+(low?Math.min(ro,16)-.45:Math.min(ro,25)+1.5),p=obPos(r,c.i,c.sd*lat);return{...c,lat,x:p.x,y:(low?Math.max(p.y,tH(p.x,-p.z)):p.y)+c.h,z:p.z}}); /* (on a platform just behind the barrier and its fence, wherever that is; the low ones just inside it) */ob.tvMap=null;ob.tv=null;
   ob.bldMesh=null;if(ob.builtFor!==r)ob.cityTry=0;ob.builtFor=r;setTimeout(()=>{if(ob.builtFor===r)wideLand(r)},400);ob.raceFor=st.race;ob.bldFor=null;ob.streetsFor=null;ob.hwDrawn=null;ob.flat=[];ob.greens=[];clearTimeout(ob.cityTimer);
   // mini map
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;r.S.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])});
@@ -11443,6 +11447,7 @@ function crowdLayer(r,B,night){const T=THREE,N=r.N,W=r.Wd;if(!ob.RO||st.G.real&&
           if(out(x,y)<0.9||inB(x,y)||ob.zones.some(z=>Math.hypot(x-z[0],y-z[1])<z[2])||(ob.esc||[]).some(z=>Math.hypot(x-z[0],y-z[1])<z[2]+1.5)||ob.inPit&&ob.inPit(x,y))continue;
           const c=obPos(r,i,0);ppl.push([x,y,Math.atan2(c.x-x,c.z+y)+(rnd()-0.5)*0.9,rnd(),rnd()]) /* (facing the track) */}}}}
   if(!ppl.length)return;
+  ob.crowdAt=ppl;ob.tvMap=null; /* (the TV cameras look past them: tvSight) */
   const NF=night?0.6:1,M=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler(),V=new T.Vector3(),S=new T.Vector3(),K=peopleKit(),mat=peopleMat();
   // Three r128 does not frustum-cull an InstancedMesh. Keep the crowd in
   // local sections with a single bounding sphere shared by all its poses.
@@ -16319,22 +16324,34 @@ function losClear(a,b){ // nothing of the city (buildings, trees) between two po
     if(rc.intersectObject(m,false,hits).length)return false;
   }
   return true}
-/* the catch fence (3.9 m tall, along the barrier on each side) between a TV camera and the car on the racing line at fi: the line of sight is followed
-   to the nearest stretch of the lap, and where it crosses either fence (short of the last few metres to the car) it must pass over the top. Through a long lens a fence
-   anywhere between fills the picture with its mesh and posts */
-function fenceClear(r,c,fi){const N=r.N,RO=ob.RO;if(!RO)return true;const k=((Math.round(fi)%N)+N)%N,q=obPos(r,k,r.rl.off[k]),A={x:c.x,y:c.y,z:c.z},B={x:q.x,y:q.y+0.6,z:q.z};
-  let span=((k-c.i+N)%N);if(span>N/2)span-=N;let prev=null;
-  const D=Math.hypot(B.x-A.x,B.z-A.z),tEnd=1-12/Math.max(D,24);for(let s=1;s<=40;s++){const t=s/41*tEnd,x=A.x+(B.x-A.x)*t,z=A.z+(B.z-A.z)*t,y=A.y+(B.y-A.y)*t,j=(()=>{const j0=Math.round(c.i+span*t);let bj=0,bd=1e18;for(let q=-40;q<=40;q+=2){const jj=((j0+q)%N+N)%N,o=r.S[jj],dd=(o[0]-x)**2+(o[1]+z)**2;if(dd<bd){bd=dd;bj=jj}}for(let q=-2;q<=2;q++){const jj=((bj+q)%N+N)%N,o=r.S[jj],dd=(o[0]-x)**2+(o[1]+z)**2;if(dd<bd){bd=dd;bj=jj}}return bj})(),o=obPos(r,j,0),lat=(x-o.x)*-o.dz+(z-o.z)*o.dx,o1=obPos(r,j,1),sg=Math.sign((o1.x-o.x)*-o.dz+(o1.z-o.z)*o.dx)||1,L=lat*sg,
-      side=L>0?0:1,fl=r.Wd[j]/2+RO[side][j],out=Math.abs(L)-fl;
-    if(prev!=null&&Math.sign(out)!==Math.sign(prev)&&RO[side][j]<25&&y-o.y<4.3)return false;prev=out}
+/* What the barriers, the crowd and the ground hide from a TV camera. A map of the circuit in 2 m squares says where the road between the barriers is, and
+   how high; another, how high the spectators' heads are. A line of sight is walked across it: where it goes in or out between any two barriers, of
+   this part of the lap or another running near it, it must pass over the top of the 3.9 m fence (or, in the last metres to the car, over the wall at its foot:
+   a fence just in front of the car is a haze, one in front of the lens fills the picture), and it may not run through the crowd or a hillside */
+function tvMap(r){if(ob.tvMap&&ob.tvMap.r===r)return ob.tvMap;const N=r.N,RO=ob.RO,C=2;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of r.S){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1])}
+  x0-=50;y0-=50;const nx=Math.ceil((x1+50-x0)/C),ny=Math.ceil((y1+50-y0)/C),road=new Float32Array(nx*ny).fill(-1e6),head=new Float32Array(nx*ny).fill(-1e6),roof=new Float32Array(nx*ny).fill(1e6),open=new Uint8Array(nx*ny);
+  const at=(x,y)=>{const a=Math.floor((x-x0)/C),b=Math.floor((y-y0)/C);return a<0||b<0||a>=nx||b>=ny?-1:b*nx+a};
+  for(let i=0;i<N;i++)for(const f of[0,1/3,2/3]){const l=r.Wd[i]/2+Math.min(25,RO?RO[1][i]:2)+1,h=r.Wd[i]/2+Math.min(25,RO?RO[0][i]:2)+1,a=obPos(r,i+f,0),b=obPos(r,i+f,1),ux=b.x-a.x,uz=b.z-a.z;
+    for(let t=-l;t<=h+.01;t+=1.4){const k=at(a.x+ux*t,-(a.z+uz*t));if(k>=0){if(a.y>road[k])road[k]=a.y;const g=tH(a.x+ux*t,-(a.z+uz*t));if(g>a.y+3.5)roof[k]=g; /* (the road in a tunnel: the ground is over it) */if(RO&&RO[t>0?0:1][i]>=25)open[k]=1}}}
+  for(const q of ob.crowdAt||[]){const k=at(q[0],q[1]);if(k>=0)head[k]=Math.max(head[k],tH(q[0],q[1])+1.85)}
+  return ob.tvMap={r,at,road,head,open,roof}}
+function tvSight(r,a,b){const M=tvMap(r),dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,len=Math.hypot(dx,dy,dz),n=Math.ceil(len/1.6);if(len<6)return true;let was=null,wy=0,over=false;
+  for(let s=0;s<n;s++){const t=s/n,d=len*t,x=a.x+dx*t,y=a.y+dy*t,z=a.z+dz*t,k=M.at(x,-z),ry=k<0?-1e6:M.road[k],inn=ry>-1e5;
+    if(d<3.5){was=inn;wy=ry;continue} /* (the camera's own platform) */
+    if(inn!==was&&!(k>=0&&M.open[k])){const top=(inn?ry:wy)+(len-d<13?1.25:4);if(y<top)return false}
+    if(k>=0&&M.roof[k]<1e5){if(y>M.roof[k])over=true;else if(over)return false}else over=y>wy+4;
+    if(inn?y<ry+.1:k>=0&&y<M.head[k]&&len-d>2)return false;
+    if(!inn&&s%3===0&&len-d>6&&y<tH(x,-z)+.15)return false;
+    was=inn;if(inn)wy=ry}
   return true}
+function fenceClear(r,c,fi){if(!ob.RO)return true;const k=((Math.round(fi)%r.N)+r.N)%r.N,q=obPos(r,k,r.rl.off[k]);return tvSight(r,c,{x:q.x,y:q.y+.6,z:q.z})}
 /* what else stands by the track in a long lens's way: lamp posts and the banners on them, marshal posts, stands, the pit building, gantries, signs.
    Listed once for each state of the city; three rays, to the car's middle and to either side of it, so a thin pole across part of it counts too */
 function solidClear(a,b,one){const T=THREE,key=ob.scene.children.length+':'+(ob.city||[]).length;let K=ob.tvSolid;
   if(!K||K.sc!==ob.scene||K.key!==key){K=ob.tvSolid={sc:ob.scene,key,L:[]};const known=new Set([...(ob.city||[]),...(ob.tvBlock||[])]);
     const walk=o=>{if(o===ob.carGroup||o===ob.sky||o===ob.terr||o.userData.trk)return;
       if(o.isMesh&&!known.has(o)&&o.geometry.attributes.position&&!/spectator|people|crew|tyre|suits|line|runoff|cap|grime/.test(o.name)){if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
-        if(o.isInstancedMesh?/lamp|banner|marshal|post|pole|tree|palm/.test(o.name):o.geometry.boundingSphere.radius<25||/stand|building|shelter|gantry|pier/.test(o.name)){o.updateMatrixWorld();K.L.push(o)}}
+        if(o.isInstancedMesh?/lamp|banner|marshal|post|pole|tree|palm/.test(o.name):o.geometry.boundingSphere.radius<25||/stand|building|shelter|gantry|pier|soffit/.test(o.name)){o.updateMatrixWorld();K.L.push(o)}}
       for(const c of o.children)walk(c)};walk(ob.scene)}
   const rc=ob.rc2||(ob.rc2=new T.Raycaster()),d=new T.Vector3(),hit=[],nx=b.z-a.z,nz=a.x-b.x,nl=Math.hypot(nx,nz)||1;
   for(const w of one?[0]:[0,1.5,-1.5]){d.set(b.x+nx/nl*w-a.x,b.y-a.y,b.z+nz/nl*w-a.z);const len=d.length();rc.set(a,d.normalize());rc.near=.1;rc.far=Math.max(1,len-4);
@@ -16346,8 +16363,8 @@ function camSees(r,c,fi){const T=THREE,k=Math.round(fi),q=obPos(r,k,0),a=new T.V
 function tvSettle(r,i){const C=ob.tvCams,N=r.N,nc=(ob.city||[]).length;let best=null,bd=1e9;
   for(const c of C){if(c.set===nc)continue;const d=(c.i-i+N)%N;if(d<bd){bd=d;best=c}}
   if(!best||bd*DS>900)return;const c=best;if(c.tryN!==nc){c.tryN=nc;c.tk=0;c.o0=c.o0||{x:c.x,y:c.y,z:c.z};c.bs=-1}
-  const[al,up]=[[0,0],[4,0],[-4,0],[0,3],[8,2],[-8,2],[0,6]][c.tk],q=obPos(r,c.i,0),a={...c.o0,i:c.i,x:c.o0.x+q.dx*al,y:c.o0.y+up,z:c.o0.z+q.dz*al};let n=0,m=0;
-  for(const f of c.kind==='long'?[-30,-60,-100,-150,-210]:[-90,-50,30,70,130]){if(f<-c.back||f>c.fwd)continue;m++;const k=(c.i+f/DS+N)%N;if(camSees(r,a,k)&&fenceClear(r,a,k))n++}
+  const[al,up]=(c.kind==='low'?[[0,0],[8,0],[-8,0],[16,0],[-16,0],[24,0],[0,.6]]:[[0,0],[4,0],[-4,0],[0,2.5],[8,2],[-8,2],[0,6]])[c.tk],q=obPos(r,c.i,0),a={...c.o0,i:c.i,x:c.o0.x+q.dx*al,y:c.o0.y+up,z:c.o0.z+q.dz*al};let n=0,m=0;
+  for(const f of c.kind==='long'?[-30,-60,-100,-150,-210]:c.kind==='low'?[-25,-50,-90,-140,-200]:[-90,-50,30,70,130]){if(f<-c.back||f>c.fwd)continue;m++;const k=(c.i+f/DS+N)%N;if(fenceClear(r,a,k)&&camSees(r,a,k))n++}
   const sc=n/Math.max(1,m)-.004*Math.abs(al)-.012*up;if(sc>c.bs){c.bs=sc;c.bp=a}
   if(++c.tk>=7||n===m){Object.assign(c,{x:c.bp.x,y:c.bp.y,z:c.bp.z,set:nc,losN:null,frN:null})}}
 /* the TV director. Shots as a Grand Prix broadcast cuts them: a long-lens camera picking the car up far down the road and holding it, tight, as
@@ -16362,17 +16379,22 @@ function tvTick(dt){const S=ob.tv;if(!S)return null;S.clk+=dt;if(S.mode==='ob'){
 function tvCam(r,p,fi,v,dt){
   const T=THREE,N=r.N,C=ob.tvCams,i=p.i,L=N*DS;let S=ob.tv;
   const rel=c=>{let d=((i-c.i+N)%N)*DS;if(d>L/2)d-=L;return d}; // where the car is against a camera: <0 still coming, >0 gone past
-  const see=(c,d)=>{const nc=(ob.city||[]).length;if(c.losN!==nc){c.losN=nc;c.vis={}}const key=Math.round(d/20);if(c.vis[key]==null){const f=(c.i+d/DS+N)%N;c.vis[key]=camSees(r,c,f)&&fenceClear(r,c,f)}return c.vis[key]};
+  const see=(c,d)=>{const nc=(ob.city||[]).length;if(c.losN!==nc){c.losN=nc;c.vis={}}const key=Math.round(d/20);if(c.vis[key]==null){const f=(c.i+d/DS+N)%N;c.vis[key]=fenceClear(r,c,f)&&camSees(r,c,f)}return c.vis[key]};
   const free=c=>{const nc=(ob.city||[]).length;if(c.frN!==nc){c.frN=nc;c.fr=losClear(new T.Vector3(c.x,c.y+150,c.z),new T.Vector3(c.x,c.y+0.5,c.z))}return c.fr}; /* (nothing over the platform: not inside a building, nor under a balcony) */
   const covers=(c,d)=>d>=-c.back&&d<=c.fwd&&free(c)&&see(c,d)&&see(c,Math.min(c.fwd,d+40)); /* (in its range, and it can see the car there and a little further on) */
   const others=()=>{const out=[];for(const m of[...Object.values(ob.cars||{}),...(ob.tf||[]).map(e=>e.m),ob.hot])if(m&&m.visible&&m.parent){const q=m.position,dd=Math.hypot(q.x-p.x,q.z-p.z);if(dd>1.5&&dd<45)out.push({m,dd,ah:(q.x-p.x)*p.dx+(q.z-p.z)*p.dz})}return out};
-  const tele=(c,d)=>d<-40?-26:c.fwd; /* (how far along a shot started here is good for: coming, until it is almost under the camera; going, to the end) */
+  /* a pan camera standing well back from a slow enough corner swings right round with the car as it goes by; else the cut comes before it does */
+  const thru=c=>c.kind==='crane'||c.kind==='pan'&&Math.hypot(c.lat,c.h)>v/2.1,near=c=>c.kind==='low'?-16:-26;
+  const tele=(c,d)=>d<-40&&!thru(c)?near(c):c.fwd; /* (how far along a shot started here is good for: coming, until it is almost under the camera; going, to the end) */
   tvSettle(r,i);
   const lbl=t=>{const el=$('#obtv');if(el.textContent!==t)el.textContent=t};
   const cap=(kind)=>{const el=$('#obtvlt');if(!el)return;const d=radDrv(),rc=ob.mode==='race'&&st.race&&st.race.res?st.race.res.cars[ob.follow]:null,tm=ob.gTeam!=null?TEAMS[ob.gTeam]:null;el.style.setProperty('--tc',rc?rc.col:tm?tm.col:'#e10600');
     el.innerHTML=`<b>${esc(d.code)}</b><span>${esc(d.name)}</span>${kind?`<i>${esc(kind)}</i>`:''}`;el.hidden=false;el.classList.remove('out');clearTimeout(ob.tvLt);ob.tvLt=setTimeout(()=>el.classList.add('out'),3800)};
-  const start=(mode,o={})=>{const was=S.mode;Object.assign(S,{mode,t0:S.clk,aim:null,aimV:null,hp:null,hy:null,ray:null,rayF:null,rayT:-9,lost:0,...o});S.last=mode==='cam'?C[S.k].kind:mode;if(mode==='cam')S.sd=C[S.k].sd;
+  const start=(mode,o={})=>{const was=S.mode;Object.assign(S,{mode,t0:S.clk,aim:null,aimV:null,ho:null,hc:null,hh:null,hy:null,ray:null,rayF:null,rayT:-9,lost:0,...o});S.last=mode==='cam'?C[S.k].kind:mode;if(mode==='cam'){S.sd=C[S.k].sd;if(C[S.k].kind==='low')S.lowT=S.clk;if(C[S.k].kind==='crane')S.crT=S.clk;
+      /* how close the shot is framed: wide, with the place it is in, medium or tight, never the same twice running */
+      const z=[.66,1,1.4].filter(q=>q!==S.size);S.size=z[Math.floor(Math.random()*z.length)]}
     if(mode==='ob'){lbl('Onboard · '+tvWho());cap('Onboard')}else if(was==='ob'||was===''||S.clk-(S.capT??-99)>25){S.capT=S.clk;cap('')}};
+  const heli=dur=>start('heli',{dur,ha:Math.random()*Math.PI*2,hs:S.hs?0:1,hd:Math.random()<.5?-1:1}); /* (by turns behind the car, low, looking up the road at the city ahead, and circling high over it) */
   const cut=()=>{
     const close=others().filter(o=>o.ah<0&&o.dd<25).length>0,rnd=Math.random();
     if(S.clk-S.lastOb>S.obGap&&S.last!=='ob'){S.lastOb=S.clk;S.obGap=45+Math.random()*30;const cams=close?['rear','tcam']:['tcam','tcam','wing'];start('ob',{cam:cams[Math.floor(rnd*cams.length)],dur:7+Math.random()*4});return}
@@ -16383,28 +16405,29 @@ function tvCam(r,p,fi,v,dt){
       if(S.mode==='cam'&&k===S.k)return;
       const d=rel(c),end=tele(c,d),rem=(end-d)/Math.max(v,12);
       if(d< -c.back||d>c.fwd||rem<=.8||c.bs!=null&&c.bs<.25)return;
-      const score=Math.min(rem,10)+(c.kind!==S.last?2.5:0)+(c.kind==='long'&&d<-120?1.5:0)+(d<-60?2:0)+2*(c.bs||0)+(S.sd&&c.sd===S.sd?3:0);
+      if(c.kind==='low'&&(S.clk-(S.lowT??-9)<18||d>-70)||c.kind==='crane'&&(S.clk-(S.crT??-9)<14||d>-40))return;
+      const score=Math.min(rem,10)+(c.kind!==S.last?2.5:0)+(c.kind==='low'?4:c.kind==='crane'?1.5:0)+(c.kind==='long'&&d<-120?1.5:0)+(d<-60?2:0)+2*(c.bs||0)+(S.sd&&c.sd===S.sd?3:0);
       ranked.push({k,d,rem,score});
     });
     ranked.sort((a,b)=>b.score-a.score);
     for(const {k,d,rem,score} of ranked){
       const c=C[k];
-      if(!covers(c,d)){if(see(c,d))spare.push([rem-3,k]);continue}
-      if(rem<3){spare.push([rem,k]);continue}
+      if(!covers(c,d))continue;
+      if(rem<2.7){spare.push([rem,k]);continue}
       let ok=true;
-      for(let x=d+20,x1=Math.min(tele(c,d),d+Math.max(v,12)*5);x<=x1;x+=20)if(!see(c,x)){ok=false;break}
+      for(let x=d+20,x1=Math.min(tele(c,d),d+Math.max(v,12)*3.8);x<=x1;x+=20)if(!see(c,x)){ok=false;break}
       if(ok){cand.push([score,k]);break}
       spare.push([rem-4,k]);
     }
     if(!cand.length){ /* no camera with a clear view for the next few seconds: stay on this one while it still sees the car, else an onboard, else the helicopter, else the best of the rest */
-      if(S.mode==='cam'&&S.clk-S.t0<14){const c=C[S.k],d=rel(c);if(d>=-c.back-50&&d<=c.fwd+40&&see(c,d))return}
-      if(S.last!=='ob'&&S.clk-S.lastOb>15){S.lastOb=S.clk;start('ob',{cam:close?'rear':'tcam',dur:5+Math.random()*2});return}
-      if(S.mode==='heli'&&S.clk-S.t0<15){S.dur+=1.5;return} /* (the aerial holds on a little, until a camera has it) */
-      if(S.last!=='heli'){S.lastHeli=S.clk;start('heli',{dur:7+Math.random()*3,ha:Math.random()*Math.PI*2});return} /* (the helicopter always has the car: it flies high enough to see it) */
+      if(S.mode==='cam'&&S.clk-S.t0<14&&!(S.lost>.5)){const c=C[S.k],d=rel(c);if(d>=-c.back-50&&d<=c.fwd+40&&see(c,d))return}
+      if(S.last!=='ob'&&S.clk-S.lastOb>28){S.lastOb=S.clk;start('ob',{cam:close?'rear':'tcam',dur:5+Math.random()*2});return}
+      if(S.mode==='heli'&&S.clk-S.t0<15){S.dur+=.6;return} /* (the aerial holds on a little, until a camera has it) */
+      if(S.last!=='heli'){S.lastHeli=S.clk;heli(3.5);return} /* (the helicopter always has the car: it flies high enough to see it) */
       if(spare.length){spare.sort((a,b)=>b[0]-a[0]);cand.push(spare[0])}}
-    if((!cand.length||S.clk-S.lastHeli>70&&rnd<0.25)&&S.last!=='heli'){S.lastHeli=S.clk;start('heli',{dur:7+Math.random()*3,ha:Math.random()*Math.PI*2});return}
+    if((!cand.length||S.clk-S.lastHeli>70&&rnd<0.25)&&S.last!=='heli'){S.lastHeli=S.clk;heli(7+Math.random()*3);return}
     if(cand.length){S.k=cand[0][1];start('cam');return}
-    start('heli',{dur:5,ha:Math.random()*Math.PI*2})};
+    heli(5)};
   if(!S)S=ob.tv={clk:0,mode:'',lastOb:0,obGap:14+Math.random()*10,lastHeli:0,last:'',fov:20};
   const sh=ob.mode==='race'&&ob.cap?.shot&&rp.t>=ob.cap.shot.t-3&&rp.t<ob.cap.shot.t+5?ob.cap.shot:null; /* (the platform for the pass is chosen as the cars reach it: a whole move starts far up the road, and until then the director cuts as on any lap; after it, he cuts on through the reply) */
   if(sh){
@@ -16416,7 +16439,7 @@ function tvCam(r,p,fi,v,dt){
       const candidates=[];
       C.forEach((c,k)=>{
         const d=rel(c),event=((sh.fi-c.i+1.5*N)%N-.5*N)*DS;
-        if(d>=-c.back&&d<=c.fwd&&event>=-c.back&&event<=c.fwd)
+        if(c.kind!=='low'&&d>=-c.back&&d<=c.fwd&&event>=-c.back&&event<=c.fwd)
           candidates.push([Math.abs(event+65),k]);
       });
       candidates.sort((a,b)=>a[0]-b[0]);
@@ -16436,11 +16459,11 @@ function tvCam(r,p,fi,v,dt){
     if(!S.ray||d>c.fwd||d< -c.back){S.mode='chase';return 'chase'}
   }
   else if(S.mode==='end'||S.mode===''||S.mode==='chase')cut();
-  else if(S.mode==='heli'){if(S.clk-S.t0>S.dur)cut()}
-  else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0,rs=S.clk-(S.rayT??-9)>0.16;if(rs){S.rayT=S.clk;const cp=new T.Vector3(c.x,c.y,c.z),la=v*0.6;{const to=new T.Vector3(p.x,p.y+0.6,p.z);S.ray=losClear(cp,to)&&solidClear(cp,to,true)}S.rayF=losClear(cp,new T.Vector3(p.x+p.dx*la,p.y+0.6,p.z+p.dz*la))} /* (and rays to the car itself, a few times a second, where it is and where it will be in 0.6 s: the racing line in 20 m steps can pass a pillar the car is behind, and the cut is made before the car goes behind it, not after the picture is a wall) */
+  else if(S.mode==='heli'){if(S.hb>=.5&&S.last!=='ob'&&S.clk-S.t0>.4){S.hb=0;S.lastOb=S.clk;start('ob',{cam:'tcam',dur:5+Math.random()*2})}else if(S.clk-S.t0>S.dur)cut()} /* (into a tunnel: nothing to see from the air, so ride with them) */
+  else if(S.mode==='cam'){const c=C[S.k],d=rel(c),age=S.clk-S.t0,rs=S.clk-(S.rayT??-9)>0.16;if(rs){S.rayT=S.clk;const cp=new T.Vector3(c.x,c.y,c.z),la=v*0.6;{const to=new T.Vector3(p.x,p.y+0.6,p.z);S.ray=tvSight(r,cp,to)&&losClear(cp,to)&&solidClear(cp,to,true)}{const q=obPos(r,i+la/DS,r.rl.off[(i+Math.round(la/DS))%N]),to=new T.Vector3(q.x,q.y+.6,q.z);S.rayF=tvSight(r,cp,to)&&losClear(cp,to)}} /* (and rays to the car itself, a few times a second, where it is and where it will be in 0.6 s: the racing line in 20 m steps can pass a pillar the car is behind, and the cut is made before the car goes behind it, not after the picture is a wall) */
     const vis=d>=-c.back-50&&d<=c.fwd+40&&see(c,d)&&S.ray!==false;S.lost=vis?0:(S.lost||0)+dt; /* a shot holds 5 s at least (as a director holds it), cut short only when the camera has really lost the car for a moment */
     if(S.d0==null||S.d0k!==S.t0){S.d0=d;S.d0k=S.t0}
-    if(S.lost>0.3||S.rayF===false&&age>1.5||age>12||d>c.fwd+15||age>6&&!covers(c,d)||S.d0<-40&&d>-26&&age>3&&S.clk-(S.nearT??-9)>.5){S.nearT=S.clk;cut()}} /* (a car gone past the end of a camera's view, going away into the distance behind the fence, is a shot over: cut to the next) */
+    if(S.clk-(S.cutT??-9)<(S.lost>.3?.1:.35));else if(S.lost>0.3||S.rayF===false&&age>2.2||age>12||d>c.fwd+15||age>6&&!covers(c,d)||S.d0<-40&&d>near(c)&&age>3&&!thru(c)&&S.clk-(S.nearT??-9)>.5){S.nearT=S.cutT=S.clk;cut()}} /* (a car gone past the end of a camera's view, going away into the distance behind the fence, is a shot over: cut to the next) */
   if(S.mode==='ob')return S.cam;
   const e=tau=>1-Math.exp(-dt/tau);
   // Track the actual car centre, including pit and incident motion. Only smooth
@@ -16457,15 +16480,22 @@ function tvCam(r,p,fi,v,dt){
   else{S.pair.lerp(other?pair:S.pair,e(.35));S.span+=(wt-S.span)*e(.55)}
   const span=S.span;
   let pos,frame;
-  if(S.mode==='heli'){const a=S.ha+(S.clk-S.t0)*0.06,want=new T.Vector3(p.x-p.dx*45+Math.cos(a)*75,0,p.z-p.dz*45+Math.sin(a)*75);
-    /* its height: from 60 m, climbing (in 30 m steps, checked once a second) until nothing stands between it and the car or over it */
-    if(S.hy==null||S.clk-(S.hyT||-9)>1){S.hyT=S.clk;let y=Math.max(S.hy||0,p.y+60);for(let k=0;k<6;k++){const P=new T.Vector3(want.x,y,want.z);if(losClear(P,new T.Vector3(p.x,p.y+1,p.z))&&losClear(new T.Vector3(P.x,y+200,P.z),P))break;y+=30}S.hy=y}
-    want.y=S.hy;if(!S.hp)S.hp=want.clone();S.hp.lerp(want,e(1.6));pos=S.hp;frame=30+span*S.pair.length();lbl('Live · Aerial · '+tvWho())}
-  else{const c=C[S.k];pos=new T.Vector3(c.x,c.y,c.z);lbl('Live · '+tvWho())}
+  if(S.mode==='heli'){const t=S.clk-S.t0,a=S.ha+t*0.06,lo=S.hs===1,floor=lo?36:55;
+    /* it keeps station on the car: where it flies against it eases round as the road turns, and it hangs back a little as the car pulls away */
+    const spot=hd=>lo?new T.Vector3(-p.dx*66-p.dz*hd*(30-t*3.5),0,-p.dz*66+p.dx*hd*(30-t*3.5)):new T.Vector3(-p.dx*40+Math.cos(a)*68,0,-p.dz*40+Math.sin(a)*68);
+    const climb=(x,z,y)=>{for(let k=0;k<12;k++){const P=new T.Vector3(x,p.y+y,z);if(losClear(P,new T.Vector3(p.x,p.y+1,p.z))&&losClear(new T.Vector3(x,p.y+y+200,z),P))break;y+=15}return y};
+    if(!S.ho&&lo){const[q,w]=[S.hd,-S.hd].map(h=>{const o=spot(h);return climb(car.x+o.x,car.z+o.z,floor)});if(w<q)S.hd=-S.hd} /* (on whichever side of the road it can fly lower) */
+    const want=spot(S.hd);
+    if(!S.ho||!S.hc){S.ho=want.clone();S.hc=car.clone()}S.ho.lerp(want,e(2.2));S.hc.lerp(car,e(.35));
+    /* its height: as low as that, climbing (in 15 m steps, checked once a second) until nothing stands between it and the car or over it */
+    if(S.hy==null||S.clk-(S.hyT||-9)>.5){S.hyT=S.clk;const x=S.hc.x+S.ho.x,z=S.hc.z+S.ho.z;const y=S.hy=climb(x,z,Math.max(floor,(S.hy||0)-6));S.hb=tvSight(r,{x,y:p.y+y,z},{x:p.x,y:p.y+.6,z:p.z})?0:(S.hb||0)+.5;if(S.hh==null)S.hh=y}
+    S.hh+=(S.hy-S.hh)*e(S.hy>S.hh?.5:1.5);
+    pos=new T.Vector3(S.hc.x+S.ho.x,p.y+S.hh,S.hc.z+S.ho.z);frame=(lo?36:32)+span*S.pair.length();lbl('Live · Aerial · '+tvWho())}
+  else{const c=C[S.k];pos=new T.Vector3(c.x,c.y+(c.kind==='crane'?Math.min(7,(S.clk-S.t0)*1.1):0),c.z);lbl('Live · '+tvWho())}
   const tt=S.clk,A=ob.cam.aspect,aspect=Math.min(1,A),dist=pos.distanceTo(car),vx=(car.x-pos.x)/dist,vz=(car.z-pos.z)/dist,vh=Math.hypot(vx,vz)||1,right=new T.Vector3(-vz/vh,0,vx/vh);
   /* how wide the car stands across the picture (5.5 m seen from the side, 2 m from the front), and the share of the frame it is given */
   const across=p.dx*right.x+p.dz*right.z,wide=5.5*Math.abs(across)+2*Math.sqrt(Math.max(0,1-across*across));let tight=0;
-  if(S.mode!=='heli'){const share=.30+.22*sm((190-dist)/130),one=wide/share,sr=Math.abs(S.pair.dot(right)),deep=Math.sqrt(Math.max(0,S.pair.lengthSq()-sr*sr)),
+  if(S.mode!=='heli'){const share=(.17+.19*sm((230-dist)/190))*(S.size||1)*(C[S.k].kind==='crane'?.6:1),one=Math.max(wide/share,7.5),sr=Math.abs(S.pair.dot(right)),deep=Math.sqrt(Math.max(0,S.pair.lengthSq()-sr*sr)),
       two=Math.max((sr+wide+1.5)/.74,(deep*(pos.y-car.y)/dist+2.4)/.55*Math.max(1,A),one);
     frame=(one+(two-one)*span)/Math.max(1,A);tight=wide/.6/Math.max(1,A)}
   const fovOf=h=>clamp(2*Math.atan(h/(2*dist*aspect))*180/Math.PI,.9,65),want=fovOf(frame);
@@ -16479,7 +16509,7 @@ function tvCam(r,p,fi,v,dt){
   const hs=S.mode==='heli'?.65:.006*broad,vel=new T.Vector3(p.dx*v,0,p.dz*v);S.vs.lerp(vel,e(.4));
   const off=right.clone().multiplyScalar(clamp(across*1.6,-1,1)*broad*(S.mode==='heli'?.08:.155)*(1-.8*span)).addScaledVector(S.pair,.5*span);
   /* (coming down the picture at a camera above it, the room it needs is below) */
-  off.y+=high*(.10-.04*span+.75*clamp((p.dx*vx+p.dz*vz)/vh,-1,0)*clamp((pos.y-car.y)/dist,0,.4));
+  off.y+=high*((S.mode==='heli'?S.hs===1?.16:.06:.17)-.05*span+.75*clamp((p.dx*vx+p.dz*vz)/vh,-1,0)*clamp((pos.y-car.y)/dist,0,.4));
   if(!S.off||first)S.off=off;else S.off.lerp(off,e(.45));
   const lag=S.vs.clone().sub(vel).multiplyScalar(.17).clampLength(0,broad*.07),drift=new T.Vector3(Math.sin(tt*.9+S.t0)*hs,Math.sin(tt*1.3+1)*hs*.4,Math.cos(tt*.7+S.t0)*hs);
   // Keep the subject inside the picture while the zoom catches up.
