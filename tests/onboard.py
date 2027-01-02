@@ -475,25 +475,41 @@ window.checkPodium=()=>{
     return Math.abs(v.x)<.97&&Math.abs(v.y)<.94&&Math.abs(v.z)<=1
   };
   for(const aspect of [390/844,844/390,16/9]){
-    ob.cam.aspect=aspect;cap.pt=15;tick();
+    ob.cam.aspect=aspect;cap.pt=POD.photo+2.5;tick();
     for(const d of W.D){
       check(fits(d,new THREE.Vector3(0,-.65,.85))&&fits(d,new THREE.Vector3(0,2.62,0)),
             'Cropped podium '+aspect);
       check(d.cup.visible&&!d.bottle.visible,'Missing trophy in group photo')
     }
   }
+  check(W.D.every(d=>d.root.position.y===W.D[0].h),'Not together on the top step');
+  // The fans, the circuit round the stage, and one turn each with the trophy, third place first.
+  check(W.cube&&W.views>0&&W.around.material.uniforms.m.value===W.cube.texture,'No view of the circuit');
+  check(ob.ren.getRenderTarget()===null&&ob.carGroup.visible,'The view of the circuit left something changed');
+  const fans=[];W.scene.traverse(m=>{if(m.isInstancedMesh&&m.geometry.attributes.pTop)fans.push(m)});
+  check(fans.reduce((n,m)=>n+m.count,0)>600,'No fans below the stage');
+  for(const [k,from,to] of [[2,POD.p3,POD.p2],[1,POD.p2,POD.win],[0,POD.win,POD.fans]]){
+    cap.pt=from-.1;tick();
+    check(!W.D[k].cup.visible&&W.D[k].rest.visible,'Trophy given too soon');
+    cap.pt=to-.3;tick();
+    check(W.D[k].cup.visible&&!W.D[k].rest.visible&&W.D[k].cup.position.y>1,'Trophy not lifted');
+    check($('#obpodium').dataset.show===String(k)&&fits(W.D[k],new THREE.Vector3(0,2.3,0)),'Wrong name or trophy out of shot')
+  }
+  cap.pt=POD.fans+1;tick();
+  check(!W.back.visible&&W.cam.position.z<0&&W.cam.getWorldDirection(new THREE.Vector3()).z>.9,'Winner does not face the fans');
   obSize();cap.pt=1;tick();
+  check(W.back.visible,'Backdrop missing');
   const wave=W.D[0].arms[1].H;
   const extent=()=>Math.max(...wave.hand.getObjectByName('glove finger').geometry.attributes.position.array);
   const open=extent();
-  cap.pt=7;tick();
+  cap.pt=POD.win+2.4;tick();
   check(open>extent()+.02,'Podium hand did not close on trophy');
   check(W.D[0].cup.position.y>1&&W.bits.visible&&ob.ren.info.render.triangles>0,'Missing winner shot');
-  cap.pt=11;tick();
+  const pour=POD.spray+2;cap.pt=pour;tick();
   const foam=W.foam.geometry.attributes.position.array.slice();
   check(W.foam.visible&&W.foam.geometry.drawRange.count>300&&foam.every(Number.isFinite),'Missing spray');
   tick();
-  check(cap.pt===11&&foam.every((x,i)=>x===W.foam.geometry.attributes.position.array[i]),'Spray moved on pause');
+  check(cap.pt===pour&&foam.every((x,i)=>x===W.foam.geometry.attributes.position.array[i]),'Spray moved on pause');
   cap.pt=cap.dur-.01;ob.play=true;tick();
   check(!ob.play&&!ob.reel&&ob.podG===W&&$('#obplay').textContent==='Replay','Lost final photo');
   $('#obplay').click();tick();

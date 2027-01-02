@@ -437,12 +437,16 @@ body:has(.obopen){overflow:hidden}
 #obpodium li{display:flex;align-items:center;gap:8px;background:#0b101eef;counter-increment:result;margin:3px 0;padding:9px 12px;font-weight:800;font-size:16px;border-left:4px solid var(--medal)}
 #obpodium li:before{content:counter(result);color:var(--medal);font-style:italic;margin-right:3px}
 #obpodium li small{margin-left:auto;text-align:right;color:#ccd4e2;font-weight:600;line-height:1.7}
-#obpodium.winner ol{display:block}
-#obpodium.winner li:not(:first-child){display:none}
-#obpodium.winner li:before{content:'WINNER';font-size:12px}
-@media(max-aspect-ratio:3/5) and (min-height:660px){#obpodium ol{display:block}#obpodium header{padding-top:8vh}}
+#obpodium header{transition:opacity .35s}
+#obpodium:not([data-show=title]) header{opacity:0}
+#obpodium strong{display:none}
+#obpodium:is([data-show="0"],[data-show="1"],[data-show="2"],[data-show=all]) ol{display:block}
+#obpodium[data-show="0"] li:not(:nth-child(1)),#obpodium[data-show="1"] li:not(:nth-child(2)),#obpodium[data-show="2"] li:not(:nth-child(3)){display:none}
+#obpodium[data-show="0"] li:before{content:'WINNER';font-size:12px}#obpodium[data-show="1"] li:before{content:'SECOND';font-size:12px}#obpodium[data-show="2"] li:before{content:'THIRD';font-size:12px}
+@media(min-aspect-ratio:1/1){#obpodium[data-show=all] ol{display:flex;gap:10px;width:min(900px,94%)}#obpodium[data-show=all] li{flex:1}}
+@media(max-aspect-ratio:3/5) and (min-height:660px){#obpodium header{padding-top:8vh}}
 #obpodium:after{content:"";position:absolute;inset:0;pointer-events:none;background:#080c14;opacity:var(--cut,0)}
-@media(max-height:460px){#obpodium header{padding-top:6px}#obpodium strong{font-size:15px}#obpodium.winner ol{bottom:50px;width:275px}#obpodium li{font-size:13px;padding:5px}}
+@media(max-height:460px){#obpodium header{padding-top:6px}#obpodium strong{font-size:15px}#obpodium ol{bottom:50px;width:275px}#obpodium[data-show=all] li small{display:none}#obpodium li{font-size:13px;padding:5px}}
 #onboard.tvmode .obcap{left:auto;right:12px;transform:none;translate:none;max-width:min(420px,38vw);line-height:1.25}
 #onboard.cockpit:not(.tvmode) .obcap{left:12px;transform:none;translate:none;max-width:min(360px,34vw);line-height:1.25}
 #onboard .obtvlt{left:12px}
@@ -11525,7 +11529,8 @@ function peopleKit(){
         [V(s*.24,1.16,.2),V(s*.1,1.12,.42)],
         [V(s*.2,1.24,.2),V(s*.06,1.56,.3)],
         s>0?[V(.36,1.56,.03),V(.33,1.83,.06)]:[V(-.25,1.13,0),V(-.22,.9,.1)],
-        [V(s*.37,1.17,-.05),V(s*.2,.98,.06)]][pose];
+        [V(s*.37,1.17,-.05),V(s*.2,.98,.06)],
+        [V(s*.33,1.6,.03),V(s*.27,1.88,.05)]][pose];
       limb(sh,e,.058,.042,lo?3:4,1);limb(e,h,.039,.028,lo?3:4,5);if(!lo){const u=h.clone().sub(e).normalize();limb(h,h.clone().addScaledVector(u,.1),.036,.02,3,2)}}
     if(pose===2&&!lo)rings([[0,1.58,.33,.075,.008,.12],[0,1.67,.33,.075,.008,.12]],4,0); /* (the phone) */
     const m=lo?4:8;
@@ -11539,7 +11544,7 @@ function peopleKit(){
     if(cap&&!lo){const b=[V(-.07,1.668,z+.07),V(.07,1.668,z+.07),V(.05,1.652,z+.175),V(-.05,1.652,z+.175)];for(const k of [0,2,1,0,3,2,0,1,2,0,2,3])push(b[k],V(0,1,.2).normalize(),3,.85)}
     const at=(a,k)=>new T.Float32BufferAttribute(a,k);return{position:at(P,3),normal:at(N,3),color:at(C,3),part:at(A,1)}};
   const poses=[[0,0],[1,1],[2,0],[3,1],[4,1],[0,1]].map(([p,c])=>({cap:c,hi:build(p,c,0),lo:build(p,c,1)}));
-  return peopleKit.k={poses}}
+  return peopleKit.k={poses,up:{cap:1,hi:build(5,1,0),lo:build(5,1,1)}}} /* (up: both arms in the air, for the fans under the podium) */
 function peopleMat(){const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});m.onBeforeCompile=s=>{
     s.vertexShader='attribute float part;attribute vec4 pLeg,pTop;attribute vec3 pSkin,pHat;\n'+s.vertexShader.replace('#include <color_vertex>',
       'vColor=color*(part<.5?pLeg.rgb:part<1.5?pTop.rgb:part<2.5?pSkin:part<3.5?pHat:part<4.5?mix(pLeg.rgb,pSkin,pLeg.a):mix(pTop.rgb,pSkin,pTop.a));')};
@@ -17500,13 +17505,17 @@ function reelList(){ /* the race as a highlights package, as TV cuts one: the st
   return podiumClip(dressReel(out.sort((a,b)=>a.t0-b.t0),res,6),res);
 }
 /* ---------- the podium ----------
-   A separate broadcast pass in rostrum-local metres. Race vehicles, fences,
-   cockpit overlays and post-finish simulation never enter the ceremony shot. */
+   A separate broadcast pass in metres from the middle of the stage floor (x along it, z out over the pit straight). Race vehicles, fences,
+   cockpit overlays and post-finish simulation never enter the ceremony shot. What stands round the stage is the circuit itself, photographed
+   once from over the pit straight (podView); the fans fill the track below, as they do after a race.
+   The running order, in seconds: a crane over the crowd, the flags going up, the three trophies from third to first, the fans as the winner
+   sees them, the champagne (the last of it slowed down), and the three together on the top step */
+const POD={flags:4.6,p3:8.6,p2:10.9,win:13.2,fans:16,spray:18.9,slow:21.6,photo:24.6,end:29,ground:-4.3};
 function podiumClip(list,res,c){
   const top=res.order.filter(x=>!x.out).slice(0,3);
   if(!top.length||(c&&!top.includes(c)))return list;
   const txt=top.map((x,k)=>`${k+1}. ${x.name} · ${x.team}`).join('   ');
-  return [...list,{t0:rp.end,dur:16,podium:1,follow:(c||top[0]).id,top:top.map(x=>x.id),cap:'Podium',e:{lap:res.laps,t:rp.end,type:'pod',id:top[0].id,txt}}]
+  return [...list,{t0:rp.end,dur:POD.end,podium:1,follow:(c||top[0]).id,top:top.map(x=>x.id),cap:'Podium',e:{lap:res.laps,t:rp.end,type:'pod',id:top[0].id,txt}}]
 }
 const podMetal=['#ffd279','#c5d9ed','#f5a577'];
 function podMesh(parent,geo,mat,x=0,y=0,z=0){
@@ -17515,58 +17524,185 @@ function podMesh(parent,geo,mat,x=0,y=0,z=0){
 function podPanel(g,w,h,x,y,z,map){
   return podMesh(g,new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map}),x,y,z)
 }
-function podStage(W){
-  const T=THREE,{scene,D}=W;
-  const wall=canvasTex(2048,1024,(c,w,h)=>{
-    const grad=c.createRadialGradient(w/2,450,40,w/2,500,930);
-    grad.addColorStop(0,'#374258');grad.addColorStop(.55,'#141c2b');grad.addColorStop(1,'#060911');
+const podTeam=c=>TEAMS.find(t=>t.name===c.team)||TEAMS[0];
+/* The circuit as it is from over the pit straight: six pictures, one to each side, taken from the scene the race was driven in. Taken again
+   between two shots if the city has come in since */
+function podView(W){
+  const T=THREE,R=ob.ren,S=ob.scene,cam=ob.cam,O=ob.podium;if(!S||!cam)return;
+  const out=new T.Vector3(),at=new T.Vector3();
+  if(O){out.copy(O.out).setY(0).normalize();at.copy(O.steps[0].at);at.y-=2.6}
+  else{const a=obPos(W.r,0,0);out.set(a.dz,0,-a.dx);at.set(a.x,a.y+8.5,a.z).addScaledVector(out,-7)}
+  at.addScaledVector(out,7);W.yaw=Math.atan2(out.x,out.z);
+  W.cube??=new T.WebGLCubeRenderTarget(Math.min(innerWidth,innerHeight)<560?640:1280,{encoding:T.sRGBEncoding,minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false});
+  const box=new T.CubeCamera(1.5,cam.far,W.cube);box.position.copy(at);box.rotation.y=W.yaw;box.updateMatrixWorld();
+  const hide=[ob.carGroup,ob.hot,S.getObjectByName('podium and race control')].filter(o=>o?.visible),sky=ob.sky?.position.clone(),rt=R.getRenderTarget();
+  for(const o of hide)o.visible=false;ob.sky?.position.copy(at);
+  try{
+    box.children.forEach((c,i)=>{ob.cam=c;c.updateMatrixWorld();treeCull(null);R.setRenderTarget(W.cube,i);R.clear();R.render(S,c)})
+  }catch(e){console.warn('podium view',e)}
+  ob.cam=cam;R.setRenderTarget(rt);for(const o of hide)o.visible=true;if(sky)ob.sky.position.copy(sky);
+  W.seen=ob.city?.length||0;W.views=(W.views||0)+1;
+  if(W.around)W.around.material.uniforms.m.value=W.cube.texture
+}
+// The circuit's own line, as the big screen behind the steps shows it.
+function podOutline(c,r,x,y,w,h){
+  const P=r.S;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const [a,b] of P){x0=Math.min(x0,a);x1=Math.max(x1,a);y0=Math.min(y0,b);y1=Math.max(y1,b)}
+  const turn=y1-y0>(x1-x0)*1.15,dx=turn?y1-y0:x1-x0,dy=turn?x1-x0:y1-y0,k=Math.min(w/dx,h/dy),mx=(x0+x1)/2,my=(y0+y1)/2;
+  c.beginPath();P.forEach(([a,b],i)=>{const u=(turn?b-my:a-mx)*k,v=(turn?a-mx:-(b-my))*k;c[i?'lineTo':'moveTo'](x+u,y+v)});c.closePath()
+}
+function podStage(W,r){
+  const T=THREE,{scene,D,night}=W,win=podTeam(D[0].c).col,name=trackName(r).toUpperCase(),year=new Date().getFullYear();
+  const back=W.back=new T.Group();scene.add(back);
+  const fit=(c,txt,x,y,w)=>c.fillText(txt,x,y,w);
+  const wall=canvasTex(2048,776,(c,w,h)=>{
+    const grad=c.createRadialGradient(w/2,h*.55,40,w/2,h*.55,1150);
+    grad.addColorStop(0,'#2c3a58');grad.addColorStop(.5,'#111a2e');grad.addColorStop(1,'#050811');
     c.fillStyle=grad;c.fillRect(0,0,w,h);
-    c.fillStyle='#ffffff08';
-    for(let y=0;y<h;y+=48)for(let x=y%96?48:0;x<w;x+=96)c.fillRect(x,y,48,48);
-    for(const s of [-1,1]){
-      c.save();c.translate(w/2,0);c.scale(s,1);
-      for(let i=0;i<28;i++){
-        c.strokeStyle=i===4||i===9?'#ffe6a3':i===7?'#bf853e':i<10?'#f4c67b70':'#ffda822b';
-        c.lineWidth=i===7?12:i===4?4:1.5;
-        c.beginPath();c.moveTo(180+i*18,-40);c.bezierCurveTo(860+i*16,420,420+i*20,670,1070,800+i*22);c.stroke()
-      }
-      c.restore()
-    }
-    c.fillStyle='#ffdb87';c.fillRect(0,748,w,3);c.fillRect(0,759,w,1);
-    const fade=c.createLinearGradient(0,0,0,130);fade.addColorStop(0,'#080c14');fade.addColorStop(1,'#080c1400');
-    c.fillStyle=fade;c.fillRect(0,0,w,130)
+    c.globalAlpha=.3;const glow=c.createLinearGradient(0,0,w,0);glow.addColorStop(0,win);glow.addColorStop(.28,'#00000000');glow.addColorStop(.72,'#00000000');glow.addColorStop(1,win);
+    c.fillStyle=glow;c.fillRect(0,0,w,h);c.globalAlpha=1;
+    c.textAlign='center';c.textBaseline='middle';c.font='italic 900 21px Arial,sans-serif';
+    for(let j=0;j<8;j++)for(let i=0;i<10;i++){const x=(i+(j%2?.5:0))*216+40,y=196+j*78;c.fillStyle='#ffffff17';c.fillText('GRAND PRIX',x,y);racePatch(c,x+104,y,44,26,'#ffffff12',j%4)}
+    c.lineJoin=c.lineCap='round';
+    for(const [lw,col] of [[46,'#ffcf7010'],[28,'#ffcf7020'],[13,'#ffd68a66'],[6,'#fff0cf']]){podOutline(c,r,w/2,h*.6,1180,470);c.lineWidth=lw;c.strokeStyle=col;c.stroke()}
+    c.fillStyle='#ffdb87';c.fillRect(0,h-20,w,5);
+    const bar=c.createLinearGradient(0,0,0,168);bar.addColorStop(0,'#05080ff2');bar.addColorStop(.75,'#05080fcc');bar.addColorStop(1,'#05080f00');c.fillStyle=bar;c.fillRect(0,0,w,168);
+    c.fillStyle='#ffdb87';c.font='900 30px Arial,sans-serif';fit(c,'G R A N D   P R I X   '+year,w/2,36,900);
+    c.fillStyle='#ffffff';c.font='italic 900 78px Arial,sans-serif';fit(c,name,w/2,98,1880)
   });
-  podPanel(scene,15.5,6.5,0,2,-1.3,wall);
-  const floor=new T.MeshPhongMaterial({color:0x101421,specular:0x080a10,shininess:38});
-  podMesh(scene,new T.BoxGeometry(24,.12,24),floor,0,-.06,2);
-  const edge=new T.MeshBasicMaterial({color:0xffe0a0});
-  for(const s of [-1,1])for(let j=0;j<3;j++){
-    const rail=podMesh(scene,new T.BoxGeometry(.018,.012,8),edge,s*(3.65+j*.11),.005,2.5);
-    rail.rotation.y=-s*.36
+  podPanel(back,12.4,4.7,0,2.3,-1.6,wall);
+  const fl=new T.MeshPhongMaterial({color:0x1a1e29,specular:0x2a2d38,shininess:46});
+  // The stage: its deck, the lit edge, and the cloth down to the track.
+  const parts=[],box=(x,y,z,w,h,d,c)=>parts.push({g:new T.BoxGeometry(w,h,d).translate(x,y,z),c}),B=[],bbox=(x,y,z,w,h,d,c)=>B.push({g:new T.BoxGeometry(w,h,d).translate(x,y,z),c});
+  podMesh(scene,new T.BoxGeometry(14,.4,6.2),fl,0,-.2,.6);
+  box(0,POD.ground/2-.2,.5,13.7,-POD.ground-.4,5.9,'#0b0d13');
+  for(let i=-6;i<=6;i++)box(i*1.1,POD.ground/2-1,3.47,.05,-POD.ground-2,.06,'#171a23');
+  const truss=(add,x0,y0,z0,x1,y1,z1)=>{const up=x0===x1,n=Math.round((up?y1-y0:x1-x0)/.52),c='#a6acb6',s=.17;
+    for(const a of [-s,s])for(const b of [-s,s])up?add(x0+a,(y0+y1)/2,z0+b,.045,y1-y0,.045,c):add((x0+x1)/2,y0+a,z0+b,x1-x0,.045,.045,c);
+    for(let i=0;i<n;i++){const k=(i+.5)/n,l=(up?y1-y0:x1-x0)/n*1.18,t=(i%2?1:-1)*.68;
+      for(const b of [-s,s]){const g=new T.BoxGeometry(...(up?[.026,l,.026]:[l,.026,.026])).rotateZ(t*(up?.9:.9)).translate(up?x0:x0+(x1-x0)*k,up?y0+(y1-y0)*k:y0,z0+b);(add===box?parts:B).push({g,c:'#868d98'})}}};
+  for(const s of [-1,1]){truss(box,s*6.75,POD.ground,3.35,s*6.75,6.1,3.35);truss(bbox,s*6.75,-.1,-1.95,s*6.75,6.1,-1.95)}
+  truss(box,-6.75,6.1,3.35,6.75,6.1,3.35);truss(bbox,-6.75,6.1,-1.95,6.75,6.1,-1.95);
+  box(0,6.42,.7,14.4,.1,6.1,'#10131b');box(0,6.44,3.78,14.5,.3,.08,win);
+  bbox(0,2.3,-1.72,12.7,4.95,.14,'#0a0c12');
+  for(const s of [-1,1]){bbox(s*6.28,2.3,-1.56,.07,4.95,.08,'#ffe0a0');box(s*6.45,.28,3.3,.5,.56,.5,'#10131b')}
+  // Lamps under the truss. By night their beams hang in the air.
+  const lamps=[];for(let i=-3;i<=3;i++){box(i*1.85,5.76,3.35,.2,.3,.24,'#14161c');lamps.push([i*1.85,5.6,3.35])}
+  const paint=new T.MeshLambertMaterial({vertexColors:true});podMesh(scene,mergeCol(parts),paint);podMesh(back,mergeCol(B),paint);
+  const disc=new T.InstancedMesh(new T.CircleGeometry(.085,14).rotateX(Math.PI/2),new T.MeshBasicMaterial({color:new T.Color(3,2.8,2.5),side:T.DoubleSide}),lamps.length),M=new T.Matrix4();
+  lamps.forEach((p,i)=>disc.setMatrixAt(i,M.makeTranslation(...p)));scene.add(disc);
+  if(night){
+    /* (soft at the sides: thickest where you look through the middle of the cone) */
+    W.beams=new T.InstancedMesh(new T.CylinderGeometry(.07,.95,6.4,28,6,true).translate(0,-3.2,0),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+      vertexShader:'varying vec3 n,e;varying float q;void main(){q=max(0.,1.+position.y/6.4);vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);e=p.xyz;n=normalMatrix*mat3(instanceMatrix)*normal;gl_Position=projectionMatrix*p;}',
+      fragmentShader:'varying vec3 n,e;varying float q;void main(){float k=pow(max(0.,-dot(normalize(n),normalize(e))),2.4)*pow(q,1.5)*.17;gl_FragColor=vec4(vec3(1.,.95,.84)*k,1.);}'}),lamps.length);
+    W.beams.frustumCulled=false;W.lamps=lamps;scene.add(W.beams)
   }
+  // The long screen along the front of the stage.
+  const band=canvasTex(2048,200,(c,w,h)=>{
+    c.fillStyle='#0a0e18';c.fillRect(0,0,w,h);c.fillStyle=win;c.fillRect(0,0,w,9);c.fillRect(0,h-9,w,9);
+    for(const s of [0,1]){c.save();c.translate(s*w,0);c.scale(s?-1:1,1);for(let i=0;i<5;i++){c.globalAlpha=1-i*.18;c.beginPath();c.moveTo(i*52,0);c.lineTo(i*52+30,0);c.lineTo(i*52+110,h);c.lineTo(i*52+80,h);c.fill()}c.restore()}c.globalAlpha=1;
+    c.fillStyle='#ffffff';c.textAlign='center';c.textBaseline='middle';c.font='italic 900 104px Arial,sans-serif';c.fillText(name,w/2,h/2+6,1280)
+  });
+  podPanel(scene,14,1.37,0,-.72,3.71,band);
+  const side=canvasTex(128,512,(c,w,h)=>{const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,win);g.addColorStop(.55,'#101626');g.addColorStop(1,'#070a12');c.fillStyle=g;c.fillRect(0,0,w,h);
+    c.fillStyle='#ffffffd0';for(let j=0;j<4;j++){c.beginPath();c.moveTo(20,120+j*96);c.lineTo(64,72+j*96);c.lineTo(108,120+j*96);c.lineTo(108,150+j*96);c.lineTo(64,102+j*96);c.lineTo(20,150+j*96);c.globalAlpha=.8-j*.19;c.fill()}});
+  for(const s of [-1,1]){const p=podPanel(back,.95,4.7,s*7.55,2.3,-.95,side);p.rotation.y=-s*.45}
+  const edge=new T.MeshBasicMaterial({color:0xffe0a0});
+  podMesh(scene,new T.BoxGeometry(14,.03,.04),edge,0,.012,3.66);
   const shade=canvasTex(128,128,c=>{
     const g=c.createRadialGradient(64,64,5,64,64,64);g.addColorStop(0,'#010308df');g.addColorStop(1,'#01030800');
     c.fillStyle=g;c.fillRect(0,0,128,128)
   });
-  for(const {c,k,x,h} of D){
-    const metal=podMetal[k],trim=new T.MeshBasicMaterial({color:metal});
-    podMesh(scene,new T.BoxGeometry(1.71,h-.05,1.68),floor,x,h/2-.025);
-    podMesh(scene,new T.BoxGeometry(1.71,.05,1.68),trim,x,h-.025);
-    const shadow=podMesh(scene,new T.PlaneGeometry(1.12,.65),new T.MeshBasicMaterial({map:shade,transparent:true,depthWrite:false}),x,h+.002,0);
-    shadow.rotation.x=-Math.PI/2;
+  const dark=new T.MeshBasicMaterial({map:shade,transparent:true,depthWrite:false});
+  podMesh(scene,new T.PlaneGeometry(8.4,4),dark,0,.004,.1).rotation.x=-Math.PI/2;
+  for(const d of D){const {c,k,x,h}=d;
+    const metal=podMetal[k],trim=new T.MeshPhongMaterial({color:metal,specular:0x777777,shininess:40,emissive:new T.Color(metal).multiplyScalar(.16)});
+    podMesh(scene,new T.BoxGeometry(1.71,h-.05,1.68),fl,x,h/2-.025);
+    podMesh(scene,new T.BoxGeometry(1.73,.05,1.7),trim,x,h-.025);
+    podMesh(scene,new T.BoxGeometry(1.66,.016,.02),edge,x,.03,.85);
+    d.shadow=podMesh(scene,new T.PlaneGeometry(1.12,.65),dark,x,h+.002,0);
+    d.shadow.rotation.x=-Math.PI/2;
     const face=canvasTex(768,320,(a,w,b)=>{
-      a.fillStyle='#0e1320';a.fillRect(0,0,w,b);
+      const g=a.createLinearGradient(0,0,0,b);g.addColorStop(0,'#1b2336');g.addColorStop(1,'#0c111d');a.fillStyle=g;a.fillRect(0,0,w,b);
+      a.fillStyle=podTeam(c).col;a.fillRect(0,b-12,w,12);
       a.fillStyle=metal;a.textAlign='center';a.font='italic 900 155px Arial';a.fillText(k+1,w/2,132);
-      a.fillStyle='#ffffff';a.font='900 82px Arial';a.fillText(c.name.split(' ').pop().toUpperCase(),w/2,222,w-36);
-      a.fillStyle='#b8c8de';a.font='bold 49px Arial';a.fillText(c.team.toUpperCase(),w/2,288,w-40)
+      a.fillStyle='#ffffff';a.font='900 82px Arial';a.fillText(c.name.split(' ').pop().toUpperCase(),w/2,217,w-36);
+      a.fillStyle='#b8c8de';a.font='bold 49px Arial';a.fillText(c.team.toUpperCase(),w/2,282,w-40)
     });
     podPanel(scene,1.7,.67,x,h-.39,.843,face)
   }
-  scene.add(new T.HemisphereLight(lc(0xfafcff),lc(0x7d8cae),.6));
-  for(const [x,y,z,col,power] of [[3,5,4,0xffebd0,1.5],[-4,3,2,0xbbdcff,.6],[1,4,-3,0xffc45a,1.6]]){
-    const l=new T.DirectionalLight(lc(col),power);l.position.set(x,y,z);scene.add(l)
-  }
+  // Each driver's flag climbs over the screen while they stand for the anthem.
+  W.wind={value:0};
+  const sway=m=>{m.onBeforeCompile=s=>{s.uniforms.wind=W.wind;s.vertexShader='uniform float wind;varying float fold;\n'+s.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\nfloat hx=uv.x,wv=hx*7.5-wind*5.2'+'+uv.y*1.1;\n#ifdef USE_INSTANCING\nwv+=instanceMatrix[3].x*3.1;\n#endif\ntransformed.z+=sin(wv)*.1*hx;transformed.y-=.05*hx*hx;fold=cos(wv)*hx;');
+    s.fragmentShader='varying float fold;\n'+s.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=.9+.17*fold;')};m.customProgramCacheKey=()=>'podflag';return m};
+  const flagMap=code=>canvasTex(360,240,(c,w,h)=>{c.fillStyle='#fff';c.fillRect(0,0,w,h);c.scale(w/40/.48,h/28/.74);raceFlag(c,code,20*.48,14*.74)});
+  const flagGeo=(w,h)=>new T.PlaneGeometry(w,h,18,5).translate(w/2,0,0);
+  W.flags=D.map(d=>{const f=podMesh(back,flagGeo(1.5,.98),sway(new T.MeshBasicMaterial({map:d.flag=flagMap(d.c.code),side:T.DoubleSide,color:night?0xc8c8c8:0xe6e6e6})),d.x*1.22-.75,0,-1.5);
+    podMesh(back,new T.CylinderGeometry(.018,.018,1.5,6),paint,d.x*1.22-.77,5.35,-1.52).geometry.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(300).fill(.7),3));return f});
+  // Trophies wait beside the steps until their driver is called.
+  const stand=[];D.forEach((d,i)=>stand.push({g:new T.BoxGeometry(.44,.92,.44).translate(4.35+i*.62,.46,.9-i*.3),c:'#171c29'},{g:new T.BoxGeometry(.46,.03,.46).translate(4.35+i*.62,.935,.9-i*.3),c:podMetal[d.k]}));
+  podMesh(scene,mergeCol(stand),paint);
+  podLights(W);podCrowd(W,sway,flagGeo)
 }
+/* By day the sun from where it stands over the circuit, the sky, and the stage's own lamps from the front; by night the lamps and the winner's
+   colour from behind */
+function podLights(W){
+  const T=THREE,{scene,night}=W,add=(x,y,z,col,power)=>{const l=new T.DirectionalLight(col,power);l.position.set(x,y,z);scene.add(l);return l};
+  scene.add(new T.HemisphereLight(lc(night?0xaebbe0:0xe8f1ff),lc(night?0x3a3544:0x8d8779),night?.5:.72));
+  const sun=new T.Vector3(.3,.7,.5);if(!night&&ob.sun)sun.copy(ob.sun.position).normalize().applyAxisAngle(new T.Vector3(0,1,0),-(W.yaw||0));
+  if(!night)add(sun.x*5,Math.max(1.5,sun.y*5),sun.z*5,lc(0xfff1dc),.95);
+  add(3,5,4,lc(0xffebd0),night?1.35:.95);add(-4,3,3,lc(0xbbdcff),night?.55:.4);
+  add(1,4,-3,lc(0xffc45a),night?1.1:.5);if(night)add(-2,3,-4,new T.Color(podTeam(W.D[0].c).col).convertSRGBToLinear(),1.3);
+  W.flash=add(0,1,7,0xffffff,0)
+}
+/* The fans on the track below: full figures nearest the stage and where the crane starts, plainer ones behind them, and past 24 m rows of painted
+   people. Most have their arms up. The winning team's crew is at the front, in team colours; many others wear those of one of the top three */
+function podCrowd(W,sway,flagGeo){
+  const T=THREE,{scene,D,night}=W,K=peopleKit(),rnd=rng(8123),NF=night?.5:.95,cols=D.map(d=>podTeam(d.c).col),beat=W.beat={value:0},joy=W.joy={value:.3};
+  const kinds=[K.up,K.up,K.poses[3],K.poses[2],K.poses[0]],share=[.34,.58,.76,.9,1],L=kinds.map(()=>[[],[]]),small=Math.min(innerWidth,innerHeight)<560;
+  for(let z=5.1;z<24.5;z+=.86)for(let x=-18;x<18;x+=.66){
+    if(z>12&&rnd()<(small?.5:.26))continue;
+    const p={x:x+(rnd()-.5)*.5,z:z+(rnd()-.5)*.55,u:rnd(),v:rnd(),crew:z<7.8&&Math.abs(x)<5.2};
+    const q=rnd(),k=p.crew?(q<.75?0:2):share.findIndex(s=>q<s),near=p.z<8.2&&Math.abs(p.x)<9||Math.hypot(p.x+9.5,p.z-20)<(small?4:6.5);
+    if([0,1.2,2.4].some(q=>Math.hypot(p.x+10.6-q*.45,p.z-24+q*.9)<1.75))continue; /* (room for the crane) */L[k][near?0:1].push(p)}
+  const bob=s=>s.vertexShader='uniform float beat,joy;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    float ph=0.;
+    #ifdef USE_INSTANCING
+    ph=instanceMatrix[3].x*2.7+instanceMatrix[3].z*1.9;
+    #else
+    ph=position.z*2.3+floor(position.x/4.)*1.7;
+    #endif
+    transformed.y+=joy*.2*max(0.,sin(beat*7.+ph));transformed.x+=joy*.035*sin(beat*3.1+ph*1.7);`);
+  const mat=peopleMat(),was=mat.onBeforeCompile;mat.onBeforeCompile=s=>{was(s);s.uniforms.beat=beat;s.uniforms.joy=joy;bob(s)};mat.customProgramCacheKey=()=>'podpeople';
+  const M=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler(),V=new T.Vector3(),S=new T.Vector3(),cc=new T.Color();
+  L.forEach((pair,k)=>pair.forEach((list,lod)=>{if(!list.length)return;
+    const m=peopleMesh(list,kinds[k],mat,NF),top=m.userData.g[lod].attributes.pTop,hat=m.userData.g[lod].attributes.pHat;m.geometry=m.userData.g[lod];m.frustumCulled=false;
+    list.forEach((p,i)=>{const fan=(p.u*41.3)%1;
+      if(p.crew||fan<.42){cc.set(cols[p.crew?0:Math.floor(fan/.42*cols.length)%cols.length]).multiplyScalar(NF*(.72+.28*p.v));top.setXYZ(i,cc.r,cc.g,cc.b);if(kinds[k].cap)hat.setXYZ(i,cc.r*.8,cc.g*.8,cc.b*.8)}
+      const h=.93+p.u*.15;M.compose(V.set(p.x,POD.ground,p.z),Q.setFromEuler(E.set(0,Math.PI+Math.atan2(p.x,p.z+6)*.8+(p.v-.5)*.5,0)),S.set(h,h,h));m.setMatrixAt(i,M)});
+    scene.add(m)}));
+  const P=[],U=[],C=[],N=[];for(let z=24.6,j=0;z<84;z+=1.25+j*.012,j++){const hw=34+z*.55,row=Math.floor(rnd()*8),u0=rnd(),rep=2*hw/18.6,y=POD.ground,k=NF*(.8+.3*rnd());
+    const q=[[-hw,y],[hw,y],[hw,y+2.05],[-hw,y+2.05]],t=[[u0+rep,row/8+.004],[u0,row/8+.004],[u0,(row+1)/8-.004],[u0+rep,(row+1)/8-.004]];
+    for(const i of [1,0,3,1,3,2]){P.push(q[i][0],q[i][1],z);U.push(...t[i]);C.push(k,k,k);N.push(0,.35,-1)}}
+  const g=new T.BufferGeometry();for(const [nm,a,n] of [['position',P,3],['uv',U,2],['color',C,3],['normal',N,3]])g.setAttribute(nm,new T.Float32BufferAttribute(a,n));
+  const map=standCrowd();map.wrapS=T.RepeatWrapping;const rows=new T.MeshLambertMaterial({map,alphaTest:.4,vertexColors:true});
+  rows.onBeforeCompile=s=>{s.uniforms.beat=beat;s.uniforms.joy=joy;bob(s)};rows.customProgramCacheKey=()=>'podrows';
+  const far=podMesh(scene,g,rows);far.frustumCulled=false;
+  const road=canvasTex(256,256,c=>{const r=c.createRadialGradient(128,128,40,128,128,128),k=night?'18,19,24':'74,75,80';r.addColorStop(0,`rgba(${k},1)`);r.addColorStop(.75,`rgba(${k},1)`);r.addColorStop(1,`rgba(${k},0)`);c.fillStyle=r;c.fillRect(0,0,256,256)});
+  const ground=podMesh(scene,new T.PlaneGeometry(190,150),new T.MeshBasicMaterial({map:road,transparent:true,depthWrite:false}),0,POD.ground-.01,30);ground.rotation.x=-Math.PI/2;ground.renderOrder=-1;
+  // Flags over the crowd: the three drivers' own, and plain ones in the winning team's colour. (None in the crane's way.)
+  const plain=canvasTex(64,48,(c,w,h)=>{c.fillStyle=cols[0];c.fillRect(0,0,w,h);c.fillStyle='#ffffffe0';c.beginPath();c.moveTo(0,30);c.lineTo(w,10);c.lineTo(w,18);c.lineTo(0,38);c.fill()});
+  W.waves=[...D.map(d=>d.flag),plain].map((map,j)=>{const n=j>=D.length?6:5,m=new T.InstancedMesh(flagGeo(1.55,1.02),sway(new T.MeshLambertMaterial({map,side:T.DoubleSide,color:new T.Color(NF,NF,NF)})),n);
+    m.frustumCulled=false;scene.add(m);m.userData.at=Array.from({length:n},()=>{const far=rnd()<.55;let x,z;do{x=(rnd()*2-1)*(far?24:13);z=far?16+rnd()*26:8.5+rnd()*9}while(Math.abs((x+10.6)*.894+(z-24)*.447)<3.6&&z<26);return{x,z,p:rnd()*6.3,h:2.55+rnd()*.9}});return m});
+  const all=W.waves.flatMap(m=>m.userData.at);W.poles=new T.InstancedMesh(new T.CylinderGeometry(.014,.014,2.1,5).translate(0,-.55,0),new T.MeshLambertMaterial({color:0x9a9a9a}),all.length);W.poles.frustumCulled=false;scene.add(W.poles);
+  // Cameras going off.
+  const spots=[];for(let i=0;i<70;i++)spots.push((rnd()*2-1)*16,POD.ground+1.62,5.2+rnd()*rnd()*30);
+  W.pops=new T.Points(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(spots,3)),new T.PointsMaterial({map:podDot(),color:new T.Color(2.4,2.5,2.8),size:.9,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+  W.pops.geometry.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(210),3));W.pops.material.vertexColors=true;W.pops.frustumCulled=false;scene.add(W.pops)
+}
+const podDot=()=>canvasTex(32,32,c=>{const g=c.createRadialGradient(16,16,0,16,16,16);g.addColorStop(0,'#ffffffff');g.addColorStop(.35,'#ffffffb0');g.addColorStop(1,'#ffffff00');c.fillStyle=g;c.fillRect(0,0,32,32)});
 // Small woven insignia and print blocks stand in for commercial marks.
 // The local coordinates allow the same shapes on straps, sleeves and chest.
 function racePatch(c,x,y,w,h,color,style=0){
@@ -17766,6 +17902,8 @@ function suitMap(kit,name,res=1024){ // res: the texture's size (the layout is d
     c.font='italic 800 22px Arial';
     c.fillText((name||code).split(' ').at(-1).toUpperCase(),256,422,54);
     if(NUM[code]){c.font='italic 900 29px Arial';c.fillText(NUM[code],302,421,21)}
+    /* across the back, where the two edges of the fabric meet: the surname over the number */
+    for(const x of [0,512]){print(x,128,112,22,contrast,(name||code||town).split(' ').at(-1).toUpperCase());if(NUM[code])print(x,222,String(NUM[code]).length>1?92:48,104,contrast,String(NUM[code]))}
     weave()
   });
   map.name='Suit '+team+':'+code;return map
@@ -17915,57 +18053,74 @@ function podDriver(c){
   });
   return {root,body,head,arms,torso}
 }
-// Turned metal cup with a weighted base, rolled lip and two handles.
-function podProps(d){
+/* A turned metal trophy, its shape the circuit's own: a two-handled cup, a tall flared vase, or a bowl on a twisted stem. The winner's is the
+   biggest, and each is real metal: it mirrors the sky and the lamps */
+function podProps(d,W){
   const T=THREE,cup=d.cup=new T.Group(),bottle=d.bottle=new T.Group();
   d.body.add(cup,bottle);
-  const reflection=canvasTex(256,128,(a,w,h)=>{
-    const g=a.createLinearGradient(0,0,w,0);
-    for(let j=0;j<=4;j++)for(const [u,col] of [[0,'#e4e1dc'],[.06,'#fff'],[.12,'#fff'],[.25,'#787573'],[.45,'#bfbdb2'],[.65,'#f9f8ee'],[.87,'#999693']])
-      if(j+u<=4)g.addColorStop((j+u)/4,col);
-    a.fillStyle=g;a.fillRect(0,0,w,h)
-  });
-  const metal=new T.MeshPhongMaterial({color:podMetal[d.k],map:reflection,shininess:54,specular:0xcccccc,side:T.DoubleSide});
-  const black=new T.MeshPhongMaterial({color:0x181b24});
-  const lathe=(parent,mat,points)=>podMesh(parent,new T.LatheGeometry(points.map(([x,y])=>new T.Vector2(x,y)),36),mat);
+  const metal=new T.MeshStandardMaterial({color:podMetal[d.k],metalness:1,roughness:.17,envMap:W.shine.texture,envMapIntensity:.95,side:T.DoubleSide});
+  const black=new T.MeshPhongMaterial({color:0x181b24,specular:0x555555,shininess:60});
+  const lathe=(parent,mat,points,n=40)=>podMesh(parent,new T.LatheGeometry(points.map(([x,y])=>new T.Vector2(x,y)),n),mat);
   lathe(cup,black,[[0,-.064],[.119,-.064],[.119,-.02],[.102,.015],[0,.015]]);
-  lathe(cup,metal,[[.118,-.055],[.12,-.046],[.12,-.038],[.118,-.035]]);
-  lathe(cup,metal,[[.107,.012],[.107,.032],[.055,.054],[.034,.08],[.027,.163],[.044,.178],[.043,.205],[.08,.219],[.118,.26],[.144,.343],[.156,.445],[.172,.481],[.161,.487],[.143,.44],[.109,.305],[0,.24]]);
-  for(const s of [-1,1]){
-    const path=new T.CatmullRomCurve3([[.143,.404],[.224,.421],[.215,.344],[.1,.249]].map(([x,y])=>new T.Vector3(s*x,y,0)));
-    podMesh(cup,new T.TubeGeometry(path,24,.014,8,false),metal)
+  lathe(cup,metal,[[.1195,-.055],[.1215,-.046],[.1215,-.038],[.1195,-.035]]);
+  if(W.style===1){
+    lathe(cup,metal,[[.1,.012],[.1,.03],[.06,.05],[.05,.09],[.058,.16],[.08,.25],[.1,.34],[.112,.42],[.128,.47],[.158,.505],[.15,.507],[.118,.47],[.1,.42],[.07,.27],[0,.22]]);
+    for(let i=0;i<9;i++){const a=i/9*Math.PI*2,path=new T.CatmullRomCurve3([[.062,.055,0],[.054,.11,.25],[.085,.26,.6],[.116,.42,.95]].map(([q,y,w])=>new T.Vector3(q*Math.cos(a+w),y,q*Math.sin(a+w))));podMesh(cup,new T.TubeGeometry(path,16,.005,5,false),metal)}
+  }else if(W.style===2){
+    lathe(cup,metal,[[.1,.012],[.1,.028],[.04,.042],[.034,.07]]);
+    for(let i=0;i<3;i++){const a=i/3*Math.PI*2,path=new T.CatmullRomCurve3(Array.from({length:7},(_,j)=>{const u=j/6,w=a+u*3.4,q=.03+.028*Math.sin(u*Math.PI);return new T.Vector3(q*Math.cos(w),.05+u*.24,q*Math.sin(w))}));podMesh(cup,new T.TubeGeometry(path,26,.016,8,false),metal)}
+    lathe(cup,metal,[[0,.285],[.05,.29],[.12,.32],[.172,.38],[.19,.45],[.197,.452],[.192,.444],[.17,.37],[.11,.32],[0,.3]])
+  }else{
+    lathe(cup,metal,[[.107,.012],[.107,.032],[.055,.054],[.034,.08],[.027,.163],[.044,.178],[.043,.205],[.08,.219],[.118,.26],[.144,.343],[.156,.445],[.172,.481],[.161,.487],[.143,.44],[.109,.305],[0,.24]]);
+    for(const s of [-1,1]){
+      const path=new T.CatmullRomCurve3([[.143,.404],[.224,.421],[.215,.344],[.1,.249]].map(([x,y])=>new T.Vector3(s*x,y,0)));
+      podMesh(cup,new T.TubeGeometry(path,24,.014,8,false),metal)
+    }
   }
-  cup.scale.setScalar(d.k ? .86 : 1.06);
-  lathe(bottle,new T.MeshPhongMaterial({color:0x12472f,shininess:66}),[[0,-.163],[.057,-.163],[.06,.061],[.055,.1],[.024,.155],[.019,.24]]);
+  cup.scale.setScalar([1.12,.9,.82][d.k]);
+  lathe(bottle,new T.MeshPhongMaterial({color:0x12472f,specular:0x99aa99,shininess:90}),[[0,-.163],[.057,-.163],[.06,.061],[.055,.1],[.024,.155],[.019,.24]]);
   lathe(bottle,metal,[[.06,.088],[.024,.16],[.024,.22],[.028,.22],[.028,.24]]);
-  lathe(bottle,new T.MeshBasicMaterial({color:0xffedc5}),[[.061,-.104],[.061,.008]]);
-  lathe(bottle,black,[[.062,-.09],[.062,-.058]])
+  lathe(bottle,new T.MeshLambertMaterial({color:0xffedc5}),[[.061,-.104],[.061,.008]]);
+  lathe(bottle,black,[[.062,-.09],[.062,-.058]]);
+  // The same trophy standing by itself: on its stand until it is given, at the driver's feet while the champagne flies.
+  d.rest=cup.clone();W.scene.add(d.rest)
 }
 function podBuild(r,cap){
-  const T=THREE,scene=new T.Scene(),cam=new T.PerspectiveCamera(30,1,.1,45);
-  scene.background=new T.Color(0x080c14);
-  const steps=ob.podium?.steps;
-  const D=cap.top.map((id,k)=>{
-    const c=st.race.res.cars[id],s=steps?.find(v=>v.p===k+1);
-    const half=s?Math.hypot(s.at.x-steps[0].at.x,s.at.z-steps[0].at.z):1.74;
-    const x=[0,-half,half][k];
-    const h=s?1.275+s.at.y-steps[0].at.y:[1.275,.935,.745][k];
-    const d={...podDriver(c),k,x,h,c,phase:k*2.41};
-    podProps(d);scene.add(d.root);d.root.position.set(x,h,0);return d
+  const T=THREE,scene=new T.Scene(),cam=new T.PerspectiveCamera(30,1,.1,400);
+  const W={cap,cam,scene,r,night:obNight(),style:Math.abs(Math.round(r.len||r.N*7))%3};
+  podView(W);
+  scene.environment=ob.scene?.environment||null;scene.background=new T.Color(W.night?0x0a0e18:0x9ebbd8);
+  W.around=podMesh(scene,new T.SphereGeometry(200,48,24),new T.ShaderMaterial({uniforms:{m:{value:W.cube?.texture||null}},side:T.BackSide,depthWrite:false,depthTest:false,
+    vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:'uniform samplerCube m;varying vec3 v;void main(){gl_FragColor=vec4(textureCube(m,v).rgb,1.);}'}));
+  W.around.renderOrder=-5;W.around.frustumCulled=false;
+  /* what the trophies mirror: a dark hall with long white lamps, so metal reads as metal by day or night */
+  {const S=new T.Scene(),hall=new T.Mesh(new T.BoxGeometry(20,12,20),new T.MeshBasicMaterial({color:0x3a3a42,side:T.BackSide})),lamp=new T.MeshBasicMaterial({color:new T.Color(7,6.8,6.4)}),pm=new T.PMREMGenerator(ob.ren);S.add(hall);
+    const all=[hall];for(const [x,y,z,w,h,d] of [[-7,2,6,.6,7,2.4],[7.5,1,5,.6,8,1.4],[0,5.6,2,8,.3,2],[-8,0,-5,.5,6,3],[6,2,-8,3,6,.5],[1.5,-5.6,7,5,.3,1.5]]){const m=new T.Mesh(new T.BoxGeometry(w,h,d),lamp);m.position.set(x,y,z);S.add(m);all.push(m)}
+    W.shine=pm.fromScene(S,.01);pm.dispose();all.forEach(m=>m.geometry.dispose());hall.material.dispose();lamp.dispose()}
+  const D=W.D=cap.top.map((id,k)=>{
+    const c=st.race.res.cars[id],d={...podDriver(c),k,x:[0,-1.74,1.74][k],h:[1.275,.935,.745][k],c,phase:k*2.41};
+    podProps(d,W);scene.add(d.root);return d
   });
-  const W={cap,cam,scene,D};
-  podStage(W);
-  const random=rng(581),count=500;
-  W.bits=new T.InstancedMesh(new T.PlaneGeometry(.032,.073),new T.MeshBasicMaterial({side:T.DoubleSide}),count);
-  W.bits.frustumCulled=false;
-  W.rain=Array.from({length:count},(_,i)=>{
-    W.bits.setColorAt(i,new T.Color([0xffdd87,0xe4a23d,0xfff5cd,0x829cc5][i%4]));
-    return {x:random()*8-4,y:random()*6,z:random()*2.1-1,v:1.1+random()*1.2,a:random()*6}
+  podStage(W,r);
+  const random=rng(581),small=Math.min(innerWidth,innerHeight)<560,team=podTeam(D[0].c).col;
+  // Paper from four cannons at the corners of the stage, in gold and the winner's colour.
+  W.bits=new T.InstancedMesh(new T.PlaneGeometry(.036,.08),new T.MeshBasicMaterial({side:T.DoubleSide}),small?420:760);
+  W.bits.frustumCulled=false;const day=W.night?.8:1;
+  W.rain=Array.from({length:W.bits.count},(_,i)=>{
+    W.bits.setColorAt(i,new T.Color([0xffd35a,team,0xffc12e,0xfff5cd,team][i%5]).multiplyScalar(day));
+    const g=i%4,s=g%2?1:-1;
+    return {x:s*(g<2?6.3:3.4),z:g<2?3.2:-1.2,vx:-s*(1.2+random()*5.6),vy:8.5+random()*6.5,vz:(g<2?-.6:3.2)+random()*4.2*(g<2?1:1.4),f:.75+random()*.7,a:random()*6.3,d:random()*.28}
   });
   scene.add(W.bits);
-  const spray=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(D.length*360*3),3));
-  W.foam=new T.Points(spray,new T.PointsMaterial({color:0xfffcea,size:.028,transparent:true,opacity:.86,depthWrite:false}));
-  W.foam.frustumCulled=false;scene.add(W.foam);
+  const dot=podDot(),points=(n,o)=>{const g=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(n*3),3));
+    const p=new T.Points(g,new T.PointsMaterial({map:dot,transparent:true,depthWrite:false,...o}));p.frustumCulled=false;scene.add(p);return p};
+  W.foam=points(D.length*620,{color:W.night?0xfff8e6:0xffffff,size:.05,opacity:1});
+  W.mist=points(D.length*150,{color:W.night?0xe8e2d2:0xffffff,size:.3,opacity:.2});
+  // Cold sparks along the front of the stage, and fireworks over a night race.
+  W.jets=points(6*90,{color:new T.Color(3,2.4,1.5),size:.05,blending:T.AdditiveBlending});
+  if(W.night){const n=7*(small?60:110);W.sky=points(n,{size:2.5,vertexColors:true,blending:T.AdditiveBlending,fog:false});
+    W.sky.geometry.setAttribute('color',new T.BufferAttribute(new Float32Array(n*3),3))}
   const panel=$('#obpodium'),title=panel.querySelector('strong');
   title.textContent=trackName(r);
   panel.querySelector('ol').replaceChildren(...D.map(({c,k})=>{
@@ -17978,16 +18133,16 @@ function podBuild(r,cap){
 function podClear(){
   $('#onboard').classList.remove('pod');
   const W=ob.podG;if(!W)return;
-  $('#obpodium').style.removeProperty('--cut');
+  const panel=$('#obpodium');panel.style.removeProperty('--cut');delete panel.dataset.show;
   if($('#obplay').textContent==='Replay')$('#obplay').textContent=ob.play?'Pause':'Play';
   const resources=new Set();
   W.scene.traverse(m=>{
     if(m.geometry?.userData.helmetStyle)return; // also used by the grid and qualifying cars
-    if(m.geometry)resources.add(m.geometry);
+    if(m.geometry)resources.add(m.geometry);(m.userData.g||[]).forEach(g=>resources.add(g));
     if(m.material&&!m.material.userData.racewear){resources.add(m.material);if(m.material.map)resources.add(m.material.map)}
     if(m.isInstancedMesh)m.dispose?.()
   });
-  resources.forEach(o=>o.dispose());ob.podG=null
+  W.cube?.dispose();W.shine?.dispose();resources.forEach(o=>o.dispose());ob.podG=null
 }
 // Solve two rigid segments from each shoulder to its grip. Elbows move
 // outwards and down as the hands come together under the trophy.
@@ -18015,6 +18170,8 @@ function podReach(a,x,y,z,wave=0){
   glove.arm(H,elbow)
 }
 const podEase=(t,a,b)=>sm((t-a)/(b-a));
+// The champagne's own clock: the last part of it runs at under half speed.
+const podPour=t=>9.1+(t<POD.slow?t-POD.spray:POD.slow-POD.spray+(t-POD.slow)*.42);
 // Bottle pose and the spray both sample this clock. A paused or skipped
 // frame produces the same ballistic arcs as uninterrupted playback.
 function podBottle(d,t,v){
@@ -18024,56 +18181,113 @@ function podBottle(d,t,v){
   v.pitch=.36+turn*(1.01+.09*Math.sin(q*5+d.phase))+.15*shake;
   v.y=.34+.16*turn+.045*shake;v.z=.37+.09*turn;return v
 }
-function podPose(d,t){
-  const {body,head,arms,k,cup,bottle,phase}=d;
-  const start=[5.85,3.57,2.05][k],photo=t>=13.35,toast=t>=9.1&&!photo;
-  const waveTime=t-k*.105,hand=k===2?-1:1;
-  const wave=podEase(waveTime,.05,.57)*(1-podEase(waveTime,1.18,1.83)),breath=Math.sin(3*t+phase);
-  const lift=photo ? .98+.017*breath : podEase(t,start,start+.91)*(1-podEase(t,start+2,start+2.95));
-  cup.visible=!toast;bottle.visible=toast;
-  body.position.y=.92+.009*breath;body.rotation.z=.016*breath;
-  head.rotation.set(-.26*lift+.04*breath,.23*Math.sin(1.75*t+phase),.03*breath);
+/* Everyone's pose at any moment, worked out from the clock alone, so a pause or a replay finds them in the same place. Each is called in turn:
+   until then they stand, wave or clap, and after it they hold their trophy */
+function podPose(W,d,t){
+  const {root,body,head,arms,k,cup,bottle,rest,phase}=d,own=[POD.win,POD.p2,POD.p3][k],up=own+[.9,.75,.75][k],next=[1e9,POD.win,POD.p2][k];
+  const photo=t>=POD.photo,toast=t>=POD.spray&&!photo,fans=t>=POD.fans&&!photo&&!toast,anthem=t>=POD.flags&&t<POD.p3,wave=t<POD.flags,got=t>=own&&!toast;
+  const breath=Math.sin(2.6*t+phase),cheer=Math.sin(t*5.6+phase*1.3);
+  const lift=photo ? .985+.015*breath : fans ? (k?.84:.97)+.03*cheer : t<next ? podEase(t,up,up+.72)*(k?1:1)+(t>up+.72?.025*cheer:0) : 0;
+  const x=photo?[0,-.63,.63][k]:d.x,h=photo?W.D[0].h:d.h,z=photo&&k?.16:photo?-.1:0;
+  const hop=!photo&&!toast&&!k&&lift>.9?.055*Math.abs(Math.sin(t*6.4)):0;
+  root.position.set(x,h+hop,z);root.rotation.set(0,0,0);
+  d.shadow.position.set(x,h+.003,z);
+  cup.visible=got;bottle.visible=toast;rest.visible=!got;
+  if(toast)rest.position.set(d.x+(k===1?-.55:.55),d.h+.07,.42);
+  else rest.position.set(4.35+k*.62,.95+.064*rest.scale.x,.9-k*.3);
+  body.position.y=.92+.007*breath;body.rotation.set(0,0,.014*breath);
+  head.rotation.set(-.24*lift+.03*breath+(anthem?.07:0),.2*Math.sin(1.35*t+phase)*(anthem?.15:1),.025*breath);
   if(toast){
-    const p=podBottle(d,t,{});
-    body.rotation.set(0,p.yaw,0);body.position.y=.92;
+    const c=podPour(t),p=podBottle(d,c,{}),turn=p.yaw*.62;
+    root.rotation.y=turn;body.rotation.set(0,p.yaw-turn,0);body.position.y=.92;
+    head.rotation.set(-.05,.12*Math.sin(c*2+phase),.05*Math.sin(c*3+phase));
     bottle.position.set(0,p.y,p.z);bottle.rotation.x=p.pitch;
     for(const a of arms){
       const u=a.s*.088;
       podReach(a,a.s*.062,p.y+u*Math.cos(p.pitch),p.z+u*Math.sin(p.pitch))
     }
-  }else{
-    body.rotation.y=-.06*d.x*(1-lift)+.065*breath;
-    const x=-hand*.255*wave,y=.055+1.05*lift+.014*breath,z=.34-.174*lift+.096*Math.sin(lift*Math.PI);
-    cup.position.set(x,y,z);cup.rotation.z=hand*.21*wave;
-    for(const a of arms){
-      const w=a.s===hand?wave:0;
-      podReach(a,(x+a.s*.094)*(1-w)+hand*(w*(.47+.105*Math.sin(t*9+phase))+.21*Math.sin(w*Math.PI)),y*(1-w)+w*.99,z*(1-w)+w*.155,w)
-    }
+    return
+  }
+  root.rotation.y=photo?[0,.16,-.16][k]:-.045*d.x*(1-lift)+.03*Math.sin(t*.9+phase);
+  const side=k===2?-1:1;
+  if(got){
+    const y=.055+1.05*lift+.012*breath,cz=.34-.174*lift+.096*Math.sin(lift*Math.PI);
+    cup.position.set(0,y,cz);cup.rotation.z=.05*cheer*lift*(photo?0:1);
+    for(const a of arms)podReach(a,a.s*.094,y,cz);
+    return
+  }
+  const meet=(wave||anthem)?0:podEase(t,POD.p3+.5,POD.p3+.9); /* (clapping the others) */
+  for(const a of arms){
+    const w=wave?(!k||a.s===side?podEase(t,-.5+k*.13,.35+k*.13)*(1-podEase(t,4,4.5)):0):0;
+    const heart=anthem&&!k&&a.s===-1?podEase(t,POD.flags+.1,POD.flags+.8):0,clap=meet*(.07+.07*Math.abs(Math.sin(t*9.5+phase)));
+    let hx=a.s*.215,hy=-.06,hz=.07;
+    hx+=(-a.s*.02-hx)*heart;hy+=(.34-hy)*heart;hz+=(.185-hz)*heart;
+    if(meet){hx+=(a.s*clap-a.s*.02-hx)*meet;hy+=(.3-hy)*meet;hz+=(.35-hz)*meet}
+    const sway=Math.sin(t*(k?8.6:7.2)+phase+(a.s>0?0:1.1));
+    hx+=(a.s*(k?.47:.36)+.1*sway-hx)*w;hy+=(1+.03*sway-hy)*w;hz+=(.15-hz)*w;
+    podReach(a,hx,hy,hz,w)
   }
 }
 function podParticles(W,t){
-  const T=THREE,p={},A=W.foam.geometry.attributes.position;
-  W.foam.visible=t>9.88&&t<13.35;
-  let i=0;
-  if(W.foam.visible)for(const d of W.D)for(let j=0;j<360;j++){
-    const age=((t*1.88+j/360)%1)*.53,born=t-age;
-    if(born<9.88||born>13.13)continue;
-    podBottle(d,born,p);
-    const v=.24+age*(6.4+1.3*Math.sin(j*33)),a=p.pitch+.095*Math.cos(j*7);
-    const z=p.z+v*Math.sin(a),x=age*.72*Math.sin(j*8.25);
-    A.setXYZ(i++,d.x+z*Math.sin(p.yaw)+x*Math.cos(p.yaw),
-      d.h+.92+p.y+v*Math.cos(a)-4.905*age*age,z*Math.cos(p.yaw)-x*Math.sin(p.yaw))
-  }
-  W.foam.geometry.setDrawRange(0,i);A.needsUpdate=true;
-  W.bits.visible=t>6.3;
+  const T=THREE,p={},c=podPour(t),spray=c>9.88&&t>=POD.spray&&t<POD.photo;
+  const pour=(mesh,n,wide,slow)=>{const A=mesh.geometry.attributes.position;mesh.visible=spray;let i=0;
+    if(spray)for(const d of W.D)for(let j=0;j<n;j++){
+      const age=((c*1.88+j/n)%1)*.56,born=c-age;
+      if(born<9.88||born>13.13)continue;
+      podBottle(d,born,p);
+      const gush=.82+.3*Math.sin(born*9+d.phase),v=.24+age*(7.2+1.7*Math.sin(j*33))*gush*slow,a=p.pitch+.1*Math.cos(j*7);
+      const z=p.z+v*Math.sin(a),x=age*wide*Math.sin(j*8.25);
+      A.setXYZ(i++,d.x+z*Math.sin(p.yaw)+x*Math.cos(p.yaw),
+        d.h+.92+p.y+v*Math.cos(a)-4.905*age*age,z*Math.cos(p.yaw)-x*Math.sin(p.yaw))
+    }
+    mesh.geometry.setDrawRange(0,i);A.needsUpdate=true};
+  pour(W.foam,620,.78,1);pour(W.mist,150,1.05,.86);
+  const fire=POD.win+1.15;
+  W.jets.visible=t>fire&&t<POD.spray||t>POD.photo&&t<POD.photo+2.4;
+  if(W.jets.visible){const A=W.jets.geometry.attributes.position,s=t>POD.photo?t-POD.photo:t-fire;let i=0;
+    for(let g=0;g<6;g++)for(let j=0;j<90;j++){const age=(s*1.35+j/90)%1*.74;if(age>s)continue;const q=Math.sin(j*12.99+g*78.2)*43758.5,w=q-Math.floor(q),a=j*2.4;
+      A.setXYZ(i++,[-6.1,-5.1,-4.1,4.1,5.1,6.1][g]+Math.cos(a)*age*.42*w,.1+age*(4.9+1.6*w)-4.6*age*age,3.4+Math.sin(a)*age*.42*w)}
+    W.jets.geometry.setDrawRange(0,i);A.needsUpdate=true}
+  if(W.sky){const A=W.sky.geometry.attributes.position,C=W.sky.geometry.attributes.color,m=A.count/7,col=W.hue||(W.hue=[new T.Color(podTeam(W.D[0].c).col),new T.Color(0xffd07a),new T.Color(0xfff2dc)]);W.sky.visible=t>fire;
+    if(W.sky.visible)for(let b=0;b<7;b++){const life=2.1,s=(t-fire)/life+b/7,n=Math.floor(s),f=s-n,on=n>0||b===0,seed=b*17+n*31,r1=(Math.sin(seed*3.7)*9e3)%1,r2=(Math.sin(seed*9.1)*7e3)%1,front=(b+n)%2;
+      const cx=r1*46,cy=(front?25:20)+r2*7,cz=front?98:-74,R=(front?17:13)*(1-Math.exp(-3.4*f)),fade=on?(1-f)**1.5*(.7+.5*Math.sin(f*60+b)):0,k=col[(b+n)%3];
+      for(let j=0;j<m;j++){const i=b*m+j,y=1-2*(j+.5)/m,q=Math.sqrt(1-y*y),a=j*2.39996;A.setXYZ(i,cx+R*q*Math.cos(a),cy+R*y-5*f*f,cz+R*q*Math.sin(a));C.setXYZ(i,k.r*2.6*fade,k.g*2.6*fade,k.b*2.6*fade)}}
+    A.needsUpdate=C.needsUpdate=true}
+  W.bits.visible=t>fire;
   if(!W.bits.visible)return;
-  const m=new T.Object3D();
-  W.rain.forEach(({x,y,z,v,a},j)=>{
-    const h=4.9+y-(t-6.3)*v;
-    m.position.set(x+.26*Math.sin(t*2+a),h<0?h%6+6:h,z);
-    m.rotation.set(t*4+a,a+t*2,t*3+a);m.updateMatrix();W.bits.setMatrixAt(j,m.matrix)
+  const m=W.obj||(W.obj=new T.Object3D()),again=t>POD.photo;
+  W.rain.forEach(({x,z,vx,vy,vz,f,a,d},j)=>{
+    const s=Math.max(0,(again&&(j>>2)%2?t-POD.photo+.5:t-fire)-d),e=(1-Math.exp(-2.3*s))/2.3,fall=f*1.25*(s-e);
+    let y=.4+vy*e-fall,px=x+vx*e+.3*Math.sin(s*2.1+a)*Math.min(1,s),pz=z+vz*e+.24*Math.cos(s*1.7+a)*Math.min(1,s);
+    if(y<.02&&pz<3.6&&pz>-2&&Math.abs(px)<7){m.position.set(px,.02,pz);m.rotation.set(-Math.PI/2,0,a)}
+    else{if(y<POD.ground)y=POD.ground;m.position.set(px,y,pz);m.rotation.set(s*4.3*f+a,a+s*2.2,s*3.1+a)}
+    m.updateMatrix();W.bits.setMatrixAt(j,m.matrix)
   });
   W.bits.instanceMatrix.needsUpdate=true
+}
+/* The director: where the camera is at any moment and how much it has to hold, in metres (w across, h up), so a tall phone and a wide screen both
+   see the whole of it. show: whose name is up (0 the winner; 'all', 'title') */
+function podShot(W,t){
+  const D=W.D,u=(a,b)=>podEase(t,a,b),mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),one=(k,a,b,lx,w,h,ly)=>{const d=D[k]||D[0],q=mix(a,b,u(...[[POD.win,POD.fans],[POD.p2,POD.win],[POD.p3,POD.p2]][k]));
+    return {p:[d.x+q[0],d.h+q[1],q[2]],l:[d.x+lx,d.h+ly,0],w,h,show:D[k]?k:0}};
+  if(t<POD.flags){const q=u(-.6,POD.flags+.3);return {n:'crane',p:mix([-10.6,-3.35,24],[-2.6,2.5,10.5],q),l:mix([1.4,-.5,0],[0,2.15,0],q),w:mix([innerWidth<innerHeight?12:17],[7.4],q)[0],h:mix([11],[5.3],q)[0],show:'title'}}
+  if(t<POD.p3)return {n:'flags',p:mix([2.9,.95,7.4],[1.5,1.25,7],u(POD.flags,POD.p3)),l:[0,3.2,-.6],w:6.2,h:5.9};
+  if(t<POD.p2)return {n:'p3',...one(2,[1.5,1.35,5.1],[1.05,1.3,4.5],-.05,2.1,2.75,1.6)};
+  if(t<POD.win)return {n:'p2',...one(1,[-1.5,1.35,5.1],[-1.05,1.3,4.5],.05,2.1,2.75,1.6)};
+  if(t<POD.fans)return {n:'win',...one(0,[1.35,.15,5],[.5,.35,4.5],0,2.3,3.05,1.72)};
+  if(t<POD.spray)return {n:'fans',behind:1,p:mix([2.5,3.3,-4.6],[-.2,3.05,-4.2],u(POD.fans-.4,POD.spray)),l:[0,2.75,6],w:6.6,h:5.6};
+  if(t<POD.slow)return {n:'spray',p:mix([2.7,2.2,9.4],[.9,2.1,8.7],u(POD.spray,POD.slow)),l:[0,2.05,0],w:6.5,h:4.5};
+  if(t<POD.photo)return {n:'slow',p:mix([-3.9,1.7,4.6],[-3.1,1.9,4.6],u(POD.slow,POD.photo)),l:[.1,2.5,0],w:3.7,h:3};
+  return {n:'photo',p:mix([.9,2.2,8.8],[0,2.35,7.9],u(POD.photo,POD.end-1)),l:[0,2.28,0],w:2.8,h:4.45,show:'all'}
+}
+// Corks, cannons and the jets, as the clock passes them while it is running.
+function podSounds(W,t){
+  const S=ob.snd,was=W.heard??t;W.heard=t;
+  if(!S||!ob.play||ob.mute||t<=was||t-was>.5)return;
+  const now=S.ac.currentTime,at=(x,f)=>{if(was<x&&t>=x)f()};
+  at(POD.win+1.15,()=>{for(const d of [0,.07])sndBurst(S,now+d,.42,150,.7,.5);sndBurst(S,now+.02,1.9,3800,.5,.05)});
+  for(const k of [0,1,2])at(POD.spray+.72+k*.11,()=>{sndBurst(S,now,.09,700+k*160,1.4,.55);sndBurst(S,now+.03,1.5,5200,.6,.045)});
+  at(POD.photo+.02,()=>sndBurst(S,now,.4,150,.7,.35))
 }
 function podStep(r,cap){
   if(ob.podG?.cap!==cap){
@@ -18085,25 +18299,35 @@ function podStep(r,cap){
   // Pausing on the final photo should not continually submit frames.
   if(!ob.play&&W.pausedAt===t&&cam.aspect===aspect&&W.width===canvas.width&&W.height===canvas.height)return;
   W.pausedAt=ob.play?null:t;W.width=canvas.width;W.height=canvas.height;
-  const close=t>=5.55&&t<9.1,photo=t>=13.35;
-  const panel=$('#obpodium');
-  panel.classList.toggle('winner',close);
-  // Fade between the spray and the posed group photo while props change.
-  const fade=1-podEase(Math.abs(t-13.35),.025,.28);
+  const shot=podShot(W,t),photo=t>=POD.photo,panel=$('#obpodium');
+  if(W.shot!==shot.n){W.shot=shot.n;const n=ob.city?.length||0;if(n!==W.seen&&W.views<4&&ob.cityStats&&!ob.cityStats.temporary)podView(W)}
+  panel.dataset.show=shot.show??'';
+  // Up from black, and a blink where the props change: before the champagne, and before the group photo.
+  const fade=Math.max(1-podEase(t,.05,.6),...[POD.spray,POD.photo].map(x=>1-podEase(Math.abs(t-x),.025,.24)));
   if(fade||W.fade)panel.style.setProperty('--cut',fade);
   W.fade=fade;
-  for(const d of W.D)podPose(d,t);
-  podParticles(W,t);
-  // Frame by both axes so a portrait display still sees the outside steps.
-  const u=close?podEase(t,5.55,9.1):podEase(t,0,5.55);
-  const height=close?Math.max(2.74-.15*u,1.65/aspect):Math.max(5.66-.21*u,6.47/aspect);
-  const distance=close?6.4:11.8;
-  const pan=close ? .45-.78*u : photo?0:t>=9.1?1.6-3.2*podEase(t,9.1,13.35):-.9+1.56*u;
-  const y=close?3.125:2.12;
-  cam.aspect=aspect;cam.fov=Math.atan(height/(distance*2))*360/Math.PI;
-  cam.position.set(pan,y+(close ? .05 : .55),distance);cam.lookAt(0,y,0);cam.updateProjectionMatrix();
-  {const ex=ob.ren.toneMappingExposure;ob.ren.toneMappingExposure=1.3; /* (the podium is lit as a studio, its own exposure) */const post=postBegin();ob.ren.render(W.scene,cam);if(post)postEnd();ob.ren.toneMappingExposure=ex}
-  sndSet(ob.play&&!ob.mute,0,0,false,0,0,.67+.33*Number(close||photo),{eng:false,inside:false,others:[]})
+  for(const d of W.D)podPose(W,d,t);
+  podParticles(W,t);podSounds(W,t);
+  W.back.visible=!shot.behind;
+  W.flags.forEach((f,k)=>{f.position.y=2.1+([5.5,5.3,5.3][k]-2.1)*podEase(t,POD.flags+.3+k*.18,POD.p3-.5+k*.12);f.visible=t>POD.flags+.2});
+  W.wind.value=W.beat.value=t>=POD.slow&&t<POD.photo?POD.slow+(t-POD.slow)*.42:t;
+  // The crowd hushes for the flags, and jumps for each trophy.
+  const win=podEase(t,POD.win+.7,POD.win+1.4),loud=t<POD.flags?.55*(1-podEase(t,POD.flags-.7,POD.flags)):t<POD.p3?0:t<POD.win?.25+.5*Math.max(...[POD.p3,POD.p2].map(x=>podEase(t,x+.6,x+1)*(1-podEase(t,x+1.6,x+2.3)))):.3+.7*win;
+  W.joy.value=loud;
+  {const M=W.obj||(W.obj=new THREE.Object3D());let i=0;for(const m of W.waves){m.userData.at.forEach((q,j)=>{M.position.set(q.x,POD.ground+q.h+.7+.1*Math.sin(t*3+q.p),q.z);M.rotation.set(.12*Math.sin(t*1.3+q.p),Math.PI+.5*Math.sin(t*.8+q.p),.26*Math.sin(t*2.4+q.p));M.updateMatrix();
+    m.setMatrixAt(j,M.matrix);W.poles.setMatrixAt(i++,M.matrix)});m.instanceMatrix.needsUpdate=true}W.poles.instanceMatrix.needsUpdate=true}
+  // Cameras in the crowd: a few at a time, each for a tenth of a second.
+  const C=W.pops.geometry.attributes.color,beat=Math.floor(t*9),rate=photo||t>POD.win+1&&t<POD.spray?.1:t>POD.flags&&t<POD.p3?.012:.035;
+  for(let i=0;i<C.count;i++){const q=Math.sin(i*91.7+beat*47.3)*43758.5,v=q-Math.floor(q)<rate?1:0;C.setXYZ(i,v,v,v)}C.needsUpdate=true;
+  const wink=photo?Math.exp(-((t-POD.photo)%1.3)*9)*(t-POD.photo>.9?1:0):0;W.flash.intensity=wink*.5;
+  if(W.beams){const M=W.obj,win=podEase(t,POD.win+1,POD.win+2);W.lamps.forEach((p,i)=>{M.position.set(...p);M.rotation.set(-.42+.25*Math.sin(t*.7+i*1.3)*(1+win*.6),0,(i-3)*-.07+.3*Math.sin(t*.55+i*2.1)*(1+win*.5));M.updateMatrix();W.beams.setMatrixAt(i,M.matrix)});W.beams.instanceMatrix.needsUpdate=true}
+  // Fit what the shot has to hold both ways; where that needs too wide a lens, step back instead.
+  const P=new THREE.Vector3(...shot.p),L=new THREE.Vector3(...shot.l),H=Math.max(shot.h,shot.w/aspect);let dist=P.distanceTo(L);const most=(shot.behind?76:46)*Math.PI/360;
+  if(H/2/dist>Math.tan(most)){if(!shot.behind){P.sub(L).multiplyScalar(H/2/Math.tan(most)/dist).add(L);P.y=Math.max(P.y,POD.ground+1.9)}dist=H/2/Math.tan(most)}
+  cam.aspect=aspect;cam.fov=Math.atan(H/(dist*2))*360/Math.PI;
+  cam.position.copy(P);cam.lookAt(L);cam.updateProjectionMatrix();W.around.position.copy(P);
+  {const ex=ob.ren.toneMappingExposure;ob.ren.toneMappingExposure=W.night?1.25:1.3; /* (the podium is lit as a stage, its own exposure) */const post=postBegin();ob.ren.render(W.scene,cam);if(post)postEnd();ob.ren.toneMappingExposure=ex}
+  sndSet(ob.play&&!ob.mute,0,0,false,0,0,.3+.7*loud,{eng:false,inside:false,others:[]})
 }
 /* a highlights package, dressed as TV cuts one: every other pass seen closing in from the attacker's onboard camera rather than from behind, and
    after the biggest moments (a crash, a pass for the lead or the podium, a move round the outside, a switchback, a pass after a long fight) the
