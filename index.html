@@ -10699,6 +10699,10 @@ function freewayTex(night,slabs){const W=256,H=1024,R=(a,b)=>a+Math.random()*(b-
     for(const[c,w,a]of[[.27,.17,.16],[.73,.17,.16],[.5,.13,.1]]){const g=x.createLinearGradient((c-w)*W,0,(c+w)*W,0);g.addColorStop(0,'rgba(18,17,16,0)');g.addColorStop(.5,`rgba(18,17,16,${a})`);g.addColorStop(1,'rgba(18,17,16,0)');x.fillStyle=g;x.fillRect((c-w)*W,0,2*w*W,H)}
     if(slabs)for(let k=0;k<6;k++){const y=k*H/6;x.fillStyle=`rgba(${Math.random()<.5?'0,0,0':'255,255,255'},${R(.01,.045)})`;x.fillRect(0,y,W,H/6);x.fillStyle='rgba(20,18,16,.38)';x.fillRect(0,y,W,1.6)}
     x.fillStyle='rgba(20,18,16,.3)';x.fillRect(0,0,1.5,H)});t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t}
+/* a noise wall: 5 m panels of ribbed concrete between posts, with a capping along the top */
+function noiseTex(night){const t=canvasTex(256,256,(x,w,h)=>{const R=(a,b)=>a+Math.random()*(b-a),c=(l,a)=>`rgba(${l},${l},${l},${a})`;x.fillStyle=night?'#55514a':'#a69c8c';x.fillRect(0,0,w,h);
+    for(let i=16;i<w;i+=8){x.fillStyle=c(0,.1);x.fillRect(i,14,3,h);x.fillStyle=c(255,.07);x.fillRect(i+3,14,2,h)}for(let k=0;k<4;k++){x.fillStyle=c(0,R(.02,.07));x.fillRect(0,14+k*(h-14)/4,w,(h-14)/4);x.fillStyle=c(0,.22);x.fillRect(0,14+k*(h-14)/4,w,2)}
+    for(let k=0;k<3000;k++){x.fillStyle=c(Math.random()<.5?0:255,.06);x.fillRect(R(0,w),R(0,h),2,2)}x.fillStyle=night?'#605c55':'#b9b0a2';x.fillRect(0,0,16,h);x.fillRect(0,0,w,13);x.fillStyle=c(0,.3);x.fillRect(16,13,2,h);x.fillRect(0,13,w,2)});t.wrapS=THREE.RepeatWrapping;return t}
 function roundPiers(piers,night,name){
   const T=THREE,C=[],F=[],Q=new T.Quaternion(),V=new T.Vector3(),S=new T.Vector3(),axis=new T.Vector3(0,1,0);
   for(const{x,y,angle,top,width,cols}of piers)for(const o of cols){const px=x-Math.sin(angle)*o,py=y+Math.cos(angle)*o,g=tH(px,py)-.3,d=cols.length===1?clamp(width*.42,1.5,2.1):1.5,fl=Math.min(2.2,(top-g)*.35);Q.setFromAxisAngle(axis,angle);
@@ -10929,6 +10933,25 @@ function parkCars(parked,night,out){const T=THREE,G=st.G,us=G.lon0<-50&&G.lat0>1
   const sh=canvasTex(128,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.lineJoin='round';for(let k=0;k<12;k++){x.globalAlpha=.16;x.fillStyle=x.strokeStyle='#000';const d=12+k,v=2*(11-k);x.lineWidth=v||1;x.beginPath();x.rect(d+5,d+1,w-2*d-10,h-2*d-2);x.fill();x.stroke()}});
   {const m=add(new T.PlaneGeometry(6.3,3.3).rotateX(-Math.PI/2).translate(0,.02,0),new T.MeshBasicMaterial({map:sh,color:0,transparent:true,opacity:night?.5:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}),all,'parked car shade');m.renderOrder=1}
   return o}
+/* ---- the small areas streets close in ----
+   Every patch of ground with streets all round it is a face of the street map. Most are city blocks; the small or narrow ones are the strip between the two sides of a divided
+   road, the triangle a slip road cuts off at a junction, and the middle of a roundabout, which are all built the same way: raised behind a kerb, planted or paved, with no
+   pavement, parked cars or people of their own. Returns those: {H: its sides [edge, which side of it: 1 left, -1 right], ring: a roundabout} */
+function roadFaces(G,use){
+  const V=new Map(),add=(v,h)=>{let L=V.get(v);if(!L)V.set(v,L=[]);L.push(h)},out=[];
+  const poly=h=>{const e=G.E[h>>1];return h&1?e.pts.slice().reverse():e.pts};
+  G.E.forEach((e,k)=>{if(!use(e,k)||e.a===e.b||e.pts.length<2)return;for(const h of[2*k,2*k+1]){const P=poly(h);let q=P[P.length-1];for(const p of P)if(Math.hypot(p[0]-P[0][0],p[1]-P[0][1])>4){q=p;break}add(h&1?e.b:e.a,{h,a:Math.atan2(q[1]-P[0][1],q[0]-P[0][0])})}});
+  const at=new Map();for(const L of V.values()){L.sort((a,b)=>a.a-b.a);L.forEach((q,i)=>at.set(q.h,[L,i]))}
+  const seen=new Set();
+  for(const h0 of at.keys()){if(seen.has(h0))continue;const H=[];let h=h0,per=0,A=0;
+    do{seen.add(h);H.push(h);const P=poly(h);for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i];per+=Math.hypot(b[0]-a[0],b[1]-a[1]);A+=a[0]*b[1]-b[0]*a[1]}
+      const[L,i]=at.get(h^1);h=L[(i+L.length-1)%L.length].h}while(h!==h0&&H.length<400);
+    A/=2;if(h!==h0||A<12||per>1600||H.length>60)continue;const E=new Set(H.map(q=>q>>1));if(E.size<H.length)continue; /* (A below nothing: the outside of the map) */
+    const wide=2*A/per,hw=H.reduce((s,q)=>s+G.E[q>>1].w,0)/H.length,round=4*Math.PI*A/(per*per),ow=H.every(q=>G.E[q>>1].ow),ring=ow&&round>.8&&A<12000&&H.every(q=>(q&1)===(H[0]&1));
+    if(!ring&&(wide-hw>13||A>14000))continue;out.push({H:H.map(q=>[q>>1,q&1?-1:1]),ring,A})}
+  return out}
+/* the colour of a freeway's signs: blue in Britain, Ireland, France, Spain, Portugal, the Low Countries, Germany, Austria and Poland, green elsewhere */
+const motorwayBlue=(la,lo)=>la>49.8&&la<61&&lo>-11&&lo<2||la>36&&la<43.8&&lo>-10&&lo<3.4||la>42.3&&la<51.2&&lo>-5&&lo<6||la>50.7&&la<53.6&&lo>3.3&&lo<7.2||la>47.6&&la<54.9&&lo>=6&&lo<12.1||la>50.3&&la<54.9&&lo>=12.1&&lo<15||la>46.7&&la<48.8&&lo>=12.1&&lo<17||la>49.9&&la<54.9&&lo>=15&&lo<23.6;
 function drawStreets(r,hw,again){ // the real side streets from the street download: asphalt and markings, raised pavements with kerbs, junctions, crossings, parked cars
   const T=THREE,G=st.G,inTrack=new Set(r.E),night=obNight(),N=r.N,W=r.Wd;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;r.S.forEach(q=>{x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])});
@@ -10951,7 +10974,8 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   const out=(x,y)=>{let m=99;const a=Math.floor(x/30),b=Math.floor(y/30);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const i of tc.get((a+dx)*100003+b+dy)||[])m=Math.min(m,Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-1.4-(ob.RO?roSide(i,x,y)-1:0));return m}; /* (measured from behind the barriers, where a car park's run-off pushes them back) */
   const tPave=flagTex(night,true);
   const us=inNA(G.lat0,G.lon0),lhd=leftTraffic(G.lat0,G.lon0),steel=us&&G.lon0>-100; /* (bridges: steel beams in the east of North America, concrete boxes elsewhere) */
-  const B={road:[[],[]],fwy:[[],[]],yel:[[],null],pave:[[],[]],kerb:[[],[]],paint:[[],null],wall:[[],null],steel:[[],null],soffit:[[],null]};
+  const B={road:[[],[]],fwy:[[],[]],yel:[[],null],pave:[[],[]],kerb:[[],[]],paint:[[],null],wall:[[],null],steel:[[],null],soffit:[[],null],verge:[[],[]],joint:[[],null],noise:[[],[]]},FWD=[];
+  const homes=(()=>{const H=new Set();for(const e of G.E)if(/^(residential|living_street)$/.test(e.cls)&&!e.tu)for(let i=1;i<e.pts.length;i++){const a=e.pts[i-1],b=e.pts[i],m=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/20)||1;for(let j=0;j<=m;j++)H.add(Math.floor((a[0]+(b[0]-a[0])*j/m)/40)*100003+Math.floor((a[1]+(b[1]-a[1])*j/m)/40))}return(x,y)=>H.has(Math.floor(x/40)*100003+Math.floor(y/40))})();
   const piers=[];
   const nearT=(x,y)=>{let m=1e9,bi=0;const a=Math.floor(x/30),b=Math.floor(y/30);for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)for(const i of tc.get((a+dx)*100003+b+dy)||[]){const d=Math.hypot(r.S[i][0]-x,r.S[i][1]-y)-W[i]/2-1;if(d<m){m=d;bi=i}}return[m,bi]};
   const tri=(bk,uvk,a,b,c,ua,ub,uc)=>{bk.push(...a,...b,...c);if(uvk&&ua)uvk.push(...ua,...ub,...uc)};
@@ -10963,7 +10987,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   // A point on a raised road carries the station height of its centreline.
   const P=(x,y,z,h)=>[x,h==null?tH(x,y)+z:z+h,-y];
   // the streets drawn, and at each junction the pavement corners between neighbouring streets
-  const used=[],inc=new Map(),onTrack=new Set();r.E.forEach(k=>{const e=G.E[k];if(e){onTrack.add(e.a);onTrack.add(e.b)}});
+  const RD=0.02,PV=0.15,used=[],inc=new Map(),onTrack=new Set();r.E.forEach(k=>{const e=G.E[k];if(e){onTrack.add(e.a);onTrack.add(e.b)}});
   const PW=w=>w>=6?3.5:2.6,HW=e=>clamp(freeway(e)?fwWidth(e):e.w,5,34)/2;
   /* freeways, their ramps and every road bridge near the track, from their own download (the street download has no motorways): each way cut
      where it meets another, so a ramp joins the carriageway it leaves */
@@ -11025,17 +11049,18 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   /* where one freeway way runs on into the next and the lane count changes, both widen or narrow to meet halfway, over up to 40 m, so the edges
      never step */
   {const ends=new Map();
-    for(const [e,pl] of plans){pl.wA=pl.wB=HW(e);if(!freeway(e))continue;const n=pl.pts.length;
-      for(const [j,k] of [[0,1],[n-1,n-2]]){const p=pl.pts[j],q=pl.pts[k],l=Math.hypot(q[0]-p[0],q[1]-p[1])||1,K=ck(p);let L=ends.get(K);if(!L)ends.set(K,L=[]);L.push({pl,e,j,d:[(q[0]-p[0])/l,(q[1]-p[1])/l]})}}
-    const best=(a,L)=>{let b=null,bd=-.85;for(const c of L){if(c===a)continue;const dt=a.d[0]*c.d[0]+a.d[1]*c.d[1];if(dt<bd){bd=dt;b=c}}return b};
-    for(const L of ends.values())for(const a of L){const b=best(a,L);if(b&&best(b,L)===a){const m=(HW(a.e)+HW(b.e))/2;if(a.j===0)a.pl.wA=m;else a.pl.wB=m}}}
+    for(const [e,pl] of plans){pl.wA=pl.wB=HW(e);if(e.tu)continue;const n=pl.pts.length;
+      for(const [j,k] of [[0,1],[n-1,n-2]]){const p=pl.pts[j],q=pl.pts[k],l=Math.hypot(q[0]-p[0],q[1]-p[1])||1,K=ck(p);let L=ends.get(K);if(!L)ends.set(K,L=[]);L.push({pl,e,j,fw:freeway(e),d:[(q[0]-p[0])/l,(q[1]-p[1])/l]})}}
+    const best=(a,L)=>{let b=null,bd=-.85;for(const c of L){if(c===a||c.fw!==a.fw)continue;const dt=a.d[0]*c.d[0]+a.d[1]*c.d[1];if(dt<bd){bd=dt;b=c}}return b};
+    /* (streets too, where one simply runs on into the next, as where it widens for a turning lane: over up to 18 m) */
+    for(const L of ends.values())for(const a of L){if(!a.fw&&L.length!==2)continue;const b=best(a,L);if(b&&best(b,L)===a){const m=(HW(a.e)+HW(b.e))/2;if(a.j===0)a.pl.wA=m;else a.pl.wB=m}}}
   /* every road's ribbon, to find where two of them share the ground: a ramp leaving a carriageway, two carriageways merging, a street crossing a
      trunk road. A freeway's parapet stops where it would cross another road at its own level, its markings stop under a road drawn above it, and
      the roads stack in a fixed order (main carriageways over their ramps) a couple of centimetres apart, so they never flicker */
   const tierOf=e=>freeway(e)?(/_link$/.test(e.cls)?3:6)+Math.abs(e.way|0)%3:0;
   const cov=new Map(),CG=16;
-  for(const [e,pl] of plans){const fwE=freeway(e),hw=Math.max(pl.wA,pl.wB,HW(e))+(fwE?.4:PW(HW(e))),tier=tierOf(e);
-    for(let i=0;i<pl.pts.length-1;i++){const a=pl.pts[i],b=pl.pts[i+1],rec={e,pl,ax:a[0],ay:a[1],bx:b[0],by:b[1],za:pl.z[i],zb:pl.z[i+1],h:hw,tier};
+  for(const [e,pl] of plans){const fwE=freeway(e),w0=HW(e),TP=Math.min(40,pl.len/2),wide=sv=>w0+(pl.wA-w0)*Math.max(0,1-sv/TP)+(pl.wB-w0)*Math.max(0,1-(pl.len-sv)/TP),hw=Math.max(pl.wA,pl.wB,HW(e))+(fwE?.4:PW(HW(e))),tier=tierOf(e);
+    for(let i=0;i<pl.pts.length-1;i++){const a=pl.pts[i],b=pl.pts[i+1],rec={e,pl,ax:a[0],ay:a[1],bx:b[0],by:b[1],za:pl.z[i],zb:pl.z[i+1],h:fwE?Math.max(wide(pl.s[i]),wide(pl.s[i+1]))+.4:hw,tier};
       const m=hw+4;for(let u=Math.floor((Math.min(a[0],b[0])-m)/CG);u<=Math.floor((Math.max(a[0],b[0])+m)/CG);u++)for(let v=Math.floor((Math.min(a[1],b[1])-m)/CG);v<=Math.floor((Math.max(a[1],b[1])+m)/CG);v++){
         const k=u*100003+v;let L=cov.get(k);if(!L)cov.set(k,L=[]);L.push(rec)}}}
   const covered=(q,e,above,shrink,dir)=>{const x=q[0],y=q[1],h=q.length>2?q[2]:tH(x,y),L=cov.get(Math.floor(x/CG)*100003+Math.floor(y/CG));if(!L)return false;
@@ -11057,10 +11082,10 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     return false};
   /* the road nearest beyond a freeway's edge at its own level (within 0.9 m: a ramp climbing away from it is walled off as soon as its parapet would clear the other): how far the gap to it is (less than nothing where they overlap) and whether it runs
      alongside. A street only counts where it crosses */
-  const beside=(q,e,dir)=>{const x=q[0],y=q[1],h=q.length>2?q[2]:tH(x,y),L=cov.get(Math.floor(x/CG)*100003+Math.floor(y/CG));let best=null;if(!L)return null;
+  const beside=(q,e,dir,sd)=>{const x=q[0],y=q[1],h=q.length>2?q[2]:tH(x,y),L=cov.get(Math.floor(x/CG)*100003+Math.floor(y/CG));let best=null;if(!L)return null;
     for(const c of L){if(c.e===e)continue;const dx=c.bx-c.ax,dy=c.by-c.ay,l=Math.hypot(dx,dy)||1,t=clamp(((x-c.ax)*dx+(y-c.ay)*dy)/(l*l),0,1),par=Math.abs(dir[0]*dx+dir[1]*dy)/l;
       if(Math.abs(c.za+(c.zb-c.za)*t-h)>=.9)continue;const gap=Math.hypot(c.ax+dx*t-x,c.ay+dy*t-y)-c.h;
-      if(c.tier?gap>3.5:(gap>0||par>.8))continue;if(!best||gap<best.gap)best={gap,par,c}}
+      if(c.tier?gap>3.5:(gap>0||par>.8))continue;if(gap>.2&&((c.ax+dx*t-x)*-dir[1]+(c.ay+dy*t-y)*dir[0])*sd<0)continue; /* (behind this edge: the carriageway a ramp is leaving) */if(!best||gap<best.gap)best={gap,par,c,op:c.tier>5&&freeway(e)&&!/_link$/.test(e.cls)&&par>.95&&(dir[0]*dx+dir[1]*dy<0)===(secOf(c.e).rev===secOf(e).rev),zo:(c.pl.up??(c.pl.up=c.pl.z.some((v,i)=>v-c.pl.ground[i]>.05)))?c.za+(c.zb-c.za)*t:null,ro:RD+.02*(c.tier-2)}}
     return best};
   // Index the lower roads once. Piers must not stand in a second carriageway.
   const roadGrid=new Map();
@@ -11079,6 +11104,36 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
         if(p.e!==e&&p.z<h+1&&Math.hypot(p.x-x,p.y-y)<p.radius)return true;
     return false
   };
+  /* a road whose own level is between lo and hi metres above a point, and which covers it with m to spare */
+  const overhead=(q,lo,hi,m)=>{const h=q.length>2?q[2]:tH(q[0],q[1]);for(const c of cov.get(Math.floor(q[0]/CG)*100003+Math.floor(q[1]/CG))||[]){const dx=c.bx-c.ax,dy=c.by-c.ay,t=clamp(((q[0]-c.ax)*dx+(q[1]-c.ay)*dy)/(dx*dx+dy*dy||1),0,1),dz=c.za+(c.zb-c.za)*t-h;
+        if(dz>lo&&dz<hi&&Math.hypot(c.ax+dx*t-q[0],c.ay+dy*t-q[1])<c.h+m)return c}return null};
+  /* the islands between streets: the strip down the middle of a divided road, the triangle beside a slip road, the middle of a roundabout (see roadFaces). Their shape is whatever
+     the streets round them leave, worked out on a fine grid, with a kerb along its edge. ISL: the sides of streets that face one; RB, RBV: a roundabout's streets and junctions */
+  const ISL=new Set(),RB=new Set(),RBV=new Set(),isleT=[];
+  {const inUse=new Set(used.filter(k=>typeof k==='number')),room=(x,y)=>{let m=7;for(const c of cov.get(Math.floor(x/CG)*100003+Math.floor(y/CG))||[]){const dx=c.bx-c.ax,dy=c.by-c.ay,t=clamp(((x-c.ax)*dx+(y-c.ay)*dy)/(dx*dx+dy*dy||1),0,1);
+        if(Math.abs(c.za+(c.zb-c.za)*t-tH(x,y))>1.2)continue;m=Math.min(m,Math.hypot(c.ax+dx*t-x,c.ay+dy*t-y)-(c.tier?c.h:HW(c.e)))}return m},
+      inP=(Pl,x,y)=>{let c=false;for(let i=0,j=Pl.length-1;i<Pl.length;j=i++){const a=Pl[i],b=Pl[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+    for(const F of roadFaces(G,e=>!e.tu&&!e.tmp)){const E=F.H.map(([k])=>G.E[k]);const say=w=>window.DBG&&window.DBG.push([w,Math.round(F.A),F.ring,F.H.map(([k])=>[G.E[k].name||G.E[k].cls,G.E[k].w,+G.E[k].ow].join(':')).slice(0,7).join(' '),...F.H[0]&&G.E[F.H[0][0]].pts[0].map(Math.round)]);
+      if(F.H.every(([k])=>!inUse.has(k)))continue;if(!F.ring&&F.H.some(([k])=>inTrack.has(k))||E.some(e=>freeway(e)||e.br||e.ly)){say('track/bridge');continue}
+      const rest=[];F.H.forEach(([k])=>{if(!inUse.has(k)&&!inTrack.has(k)){const e=G.E[k];for(let i=1;i<e.pts.length;i++)rest.push([e.pts[i-1],e.pts[i],HW(e)])}}); /* (its streets too far off to be drawn in full) */
+      const Pl=[];let L=0,ang=0;for(const[k,sd]of F.H){const p=sd>0?G.E[k].pts:G.E[k].pts.slice().reverse();Pl.push(...p.slice(0,-1));for(let i=1;i<p.length;i++){const l=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);if(l>L){L=l;ang=Math.atan2(p[i][1]-p[i-1][1],p[i][0]-p[i-1][0])}}}
+      const ca=Math.cos(ang),sa=Math.sin(ang),W2=(u,v)=>[u*ca-v*sa,u*sa+v*ca];let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;for(const q of Pl){const u=q[0]*ca+q[1]*sa,v=-q[0]*sa+q[1]*ca;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v)}
+      const g=F.ring?clamp(Math.sqrt(F.A)/24,.7,2):1.2,nu=Math.ceil((u1-u0)/g),nv=Math.ceil((v1-v0)/g);if(nu*nv>24000)continue;
+      const V=new Float32Array((nu+1)*(nv+1)),vi=(i,j)=>j*(nu+1)+i;let top=-9;for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){const q=W2(u0+i*g,v0+j*g);let m=-1;
+        if(inP(Pl,q[0],q[1])){m=room(q[0],q[1]);for(const[a,b,h]of rest){const dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((q[0]-a[0])*dx+(q[1]-a[1])*dy)/(dx*dx+dy*dy||1),0,1);m=Math.min(m,Math.hypot(a[0]+dx*t-q[0],a[1]+dy*t-q[1])-h)}if(m>0&&(out(q[0],q[1])<.9||ob.inPit?.(q[0],q[1])||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+1)))m=-.3}V[vi(i,j)]=m;top=Math.max(top,m)}
+      /* (a strip wide enough to build on is a city block, unless it parts the two sides of one road, or a slip road cuts it off) */
+      const split=E.some((e,i)=>e.ow&&e.name&&E.some((o,j)=>j>i&&o.ow&&o.name===e.name)),slip=E.some(e=>/_link$/.test(e.cls));if(!F.ring&&top>(split||slip?6.4:2.6)){say('wide '+top.toFixed(1)+(split?' split':slip?' slip':''));continue}say('ok '+top.toFixed(1));
+      for(const[k,sd]of F.H){ISL.add(k+(sd>0?'L':'R'));if(F.ring){RB.add(k);RBV.add(G.E[k].a);RBV.add(G.E[k].b)}}
+      if(top<.25)continue;const grass=top>1.3,bk=grass?'verge':'pave',US=grass?16:4,uvq=q=>[q[0]/US,q[1]/US],PI=q=>P(q[0],q[1],PV);
+      for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const c=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([a,b])=>[a,b,V[vi(a,b)]]),n=c.filter(q=>q[2]>0).length;if(!n)continue;
+        if(n===4){let e=i+1;while(e<nu&&e-i<5&&V[vi(e+1,j)]>0&&V[vi(e+1,j+1)]>0)e++;const Q=[W2(u0+i*g,v0+j*g),W2(u0+e*g,v0+j*g),W2(u0+i*g,v0+(j+1)*g),W2(u0+e*g,v0+(j+1)*g)];qd(bk,...Q.map(PI),Q.map(uvq));i=e-1;continue}
+        const R=[],K=[];for(let q=0;q<4;q++){const a=c[q],b=c[(q+1)%4];if(a[2]>0)R.push(W2(u0+a[0]*g,v0+a[1]*g));if((a[2]>0)!==(b[2]>0)){const t=a[2]/(a[2]-b[2]),x=W2(u0+(a[0]+(b[0]-a[0])*t)*g,v0+(a[1]+(b[1]-a[1])*t)*g);R.push(x);K.push(x)}}
+        for(let q=1;q<R.length-1;q+=2){const a=R[0],b=R[q],d=R[q+1],e=R[Math.min(q+2,R.length-1)];qd(bk,PI(a),PI(b),PI(e),PI(d),[a,b,e,d].map(uvq))}
+        for(let q=0;q+1<K.length;q+=2)qd('kerb',P(...K[q],RD),P(...K[q],PV),P(...K[q+1],RD),P(...K[q+1],PV))}
+      /* trees along the wide ones */
+      if(grass&&top>1.9){let last=-99;for(let i=0;i<=nu;i++){if((i-last)*g<(F.ring?6:9))continue;let b=-1,m=0;for(let j=0;j<=nv;j++)if(V[vi(i,j)]>m){m=V[vi(i,j)];b=j}if(m<Math.min(1.8,top*.8))continue;
+          const J=F.ring?[b-Math.round(7/g),b,b+Math.round(7/g)]:[b];for(const j of J)if(j>=0&&j<=nv&&V[vi(i,j)]>1.7){const q=W2(u0+i*g,v0+j*g);if(out(q[0],q[1])>5)isleT.push([q[0],q[1],(i*131+j*7+F.H[0][0])|0])}last=i}}}
+    ob.isles=ISL.size}
   const trim=new Map(),corners=[],key=(k,end,sd)=>k+end+sd; // trim: how far from the junction a pavement side starts
   const meet=(p,d,q,f)=>{const den=d[0]*f[1]-d[1]*f[0];if(Math.abs(den)<1e-6)return null;const t=((q[0]-p[0])*f[1]-(q[1]-p[1])*f[0])/den,u=((q[0]-p[0])*d[1]-(q[1]-p[1])*d[0])/den;return{t,u,x:p[0]+d[0]*t,y:p[1]+d[1]*t}};
   for(const[v,L]of inc){if(onTrack.has(v)||L.length<2)continue;const deg=G.cs?G.cs[v+1]-G.cs[v]:L.length;if(deg<3&&L.length<3)continue;
@@ -11088,28 +11143,29 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
       if(da>Math.PI*0.95||da<0.15){trim.set(key(A.k,A.end,1),Math.max(trim.get(key(A.k,A.end,1))||0,0));continue}
       const K=meet([V[0]+nAl[0]*A.w,V[1]+nAl[1]*A.w],A.d,[V[0]+nBr[0]*Bn.w,V[1]+nBr[1]*Bn.w],Bn.d),Ko=meet([V[0]+nAl[0]*(A.w+A.pw),V[1]+nAl[1]*(A.w+A.pw)],A.d,[V[0]+nBr[0]*(Bn.w+Bn.pw),V[1]+nBr[1]*(Bn.w+Bn.pw)],Bn.d);
       if(!K||!Ko||K.t<0||K.u<0||K.t>30||K.u>30||Ko.t>40||Ko.u>40)continue;
-      trim.set(key(A.k,A.end,1),K.t);trim.set(key(Bn.k,Bn.end,-1),K.u);
+      trim.set(key(A.k,A.end,1),K.t);trim.set(key(Bn.k,Bn.end,-1),K.u);if(ISL.has(A.k+(A.end==='a'?'L':'R')))continue; /* (the corner of an island has its own kerb) */
       corners.push([[K.x,K.y],[K.x+nAl[0]*A.pw,K.y+nAl[1]*A.pw],[Ko.x,Ko.y],[K.x+nBr[0]*Bn.pw,K.y+nBr[1]*Bn.pw]])}}
   // side +1 at end a is the edge's own left; at end b its right
   const tr=(k,end,sdEdge)=>trim.get(key(k,end,end==='a'?sdEdge:-sdEdge))||0,isJ=(k,end)=>{const e=EE(k),v=e[end];return !onTrack.has(v)&&(inc.get(v)||[]).length>=2&&(G.cs?G.cs[v+1]-G.cs[v]:3)>=3};
-  const parked=[],RD=0.02,PV=0.15,LA=[],BIN=[],BEN=[],BUS=[],PED=[],stT=[],PAV=new Map();
+  const parked=[],LA=[],BIN=[],BEN=[],BUS=[],PED=[],stT=[],PAV=new Map();
   for(const k of used){
     const e=EE(k),plan=plans.get(e);if(!plan)continue;
     const {pts,s,len,z,ground,over}=plan,n=pts.length,fw=freeway(e),w=HW(e),RL=fw?null:roadLines(e,lhd);
     /* (a freeway's shoulders by the side they are on as its line runs: a on its left, b on its right) */
     const FS=fw?(q=>({...q,a:(secOf(e).rev!==lhd)?q.sO:q.sI,b:(secOf(e).rev!==lhd)?q.sI:q.sO}))(fwSec(e)):null,conc=!steel;
-    const TP=Math.min(40,len/2),wAt=sv=>w+(plan.wA-w)*Math.max(0,1-sv/TP)+(plan.wB-w)*Math.max(0,1-(len-sv)/TP),tier=tierOf(e),rd=RD+(fw?.02*(tier-2):0);
+    const TP=Math.min(fw?40:18,len/2),steady=d=>fw||Math.abs(wAt(d)-w)<.3,isl=sd=>typeof k==='number'&&ISL.has(k+(sd>0?'L':'R')),wAt=sv=>w+(plan.wA-w)*Math.max(0,1-sv/TP)+(plan.wB-w)*Math.max(0,1-(len-sv)/TP),tier=tierOf(e),rd=RD+(fw?.02*(tier-2):0);
     /* each side of each span: a parapet, open (paved out to the road beside it), or the shared barrier down a narrow median */
     const under=q=>!fw&&covered(q,e,3,-.3);
-    const fillAt=(q,dir)=>{const b=beside(q,e,dir);return b?{...b,f:b.c.tier?Math.max(0,(b.gap+.4)/2)+.05:0}:null},SIDE={};
+    const fillAt=(q,dir,sd)=>{const b=beside(q,e,dir,sd);return b?{...b,f:b.c.tier?Math.max(0,(b.gap+.4)/2)+.05:0}:null},SIDE={};
     const runs=(A,val,min,keep)=>{for(let j=0;j<A.length;){let k=j;while(k<A.length&&A[k]===A[j])k++;
       if(A[j]===val&&k-j<min&&j>0&&k<A.length&&!(keep&&keep(j,k)))for(let q=j;q<k;q++)A[q]=A[j-1];j=k}};
     const wst=(j,sd)=>{let S=SIDE[sd];
       if(!S){ /* worked out along the whole side at once, so it never flickers: a parapet broken for less than 20 m is left out there too, an opening
                  shorter than 12 m is closed unless a street crosses, a median barrier shorter than 32 m isn't put up, and the paving out to the next
                  road is smoothed along the edge */
-        const B=pts.map((p,k)=>{const a=pts[Math.max(0,k-1)],c=pts[Math.min(n-1,k+1)],dl=Math.hypot(c[0]-a[0],c[1]-a[1])||1;return fillAt(at(s[k],sd*((fw?wAt(s[k]):w)+pw)),[(c[0]-a[0])/dl,(c[1]-a[1])/dl])});
+        const B=pts.map((p,k)=>{const a=pts[Math.max(0,k-1)],c=pts[Math.min(n-1,k+1)],dl=Math.hypot(c[0]-a[0],c[1]-a[1])||1;return fillAt(at(s[k],sd*(wAt(s[k])+pw)),[(c[0]-a[0])/dl,(c[1]-a[1])/dl],sd)});
         const K=Array.from({length:n-1},(_,k)=>{const b0=B[k],b1=B[k+1];if(!b0&&!b1)return 'wall';
+          /* (two directions of one freeway mapped closer together than their lanes need: the barrier stands on the edge of the one drawn whole) */if(b0&&b1&&b0.op&&b1.op&&b0.gap<1&&b1.gap<1&&[b0,b1].every(b=>tier>b.c.tier||tier===b.c.tier&&(e.way|0)>(b.c.e.way|0)))return 'median';
           return b0&&b1&&b0.c.tier&&b1.c.tier&&b0.c.e===b1.c.e&&b0.par>.95&&b1.par>.95&&b0.gap>1&&b1.gap>1&&((e.way|0)<(b0.c.e.way|0)||(e.way|0)===(b0.c.e.way|0)&&tier<b0.c.tier)?'median':'open'});
         const street=(j0,j1)=>{for(let q=j0;q<=j1&&q<n;q++)if(B[q]&&!B[q].c.tier)return true;return false};
         runs(K,'median',8);runs(K,'wall',5);runs(K,'open',3,street);
@@ -11119,7 +11175,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
           return raw.map((f,k)=>{if(f<0)return 0;let t=0,c=0;for(let q=k-2;q<=k+2;q++)if(q>=0&&q<n&&raw[q]>=0){t+=raw[q];c++}return t/c})};
         /* only a seam is paved over (two carriageways touching); a wider strip between them stays ground, with the barrier down its middle */
         const F=smooth(b=>b.c.tier&&b.gap<.6?b.f:0),M=smooth(b=>b.c.tier?Math.max(0,(b.gap+.4)/2):0);
-        S=SIDE[sd]=K.map((k,j)=>({k,fill:[F[j],F[j+1]],mid:[M[j],M[j+1]]}))}
+        S=SIDE[sd]=K.map((k,j)=>({k,b:[B[j],B[j+1]],fill:[F[j],F[j+1]],mid:[M[j],M[j+1]]}))}
       return S[j]};
     const LF=z.map((h,i)=>Math.max(0,h-ground[i])),up=LF.some(v=>v>.05);
     const elevated=i=>(LF[i]+LF[i+1])*.5>1.5;
@@ -11127,6 +11183,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
     const nm=pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;return[-dy/l,dx/l]});
     if(plan.startNormal)nm[0]=plan.startNormal;
     if(plan.endNormal)nm[n-1]=plan.endNormal;
+    if(fw&&!e.tu)FWD.push({e,at:(d,o)=>at(d,o),wAt,FS,wst,len,tier,rd,LF,s});
     const jA=isJ(k,'a'),jB=isJ(k,'b'),cl={},ce={};for(const sd of[1,-1]){cl[sd]=jA?tr(k,'a',sd):0;ce[sd]=jB?len-tr(k,'b',sd):len}
     const at=(sv,o)=>{
       let i=0,end=n-1;
@@ -11165,13 +11222,13 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
       }
     }
     for(let i=0;i<n-1;i++){const m=[(pts[i][0]+pts[i+1][0])/2,(pts[i][1]+pts[i+1][1])/2],oT=out(m[0],m[1]),sub=beneath(at((s[i]+s[i+1])/2,0),plan);if((!over&&oT<-1)||(ob.inPit?.(m[0],m[1])&&Math.min(LF[i],LF[i+1])<deckDepth+deckClearance))continue; // under the track (a bridge goes over it), or across the pit lane
-      const w0=fw?wAt(s[i]):w,w1=fw?wAt(s[i+1]):w,v0=s[i]/(fw?27:16),v1=s[i+1]/(fw?27:16),RB=fw?'fwy':'road',uw=w/Math.max(16,2*w); /* (one piece of the asphalt's picture across the whole street, so its edge never shows down the middle) */
+      const w0=wAt(s[i]),w1=wAt(s[i+1]),v0=s[i]/(fw?27:16),v1=s[i+1]/(fw?27:16),RB=fw?'fwy':'road',uw=w/Math.max(16,2*w); /* (one piece of the asphalt's picture across the whole street, so its edge never shows down the middle) */
       {const c=[at(s[i],w0),at(s[i],-w0),at(s[i+1],w1),at(s[i+1],-w1)];
         /* (a ramp's asphalt lying wholly on a carriageway drawn above it is left out) */
         /* (a street on uneven ground is laid in narrower pieces, so that it follows the ground across its width as well as along it) */
-        let dip=0;if(!fw&&w>3&&!up){const sm=(s[i]+s[i+1])/2,H=(d,o)=>tH(...at(d,o)),h=[s[i],sm,s[i+1]].map(d=>[H(d,w),H(d,0),H(d,-w)]);for(const q of h)dip=Math.max(dip,Math.abs(q[1]-(q[0]+q[2])/2));for(const k of[0,1,2])dip=Math.max(dip,Math.abs(h[1][k]-(h[0][k]+h[2][k])/2))}
+        let dip=0;if(!fw&&w>3&&!up){const sm=(s[i]+s[i+1])/2,H=(d,o)=>{const q=at(d,o);return tH(q[0],q[1])},h=[s[i],sm,s[i+1]].map(d=>[H(d,w),H(d,0),H(d,-w)]);for(const q of h)dip=Math.max(dip,Math.abs(q[1]-(q[0]+q[2])/2));for(const k of[0,1,2])dip=Math.max(dip,Math.abs(h[1][k]-(h[0][k]+h[2][k])/2))}
         if(dip>.03){const fine=dip>.08&&oT<70,gu=fine?Math.max(4,Math.ceil(w/2)):2,gv=fine?3:dip>.08?2:1;for(let a=0;a<gu;a++)for(let b=0;b<gv;b++){const d0=s[i]+(s[i+1]-s[i])*b/gv,d1=s[i]+(s[i+1]-s[i])*(b+1)/gv,f0=1-2*a/gu,f1=1-2*(a+1)/gu;
-          qd('road',P(...at(d0,w*f0),rd),P(...at(d0,w*f1),rd),P(...at(d1,w*f0),rd),P(...at(d1,w*f1),rd),[[.5+uw*f0,v0+(v1-v0)*b/gv],[.5+uw*f1,v0+(v1-v0)*b/gv],[.5+uw*f0,v0+(v1-v0)*(b+1)/gv],[.5+uw*f1,v0+(v1-v0)*(b+1)/gv]])}}
+          qd('road',P(...at(d0,wAt(d0)*f0),rd),P(...at(d0,wAt(d0)*f1),rd),P(...at(d1,wAt(d1)*f0),rd),P(...at(d1,wAt(d1)*f1),rd),[[.5+uw*f0,v0+(v1-v0)*b/gv],[.5+uw*f1,v0+(v1-v0)*b/gv],[.5+uw*f0,v0+(v1-v0)*(b+1)/gv],[.5+uw*f1,v0+(v1-v0)*(b+1)/gv]])}}
         else if(!(fw&&c.every(q=>covered(q,e,tier+1,.3))))qd(RB,P(...c[0],rd),P(...c[1],rd),P(...c[2],rd),P(...c[3],rd),fw?[[-FS.a/FS.lw,v0],[FS.n+FS.b/FS.lw,v0],[-FS.a/FS.lw,v1],[FS.n+FS.b/FS.lw,v1]]:[[.5+uw,v0],[.5-uw,v0],[.5+uw,v1],[.5-uw,v1]])}
       if(sub||(oT<1.5&&!over))continue; // (just its asphalt where it runs beneath another: no parapet, girder or line through that deck) // the track's barrier line stays open
       // Box girders under a thinner deck, with a concrete edge beam
@@ -11215,7 +11272,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
           strip('steel',rail,1.13,rail,1.25);
           strip('steel',rail,1.25,rail2,1.25);
           for(let d=Math.ceil(s[i]/3)*3;d<s[i+1]-.001;d+=3){
-            const ro=sd*((fw?wAt(d):w)+pw+.2),a=at(d,ro),b=at(Math.min(len,d+.105),ro);
+            const ro=sd*(wAt(d)+pw+.2),a=at(d,ro),b=at(Math.min(len,d+.105),ro);
             qd('steel',P(...a,ht),P(...a,1.18),P(...b,ht),P(...b,1.18))
           }
         }
@@ -11259,18 +11316,18 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
         for(let l=1;l<FS.n;l++){if(FS.two&&l*2===FS.n)continue;for(let start=Math.floor(s[i]/every)*every;start<s[i+1];start+=every){const d=Math.max(start,s[i]),d1=Math.min(start+on,s[i+1]);if(d1<=d)continue;
           const f0=(d-s[i])/(s[i+1]-s[i]),f1=(d1-s[i])/(s[i+1]-s[i]),o0=l0-k0*l+(l1-k1*l-l0+k0*l)*f0,o1=l0-k0*l+(l1-k1*l-l0+k0*l)*f1;line(d,d1,o0+.075,o0-.075,o1+.075,o1-.075)}}
         continue}
-      for(const sd of[1,-1]){const a0=Math.max(s[i],cl[sd]),a1=Math.min(s[i+1],ce[sd]);if(a1-a0<0.05)continue;
+      for(const sd of[1,-1]){const a0=Math.max(s[i],cl[sd]),a1=Math.min(s[i+1],ce[sd]);if(a1-a0<0.05||isl(sd))continue;
         if(under(at(a0,sd*w))||under(at(a1,sd*(w+pw))))continue; /* (no pavement drawn across a freeway at its level: the freeway's asphalt carries on) */
-        const hit=(q,o)=>onStreet(at(q,sd*(w+o)),e),clear=![0,pw].some(o=>hit(a0,o)||hit(a1,o)||hit((a0+a1)/2,o)),parts=clear?1:Math.ceil((a1-a0)/1.5);
+        const hit=(q,o)=>onStreet(at(q,sd*(wAt(q)+o)),e),clear=![0,pw].some(o=>hit(a0,o)||hit(a1,o)||hit((a0+a1)/2,o)),parts=clear?1:Math.ceil((a1-a0)/1.5);
         for(let g=0;g<parts;g++){const g0=a0+(a1-a0)*g/parts,g1=a0+(a1-a0)*(g+1)/parts,gm=(g0+g1)/2;let pk=pw;
           if(!clear){if(hit(gm,0))continue;while(pk>.4&&hit(gm,pk))pk-=pw/6;if(pk<=.4)continue}
-          const a=at(g0,sd*w),b=at(g1,sd*w),c=at(g0,sd*(w+pk)),d=at(g1,sd*(w+pk));
+          const wa=wAt(g0),wb=wAt(g1),a=at(g0,sd*wa),b=at(g1,sd*wb),c=at(g0,sd*(wa+pk)),d=at(g1,sd*(wb+pk));
           qd('pave',P(...a,PV),P(...c,PV),P(...b,PV),P(...d,PV),[[0,g0/4],[pk/4,g0/4],[0,g1/4],[pk/4,g1/4]]);
           qd('kerb',P(...a,RD),P(...a,PV),P(...b,RD),P(...b,PV));if(!elv)qd('kerb',P(...c,PV),P(...c,up?-1.4:-0.4),P(...d,PV),P(...d,up?-1.4:-0.4))}}
       /* its lines, as the map has its lanes, not through the junctions: dashes between lanes going the same way (solid for the last 20 m before a junction),
          the line between the two directions (double yellow in North America, dashed white elsewhere), cycle lanes and the edge of the parking */
       if(RL.L.length){const lo=jA?Math.max(cl[1],cl[-1])+4:0,hi=jB?Math.min(ce[1],ce[-1])-4:len,PL=RD+.01,d0=Math.max(s[i],lo),d1=Math.min(s[i+1],hi);
-        const bar=(a,b,o,h,yellow)=>{if(b-a<.05||Math.abs(o)>w-.2)return;qd(yellow?'yel':'paint',P(...at(a,o+h),PL),P(...at(a,o-h),PL),P(...at(b,o+h),PL),P(...at(b,o-h),PL))},
+        const bar=(a,b,o,h,yellow)=>{if(b-a<.05||Math.abs(o)>wAt((a+b)/2)-.2)return;qd(yellow?'yel':'paint',P(...at(a,o+h),PL),P(...at(a,o-h),PL),P(...at(b,o+h),PL),P(...at(b,o-h),PL))},
           dash=(o,h,on,every,yellow)=>{for(let d=Math.floor(d0/every)*every;d<d1;d+=every)bar(Math.max(d,d0),Math.min(d+on,d1),o,h,yellow)};
         if(d1>d0&&!under(at((d0+d1)/2,0))&&!onStreet(at((d0+d1)/2,0),e))for(const[o,t,q]of RL.L){const m=(d0+d1)/2;
           if(t==='d'){if(jB&&hi-m<20||jA&&!RL.s.ow&&m-lo<20)bar(d0,d1,o,.06);else dash(o,.06,3,us?12:9)}
@@ -11279,13 +11336,14 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
           else if(t==='k')bar(d0,d1,o,.07);else dash(o,.05,us?.5:3,us?6.2:6)}}}
     /* the arrows painted in its lanes before a junction, where the map has them, and the line to stop at */
     if(!fw)for(const[end,J,C,turn,dir]of[['b',jB,RL.F,RL.s.tf,1],['a',jA,RL.s.ow?[]:RL.B,RL.s.tb,-1]]){const fwd=RL.s.ow&&RL.s.rev?-dir:dir;if(RL.s.ow&&(RL.s.rev?end!=='a':end!=='b')&&!(RL.s.rev&&end==='a'))continue;
-      const Jn=RL.s.ow&&RL.s.rev?jA:J,LC=RL.s.ow?RL.F:C,tn=RL.s.ow?RL.s.tf:turn;if(!Jn||!LC.length||RL.s.bare||w<3)continue;
+      if(RB.has(k))continue;const Jn=RL.s.ow&&RL.s.rev?jA:J,LC=RL.s.ow?RL.F:C,tn=RL.s.ow?RL.s.tf:turn;if(!Jn||!LC.length||RL.s.bare||w<3)continue;
       const tj=end==='a'?Math.max(cl[1],cl[-1]):len-Math.min(ce[1],ce[-1]),X=(back,o)=>at(end==='a'?tj+back:len-tj-back,o),mid=X(6,LC[0]);if(len<tj+14||out(mid[0],mid[1])<3||under(mid))continue;
-      const a=Math.max(...LC)+RL.s.lw/2-.1,b=Math.min(...LC)-RL.s.lw/2+.1;if(!/^(residential|living_street|service)$/.test(e.cls)||RL.s.known)qd('paint',P(...X(4.3,a),RD+.012),P(...X(4.3,b),RD+.012),P(...X(4.8,a),RD+.012),P(...X(4.8,b),RD+.012));
+      const a=Math.max(...LC)+RL.s.lw/2-.1,b=Math.min(...LC)-RL.s.lw/2+.1;if(RBV.has(e[end])){for(let o=b;o<a-.3;o+=.9)qd('paint',P(...X(4.3,Math.min(a,o+.6)),RD+.012),P(...X(4.3,o),RD+.012),P(...X(4.65,Math.min(a,o+.6)),RD+.012),P(...X(4.65,o),RD+.012))}
+      else if(!/^(residential|living_street|service)$/.test(e.cls)||RL.s.known)qd('paint',P(...X(4.3,a),RD+.012),P(...X(4.3,b),RD+.012),P(...X(4.8,a),RD+.012),P(...X(4.8,b),RD+.012));
       const T2=tn?tn.split('|'):[];if(T2.length!==LC.length)continue;
       for(const back of[12,32]){if(len<tj+back+6)continue;T2.forEach((t,k)=>{for(const g of arrowOf(t))for(const q of ARROW[g]){const V=[];for(let m=0;m<4;m++)V.push(P(...X(back-q[2*m+1],LC[k]-(end==='a'?-1:1)*q[2*m]),RD+.012));qd('paint',...V)}})}}
     // zebra crossings just short of each junction
-    if(w>=2.5&&!fw)for(const end of['a','b']){if(!(end==='a'?jA:jB))continue;const tj=end==='a'?Math.max(cl[1],cl[-1]):len-Math.min(ce[1],ce[-1]),d0=end==='a'?tj+0.6:len-tj-0.6-3;if(d0<0||d0+3>len)continue;
+    if(w>=2.5&&!fw&&!RB.has(k))for(const end of['a','b']){if(!(end==='a'?jA:jB))continue;const tj=end==='a'?Math.max(cl[1],cl[-1]):len-Math.min(ce[1],ce[-1]),d0=end==='a'?tj+0.6:len-tj-0.6-3;if(d0<0||d0+3>len)continue;
       const c=at(d0+1.5,0);if(out(c[0],c[1])<2||under(c))continue;for(let o=-w+0.4;o<w-0.5;o+=1.1)qd('paint',P(...at(d0,o),RD+0.012),P(...at(d0,o+0.55),RD+0.012),P(...at(d0+3,o),RD+0.012),P(...at(d0+3,o+0.55),RD+0.012))}
     /* the life of the pavement: lamps at the kerb, sides alternating; on the wider streets trees in pits along the kerb (most of them, not all, as
        real streets go), bins, benches where the pavement is wide, a bus shelter midway along a main road; and people walking up and down it, more of
@@ -11297,27 +11355,105 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
         fine=(q,m)=>out(q[0],q[1])>m&&!under(q)&&!onStreet(q,e)&&!(ob.inPit&&ob.inPit(q[0],q[1]))&&!(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2)&&!(ob.zones||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]),
         put=(L,d,o,m)=>{const q=at(d,o),c=at(d,0);if(!fine(q,m))return null;const a=Math.atan2(q[1]-c[1],q[0]-c[0]);L.push([q[0],q[1],a,tH(q[0],q[1])+PV]);return q},used2=[];
       if(hi-lo>8&&pw>0){
-        for(let d=lo+4,j=0;d<hi;d+=28,j++){const sd=(j+kk)%2?1:-1;if(put(LA,d,sd*(w+0.4),3))used2.push([d,sd])}
-        if(busy>=0.3)for(let d=lo+16,j=0;d<hi;d+=busy>=0.6?45:70,j++){const sd=(j+kk)%2?-1:1;if(put(BIN,d,sd*(w+0.35),3))used2.push([d,sd])}
+        for(let d=lo+4,j=0;d<hi;d+=28,j++){const sd=(j+kk)%2?1:-1;if(!isl(sd)&&!overhead(at(d,sd*(wAt(d)+.4)),1.5,9,1.6)&&put(LA,d,sd*(wAt(d)+0.4),3))used2.push([d,sd])}
+        if(busy>=0.3)for(let d=lo+16,j=0;d<hi;d+=busy>=0.6?45:70,j++){const sd=(j+kk)%2?-1:1;if(!isl(sd)&&put(BIN,d,sd*(wAt(d)+0.35),3))used2.push([d,sd])}
         const free=(d,sd,g)=>!used2.some(u=>u[1]===sd&&Math.abs(u[0]-d)<g);
-        if(w>=4&&hs(1)<0.8){const sp=8+hs(2)*3;for(const sd of[1,-1])for(let d=lo+6+hs(sd+3)*4;d<hi-3;d+=sp)if(free(d,sd,2.5)){const q=at(d,sd*(w+0.85));if(fine(q,4))stT.push([q[0],q[1],(kk*131+d*7)|0])}}
-        else if(w<4&&busy===0.3&&hs(4)<0.55){for(const sd of[1,-1])for(let d=lo+5+hs(sd+5)*6;d<hi-3;d+=10+hs(d)*8){if(hs(d*3+sd)<0.35)continue;const q=at(d,sd*(w+pw+2.2));if(fine(q,5))stT.push([q[0],q[1],(kk*131+d*7)|0])}}
-        if(pw>=3.5)for(let d=lo+30,j=0;d<hi-4;d+=60,j++){const sd=(j+kk)%2?1:-1;if(free(d,sd,3))if(put(BEN,d,sd*(w+pw-0.55),4))used2.push([d,sd])}
-        if(busy>=0.6&&hi-lo>110&&hs(6)<0.7){const d=(lo+hi)/2,sd=hs(7)<0.5?1:-1;if(free(d,sd,4))put(BUS,d,sd*(w+pw-(pw>=3.5?0.85:0.7)),5)}
-        for(let d=lo+2;d<hi-2;d+=4)for(const sd of[1,-1]){const q=at(d,sd*(w+pw-0.7)),c=at(d,0),kc=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let L=PAV.get(kc);if(!L)PAV.set(kc,L=[]);L.push([q[0],q[1],Math.atan2(q[1]-c[1],q[0]-c[0]),tH(q[0],q[1])+PV,pw])} // spots at the back of the pavement, for café tables
+        if(w>=4&&hs(1)<0.8){const sp=8+hs(2)*3;for(const sd of[1,-1])for(let d=lo+6+hs(sd+3)*4;d<hi-3;d+=sp)if(!isl(sd)&&free(d,sd,2.5)){const q=at(d,sd*(wAt(d)+0.85));if(fine(q,4))stT.push([q[0],q[1],(kk*131+d*7)|0])}}
+        else if(w<4&&busy===0.3&&hs(4)<0.55){for(const sd of[1,-1])for(let d=lo+5+hs(sd+5)*6;d<hi-3;d+=10+hs(d)*8){if(hs(d*3+sd)<0.35||isl(sd))continue;const q=at(d,sd*(w+pw+2.2));if(fine(q,5))stT.push([q[0],q[1],(kk*131+d*7)|0])}}
+        if(pw>=3.5)for(let d=lo+30,j=0;d<hi-4;d+=60,j++){const sd=(j+kk)%2?1:-1;if(!isl(sd)&&free(d,sd,3)&&steady(d))if(put(BEN,d,sd*(w+pw-0.55),4))used2.push([d,sd])}
+        if(busy>=0.6&&hi-lo>110&&hs(6)<0.7){const d=(lo+hi)/2,sd=hs(7)<0.5?1:-1;if(!isl(sd)&&free(d,sd,4))put(BUS,d,sd*(w+pw-(pw>=3.5?0.85:0.7)),5)}
+        for(let d=lo+2;d<hi-2;d+=4)for(const sd of[1,-1]){if(isl(sd)||!steady(d))continue;const q=at(d,sd*(w+pw-0.7)),c=at(d,0),kc=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let L=PAV.get(kc);if(!L)PAV.set(kc,L=[]);L.push([q[0],q[1],Math.atan2(q[1]-c[1],q[0]-c[0]),tH(q[0],q[1])+PV,pw])} // spots at the back of the pavement, for café tables
         // people: a path along each pavement, each one walking it at their own pace, turning back at its ends; a few stand about
         const mid=at(len/2,0),near=out(mid[0],mid[1])<150?2:1,per=busy*near/14;
-        if(PED.length<30000)for(const sd of[1,-1]){const np=Math.round((hi-lo)*per*(0.6+hs(sd+9)*0.8));if(!np)continue;const path={pts,s,nm,lo,hi};
+        if(PED.length<30000)for(const sd of[1,-1]){if(isl(sd))continue;const np=Math.round((hi-lo)*per*(0.6+hs(sd+9)*0.8));if(!np)continue;const path={pts,s,nm,lo,hi};
           /* where along it they may walk: only the stretches of pavement drawn, clear of the track by 2.5 m (a street running into the track has no
              pavement there, and nobody walks out onto the circuit), each walker turning back at the ends of its own stretch */
-          const okS=[];for(let d=lo;d<=hi;d+=2)okS.push(fine(at(d,sd*(w+pw/2)),2.5)&&fine(at(d,sd*(w+0.3)),2.5)&&fine(at(d,sd*(w+pw-0.3)),2.5));
+          const okS=[];for(let d=lo;d<=hi;d+=2)okS.push(steady(d)&&fine(at(d,sd*(w+pw/2)),2.5)&&fine(at(d,sd*(w+0.3)),2.5)&&fine(at(d,sd*(w+pw-0.3)),2.5));
           for(let m=0;m<np;m++){const u=hs(m*3.1+sd),v=hs(m*7.7+sd*2),o=sd*(w+0.55+v*(pw-1.1)),d0=lo+u*(hi-lo),k0=Math.round((d0-lo)/2);if(!okS[k0])continue;
             let ka=k0,kb=k0;while(ka>0&&okS[ka-1])ka--;while(kb<okS.length-1&&okS[kb+1])kb++;if(kb-ka<4)continue;
             PED.push({P:path,lo:lo+ka*2,hi:lo+kb*2,d:clamp(d0,lo+ka*2,lo+kb*2),o,v:hs(m*5.3+sd*4)<0.15?0:(1.05+hs(m*2.9)*0.55)*(hs(m*1.7+sd)<0.5?1:-1),i:0,c:hs(m*9.1+sd*5)})}}}}
     /* parked cars along the kerb, clear of the junctions and crossings, in the parking lanes the street has (nose in to the kerb where the map says so) */
     if(!up&&!fw&&(typeof k==='number'||/^(residential|living_street|unclassified|tertiary)$/.test(e.cls))){
-      const street=typeof k==='number'?k:e.way,lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of[1,-1]){const pd=RL.s.pk[sd>0?0:1],deep=pd>4,off=w-Math.max(1.05,pd/2);if(pd<1.5)continue;for(let d=lo;d<hi;d+=deep?2.9:6.2){const h=Math.abs((Math.sin(street*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3)continue;
+      const street=typeof k==='number'?k:e.way,lo=(jA?Math.max(cl[1],cl[-1]):0)+8,hi=(jB?Math.min(ce[1],ce[-1]):len)-8;for(const sd of[1,-1]){const pd=RL.s.pk[sd>0?0:1],deep=pd>4,off=w-Math.max(1.05,pd/2);if(pd<1.5||isl(sd))continue;for(let d=lo;d<hi;d+=deep?2.9:6.2){const h=Math.abs((Math.sin(street*12.9898+d*78.233+sd)*43758.5453)%1);if(h<0.3||!steady(d))continue;
       const q=at(d,sd*off),q2=at(d+1,sd*off);if(out(q[0],q[1])<4||under(q)||onStreet(q,e)||ob.inPit&&ob.inPit(q[0],q[1])||(ob.esc||[]).some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]+2))continue;parked.push([q[0],q[1],Math.atan2(q2[1]-q[1],q2[0]-q[0])+(deep?sd*(pd>4.7?1.5708:1.05):0)+(!e.ow&&sd>0!==lhd?Math.PI:0),h])}}}} /* (facing the way that side of the street drives) */
+  /* ---- what stands on and beside a freeway ---- */
+  const FL=[],SG={box:[],panel:[]},gores=ob.gores=[];
+  if(FWD.length){
+    const free=(q,m)=>out(q[0],q[1])>m&&!ob.inPit?.(q[0],q[1])&&!ob.zones.some(z=>Math.hypot(q[0]-z[0],q[1]-z[1])<z[2]),
+      up3=(p,z)=>[p[0],p[1]+z,p[2]],mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+    const pitAt=q=>ob.inPit?.(q[0],q[1])&&!(q.length>2&&q[2]-tH(q[0],q[1])>5); /* (a deck high over the pits is not in them) */
+    const shoulder=(c,x,y)=>{const q=fwSec(c.e),left=(c.bx-c.ax)*(y-c.ay)-(c.by-c.ay)*(x-c.ax)>0;return(secOf(c.e).rev!==lhd)===left?q.sO:q.sI};
+    for(const F of FWD){const{e,at,wAt,FS,wst,len,tier,rd,LF,s}=F,n=s.length,link=/_link$/.test(e.cls),seg=d=>{let a=0,b=n-1;while(b>a+1){const m=(a+b)>>1;if(s[m]<=d)a=m;else b=m}return a};F.seg=seg;
+      for(const sd of[1,-1]){
+        const B=(j,q)=>wst(j,sd).b[q],two=j=>{const a=B(j,0),b=B(j,1);return a&&b&&a.c.tier&&b.c.tier?[a,b]:null};
+        const far=(d,b)=>{const q=at(d,sd*(wAt(d)+Math.max(0,b.gap+.4)));return b.zo==null?P(q[0],q[1],b.ro):[q[0],b.zo+b.ro,-q[1]]};
+        /* the strip between two carriageways a few metres apart is paved across, from the one to the other */
+        for(let j=0;j<n-1;j++){const b=(link||wst(j,sd).k!=='wall')&&two(j);if(!b||Math.max(b[0].gap,b[1].gap)<.5||pitAt(at(s[j],sd*wAt(s[j]))))continue;const o=b[0].c;if(link===/_link$/.test(o.e.cls)?!((e.way|0)<(o.e.way|0)||(e.way|0)===(o.e.way|0)&&tier<o.tier):!link)continue;
+          qd('fwy',P(...at(s[j],sd*wAt(s[j])),rd-.006),up3(far(s[j],b[0]),-.006),P(...at(s[j+1],sd*wAt(s[j+1])),rd-.006),up3(far(s[j+1],b[1]),-.006),[[-.1,s[j]/27],[.05,s[j]/27],[-.1,s[j+1]/27],[.05,s[j+1]/27]])}
+        /* where a ramp parts from its carriageway (or joins it), the wedge between their edge lines is striped off for the last 50 m before the barriers begin */
+        const gap=!link?[]:Array.from({length:n-1},(_,j)=>{if(wst(j,sd).k!=='open')return false;const b=two(j),o=b&&FWD.find(f=>f.e===b[0].c.e);if(!o)return true;
+            /* (and not where the other road has a barrier standing in the gap) */
+            const q=at(s[j],sd*wAt(s[j]));let bi=0,bd=1e9;for(let i=0;i<o.s.length-1;i++){const v=o.at((o.s[i]+o.s[i+1])/2,0),D=Math.hypot(v[0]-q[0],v[1]-q[1]);if(D<bd){bd=D;bi=i}}
+            const l=o.at(o.s[bi],1),c=o.at(o.s[bi],0);return o.wst(bi,(l[0]-c[0])*(q[0]-c[0])+(l[1]-c[1])*(q[1]-c[1])>0?1:-1).k!=='median'});
+        if(link)for(let j=0;j<n-1;j++){if(!gap[j]||!two(j))continue;
+          for(const st of[1,-1]){let nx=j+st;for(let q=0;q<3&&nx>=0&&nx<=n-2&&gap[nx]&&!two(nx);q++)nx+=st;if(nx<0||nx>n-2||gap[nx])continue;const d0=st>0?s[j+1]:s[j],G0=at(d0,sd*wAt(d0));if(gores.some(g=>Math.hypot(g[0]-G0[0],g[1]-G0[1])<30))continue;const mark=()=>gores.push([...at(d0,sd*wAt(d0)).slice(0,2),st,...at(clamp(d0-st*40,0,len),sd*wAt(d0)).slice(0,2)]);
+            const info=d=>{const i=seg(clamp(d,0,len-.01)),b=two(i);if(!b||!gap[i])return null;const t=(d-s[i])/(s[i+1]-s[i]),f=mix(far(s[i],b[0]),far(s[i+1],b[1]),t),q=at(d,sd*wAt(d)),h=P(...q,rd)[1];if(Math.abs(f[1]-h)>.35||pitAt(q))return null;return{g:b[0].gap+(b[1].gap-b[0].gap)*t+.4,f,a1:sd>0?FS.a:FS.b,a2:shoulder(b[0].c,q[0],q[1])}};
+            const pt=(d,u)=>{const o=info(d);if(!o)return null;const w=wAt(d);if(u<=o.a1)return P(...at(d,sd*(w-o.a1+u)),rd+.012);const q=at(d,sd*(w+u-o.a1));if(u>=o.a1+o.g)return[q[0],o.f[1]+.012,-q[1]];const a=P(...at(d,sd*w),rd+.012);return[q[0],a[1]+(o.f[1]+.012-a[1])*(u-o.a1)/o.g,-q[1]]};
+            let last=99;const rows=[];for(let back=3;back<52;back+=5){const d=d0-st*back,o=d>1&&d<len-1&&info(d);if(!o)break;const T=o.a1+o.g+o.a2-.3;if(T<1||T>last+.05)break;last=T;const row=[];
+              const cut=[.15,o.a1,o.a1+o.g,T/2+.15,T+.15].filter(v=>v>=.15&&v<=T+.15).sort((a,b)=>a-b),y=u=>d+st*(Math.abs(u-T/2-.15)*.8);
+              for(let q=1;q<cut.length;q++){const a=cut[q-1],b=cut[q];if(b-a<.05)continue;const v=[pt(y(a),a),pt(y(a)-st*.55,a),pt(y(b),b),pt(y(b)-st*.55,b)];row.push(v)}if(!row.every(v=>v.every(Boolean)))break;rows.push(row)}if(rows.length>2){mark();for(const w of rows)for(const v of w)qd('paint',...v)}}}
+        /* grass down the middle where the two carriageways run further apart */
+        if(!link){const wide=j=>{const w=wAt(s[j]),q=at(s[j],sd*(w+.4)),a=at(Math.max(0,s[j]-2),0),b=at(Math.min(len,s[j]+2),0),l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,h=q.length>2?q[2]:tH(q[0],q[1]);let best=null;
+            const u=Math.floor(q[0]/CG),v=Math.floor(q[1]/CG),nx=-(b[1]-a[1])/l*sd,ny=(b[0]-a[0])/l*sd;for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(const c of cov.get((u+x)*100003+v+y)||[]){if(!c.tier||c.e===e||/_link$/.test(c.e.cls))continue;const dx=c.bx-c.ax,dy=c.by-c.ay,m=Math.hypot(dx,dy)||1;
+              if(Math.abs(dx*(b[0]-a[0])+dy*(b[1]-a[1]))/(m*l)<.95)continue;const t=clamp(((q[0]-c.ax)*dx+(q[1]-c.ay)*dy)/(m*m),0,1),px=c.ax+dx*t-q[0],py=c.ay+dy*t-q[1],D=Math.hypot(px,py),z=c.za+(c.zb-c.za)*t;if(px*nx+py*ny<D*.9||Math.abs(z-h)>1.6)continue;const gap=D-c.h;if(gap>3&&gap<18&&(!best||gap<best.gap))best={gap,c,z}}return best};
+          let prev=null;for(let j=0;j<n;j++){const b=LF[j]<.8?wide(j):null;if(b&&prev&&j&&Math.abs(b.gap-prev.gap)<3&&((e.way|0)<(b.c.e.way|0)||(e.way|0)===(b.c.e.way|0)&&tier<b.c.tier)){
+              const R=[[j-1,prev],[j,b]].map(([i,q])=>{const w=wAt(s[i])+.4,a=at(s[i],sd*w),m=at(s[i],sd*(w+q.gap/2)),f=at(s[i],sd*(w+q.gap)),X=[.12,.3,.7,.88].map(t=>at(s[i],sd*(w+q.gap*t))),za=a.length>2?a[2]:tH(a[0],a[1]),zm=Math.max((za+q.z)/2,tH(m[0],m[1]));return[[a[0],za,-a[1]],[m[0],zm+.05,-m[1]],[f[0],q.z,-f[1]],m,X]});
+              if(R.every(q=>free(q[3],1)&&[q[3],...q[4]].every(v=>!overhead(v,-1.6,1.6,0)&&q[1][1]-tH(v[0],v[1])<1.3)))for(const k of[0,1])qd('verge',R[0][k],R[0][k+1],R[1][k],R[1][k+1],[R[0][k],R[0][k+1],R[1][k],R[1][k+1]].map(q=>[q[0]/16,q[2]/16]))}prev=b}}
+        /* a noise wall on top of the barrier where houses stand close behind it, back from the circuit */
+        if(homes){const run=[];for(let j=0;j<n-1;j++){const d=(s[j]+s[j+1])/2,w=wAt(d),q=at(d,sd*(w+.4)),f=at(d,sd*(w+34));run.push(wst(j,sd).k==='wall'&&LF[j]<.6&&LF[j+1]<.6&&homes(f[0],f[1])&&free(q,45)&&![3,9].some(o=>overhead(at(d,sd*(w+o)),-4,9,.5))&&!overhead(q,1.5,12,1))}
+          for(let j=0;j<run.length;){let k=j;while(k<run.length&&run[k]===run[j])k++;if(run[j]&&s[k]-s[j]>45){const H=4.3,o0=.02,o1=.38;for(let i=j;i<k;i++){const a=o=>at(s[i],sd*(wAt(s[i])+o)),b=o=>at(s[i+1],sd*(wAt(s[i+1])+o)),u0=s[i]/5,u1=s[i+1]/5;
+                for(const[o,lo]of[[o0,1.05],[o1,-.3]])qd('noise',P(...a(o),lo),P(...a(o),H),P(...b(o),lo),P(...b(o),H),[[u0,lo/H],[u0,1],[u1,lo/H],[u1,1]]);qd('noise',P(...a(o0),H),P(...a(o1),H),P(...b(o0),H),P(...b(o1),H),[[u0,.96],[u0,1],[u1,.96],[u1,1]])}
+              for(const i of[j,k]){const a=o=>at(s[i],sd*(wAt(s[i])+o));qd('noise',P(...a(o0),-.3),P(...a(o1),-.3),P(...a(o0),H),P(...a(o1),H),[[0,0],[.05,0],[0,1],[.05,1]])}}j=k}}}
+      /* the joints across a bridge's deck, one at each row of columns */
+      for(let d=17;d<len-4;d+=35){const i=seg(d),w=wAt(d)-.05;if(LF[i]+LF[i+1]<3||covered(at(d,0),e,tier+1,.2))continue;qd('joint',P(...at(d-.06,w),rd+.008),P(...at(d-.06,-w),rd+.008),P(...at(d+.06,w),rd+.008),P(...at(d+.06,-w),rd+.008))}
+      /* light poles along the outside, on the barrier where it is a bridge */
+      {const sd=FS.a===FS.sO?1:-1,step=link?46:54;for(let d=step*.4;d<len-3;d+=step){const i=seg(d),w=wAt(d),el=LF[i]+LF[i+1]>3,q=at(d,sd*(w+(el?.22:.75)));if(wst(i,sd).k!=='wall'||!free(q,4)||overhead(q,1.5,15,2.5)||overhead(at(d,sd*(w-2)),1.5,15,1)||!el&&overhead(at(d,sd*(w+.9)),-1,1,-.2))continue;
+          const c=at(d,0);FL.push([q[0],q[1],Math.atan2(q[1]-c[1],q[0]-c[0]),el?q[2]+.8:tH(q[0],q[1])-.1])}}}
+    /* ---- the signs over the road before each exit, with what the map says they say ---- */
+    {const info=new Map((hw||[]).filter(h=>h.sg).map(h=>[h.id,h.sg])),go=F=>secOf(F.e).rev?-1:1,kS=F=>go(F)>0?F.kA:F.kB,kE=F=>go(F)>0?F.kB:F.kA,ends=new Map(),starts=new Map(),name=new Map(),push=(M,k,v)=>{let L=M.get(k);if(!L)M.set(k,L=[]);L.push(v)};
+      for(const F of FWD){F.link=/_link$/.test(F.e.cls);F.kA=F.e.kA||ck(F.e.pts[0]);F.kB=F.e.kB||ck(F.e.pts[F.e.pts.length-1]);if(F.FS.two)continue;push(starts,kS(F),F);if(!F.link)ends.set(kE(F),F)}
+      G.E.forEach(e=>{if(!freeway(e)&&e.name&&!/_link$/.test(e.cls))for(const p of[e.pts[0],e.pts[e.pts.length-1]]){const k=ck(p);if(!name.has(k))name.set(k,e.name)}});
+      const clean=v=>String(v||'').split(/[;,]/).map(t=>t.trim()).filter(t=>t&&!/hist/i.test(t)),leads=L=>{for(let F=L,n=0;F&&n<12;n++){const k=kE(F);if(name.has(k))return name.get(k);F=(starts.get(k)||[]).find(q=>q.link)}return''};
+      const blue=motorwayBlue(G.lat0,G.lon0),miles=us||lhd&&G.lat0>49.8,word=us||lhd?'EXIT ':'',spots=[];
+      for(const[k,S]of starts){const M=ends.get(k),L=S.find(F=>F.link),N=S.find(F=>!F.link);if(!M||!L||!N||M.FS.two)continue;
+        const t=info.get(L.e.way)||{},to=clean(t.d).slice(0,2),refs=clean(t.dr).slice(0,2);if(!to.length&&!refs.length){const v=leads(L);if(!v)continue;to.push(v)}
+        const nt=info.get(N.e.way)||{},mt=info.get(M.e.way)||{},thru={r:clean(nt.dr||nt.r||mt.r).slice(0,2),d:clean(nt.d||nt.n||mt.n).slice(0,2)};
+        /* (which side it leaves: where the ramp is 60 m on, from the way the road is heading) */
+        const a=M.at(go(M)>0?M.len-4:4,0),b=M.at(go(M)>0?M.len:0,0),c=L.at(go(L)>0?Math.min(60,L.len):Math.max(0,L.len-60),0),right=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])<0;
+        for(const[back,far]of[[7,0],[402,1]])spots.push({M,back,right,ex:{no:t.j?word+clean(t.j)[0]:'',r:refs,d:to,foot:far?(miles?'¼ MILE':'400 m'):'',arrow:far?0:right?1:-1},th:far||!thru.r.length&&!thru.d.length?null:{no:'',r:thru.r,d:thru.d,foot:'',arrow:2}})}
+      const near=q=>{let m=1e9;for(let i=0;i<N;i+=6)m=Math.min(m,Math.hypot(r.S[i][0]-q[0],r.S[i][1]-q[1]));return m},put=[];
+      for(const X of spots){let M=X.M,rem=X.back;for(let g=0;M&&rem>M.len-3&&g<30;g++){rem-=M.len;M=ends.get(kS(M))}if(!M||rem<0)continue;
+        for(const sh of[0,8,16]){const d0=rem+sh;if(d0>M.len-2)break;const sg=go(M),d=sg>0?M.len-d0:d0,i=M.seg(d),w=M.wAt(d),el=M.LF[i]+M.LF[i+1]>3,okS=x=>M.wst(i,x*-sg).k!=='open'; /* (x: 1 the right-hand side as you drive, -1 the left) */
+          const R=okS(1),Lf=okS(-1),pts=[-1,-.5,0,.5,1].map(f=>M.at(d,f*(w+.3)));if(!R&&!Lf||pts.some(q=>!free(q,5)||overhead(q,1.3,11,1.5)))continue;const c=M.at(d,0),nr=near(c);if(nr>650)break;
+          if(put.some(p=>Math.hypot(p.c[0]-c[0],p.c[1]-c[1])<45))break;put.push({...X,M,d,sg,w,el,R,Lf,c,nr});break}}
+      put.sort((a,b)=>a.nr-b.nr);put.length=Math.min(put.length,20);
+      const key=f=>JSON.stringify(f),faces=new Map();
+      for(const X of put){const{M,d,sg,w,el,R,Lf,c}=X,a=M.at(Math.max(0,d-1),0),b=M.at(Math.min(M.len,d+1),0),l=(Math.hypot(b[0]-a[0],b[1]-a[1])||1)*sg,fx=(b[0]-a[0])/l,fy=(b[1]-a[1])/l,ang=Math.atan2(fy,fx),y0=(c.length>2?c[2]:tH(c[0],c[1]))+M.rd,at=(x,f)=>[c[0]+fy*x+fx*f,c[1]-fx*x+fy*f]; /* (x metres right, f metres on) */
+        const pw=Math.min(6.4,w*.96),ph=pw/2,lo=y0+5.7,hi=lo+ph,side=X.right?1:-1,T2=[[X.ex,side*(w-pw/2-.1)]];if(X.th)T2.push([X.th,-side*(w-pw/2-.1)]);
+        const box=(x,f,y,sx,sy,sf)=>{const q=at(x,f);SG.box.push([q[0],y,q[1],ang,sf,sy,sx])},x0=Lf?-(w+.2):T2.reduce((m,t)=>Math.min(m,t[1]),9),x1=R?w+.2:T2.reduce((m,t)=>Math.max(m,t[1]),-9);
+        for(const x of[Lf?-(w+.2):null,R?w+.2:null])if(x!=null){const q=at(x,0),b0=el?y0-.2:Math.min(y0,tH(q[0],q[1]))-.4;box(x,0,(b0+hi)/2,.42,hi-b0,.42)}
+        for(const y of[lo+ph*.22,lo+ph*.78])for(const f of[-.22,.22])box((x0+x1)/2,f,y,x1-x0,.13,.13);for(let x=x0+1;x<x1;x+=1.7)box(x,0,lo+ph*.5,.09,ph*.56,.09);
+        for(const[t,x]of T2){const k=key(t);if(!faces.has(k))faces.set(k,{t,i:faces.size});box(x,-.33,lo+ph/2,pw,ph,.06);SG.panel.push({i:faces.get(k).i,A:at(x-pw/2,-.38),B:at(x+pw/2,-.38),lo,hi})}}
+      if(faces.size){const rows=Math.ceil(faces.size/4),tw=512,th=256,cv=document.createElement('canvas');cv.width=4*tw;cv.height=rows*th;const x=cv.getContext('2d');x.textBaseline='middle';
+        const font=(s,b)=>`${b||700} ${s}px "Titillium Web",Arial,sans-serif`,bg=blue?'#1b4a9c':'#0b6b46';
+        for(const{t,i}of faces.values()){const ox=i%4*tw,oy=Math.floor(i/4)*th;x.fillStyle=bg;x.fillRect(ox,oy,tw,th);x.strokeStyle='#fff';x.lineWidth=6;x.beginPath();const a=ox+9,b=oy+9,q=22,W1=tw-18,H1=th-18;x.moveTo(a+q,b);x.arcTo(a+W1,b,a+W1,b+H1,q);x.arcTo(a+W1,b+H1,a,b+H1,q);x.arcTo(a,b+H1,a,b,q);x.arcTo(a,b,a+W1,b,q);x.closePath();x.stroke();
+          x.fillStyle='#fff';const head=[t.no,...t.r].filter(Boolean),foot=t.foot,nl=(head.length?1:0)+t.d.length+(foot?1:0),lh=Math.min(66,(th-44)/Math.max(1,nl)),wd=tw-(t.arrow?118:50);let y=oy+th/2-(nl-1)*lh/2,left=ox+28;if(t.arrow<0)left=ox+96;
+          if(head.length){x.font=font(lh*.7);x.textAlign='left';let px=left;for(const[h,v]of head.entries()){const box=h||!t.no,m=Math.min(x.measureText(v).width,wd*.5);if(px+m>left+wd)break;x.fillText(v,px+(box?10:0),y,wd*.5);if(box){x.lineWidth=3;x.strokeRect(px,y-lh*.41,m+20,lh*.8)}px+=m+(box?34:22)}y+=lh}
+          for(const v of[...t.d,foot].filter(Boolean)){x.font=font(lh*.82);x.textAlign='left';x.fillText(v,left,y,wd);y+=lh}
+          if(t.arrow){const cx=t.arrow<0?ox+56:ox+tw-58,cy=oy+th*.55;x.save();x.translate(cx,cy);x.rotate(t.arrow===2?0:t.arrow*Math.PI/4);x.lineWidth=13;x.beginPath();x.moveTo(0,42);x.lineTo(0,-20);x.stroke();x.beginPath();x.moveTo(0,-50);x.lineTo(30,-10);x.lineTo(-30,-10);x.closePath();x.fill();x.restore()}}
+        SG.tex=srgbT(new T.CanvasTexture(cv));SG.tex.anisotropy=8;SG.rows=rows}
+      ob.fwSigns=[...faces.values()].map(f=>f.t)}
+  }
   // the pavement corners at each junction, with their kerbs
   for(const[K,A,Ko,Bc]of corners){if(out(K[0],K[1])<1.5)continue;qd('pave',P(...K,PV),P(...A,PV),P(...Bc,PV),P(...Ko,PV),[[0.2,0],[1,0],[0.2,0.8],[1,0.8]]);
     qd('kerb',P(...A,PV),P(...A,-0.4),P(...Ko,PV),P(...Ko,-0.4));qd('kerb',P(...Ko,PV),P(...Ko,-0.4),P(...Bc,PV),P(...Bc,-0.4))}
@@ -11358,6 +11494,15 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   }
   {const m=mk(B.fwy,footMat(cutMat(new T.MeshLambertMaterial({map:freewayTex(night,us),side:T.DoubleSide,...po(0)}))));if(m){m.name='freeway surface';ob.flat.push(m)}
     const y=mk(B.yel,cutMat(new T.MeshLambertMaterial({color:night?0xb08c2c:0xe3ae2b,side:T.DoubleSide,...po(-1)})));if(y){y.name='yellow road lines';ob.flat.push(y)}}
+  {const lam=o=>new T.MeshLambertMaterial({side:T.DoubleSide,...o}),put=(m,nm)=>{if(m){m.name=nm;ob.flat.push(m)}};
+    if(B.verge[0].length)put(mk(B.verge,footMat(groundTint(cutMat(lam({map:grassTex(night,'field')})),.45))),'medians and islands');
+    if(B.joint[0].length)put(mk(B.joint,lam({color:night?0x242426:0x4c4b49,...po(-1)})),'bridge deck joints');
+    if(B.noise[0].length)put(mk(B.noise,lam({map:noiseTex(night)})),'freeway noise walls');
+    if(SG.tex){const pos=[],uv=[];for(const p of SG.panel){const a=p.i%4/4,b=a+.25,t=1-Math.floor(p.i/4)/SG.rows,l=t-1/SG.rows,A=(y,q)=>[q[0],y,-q[1]];pos.push(...A(p.lo,p.A),...A(p.lo,p.B),...A(p.hi,p.B),...A(p.lo,p.A),...A(p.hi,p.B),...A(p.hi,p.A));uv.push(a,l,b,l,b,t,a,l,b,t,a,t)}
+      const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+      const m=new T.Mesh(g,night?new T.MeshBasicMaterial({map:SG.tex,color:0xb4b4b4}):new T.MeshLambertMaterial({map:SG.tex,emissive:0x383838,emissiveMap:SG.tex}));ob.scene.add(m);put(m,'freeway signs');
+      const im=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshLambertMaterial({color:night?0x3f4246:0x8d9296}),SG.box.length),M=new T.Matrix4(),Q=new T.Quaternion(),V=new T.Vector3(),Z=new T.Vector3(),U=new T.Vector3(0,1,0);
+      SG.box.forEach(([x,y,z,a,l,h,w],i)=>im.setMatrixAt(i,M.compose(V.set(x,y,-z),Q.setFromAxisAngle(U,a),Z.set(l,h,w))));ob.scene.add(im);put(im,'freeway sign gantries')}}
   if(ob._tents){ob.flat.push(...ob._tents);ob._tents=null}
   if(parked.length)ob.flat.push(...parkCars(parked,night,out));
   // the life of the pavement: lamps, bins, benches, bus shelters and the people walking by
@@ -11365,12 +11510,15 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
   const thin=(L,n)=>{if(L.length<=n)return L;const K=L.filter((_,k)=>Math.floor(k*n/L.length)!==Math.floor((k-1)*n/L.length));L.length=0;L.push(...K);return L};
   {const M=new T.Matrix4(),add=(g,mat,L,nm)=>{if(!L.length)return null;const im=new T.InstancedMesh(g,mat,L.length);im.name=nm;L.forEach(([x,y,a,h],k)=>{M.makeRotationY(a);M.setPosition(x,h,-y);im.setMatrixAt(k,M)});ob.scene.add(im);ob.flat.push(im);return im},
       bx=(w,h,d,x,y,z)=>new T.BoxGeometry(w,h,d).translate(x,y,z),dark=new T.MeshLambertMaterial({color:night?0x26282c:0x3a3d42});
+    /* (a freeway's light poles, 11 m with a 2.6 m arm) */
+    const fl=thin(FL,900);if(fl.length){add(mergeG([new T.CylinderGeometry(.09,.17,11,6).translate(0,5.5,0),new T.BoxGeometry(2.7,.1,.1).rotateZ(-.08).translate(-1.3,11,0)]),new T.MeshLambertMaterial({color:night?0x4a4d52:0x9a9ea3}),fl,'freeway lamps');
+      add(bx(.8,.13,.34,-2.85,11.08,0),night?glowSrc(new T.MeshBasicMaterial({color:0xfff4d8}),1.7):new T.MeshBasicMaterial({color:0xd0d2d4}),fl,'freeway lamp heads')}
     const la=thin(LA,2500),pole=new T.CylinderGeometry(0.07,0.1,7,6).translate(0,3.5,0);
     add(mergeG([pole,bx(1.5,0.08,0.08,-0.72,6.92,0)]),dark,la,'side-street lamps');add(bx(0.55,0.14,0.28,-1.32,6.84,0),night?glowSrc(new T.MeshBasicMaterial({color:0xfff4d8}),1.7):new T.MeshBasicMaterial({color:0xd8d8d8}),la,'side-street lamp heads');
     if(night&&la.length){const gl=canvasTex(64,64,(x,w,h)=>{const g=x.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);[[0,1],[.07,.5],[.2,.15],[.45,.035],[1,0]].forEach(([k,a])=>g.addColorStop(k,`rgba(255,196,120,${a})`));x.fillStyle=g;x.fillRect(0,0,w,h)});
-      const pos=[];la.forEach(([x,y,a,h])=>pos.push(x-1.32*Math.cos(a),h+6.6,-(y-1.32*Math.sin(a))));const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      const pos=[];la.forEach(([x,y,a,h])=>pos.push(x-1.32*Math.cos(a),h+6.6,-(y-1.32*Math.sin(a))));fl.forEach(([x,y,a,h])=>pos.push(x-2.85*Math.cos(a),h+10.9,-(y-2.85*Math.sin(a))));const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
       const pt=new T.Points(g,glowSrc(new T.PointsMaterial({map:gl,size:6,sizeAttenuation:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:true}),1.1));pt.userData.noCast=1;pt.renderOrder=5;pt.name='side-street lamp glow';ob.scene.add(pt);ob.flat.push(pt)}
-    if(night)nlSet('street',la.map(([x,y,a,h])=>[x-1.32*Math.cos(a),-(y-1.32*Math.sin(a)),h,6.8,26,4.6,2.55,1.0]));
+    if(night)nlSet('street',la.map(([x,y,a,h])=>[x-1.32*Math.cos(a),-(y-1.32*Math.sin(a)),h,6.8,26,4.6,2.55,1.0]).concat(fl.map(([x,y,a,h])=>[x-2.85*Math.cos(a),-(y-2.85*Math.sin(a)),h,11,40,5.2,3.3,1.7])));
     add(new T.CylinderGeometry(0.26,0.22,0.9,8).translate(0,0.45,0),new T.MeshLambertMaterial({color:night?0x1d2a22:0x2f4a3a}),thin(BIN,1500),'litter bins');
     add(mergeG([bx(0.45,0.07,1.8,0,0.45,0),bx(0.06,0.42,1.8,0.21,0.74,0),bx(0.4,0.45,0.08,0,0.22,0.78),bx(0.4,0.45,0.08,0,0.22,-0.78)]),new T.MeshLambertMaterial({color:night?0x3d2c1c:0x6e4c2f}),thin(BEN,800),'benches');
     const bs=BUS.slice(0,200);add(mergeG([bx(1.5,0.1,4.3,0,2.5,0),bx(0.08,2.5,0.08,0.62,1.25,2.05),bx(0.08,2.5,0.08,0.62,1.25,-2.05),bx(0.08,2.5,0.08,-0.62,1.25,2.05),bx(0.08,2.5,0.08,-0.62,1.25,-2.05),bx(0.4,0.06,2.4,0.38,0.48,0)]),dark,bs,'bus shelters');
@@ -11382,7 +11530,7 @@ function drawStreets(r,hw,again){ // the real side streets from the street downl
       const spot=new T.InstancedMesh(new T.PlaneGeometry(1.1,1.1).rotateX(-Math.PI/2).translate(0,.02,0),new T.MeshBasicMaterial({color:0,transparent:true,opacity:night?.4:.5,depthWrite:false,...po(-3),alphaMap:canvasTex(32,32,(x,w)=>{const g=x.createRadialGradient(w/2,w/2,0,w/2,w/2,w/2);g.addColorStop(0,'#fff');g.addColorStop(.35,'#999');g.addColorStop(1,'#000');x.fillStyle=g;x.fillRect(0,0,w,w)})}),PED.length);
       spot.instanceMatrix=m.instanceMatrix;spot.name='shade under pedestrians';spot.userData.noCast=spot.userData.noLos=1;ob.scene.add(spot);ob.flat.push(spot);const ms=[m];
       ob.peds={L:PED,m:ms,M:new T.Matrix4(),Q:new T.Quaternion(),E:new T.Euler(),V:new T.Vector3(),S:new T.Vector3(1,1,1)};PED.forEach((p,k)=>pedPose(p,k,ob.peds));ms.forEach(m=>m.instanceMatrix.needsUpdate=true)}}
-  ob.stTrees=thin(stT,4000);ob.pave=PAV;
+  ob.stTrees=thin(stT,4000).concat(isleT.slice(0,1200));ob.pave=PAV;
   if(again)return;
   streetSigns(r,inTrack);
   // street lamps behind the fence, both sides
@@ -12143,7 +12291,8 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
   return el}
 function hwEls(raw){ // the freeway and bridge download, kept small: each way's line, class, width, lanes, and whether it is a bridge, a tunnel or on a layer
   const out=[];for(const e of raw.elements||[]){const t=e.tags||{};if(e.type!=='way'||!e.geometry||t.area==='yes'||/^(footway|path|cycleway|steps|pedestrian|bridleway|corridor|elevator|proposed|construction|platform|track|raceway|busway)$/.test(t.highway||''))continue;
-    const g0=e.geometry.find(Boolean)||{lat:0,lon:0},sx=secStr(t,g0.lat,g0.lon);out.push({id:e.id,g:e.geometry.map(p=>[+(+p.lat).toFixed(6),+(+p.lon).toFixed(6)]),cls:t.highway,w:parseFloat(sx),sx,xw:fastTrunk(t)?1:0,br:!!t.bridge&&t.bridge!=='no',tu:(!!t.tunnel&&t.tunnel!=='no')||t.covered==='yes',ly:parseInt(t.layer)||0,ow:oneWay(t),ln:parseInt(t.lanes)||0})}
+    const g0=e.geometry.find(Boolean)||{lat:0,lon:0},sx=secStr(t,g0.lat,g0.lon);out.push({id:e.id,g:e.geometry.map(p=>[+(+p.lat).toFixed(6),+(+p.lon).toFixed(6)]),cls:t.highway,w:parseFloat(sx),sx,xw:fastTrunk(t)?1:0,br:!!t.bridge&&t.bridge!=='no',tu:(!!t.tunnel&&t.tunnel!=='no')||t.covered==='yes',ly:parseInt(t.layer)||0,ow:oneWay(t),ln:parseInt(t.lanes)||0});
+    if(/^(motorway|trunk)/.test(t.highway||'')){const g={n:t.name,r:t.ref,d:t.destination||t['destination:street'],dr:t['destination:ref'],j:t['junction:ref']};if(Object.values(g).some(Boolean))out[out.length-1].sg=g}}
   return out}
 function cityRetry(r){ // the city servers were busy: count down and try again, waiting longer each time
   ob.cityTry=(ob.cityTry||0)+1;let n=[8,15,30][ob.cityTry-1]||60;
@@ -13085,7 +13234,16 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
      textures. So: of a pair the same, the taller is kept; a block outline mostly filled by the buildings mapped inside it gives way to them;
      a lower building inside a bigger one is hidden by it anyway and is left out; a taller one inside is set back 25 cm, so where its walls
      would lie on the bigger one's they are behind them */
-  function buildingHeight(b){
+  /* a building under an elevated road stays below it: as tall as fits between the ground and the deck with its beams, or left out where under 3 m fits */
+  const bCap=new Map();
+  {const g=new Map(),K=(x,y)=>Math.floor(x/40)*100003+Math.floor(y/40);
+    for(const[,p]of ob.deckPlans||[])for(let i=1;i<p.pts.length;i++){if(p.z[i]-p.ground[i]<2)continue;const a=p.pts[i-1],q=p.pts[i],m=Math.max(1,Math.ceil(Math.hypot(q[0]-a[0],q[1]-a[1])/3));
+      for(let j=0;j<m;j++){const x=a[0]+(q[0]-a[0])*j/m,y=a[1]+(q[1]-a[1])*j/m,k=K(x,y);let L=g.get(k);if(!L)g.set(k,L=[]);L.push([x,y,Math.min(p.z[i-1],p.z[i])])}}
+    if(g.size)for(const b of els){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9,gt=-1e9;for(const[x,y]of P){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);gt=Math.max(gt,tH(x,y))}
+      const v=P.map(p=>({x:p[0],y:p[1]}));let n=0,z=1e9;for(let i=Math.floor(x0/40);i<=Math.floor(x1/40);i++)for(let j=Math.floor(y0/40);j<=Math.floor(y1/40);j++)for(const q of g.get(i*100003+j)||[])if(q[0]>x0&&q[0]<x1&&q[1]>y0&&q[1]<y1&&inP(v,q[0],q[1])){n++;z=Math.min(z,q[2])}
+      if(n>1)bCap.set(b,z-gt-3.2)}}
+  function buildingHeight(b){const h=mappedHeight(b);return bCap.has(b)?Math.min(h,Math.max(3,bCap.get(b))):h}
+  function mappedHeight(b){
     const height=parseFloat(b.h),levels=parseFloat(b.l),type=b.bt||'';
     if(height>2&&height<400)return height;
     if(levels>0&&levels<120)return levels*3.3+1;
@@ -13209,7 +13367,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     if(incremental&&++processed%32===0&&performance.now()-slice>10){
       await tick();if(stale())return;slice=performance.now();
     }
-    if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b))continue;const P=poly(b.g);if(P.length<3)continue;if(!offRoad(P))continue;built.add(b);
+    if(b.k!=='b'||millIds.has(b.id)||bDrop.has(b)||bCap.get(b)<3)continue;const P=poly(b.g);if(P.length<3)continue;if(!offRoad(P))continue;built.add(b);
     const h=buildingHeight(b);
     const block=Math.floor(P[0][0]/280)*100003+Math.floor(P[0][1]/280);
     if(!detailBlocks.has(block))detailBlocks.set(block,[[],[]]);
@@ -13251,6 +13409,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
       const parts=partCells.get(x*100003+y);
       if(parts)for(const q of parts)if(!q.used&&q.cx>bx0&&q.cx<bx1&&q.cy>by0&&q.cy<by1&&inP(v2,q.cx,q.cy))mine.push(q);
     }
+    if(bCap.has(b)){for(const q of mine)q.used=1;mine.length=0}
     if(b.lat&&h>=30){for(const q of mine)q.used=1;const top=latticeTower(b,v2,gb,h,mine.map(q=>q.e),c.clone(),night);if(top){if(b.n)marks.push({n:b.n,v2,top:gb+top,ic:100});bl.push({id:b.id,v2,gb,h:top});n++;continue}}
     if(mine.length){const plain=plainT(b),steepG=[];let top=0;
       /* parts over each other (a tower on its base, mapped from the ground): a lower one inside a bigger one is hidden by it and left out, a
@@ -13624,8 +13783,8 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
      longer each time: the freeways are always drawn once anything can be had) */
   /* (the city's map tiles bring these roads too, but without their lanes: then they are drawn from those at once, and again with their real lanes when the
      street servers have answered) */
-  const hwWant=!data.hw||data.src==='tiles'&&!data.hwD;
-  if(hwWant&&ob.hwFor!==r){ob.hwFor=r;const P=ovPoly(pts,35),hwGot=raw=>{if(data.hwD||raw.fromTiles&&data.hw)return;let L=hwEls(raw);if(!raw.fromTiles){if(data.hw&&!L.length)return;L=hwNew(L);data.hwD=1}data.hw=L;idb.set(key,data);hwRedraw()};
+  const hwWant=!data.hw||data.src==='tiles'&&!data.hwD||!data.hwS&&data.hw.some(h=>/^(motorway|trunk)/.test(h.cls)); /* (hwS: kept with what its signs say) */
+  if(hwWant&&ob.hwFor!==r){ob.hwFor=r;const P=ovPoly(pts,35),hwGot=raw=>{if(data.hwD&&data.hwS||raw.fromTiles&&data.hw)return;let L=hwEls(raw);if(!raw.fromTiles){if(data.hw&&!L.length)return;L=hwNew(L);data.hwD=data.hwS=1}data.hw=L;idb.set(key,data);hwRedraw()};
     /* (streets that came from the map tiles have no road ids to tell which of these they already are: those lying along one of them are left out) */
     const hwNew=L=>{const have=new Set(G.E.map(e=>e.way));if(!L.length||L.some(h=>have.has(h.id)))return L;const g=new Map(),K=(x,y)=>Math.floor(x/8)*100003+Math.floor(y/8);
       for(const e of G.E)for(let k=1;k<(e.pts||[]).length;k++){const a=e.pts[k-1],b=e.pts[k],m=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));for(let j=0;j<=m;j++){const q=[a[0]+(b[0]-a[0])*j/m,a[1]+(b[1]-a[1])*j/m,b[0]-a[0],b[1]-a[1]],kk=K(q[0],q[1]);let A=g.get(kk);if(!A)g.set(kk,A=[]);A.push(q)}}
