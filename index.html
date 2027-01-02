@@ -1107,7 +1107,7 @@ function buildGraph(data,b){
 }
 
 /* ---------- routing ---------- */
-function dijkstra(G,cost,src,dst,banN,banE,hf){ // A*: hf = lower bound of cost per metre (0 = plain Dijkstra)
+function dijkstra(G,cost,src,dst,banN,banE,hf,lim=Infinity){ // A*: hf = lower bound of cost per metre (0 = plain Dijkstra); lim: give up on a route dearer than this
   const n=G.V.length;hf=hf||0;
   if(!G.buf)G.buf={d:new Float64Array(n),pe:new Int32Array(n),sm:new Uint32Array(n),cur:0,hk:new Float64Array(4096),hv:new Int32Array(4096)};
   const B=G.buf,cur=++B.cur,d=B.d,pe=B.pe,sm=B.sm,cs=G.cs,ce=G.ce,ct=G.ct,vx=G.vx,vy=G.vy,tx=vx[dst],ty=vy[dst];
@@ -1121,7 +1121,7 @@ function dijkstra(G,cost,src,dst,banN,banE,hf){ // A*: hf = lower bound of cost 
     const du=d[u];if(fk>du+hf*Math.hypot(vx[u]-tx,vy[u]-ty)+1e-6)continue;
     if(u===dst)break;
     for(let q=cs[u],qe=cs[u+1];q<qe;q++){const ei=ce[q];if(banE&&banE[ei])continue;const v=ct[q];if(banN&&banN[v]&&v!==dst)continue;
-      const nd=du+cost[ei];if(nd===Infinity)continue;if(sm[v]!==cur||nd<d[v]){sm[v]=cur;d[v]=nd;pe[v]=ei;push(nd+hf*Math.hypot(vx[v]-tx,vy[v]-ty),v)}}
+      const nd=du+cost[ei];if(nd===Infinity||nd>lim)continue;if(sm[v]!==cur||nd<d[v]){sm[v]=cur;d[v]=nd;pe[v]=ei;push(nd+hf*Math.hypot(vx[v]-tx,vy[v]-ty),v)}}
   }
   if(sm[dst]!==cur)return null;
   const path=[];let u=dst;while(u!==src){const ei=pe[u];path.push(ei);const e=G.E[ei];u=e.a===u?e.b:e.a}
@@ -1140,11 +1140,11 @@ function loopPoints(G,edges,startV){
    hairpins of temporary tracks: the road swings out a little and round a loop of 13 m radius laid just beyond the end of the U-turn, joining each leg
    along a tangent. Returns the lap with every such U-turn rebuilt, or null if there is none */
 function keyholes(P,E){const N=P.length,w=k=>((k%N)+N)%N,RK=13;if(N<60)return null;
-  const hd=(i,dir)=>{const a=P[w(i)],b=P[w(i+dir*2)];return Math.atan2((b[1]-a[1])*dir,(b[0]-a[0])*dir)};
+  const H=new Float64Array(N);for(let i=0;i<N;i++){const a=P[i],b=P[(i+2)%N];H[i]=Math.atan2(b[1]-a[1],b[0]-a[0])}const hd=(i,dir)=>H[w(dir>0?i:i-2)];
   const fix=[];let last=-1e9;
   for(let i=0;i<N;i++){if(i-last<20)continue;
     for(let k=2;k<=8;k++){const a=P[w(i-k)],b=P[w(i+k)];const dh=Math.abs(((hd(i+k,1)-hd(i-k,1))+3*Math.PI)%(2*Math.PI)-Math.PI);
-      if(dh<150*Math.PI/180)continue;const g=Math.hypot(b[0]-a[0],b[1]-a[1]);if(g>=20)break;
+      if(dh<150*Math.PI/180)continue;const g=hyp(b[0]-a[0],b[1]-a[1]);if(g>=20)break;
       /* the legs from where the U-turn begins: walk out while they stay straight */
       let i0=i-k,i1=i+k;for(let s=0;s<6;s++){const h0=hd(i0-1,-1),h1=hd(i0,-1);if(Math.abs(((h1-h0)+3*Math.PI)%(2*Math.PI)-Math.PI)>0.12)break;i0--}
       for(let s=0;s<6;s++){const h0=hd(i1,1),h1=hd(i1+1,1);if(Math.abs(((h1-h0)+3*Math.PI)%(2*Math.PI)-Math.PI)>0.12)break;i1++}
@@ -1152,19 +1152,19 @@ function keyholes(P,E){const N=P.length,w=k=>((k%N)+N)%N,RK=13;if(N<60)return nu
   if(!fix.length)return null;
   const out=[],oe=[],skip=new Uint8Array(N),rep=new Map();
   for(let[i0,i1,ia]of fix){let a=P[w(i0)],b=P[w(i1)];const pa=P[w(i0-2)];
-    let tx=a[0]-pa[0],ty=a[1]-pa[1],tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl; /* (heading in) */
+    let tx=a[0]-pa[0],ty=a[1]-pa[1],tl=hyp(tx,ty)||1;tx/=tl;ty/=tl; /* (heading in) */
     const M=[(a[0]+b[0])/2,(a[1]+b[1])/2],tip=P[w(ia)];let far=-1e9;for(let j=i0;j<=i1;j++){const q=P[w(j)];far=Math.max(far,(q[0]-M[0])*tx+(q[1]-M[1])*ty)}
     const C=[M[0]+tx*(far-RK+3),M[1]+ty*(far-RK+3)],sg=Math.sign(tx*(b[1]-a[1])-ty*(b[0]-a[0]))||1; /* +1: the U-turn goes round to the left */
     /* each leg joins the loop far enough back for a tangent that doesn't kink */
-    for(let s2=0;s2<16&&Math.hypot(a[0]-C[0],a[1]-C[1])<RK+6;s2++){i0--;a=P[w(i0)]}for(let s2=0;s2<16&&Math.hypot(b[0]-C[0],b[1]-C[1])<RK+6;s2++){i1++;b=P[w(i1)]}
-    if(Math.hypot(a[0]-C[0],a[1]-C[1])<RK+2||Math.hypot(b[0]-C[0],b[1]-C[1])<RK+2||rep.has(w(i0))||skip[w(i0)]||skip[w(i1)])continue;
-    const tang=(p,into)=>{const dx=p[0]-C[0],dy=p[1]-C[1],d=Math.hypot(dx,dy),base=Math.atan2(dy,dx),off=Math.acos(RK/d);let best=null;
+    for(let s2=0;s2<16&&hyp(a[0]-C[0],a[1]-C[1])<RK+6;s2++){i0--;a=P[w(i0)]}for(let s2=0;s2<16&&hyp(b[0]-C[0],b[1]-C[1])<RK+6;s2++){i1++;b=P[w(i1)]}
+    if(hyp(a[0]-C[0],a[1]-C[1])<RK+2||hyp(b[0]-C[0],b[1]-C[1])<RK+2||rep.has(w(i0))||skip[w(i0)]||skip[w(i1)])continue;
+    const tang=(p,into)=>{const dx=p[0]-C[0],dy=p[1]-C[1],d=hyp(dx,dy),base=Math.atan2(dy,dx),off=Math.acos(RK/d);let best=null;
       for(const th of[base+off,base-off]){const T=[C[0]+RK*Math.cos(th),C[1]+RK*Math.sin(th)],v=[-Math.sin(th)*sg,Math.cos(th)*sg],dd=into?(T[0]-p[0])*v[0]+(T[1]-p[1])*v[1]:(p[0]-T[0])*v[0]+(p[1]-T[1])*v[1];if(dd>0)best={T,th}}return best};
     const ta=tang(a,true),tb=tang(b,false);if(!ta||!tb)continue;
     let sw=(tb.th-ta.th)*sg;sw=((sw%(2*Math.PI))+2*Math.PI)%(2*Math.PI);if(sw<1.7||sw>5.6)continue; /* (round the loop the way the U-turn goes: more than half a turn where the legs run side by side, less where they splay apart) */
-    const pts=[a];const nA=Math.max(1,Math.ceil(Math.hypot(ta.T[0]-a[0],ta.T[1]-a[1])/3));for(let q=1;q<=nA;q++)pts.push([a[0]+(ta.T[0]-a[0])*q/nA,a[1]+(ta.T[1]-a[1])*q/nA]);
+    const pts=[a];const nA=Math.max(1,Math.ceil(hyp(ta.T[0]-a[0],ta.T[1]-a[1])/3));for(let q=1;q<=nA;q++)pts.push([a[0]+(ta.T[0]-a[0])*q/nA,a[1]+(ta.T[1]-a[1])*q/nA]);
     const nC=Math.ceil(sw*RK/2.5);for(let q=1;q<nC;q++){const th=ta.th+sg*sw*q/nC;pts.push([C[0]+RK*Math.cos(th),C[1]+RK*Math.sin(th)])}
-    const nB=Math.max(1,Math.ceil(Math.hypot(b[0]-tb.T[0],b[1]-tb.T[1])/3));for(let q=0;q<nB;q++)pts.push([tb.T[0]+(b[0]-tb.T[0])*q/nB,tb.T[1]+(b[1]-tb.T[1])*q/nB]);
+    const nB=Math.max(1,Math.ceil(hyp(b[0]-tb.T[0],b[1]-tb.T[1])/3));for(let q=0;q<nB;q++)pts.push([tb.T[0]+(b[0]-tb.T[0])*q/nB,tb.T[1]+(b[1]-tb.T[1])*q/nB]);
     for(let j=i0;j<i1;j++)skip[w(j)]=1;rep.set(w(i0),{pts,e:E[w(ia)],C})}
   if(!rep.size)return null;
   for(let i=0;i<N;i++){const r0=rep.get(i);if(r0){for(const q of r0.pts){out.push(q);oe.push(r0.e)}continue}if(skip[i])continue;out.push(P[i]);oe.push(E[i])}
@@ -1175,21 +1175,23 @@ function radAt(S,i){const n=S.length,a=S[(i-2+n)%n],b=S[i],c=S[(i+2)%n],ab=Math.
    eased round (each point drawn towards its neighbours, a little at a time, only around the bend) until it turns on at least half the width plus
    3.5 m, the way a real street corner's kerb is rounded, and never moved more than the road's width (on the inside of a sharp corner the street's own corner is further off than that). False if a
    bend can't be eased that far (a U-turn between two streets too close together: no room for a road to turn there) */
+const hyp=(x,y)=>Math.sqrt(x*x+y*y); /* (several times quicker than Math.hypot, where thousands of laps are judged) */
+function radF(S,i){const n=S.length,a=S[i<2?i-2+n:i-2],b=S[i],c=S[i+2>=n?i+2-n:i+2],x1=b[0]-a[0],y1=b[1]-a[1],x2=c[0]-b[0],y2=c[1]-b[1],x3=c[0]-a[0],y3=c[1]-a[1],cr=Math.abs(x1*y3-y1*x3);return cr>1e-9?Math.sqrt((x1*x1+y1*y1)*(x2*x2+y2*y2)*(x3*x3+y3*y3))/(2*cr):1e9}
 function unfold(S,wt){const n=S.length,O=S.map(p=>p.slice()),need=i=>wt[i]/2+3.5,must=i=>Math.min(wt[i],st.fia?12:7)/2+1.5;let moved=false;
-  for(let pass=0;pass<28;pass++){const bad=[];let hard=0;for(let i=0;i<n;i++){const q=radAt(S,i);if(q<need(i)){bad.push(i);if(q<must(i))hard++}}if(!bad.length||pass>=8&&!hard)break; /* (the full radius where it can be had; past 8 passes, only what's needed) */
+  for(let pass=0;pass<28;pass++){const bad=[];let hard=0;for(let i=0;i<n;i++){const q=radF(S,i);if(q<need(i)){bad.push(i);if(q<must(i))hard++}}if(!bad.length||pass>=8&&!hard)break; /* (the full radius where it can be had; past 8 passes, only what's needed) */
     // a weighted average over a window that widens pass by pass (a wide one rounds a sharp corner into an arc, not a point), fading out either side
     const w=1+Math.floor(pass/4),mk=new Float64Array(n);for(const i of bad)for(let d=-2*w-2;d<=2*w+2;d++){const q=(i+d+n)%n;mk[q]=Math.max(mk[q],1-Math.abs(d)/(2*w+3))}
     const T=S.map(p=>p.slice());let any=false;
     for(let i=0;i<n;i++)if(mk[i]>0){let sx=0,sy=0,sw=0;for(let d=-w;d<=w;d++){const q=S[(i+d+n)%n],g=w+1-Math.abs(d);sx+=q[0]*g;sy+=q[1]*g;sw+=g}
-      const u=mk[i],x=S[i][0]+(sx/sw-S[i][0])*u,y=S[i][1]+(sy/sw-S[i][1])*u;if(Math.hypot(x-O[i][0],y-O[i][1])<=wt[i]){T[i]=[x,y];any=true}}
+      const u=mk[i],x=S[i][0]+(sx/sw-S[i][0])*u,y=S[i][1]+(sy/sw-S[i][1])*u;if(hyp(x-O[i][0],y-O[i][1])<=wt[i]){T[i]=[x,y];any=true}}
     for(let i=0;i<n;i++)S[i]=T[i];if(!any)break;moved=true}
-  for(let i=0;i<n;i++)if(radAt(S,i)<must(i))return 0;return moved?2:1}
+  for(let i=0;i<n;i++)if(radF(S,i)<must(i))return 0;return moved?2:1}
 /* Two separate parts of the lap (far apart along it, close on the ground, and not crossing on a flyover) side by side: the roads are narrowed
    there to fit (finish), but never below 7 m (12 m when race-legal; or as mapped, if narrower), with a 2.6 m barrier line between. Closer than that, the lap can't be built */
 function selfHit(S,wt){const mw=st.fia?12:7,n=S.length,cs=30,gr=new Map();S.forEach((p,i)=>{const k=Math.floor(p[0]/cs)*100003+Math.floor(p[1]/cs);if(!gr.has(k))gr.set(k,[]);gr.get(k).push(i)});
-  const tan=i=>{const a=S[(i+n-1)%n],b=S[(i+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[(b[0]-a[0])/l,(b[1]-a[1])/l]};
+  const tan=i=>{const a=S[(i+n-1)%n],b=S[(i+1)%n],l=hyp(b[0]-a[0],b[1]-a[1])||1;return[(b[0]-a[0])/l,(b[1]-a[1])/l]};
   for(let i=0;i<n;i++){const cx=Math.floor(S[i][0]/cs),cy=Math.floor(S[i][1]/cs);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of gr.get((cx+dx)*100003+cy+dy)||[]){
-    const di=Math.abs(j-i),dd=Math.min(di,n-di)*DS,D=Math.hypot(S[j][0]-S[i][0],S[j][1]-S[i][1]);if(dd<2*D+12)continue;
+    const di=Math.abs(j-i),dd=Math.min(di,n-di)*DS,D=hyp(S[j][0]-S[i][0],S[j][1]-S[i][1]);if(dd<2*D+12)continue;
     const ti=tan(i),tj=tan(j);if(Math.abs(ti[0]*tj[0]+ti[1]*tj[1])<0.5&&D<12)continue; /* a crossing: the flyover takes it */
     if(D<(Math.min(wt[i],mw)+Math.min(wt[j],mw))/2+2.6)return true}}
   return false}
@@ -1389,6 +1391,9 @@ function analyze(G,raw,eid,full){
     const H=lo.slice(0,-1).concat(up.slice(0,-1));let ha=0;for(let k=0;k<H.length;k++){const a=H[k],b=H[(k+1)%H.length];ha+=a[0]*b[1]-b[0]*a[1]}
     const fill=Math.abs(area)/Math.max(1,Math.abs(ha/2));fl.fill=fill;sc-=Math.max(0,fill-0.6)*90}
   {const lr=fl.lefts/n;if(lr<0.2||lr>0.8)sc-=12}
+  /* the corners that count, of 35 degrees or more (not the wiggles of an old street), and how many times round they turn the car in all: a lap round a
+     block turns it once, a real circuit 2.6 (Melbourne) to 4.3 times (Madrid), left and right */
+  {const big=C.filter(c=>Math.abs(c.ang)>=35);fl.big=big.length;fl.turn=big.reduce((a,c)=>a+Math.abs(c.ang),0)/360}
   // side streets: a short technical section is good, a lap of them is not, and a single-lane alley can't be made 12 m wide
   {const segs=[];let i0=-1;for(let i=0;i<=N;i++){const nar=i<N&&W[i]<10;if(nar&&i0<0)i0=i;if(!nar&&i0>=0){segs.push([i0,i-1]);i0=-1}}
     let best=0,dead=0,nar=0,alley=0;for(let i=0;i<N;i++){if(W[i]<10)nar++;if(W[i]<5.5)alley++}
@@ -1403,7 +1408,7 @@ function analyze(G,raw,eid,full){
   const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc,kh:KH};
   /* FIA safety, roughly, before the lap is driven: a slow corner after 150 m or more of straight is a hard stop, and needs its run straight on */
   if(!G.real&&G.E){const L2=[];C.forEach((c,k)=>{const pv=C[(k-1+C.length)%C.length];if(c.v<190/3.6&&pv.after>=150)L2.push({c,want:clamp(15+(Math.min(330,c.v*3.6+pv.after*0.35)-c.v*3.6)*0.3,20,50)})});
-    const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;
+    const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;r.weak=ro.miss.map(c=>E[c.i0]); /* (streets where something is wrong: where refineLaps looks first) */
     /* a car park or a square has no excuse: there is open ground all round, so a hard stop laid in one without its run straight on is laid wrong. Such a lap seldom wins */
     for(const c of ro.miss){let t=0;for(let i=c.i0;i<=c.i1;i++){const e=G.E[E[((i%N)+N)%N]];if(e&&e.tmp===1)t=1}if(t)r.score-=60}C.forEach(c=>c.esc=null)}
   if(full)finish(G,r);
@@ -1664,26 +1669,69 @@ function secCheck(G,r){const N=r.N,wrap=k=>((k%N)+N)%N,out=[],miss=new Set(r.ro?
    that carries straight on (closed for the race, with an impact barrier at its end), or out across an open car park. The run may bend up to 20 degrees
    off the approach, and must not reach another part of the lap. Each corner keeps the run it found, for the 3D escape road */
 function runOffCheck(G,r,Wd,list){const N=r.N,S=r.S,wrap=k=>((k%N)+N)%N,onLap=new Set(r.E);
-  if(!G.escG){const g=new Map();G.E.forEach((e,k)=>{if(e.tmp||e.tu||e.br||!e.pts)return;const hw=Math.max(3,Math.min(e.w,20)/2);for(let q=1;q<e.pts.length;q++){const a=e.pts[q-1],b=e.pts[q],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));
+  if(!G.escG){const g=new Map();G.E.forEach((e,k)=>{if(e.tmp||e.tu||e.br||!e.pts)return;const hw=Math.max(3,Math.min(e.w,20)/2);for(let q=1;q<e.pts.length;q++){const a=e.pts[q-1],b=e.pts[q],n=Math.max(1,Math.ceil(hyp(b[0]-a[0],b[1]-a[1])/4));
       for(let j=0;j<=n;j++){const x=a[0]+(b[0]-a[0])*j/n,y=a[1]+(b[1]-a[1])*j/n,c=Math.floor(x/20)*100003+Math.floor(y/20);let l=g.get(c);if(!l)g.set(c,l=[]);l.push(x,y,hw,k)}}});
     G.escG=g;G.lotB=(G.lots||[]).map(L=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of L.P){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}return{P:L.P,x0,y0,x1,y1}})}
   const inP=(Pl,x,y)=>{let c=false;for(let i=0,j=Pl.length-1;i<Pl.length;j=i++){const a=Pl[i],b=Pl[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
   const lapG=new Map();S.forEach((q,i)=>{const c=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let l=lapG.get(c);if(!l)lapG.set(c,l=[]);l.push(i)});
   const open=(x,y,from)=>{const cx=Math.floor(x/20),cy=Math.floor(y/20);
-    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of lapG.get((cx+dx)*100003+cy+dy)||[]){const d=Math.abs(j-from),dd=Math.min(d,N-d);if(dd<12)continue;if(Math.hypot(S[j][0]-x,S[j][1]-y)<Wd[j]/2+4)return 0}
-    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const l=G.escG.get((cx+dx)*100003+cy+dy);if(l)for(let k=0;k<l.length;k+=4)if(!onLap.has(l[k+3])&&Math.hypot(l[k]-x,l[k+1]-y)<l[k+2])return 1}
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of lapG.get((cx+dx)*100003+cy+dy)||[]){const d=Math.abs(j-from),dd=Math.min(d,N-d);if(dd<12)continue;if(hyp(S[j][0]-x,S[j][1]-y)<Wd[j]/2+4)return 0}
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const l=G.escG.get((cx+dx)*100003+cy+dy);if(l)for(let k=0;k<l.length;k+=4)if(!onLap.has(l[k+3])&&hyp(l[k]-x,l[k+1]-y)<l[k+2])return 1}
     for(const L of G.lotB)if(x>L.x0&&x<L.x1&&y>L.y0&&y<L.y1&&inP(L.P,x,y))return 2;return 0};
   let n=0,bad=0;const miss=[];
-  for(const{c,want}of list){n++;const i0=wrap(c.i0),a=S[wrap(i0-4)],q=S[i0],tl=Math.hypot(q[0]-a[0],q[1]-a[1])||1,tx=(q[0]-a[0])/tl,ty=(q[1]-a[1])/tl,so=c.ang>0?-1:1;
+  for(const{c,want}of list){n++;const i0=wrap(c.i0),a=S[wrap(i0-4)],q=S[i0],tl=hyp(q[0]-a[0],q[1]-a[1])||1,tx=(q[0]-a[0])/tl,ty=(q[1]-a[1])/tl,so=c.ang>0?-1:1;
     let found=null;
     for(const st0 of[0,-2,-4,1])for(const dg of[0,8,-8,15,-15,20,-20]){if(found)break;const i=wrap(i0+st0),o=S[i],ca=Math.cos(dg*Math.PI/180),sa=Math.sin(dg*Math.PI/180),dx=tx*ca-ty*sa,dy=tx*sa+ty*ca;
       let good=true,kind=0;for(let d=Wd[i]/2+2;d<=Wd[i]/2+want&&good;d+=4){const t=open(o[0]+dx*d,o[1]+dy*d,i);if(!t)good=false;else kind|=t}
       if(good)found={x:o[0],y:o[1],dx,dy,want,kind:kind&2?'lot':'street',i}}
     if(found)c.esc=found;else{bad++;miss.push(c)}}
   return{n,bad,miss}}
+/* The laps a first search finds are only starting points. Each is then worked on the way a track designer would: take out a stretch of it (most often
+   one with something wrong: a hard stop with nowhere to run off, a block of stop-and-go corners, a straight that is too long), find another way between
+   its two ends through the streets round it, and keep the change if the lap is better for it. The stretch goes the quickest other way, or by way of a
+   junction off to one side, or through a car-park section nearby. The laps stay apart: two that come to share most of their streets are one layout, and
+   only the better is kept */
+const lapWorth=r=>r.score+200*charOf({flow:r.flow,km:r.L/1000,nt:r.C.length,med:r.med,fast:r.fast});
+async function refineLaps(G,laps,rand,o){
+  const{cost,fac,bend,hubs,MV,side,fmin}=o,nE=G.E.length,nV=G.V.length,banN=new Uint8Array(nV),noise=new Float64Array(nE),sh=(a,b)=>{let s=0;for(const k of a.set)if(b.set.has(k))s+=G.elen[k];return s>0.7*Math.min(a.len,b.len)};
+  const order=(es,v)=>{const vs=[];for(const k of es){vs.push(v);const e=G.E[k];v=e.a===v?e.b:e.a}return vs};
+  for(const c of laps){c.vs=order(c.es,c.v0);c.worth=lapWorth(c)}
+  const pv=new Map();for(const k of G.lotE)pv.set(k,[(G.vx[G.E[k].a]+G.vx[G.E[k].b])/2,(G.vy[G.E[k].a]+G.vy[G.E[k].b])/2]);
+  const hg=new Map();for(const h of hubs){const k=Math.floor(G.vx[h]/250)*100003+Math.floor(G.vy[h]/250);let l=hg.get(k);if(!l)hg.set(k,l=[]);l.push(h)}
+  const hubNear=(x,y,R)=>{for(let t=0;t<12;t++){const a=rand()*2*Math.PI,d=R*Math.sqrt(rand()),l=hg.get(Math.floor((x+d*Math.cos(a))/250)*100003+Math.floor((y+d*Math.sin(a))/250));if(l)return l[Math.floor(rand()*l.length)]}return-1};
+  const hf=fmin*0.55*0.7;let n=0,won=0;
+  for(;n<o.n;n++){
+    if(!await o.beat(n))break;
+    if(n%6===0){const sd=rand()<0.35;for(let i=0;i<nE;i++)noise[i]=G.elen[i]*(sd&&side[i]&&fac[i]<Infinity?Math.min(fac[i],fmin*1.15):fac[i])*(1-0.3*bend[i])*(0.55+rand())}
+    const c=laps[Math.min(Math.floor(rand()*laps.length),Math.floor(rand()*laps.length*1.5))],m=c.es.length;if(m<6)continue;
+    /* the stretch to take out: round a weak spot half the time */
+    const want=250+rand()*rand()*1900;let i=Math.floor(rand()*m),cut=0,q=0;
+    if(c.weak.length&&rand()<0.6){const w=c.es.indexOf(c.weak[Math.floor(rand()*c.weak.length)]);if(w>=0){i=w;let back=rand()*want;while(back>0&&q<m/2){i=(i-1+m)%m;back-=G.elen[c.es[i]];q++}q=0}}
+    while(cut<want&&q<m-3){cut+=G.elen[c.es[(i+q)%m]];q++}
+    const a=c.vs[i],b=c.vs[(i+q)%m],kept=[];if(a===b)continue;
+    for(let t=q;t<m;t++)kept.push(c.es[(i+t)%m]);
+    const gone=[];for(let t=0;t<q;t++)gone.push(c.es[(i+t)%m]);
+    const ban=[];for(let t=q;t<m;t++){const v=c.vs[(i+t)%m];banN[v]=1;ban.push(v)}banN[a]=1;ban.push(a);
+    const pen=1.3+rand()*2.5;for(const k of gone)noise[k]*=pen;
+    const lim=(cut*1.3+700)*fmin*2.2,way=(u,v)=>dijkstra(G,noise,u,v,banN,null,hf,lim),mx=(G.vx[a]+G.vx[b])/2,my=(G.vy[a]+G.vy[b])/2;
+    let p=null;const kind=rand(),block=(p,u)=>{for(const k of p){const e=G.E[k];u=e.a===u?e.b:e.a;banN[u]=1;ban.push(u)}};
+    if(kind<0.3)p=way(a,b);
+    else{let s=-1;
+      if(kind>0.8&&pv.size){const near=[];for(const[k,z]of pv)if(Math.hypot(z[0]-mx,z[1]-my)<cut*0.6+500)near.push(k);if(near.length)s=near[Math.floor(rand()*near.length)]}
+      if(s>=0){let[x,y]=[G.E[s].a,G.E[s].b];if(Math.hypot(G.vx[x]-G.vx[a],G.vy[x]-G.vy[a])>Math.hypot(G.vx[y]-G.vx[a],G.vy[y]-G.vy[a]))[x,y]=[y,x];
+        if(!banN[x]&&!banN[y]||x===a||y===b){const was=banN[y];banN[y]=1;const p1=x===a?[]:way(a,x);if(!was)banN[y]=0;if(p1){block(p1,a);banN[y]=1;ban.push(y);const p2=y===b?[]:way(y,b);if(p2)p=p1.concat([s],p2)}}}
+      else{const x=hubNear(mx,my,cut*0.55+120);if(x>=0&&!banN[x]){const p1=way(a,x);if(p1){block(p1,a);const p2=way(x,b);if(p2&&p2.length&&p1.length)p=p1.concat(p2)}}}}
+    for(const v of ban)banN[v]=0;for(const k of gone)noise[k]/=pen;
+    if(!p||!p.length)continue;
+    const es=p.concat(kept);let len=0;for(const k of es)len+=G.elen[k];if(len<3500||len>7100)continue;
+    const set=new Set(es);if(set.size!==es.length)continue;let same=es.length===m;if(same)for(const k of es)if(!c.set.has(k)){same=false;break}if(same)continue;
+    const vs=order(es,a);if(MV&&!vs.some(v=>MV.includes(v)))continue;
+    const{pts,eid}=loopPoints(G,es,a),r=analyze(G,pts,eid,false);o.seen&&o.seen();if(!r)continue;const worth=lapWorth(r);if(worth<=c.worth+0.01)continue;
+    Object.assign(r,{raw:pts,eid,set,len,es,vs,v0:a,worth});
+    if(laps.some(x=>x!==c&&sh(x,r)&&x.worth>=worth))continue;
+    won++;const z=laps.indexOf(c);laps[z]=r;for(let t=laps.length-1;t>=0;t--)if(laps[t]!==r&&laps.length>1&&sh(laps[t],r))laps.splice(t,1);laps.sort((x,y)=>y.worth-x.worth)}
+  return{n,won}}
 async function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: each try aims at its own, anywhere from 3.5 to 7 km
-  if(typeof opt==='number')opt={min:opt,max:opt};
-  const MIN=opt.min??400,MAX=opt.max??1300,QUIET=opt.quiet??350;
     const rand=rng(seed),hubs=[];for(let i=0;i<G.V.length;i++)if(G.cs[i+1]-G.cs[i]>=3)hubs.push(i);
     if(hubs.length<10)return [];
     const nE=G.E.length,nV=G.V.length,cost=new Float64Array(nE),fac=new Float64Array(nE),banN=new Uint8Array(nV),banE=new Uint8Array(nE);
@@ -1702,11 +1750,11 @@ async function generate(G,seed,opt,onProg){ // laps of every length the FIA allo
       for(let v=0;v<nV;v++)if(deg(v)>=2)dm=Math.min(dm,Math.hypot(G.vx[v]-x,G.vy[v]-y));G.mustD=dm;
       if(dm<=600){MV=[];for(let v=0;v<nV;v++)if(deg(v)>=2&&Math.hypot(G.vx[v]-x,G.vy[v]-y)<=dm+120)MV.push(v)}}
     const lotC=[]; /* laps planned around a car-park section, kept apart so the street laps can't crowd them out */
-    const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
+    const cands=[],t0=performance.now();let tries=0,last=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
-      const now=performance.now(),el=now-t0;
-      if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
+      const now=performance.now();
+      if(tries>=(cands.length>=6?90:600)||now-t0>5000)break; /* (a set number of tries, not a time, so the same seed gives the same laps on any device) */
       // Yield even when every route is rejected before scoring.
       if(now-last>32){
         onProg(tries,cands.length);
@@ -1736,19 +1784,60 @@ async function generate(G,seed,opt,onProg){ // laps of every length the FIA allo
       if(fe&&ok)edges.push(foc);
       if(!ok||len<target*0.65)continue;
       const{pts,eid}=loopPoints(G,edges,A);const r=analyze(G,pts,eid,false);if(!r)continue;
-      const set=new Set(edges);r.raw=pts;r.eid=eid;r.set=set;r.len=len;
+      const set=new Set(edges);r.raw=pts;r.eid=eid;r.set=set;r.len=len;r.es=edges;r.v0=A;
       const into=fe?lotC:cands;
       let dup=-1;for(let k=0;k<into.length;k++){let sh=0;for(const ei of set)if(into[k].set.has(ei))sh+=G.elen[ei];if(sh>0.7*Math.min(len,into[k].len)){dup=k;break}}
       if(dup>=0){if(r.score>into[dup].score)into[dup]=r}else into.push(r);
-      into.sort((x,y)=>y.score-x.score);if(into.length>(fe?4:12))into.length=fe?4:12;if(fe)continue;
-      const top=cands.slice(0,5),avg=top.reduce((s,c)=>s+c.score,0)/5;if(avg>bestAvg+0.3){bestAvg=avg;lastImp=performance.now()}
+      into.sort((x,y)=>y.score-x.score);if(into.length>(fe?3:10))into.length=fe?3:10;if(fe)continue;
     }
-    /* up to 4 of the 12 places go to laps through a car park, if any were found */
-    const keep=cands.slice(0,12-lotC.length),sh=(a,b)=>{let s2=0;for(const ei of a.set)if(b.set.has(ei))s2+=G.elen[ei];return s2>0.7*Math.min(a.len,b.len)};
+    /* up to 3 of the 10 places go to laps through a car park, if any were found */
+    const keep=cands.slice(0,10-lotC.length),sh=(a,b)=>{let s2=0;for(const ei of a.set)if(b.set.has(ei))s2+=G.elen[ei];return s2>0.7*Math.min(a.len,b.len)};
     for(const c of lotC)if(!keep.some(k=>sh(c,k)))keep.push(c);
-    for(const c of cands)if(keep.length<12&&!keep.includes(c))keep.push(c);
-    return keep.sort((x,y)=>y.score-x.score);
+    for(const c of cands)if(keep.length<10&&!keep.includes(c))keep.push(c);
+    const t1=performance.now();let tl=t1;
+    await refineLaps(G,keep,rand,{cost,fac,bend,hubs,MV,side,fmin,n:1500,beat:async n=>{const t=performance.now();if(t-t1>9000)return false;
+      if(t-tl>32){onProg(tries+n,keep.length);await tick();if(opt.alive&&!opt.alive())return false;tl=performance.now()}return true}});
+    return keep.sort((x,y)=>y.worth-x.worth);
 }
+
+/* The search runs on background threads, one for each core up to four, so the page stays smooth and the laps get several times the thought. It is always
+   the same four searches, each from a seed of its own and each of a set number of steps, however many threads they are shared between: the same link
+   gives the same layouts on a phone and on a desktop (only a very slow device, past 14 s, stops early). Without threads, one of the four runs here */
+const SEARCHES=4;
+function searchSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CLA_DRS=${CLA_DRS},RC=${RC},CLASSF=${JSON.stringify(CLASSF)},LOTFLOW=new Set(${JSON.stringify([...LOTFLOW])});let st,WXG;`,
+  `const clamp=${clamp},fz=${fz},muT=${muT},wxA=${wxA},ayMax=${ayMax},vCorner=${vCorner},hyp=${hyp},tick=${tick},lapWorth=${lapWorth};`,
+  rng,dijkstra,loopPoints,keyholes,radF,unfold,selfHit,resample,smooth,curvature,findCorners,segX,streetWidth,filletStreets,analyze,runOffCheck,charOf,refineLaps,generate,graphIn,
+  `onmessage=async e=>{const m=e.data;if(m.G){self.G=graphIn(m.G);st=m.st;WXG=m.WXG;return}const L=await generate(self.G,m.seed,{},(n,c)=>postMessage({k:m.k,n,c}));postMessage({k:m.k,done:L.map(c=>({raw:c.raw,eid:c.eid,es:c.es,len:c.len,worth:c.worth}))})}`].join('\n')}
+/* the street network as a few flat arrays, which a thread takes in a moment (tens of thousands of separate streets would hold the page up), and back */
+function graphOut(G){const n=G.E.length,names=new Map([['',0]]),cl=[],ci=new Map(),F=new Float64Array(n*3),I=new Int32Array(n*8),xt=[];let np=0;for(const e of G.E)np+=e.pts.length;
+  const P=new Float64Array(np*2);let q=0;
+  G.E.forEach((e,i)=>{if(!ci.has(e.cls)){ci.set(e.cls,cl.length);cl.push(e.cls)}const nm=e.name||'';if(!names.has(nm))names.set(nm,names.size);
+    F[i*3]=e.len;F[i*3+1]=e.w;I.set([e.a,e.b,e.pts.length,ci.get(e.cls),names.get(nm),(e.ow?1:0)|(e.br?2:0)|(e.tu?4:0),e.ly||0,G.alive[i]?1:0],i*8);if(e.tmp)xt.push([i,e.tmp,e.sty]);for(const p of e.pts){P[q++]=p[0];P[q++]=p[1]}});
+  return{F,I,P,cl,xt,nV:G.V.length,cs:G.cs,ce:G.ce,ct:G.ct,vx:G.vx,vy:G.vy,elen:G.elen,lots:(G.lots||[]).map(L=>({P:L.P})),lat0:G.lat0,lon0:G.lon0,kx:G.kx,ky:G.ky}}
+function graphIn(m){const E=[],alive=[],{F,I,P}=m;let q=0;for(let i=0;i<I.length/8;i++){const pts=[];for(let k=I[i*8+2];k>0;k--){pts.push([P[q],P[q+1]]);q+=2}const f=I[i*8+5],nm=I[i*8+4];
+    E.push({a:I[i*8],b:I[i*8+1],pts,len:F[i*3],w:F[i*3+1],cls:m.cl[I[i*8+3]],name:nm?'#'+nm:'',ow:!!(f&1),br:!!(f&2),tu:!!(f&4),ly:I[i*8+6]});alive.push(!!I[i*8+7])}
+  for(const[i,t,s]of m.xt){E[i].tmp=t;E[i].sty=s}
+  return{...m,V:{length:m.nV},E,alive}}
+async function findLaps(G,seed,alive,onProg){
+  const sd=k=>(seed+k*7919)%1e6|0,got=[],cnt=[];let ok=false;
+  if(typeof Worker!=='undefined')try{
+    const url=URL.createObjectURL(new Blob([searchSrc()],{type:'text/javascript'})),nw=Math.min(SEARCHES,Math.max(1,navigator.hardwareConcurrency||2)),ws=[],msg={G:graphOut(G),st:{turns:st.turns,fia:st.fia,must:st.must},WXG};let nx=0,tm;
+    try{await new Promise((res,rej)=>{let left=SEARCHES;tm=setInterval(()=>{if(!alive())res()},150);
+      for(let j=0;j<nw;j++){const w=new Worker(url),next=()=>{if(nx<SEARCHES){w.postMessage({k:nx,seed:sd(nx)});nx++}};ws.push(w);w.onerror=e=>{e.preventDefault();rej(new Error(e.message))};
+        w.onmessage=e=>{const m=e.data;if(m.done){got[m.k]=m.done;if(!--left)res();else next();return}cnt[m.k]=[m.n,m.c];onProg(cnt.reduce((a,x)=>a+(x?x[0]:0),0),cnt.reduce((a,x)=>a+(x?x[1]:0),0))};
+        w.postMessage(msg);next()}});ok=true}finally{clearInterval(tm);for(const w of ws)w.terminate();URL.revokeObjectURL(url)}
+  }catch(e){console.warn('Layout search threads unavailable',e)}
+  if(!alive())return[];
+  if(!ok){got.length=0;got.push(await generate(G,sd(0),{alive},onProg))}
+  /* the best of them all, each with most of its way (half) over 60 m from every other's: two that run down the two sides of one avenue are one layout; up to 4 of the 12 places are kept for laps through a car park or square */
+  const all=got.flat().filter(Boolean).sort((a,b)=>b.worth-a.worth),keep=[],lot=c=>c.es.some(k=>G.E[k].tmp===1);
+  const cells=new Map(),where=c=>{let m=cells.get(c);if(!m){m=[new Set(),[]];const Q=c.raw,n=Q.length;for(let i=0,t=0;i<n;i++){const a=Q[i],b=Q[(i+1)%n],L=hyp(b[0]-a[0],b[1]-a[1]);for(;t<L;t+=40)m[1].push([a[0]+(b[0]-a[0])*t/L,a[1]+(b[1]-a[1])*t/L]);t-=L}
+    for(const p of m[1]){const x=Math.floor(p[0]/40),y=Math.floor(p[1]/40);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)m[0].add((x+i)*100003+y+j)}cells.set(c,m)}return m};
+  for(const c of all)c.set=new Set(c.es);
+  const own=c=>!keep.some(k=>{const a=where(c)[1],b=where(k)[0];let s=0;for(const p of a)if(b.has(Math.floor(p[0]/40)*100003+Math.floor(p[1]/40)))s++;return s>0.5*a.length});
+  let lots=0;for(const c of all){if(keep.length>=12)break;if(own(c)){keep.push(c);if(lot(c))lots++}}
+  if(lots<4){const more=all.filter(c=>lot(c)&&!keep.includes(c));for(const c of more){if(lots>=4)break;if(!own(c))continue;if(keep.length>=12){let t=keep.length-1;while(t>=0&&lot(keep[t]))t--;if(t<4)break;keep.splice(t,1)}keep.push(c);lots++}}
+  return keep.map(c=>{const r=analyze(G,c.raw,c.eid,false);return r&&Object.assign(r,c)}).filter(Boolean).sort((a,b)=>b.worth-a.worth)}
 
 /* ---------- flow ---------- */
 let ranking=null;
@@ -1805,13 +1894,14 @@ function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0
   const R=[['Lap length 3.5–7 km',r.L>=3500&&r.L<=7000?1:Math.max(0,1-Math.max(3500-r.L,r.L-7000)/1500)],['Longest straight ≤ 2 km',longest<=2000?1:Math.max(0,1-(longest-2000)/1000)],
     ['Track width ≥ 12 m',w12,`${Math.round(w12*100)}% of the lap`],['Start straight ≥ 15 m wide',Math.min(1,r.startW/15),`${Math.round(r.startW)} m`],
     ['Grid fits, 250 m+ to Turn 1',Math.min(1,r.grid/160)*Math.min(1,r.run/250)],['No level crossings',r.cross?0:1],...(r.ro?[['Run-off at hard-braking corners',r.ro.n?1-r.ro.bad/r.ro.n:1,`${r.ro.bad} of ${r.ro.n} without`]]:[])];
-  const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,core:ok.filter(x=>!/wide/.test(x[0])).length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
+  const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,ro:r.ro&&r.ro.n?r.ro.bad/r.ro.n:0,core:ok.filter(x=>!/wide/.test(x[0])).length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
 // the layouts for this area, put in order: the FIA rules met, and the lap's character, and how it races
 /* character, 0 (a lap of boulevards round a block) to about 1.15 (a designed circuit): corners as often as a real circuit has them (about 3.5 a km), a good
    share of the lap spent cornering, medium and fast corners, corners that link into the next, a technical section; a lap that's mostly straights, or
    a convex loop that never folds back on itself, loses */
-function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=c.nt/c.km;
-  return Math.min(per,4)/4*0.3+Math.min(f.cornerPct||0,25)/25*0.3+Math.min((c.med||0)+(c.fast||0),6)/6*0.25+Math.min(f.linked||0,6)/6*0.2+(f.tech?0.1:0)-Math.max(0,(f.fill||0)-0.6)*0.75-Math.max(0,(f.straightPct||0)-70)/100}
+function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=(f.big||0)/c.km;
+  return Math.min(per,3)/3*0.2+clamp(((f.turn||0)-1)/2.5,0,1)*0.35+Math.min(f.cornerPct||0,25)/25*0.25+Math.min((c.med||0)+(c.fast||0),6)/6*0.2+Math.min(f.linked||0,6)/6*0.12+(f.tech?0.06:0)
+    -Math.max(0,(f.fill||0)-0.6)*0.6-Math.max(0,(f.straightPct||0)-70)/100-Math.max(0,per-3.8)*0.2}
 /* every layout found for the area (st.candAll) is checked at the road width asked for; the ones that can't be built at it (widened to 12 m, a road
    runs into another part of the lap) are left out of the list (st.cands) until the width goes back */
 /* the street laps that come out best but have no car-park or square section of their own: where a lap passes both ends of a section (the two points
@@ -1863,13 +1953,13 @@ async function rankCands(tok=st.btok,skipRace=false){const cur=st.cands[st.idx],
     await tick();if(tok!==st.btok)return -1;
     fill(c,analyze(G,c.raw,c.eid,true))
   }
-  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp((c.ot!=null&&c.ot>=0?c.ot:c.otG)||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
+  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp((c.ot!=null&&c.ot>=0?c.ot:c.otG)||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0)-(c.fia.ro||0)*0.5; /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
   /* a dull lap that passes a car park or square: the same lap with a section through it, where one makes it better */
   if(!G.real&&!cands.some(c=>c.from)){busy('Trying car-park sections in the best layouts…');await tick();if(tok!==st.btok)return -1;for(const u of lotUpgrades(G,cands,rk,fill))cands.push(u)}
   /* racing a layout only tells how many passes it gives, worth 0.75 at most in its rank: a layout already further than that behind the best can't
      reach the top, so it isn't raced, and ranks among the others with the middle count of those that were (guessed, so not shown in the list) */
   {const base=c=>{const o=c.ot,g=c.otG;c.ot=null;c.otG=0;const v=rk(c);c.ot=o;c.otG=g;return v},ok=cands.filter(c=>c.r),top=Math.max(...ok.map(base));
-    const race=ok.filter(c=>base(c)+0.75>=top);
+    const race=ok.slice().sort((a,b)=>base(b)-base(a)).filter((c,i)=>i<4||i<7&&base(c)+0.75>=top); /* (the best four always, and never more than seven) */
     const controller=ranking=new AbortController(),skip=$('#skipRank');
     try{
       if(skipRace)controller.abort();
@@ -1893,7 +1983,7 @@ async function rankCands(tok=st.btok,skipRace=false){const cur=st.cands[st.idx],
   cands.sort((a,b)=>(rk(b)-rk(a))||(b.score-a.score)); /* the rules met, then what the lap is like to drive and watch: the width rules count only by how near the lap comes to them (wide roads are the straight ones, and no real street circuit is 12 m wide all round), the others in full. Missing the lap length or crossing itself never pays */busy(false);st.cands=cands.filter(c=>c.ok);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow,tok,skipRace=false){if(tok==null)tok=nextBuild();
   busy('Testing layouts…');
-  const cands=await generate(st.G,st.seed,{alive:()=>tok===st.btok},(n,c)=>tok===st.btok&&busy(`Testing layouts… ${n} tried, ${c} good`));if(tok!==st.btok)return;
+  const cands=await findLaps(st.G,st.seed,()=>tok===st.btok,(n,c)=>tok===st.btok&&busy(`Designing layouts… ${n} tried, working on the best ${c}`));if(tok!==st.btok)return;
   busy(false);st.cands=st.candAll=cands;
   if(!cands.length){if(!noShow)status(st.must?(st.G.mustD>600?`No street within 600 m of ${st.must.name}: set Must pass to Anywhere, or drop the pin nearer a road.`:`No loop of 3.5–7 km that passes ${st.must.name} fits these streets. Try a pin on a bigger road, or set Must pass to Anywhere.`):'No loop of 3.5–7 km fits these streets. Draw a bigger box, or try a denser part of town.',true);return}
   await rankCands(tok,skipRace);if(tok!==st.btok||noShow)return;
