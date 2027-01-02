@@ -1693,6 +1693,7 @@ function runOffCheck(G,r,Wd,list){const N=r.N,S=r.S,wrap=k=>((k%N)+N)%N,onLap=ne
    only the better is kept */
 const lapWorth=r=>r.score+200*charOf({flow:r.flow,km:r.L/1000,nt:r.C.length,med:r.med,fast:r.fast});
 async function refineLaps(G,laps,rand,o){
+  if(!laps.length)return{n:0,won:0};
   const{cost,fac,bend,hubs,MV,side,fmin}=o,nE=G.E.length,nV=G.V.length,banN=new Uint8Array(nV),noise=new Float64Array(nE),sh=(a,b)=>{let s=0;for(const k of a.set)if(b.set.has(k))s+=G.elen[k];return s>0.7*Math.min(a.len,b.len)};
   const order=(es,v)=>{const vs=[];for(const k of es){vs.push(v);const e=G.E[k];v=e.a===v?e.b:e.a}return vs};
   for(const c of laps){c.vs=order(c.es,c.v0);c.worth=lapWorth(c)}
@@ -1754,7 +1755,7 @@ async function generate(G,seed,opt,onProg){ // laps of every length the FIA allo
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
       const now=performance.now();
-      if(tries>=(cands.length>=6?90:600)||now-t0>5000)break; /* (a set number of tries, not a time, so the same seed gives the same laps on any device) */
+      if(tries>=(cands.length>=6?90:600)||now-t0>(cands.length>=3?5000:12000))break; /* (a set number of tries, not a time, so the same seed gives the same laps on any device) */
       // Yield even when every route is rejected before scoring.
       if(now-last>32){
         onProg(tries,cands.length);

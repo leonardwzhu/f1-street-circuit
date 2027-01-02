@@ -54,6 +54,9 @@ window.checkLayouts=async()=>{
   st.must={...(()=>{const q=at(600,-450);return{lat:q.lat,lon:q.lon}})(),name:'the market'};
   const M=await findLaps(G,11,()=>true,()=>{});st.must=null;check(M.length>=2,'Must pass: '+M.length);
   for(const c of M){let d=1e9;for(const p of c.raw)d=Math.min(d,Math.hypot(p[0]-600,p[1]+450));check(d<260,'Misses the place by '+d)}
+  /* a place with no circuit in it (the streets too short a lap) says so, rather than failing */
+  {const was=el.splice(0,el.length);for(let i=0;i<=5;i++){way([0,1,2,3,4,5].map(j=>[i*90,j*90]),{highway:'residential'});way([0,1,2,3,4,5].map(j=>[j*90,i*90]),{highway:'residential'})}
+    const Z=buildGraph(slim({elements:el}),b);el.length=0;el.push(...was);check((await findLaps(Z,5,()=>true,()=>{})).length===0,'A lap where there is no room')}
   /* a newer build stops this one at once */
   const t1=performance.now(),N=await findLaps(G,12,()=>false,()=>{});check(!N.length&&performance.now()-t1<1500,'Did not stop');
   return{layouts:A.length,tried:told,ms:Math.round(ms),worth:[Math.round(start),Math.round(end)],character:+mean(A,ch).toFixed(2),turns:A.slice(0,5).map(c=>c.C.length)}};
