@@ -97,6 +97,21 @@ window.testCity=async()=>{
   }),'No underside at the mapped minimum building height');
   check(ob.city.every(m=>!m.geometry?.attributes.position||
     m.geometry.attributes.position.array.every(Number.isFinite)),'Non-finite scenery coordinates');
+  // Two walls in one place flicker: a block hidden in a bigger one goes, one that
+  // rises out of it starts from its roof, and the skyline leaves out what the city has drawn.
+  const box=(x,y,w,y0,y1)=>({v:[[x,y],[x+w,y],[x+w,y+w],[x,y+w]],A:w*w,y0,y1});
+  const [podium,hidden,tower,apart]=[box(0,0,40,0,12),box(4,4,10,0,9),box(20,0,20,0,90),box(200,0,20,0,30)];
+  bodyStack([podium,hidden,tower,apart]);
+  check(hidden.drop&&!podium.drop&&tower.y0===12&&tower.on===podium&&apart.y0===0,'Blocks drawn through each other');
+  const wide=ob.wideFar,city=ob.cityFoot;
+  check(city?.sc===ob.scene&&city.L.length>0,'No record of the city for the skyline to give way to');
+  const drawn=city.L.find(q=>q.y0===0),I=new THREE.BufferAttribute(Uint32Array.from({length:12},(_,k)=>k),1);
+  const twin={v:drawn.v,y0:0,y1:60,r:[[{g:{index:I}},0,6]]},other={v:drawn.v.map(([x,y])=>[x+9000,y]),y0:0,y1:60,r:[[{g:{index:I}},6,12]]};
+  ob.wideFar={sc:ob.scene,L:[bodyBox(twin),bodyBox(other)]};wideYield();
+  check(twin.hid&&!other.hid&&I.array.join()==='0,0,0,0,0,0,6,7,8,9,10,11','Skyline building drawn over the city');
+  ob.cityFoot={sc:ob.scene,L:[]};wideYield();
+  check(I.array.every((v,k)=>v===k),'Skyline building not put back');
+  ob.wideFar=wide;ob.cityFoot=city;
   const wet=standIns(r,{elements:[],temporary:true},()=>true,()=>1);
   check(!wet.avenue.length&&!wet.b.length&&!wet.t.length&&!wet.lawn.length,'Placed buildings or street furniture in water');
   return {kind:look.kind,temporary:stats.buildings,mapped:ob.cityStats.buildings,pavements:ob.pave.size}
