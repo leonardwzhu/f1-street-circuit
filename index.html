@@ -2873,7 +2873,7 @@ function simRace(r,S,M,seed,full){
     c.X=new Float64Array(laps*ncp+1).fill(NaN);c.K=0;c.i=Math.floor(idxOfS(S,c.s));c.zk=-1;c.pm=0;c.om=0;c.soc=0;c.pmL=null;c.omLap=null;c.pmI=[];c.omI=[];c.socR=[];c.detLap=-1;c.defB=0;c.defK=-1;c.fbB=0;c.fbK=-2;c.att=null;c.dive=-1;c.yieldK=-1;c.back=-1;c.err=null;
     c.inc=null;c.pitNow=false;c.decided=-1;c.hold=false;c.fin=false;c.done=0;c.ft=0;c.lapT=0;c.m=c.pace*1.03;
     c.x=0;c.unl=0;c.A=null;c.ad=0;c.ob=null;c.od=0;c.tow=0;c.vt=null;c.free=0;c.ok=false;c.inC=false;c.px=null;c.rj=null;c.w=null;c.neutLap=false;c.late=false;c.attT=0;c.pend=null;c.blue=false;c.blueBy=-1;c.blueT=0;
-    c.zf=1;c.fbT=-1e9;c.sdM=null;c.rjS=null;c.yBy=null;c.prN=0;c.prT=-1e9;c.cov=-1;c.covDec=-1;c.mv='';c.mvK=-1;c.mvL=null;c.sw=null;c.exB=-1;c.exP=-1;c.exS=-1;c.exT=-1e9;c.flat=0;c.tl=0;c.delL=-1;c.pen=0;c.penAll=0;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[];c.flats=[]}});
+    c.zf=1;c.fbT=-1e9;c.sdM=null;c.rjS=null;c.yBy=null;c.prN=0;c.prT=-1e9;c.cov=-1;c.covDec=-1;c.mv='';c.mvK=-1;c.mvL=null;c.sw=null;c.exB=-1;c.exP=-1;c.exS=-1;c.exT=-1e9;c.wK=-1;c.wD=-1;c.sN=null;c.cool=null;c.coolL=-9;c.wing=0;c.punc=0;c.wf=-1;c.jd=clamp(0.45+0.4*c.xp+0.4*(c.cons-1),0.25,0.95);c.flat=0;c.tl=0;c.delL=-1;c.pen=0;c.penAll=0;if(full){c.rs=[];c.rv=[];c.lks=[];c.slides=[];c.flats=[]}});
   cars_=cars;const pole=cars.find(c=>c.grid===1);log(0,-T0,`Lights out. ${pole.name} starts from pole.`,'start',pole.id);
   const lapOf=c=>Math.max(1,Math.floor(c.s/Lr)+1);
   /* how much of a stretch is left, from here, where a car making way can let the one behind by: a lapped car only where it can pull off the line
@@ -2918,7 +2918,7 @@ function simRace(r,S,M,seed,full){
        vibration chews it deeper, lap after lap */
     if(c.flat>0){const f0=c.flat;if(wear<0.6&&c.flat<0.55)c.flat=Math.max(0.5*(c.fl0||c.flat),c.flat-0.05*(1-wear));else if(wear>0.7)c.flat=Math.min(1,c.flat*(1+0.04*(wear-0.5)));
       if(full&&Math.abs(c.flat-f0)>0.01&&c.flats.length){c.flats[c.flats.length-1][2]=t;c.flats.push([t-1.5,c.flat,1e9])}}};
-  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*(c.age+c.xw)*dF(lap-1)+0.0035*Math.max(0,c.age+c.xw-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat*fVib+0.016*c.gr+(WX?wetPace(c.xp,wN)+c.wetF*Math.min(1,wN/0.3):0))}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
+  const setPace=(c,lap)=>{const ty=TY[c.tyre],fuel=0.028*(laps-lap)/laps;c.m=c.pace*(1+fuel+ty.off+ty.deg*(c.age+c.xw)*dF(lap-1)+0.0035*Math.max(0,c.age+c.xw-ty.life)+gs()*0.0015*(1.4-c.cons*.5)+(c.age===0&&c.stops?0.006:0)+(c.age===0&&!c.stops?(c.tyre==='H'?0.012:c.tyre==='S'?-0.003:0):0)+0.004*c.flat*fVib+0.016*c.gr+c.wing+(c.punc?0.03:0)+(WX?wetPace(c.xp,wN)+c.wetF*Math.min(1,wN/0.3):0))}; /* (a heavy car wears its tyres harder; on the opening lap a hard tyre is slow to warm up and a soft gets away best) */ /* (a flat-spotted tyre: the vibration and the lost grip, a tenth or two a lap) */
   /* a safety car or a VSC: the stop costs about half as much (0.45 of the pit loss behind the SC, 0.6 under the VSC), so the strategist works
      out the rest of the race both ways: staying out on the plan it has, or stopping now and running the best of what's left (one more set to the
      flag, or two with a stop between), still using two dry compounds. It stops if that comes out quicker, track position included (the cars
@@ -3045,6 +3045,7 @@ function simRace(r,S,M,seed,full){
     c.sdM={id:o.id,sd:side,t};o.sdM={id:c.id,sd:-side,t};
     c.mvL={id:o.id,kind:side===outside(k)?'out':'in',t,k};
     if(full)rec.duels.push(d);
+    if(c.s>Lr)touch(c,o,k,lapOf(c),1);
     return true
   };
   /* the power unit's mode (2026), and the energy it costs: 0 (A) spends what it harvests; 1 (B) deploys all the MGU-K has, paid for first
@@ -3055,6 +3056,42 @@ function simRace(r,S,M,seed,full){
   const SOCX=2e6,SOCR=1.5e5;
   const setPm=(c,m,tt)=>{if(m===c.pm)return;if(c.pm===1)c.pmL=tt;c.pm=m;if(full){const I=c.pmI;if(I.length&&I[I.length-1][1]==null)I[I.length-1][1]=tt;if(m)I.push([tt,null,m])}};
   const eEdge=(c,o)=>c.pm===1&&o.pm!==1||o.pm===2&&c.pm!==2;
+  /* will it stick? Before going for a pass on the power, a driver thinks about what comes after it: how long the next straight is that the other car
+     could use, who will have the energy on it (what the battery has left after this run, and Overtake Mode: whoever is behind at the detection
+     point gets it), and who is quicker. 0: they will not see that car again; towards 1: they will be passed straight back. What the good ones
+     do with the answer is wait: save the battery, stay in the tow, and go at the place where the other car can't answer.
+     psL: metres of straight where a car can pull out and pass on the way to each corner; cb: for a pass into each corner, the first corner after
+     it with such a straight before it, how far on it is, and whether the detection point comes first */
+  const psL=Q.map((q,k)=>{const e=r.C[(k-1+Q.length)%Q.length].i1;let L=0;for(let i=(brk[k]-1+N)%N,m=0;m<N&&i!==e;m++,i=(i-1+N)%N)if(PS[i])L+=cum[i+1]-cum[i];return L}),
+    cb=Q.map((q,k)=>{for(let j=1;j<=Q.length;j++){const b=(k+j)%Q.length;if(psL[b]>=150&&Q[b].pf>0.25){const d=j===Q.length?Lr:(cum[brk[b]]-cum[brk[k]]+Lr)%Lr,dt1=(cum[S.det]-cum[brk[k]]+Lr)%Lr;return{k:b,d,L:psL[b],det:dt1<d-psL[b]*.5}}}return null});
+  /* (wt: and is there anywhere better to wait for? Where every place to pass leads onto as long a straight, or there is only the one, now is as good
+     a time as any: at Singapore a driver takes what comes, at Monza they can choose) */
+  const rkB=cb.map(q=>q?clamp((q.L-100)/450,0.1,1):0),wt=Q.map((q,k)=>{let m=9;Q.forEach((p,j)=>{if(j!==k&&psL[j]>=150&&p.pf>0.25)m=Math.min(m,rkB[j])});return m>8?0.35:clamp(0.35+(rkB[k]-m)*1.3,0.35,1)});
+  const backAt=(c,o,k)=>{const q=cb[k];if(!q||laps*Lr-c.s<q.d||q.d>Lr*0.55)return 0;let use=0;for(let j=0,i=c.i;j<N&&i!==brk[k];j++,i=(i+1)%N)use+=qB[i]*(cum[i+1]-cum[i]);
+    const mine=c.soc-Math.max(0,use-c.om),his=o.soc+(q.det&&lapOf(c)>restart?OME:o.om),e=clamp((his-mine)/5e5,-1,1);
+    return clamp(clamp((q.L-100)/450,0.1,1)*(0.55+0.45*e)-(o.m/c.m-1)*45,0,1)};
+  /* the swaps two cars have just made (each straight back past the other): what both drivers have learnt about each other */
+  const swaps=(c,o)=>c.sN&&c.sN.id===o.id&&t-c.sN.t<4*r.lap?c.sN.n:0;
+  /* decided once for each corner on each lap: go, or wait for a better place. The better the driver's judgement (c.jd: experience, and how cool a
+     head they have), and the oftener it has come straight back before, the likelier to wait */
+  const holdFire=(c,o,k)=>{if(k<0)return false;const key=Math.floor(c.s/Lr)*64+k;if(c.wD!==key){c.wD=key;const w=backAt(c,o,k)*wt[k]*(c.jd+0.35*swaps(c,o))*(laps*Lr-c.s<2.5*Lr?0.4:1);c.wK=w>0.28+0.37*rand()?k:-1}return c.wK===k};
+  /* what's at stake: in the last laps, a move that isn't made now never will be, and both cars lean harder on it */
+  const bold=c=>c.aggr*(laps*Lr-c.s<5*Lr&&laps>8?1.15:1);
+  /* the stewards: an incident is noted, looked at for a minute or two, and then decided. By the 2025 season's published totals, two in three of the time
+     penalties for causing a collision were 10 seconds and the rest 5; a good share of what is looked at, and most of it on the opening lap, is a
+     racing incident and goes no further. Served at the next stop, or added to the race time */
+  const stew=[],noted=(by,v,k,lap,bad)=>{const u=rand(),w=60+80*rand(),n=u<(lap===1?0.65:0.3)?0:u<(lap===1?0.8:0.53)?5:10;stew.push({t:t+w,c:by.id,v:v.id,k,n:bad||n<10?n:5});
+      log(lap,t,`The incident between ${by.name} and ${v.name} at Turn ${k+1} is noted by the stewards.`,'pen',by.id,{k,noted:1,d:v.id})},
+    decide=all=>{for(let j=0;j<stew.length;j++){const q=stew[j];if(q.t>t&&!all)continue;stew.splice(j--,1);const c=cars[q.c],v=cars[q.v],lp=Math.min(laps,lapOf(c)),T=`Turn ${q.k+1}`;if(c.out)continue;
+      if(!q.n){log(lp,t,`${c.name} and ${v.name} at ${T}: a racing incident, no further action.`,'pen',c.id,{nfa:1});continue}
+      c.pen+=q.n;c.penAll+=q.n;log(lp,t,`${c.name} gets a ${q.n===5?'five':'ten'}-second time penalty for causing a collision with ${v.name} at ${T}.`,'pen',c.id,{pen:q.n,hit:1})}};
+  /* a touch in a fight that puts nobody out: two cars with an overlap in the same corner. Most leave paint on a tyre. The one behind can break its own
+     front wing (slower everywhere until a new one goes on at the next stop, at once if it is bad), and the one ahead can come away with a slow
+     puncture. x: how much likelier than usual (a late lunge into a door that's closing). The dice are thrown in every race, recorded or not */
+  const touch=(c,A,k,lap,x)=>{if(rand()>=0.018*x*(2-c.cons*0.6)*(lap===1?1.5:1)||c.ti===A.ti)return;const u=rand(),v=rand(),T=`Turn ${k+1}`;
+    if(u<0.34){c.wing=Math.max(c.wing,0.003+0.011*v);c.m+=c.pace*c.wing;log(lap,t,`${c.name} touches ${A.name} at ${T} and ${v>0.45?'breaks the front wing':'damages a front wing endplate'}.`,'fight',c.id,{d:A.id,k,dmg:'wing'});if(v>0.6)noted(c,A,k,lap,false)}
+    else if(u<0.52){A.punc=1;A.m+=A.pace*0.03;log(lap,t,`${c.name} touches ${A.name} at ${T}: ${A.name} has a slow puncture.`,'fight',A.id,{d:c.id,k,dmg:'punc'});noted(c,A,k,lap,true)}
+    else log(lap,t,`${c.name} and ${A.name} bang wheels at ${T}. Both carry on.`,'fight',c.id,{d:A.id,k})};
   const charge=(c,d)=>{if(c.pm===1){const q=qB[c.i]*d,u=Math.min(q,c.om);c.om-=u;c.soc=Math.max(-SOCX,c.soc-(q-u))}else if(c.pm===2)c.soc=Math.min(0,c.soc+qC[c.i]*d)};
   const retire=(c,why,kind,k,P)=>{c.out={lap:lapOf(c),why,t,K:c.K};c.st=kind;c.inc={kind,t0:t,side:k>=0?outside(k):(rand()<0.5?1:-1),gone:null,P:P||null,s0:c.s};c.incs.push(c.inc);c.att=null;setPm(c,0,t);c.om=0};
   /* a car losing it: driven through the slide as a rigid body (incPhys), and what happens next follows from where it ends up and how hard it
@@ -3251,7 +3288,7 @@ function simRace(r,S,M,seed,full){
          down; under the safety car it fills up again */
       if(nt){c.om=0;c.soc=Math.min(0,c.soc+2e5*dt);setPm(c,0,t)}
       else if(c.st==='run'&&!c.fin&&c.s>sT1){const tgE=A?(ad-CL)/Math.max(c.v,10):9,on=pw[i]&&!c.blue&&!c.inc;let want=0;
-        if(on&&c.om>0&&tgE<1.2)want=1;else if(on&&c.att!=null&&tgE<0.6&&c.soc>-0.8*SOCX)want=1;else if(on&&c.defB>t&&c.soc>-0.5*SOCX)want=1;
+        if(c.cool)want=c.soc<0?2:0;else if(on&&c.wK>=0&&c.wK===nextK[i]&&!(c.defB>t))want=0;else if(on&&c.om>0&&tgE<1.2)want=1;else if(on&&c.att!=null&&tgE<0.6&&c.soc>-0.8*SOCX)want=1;else if(on&&c.defB>t&&c.soc>-0.5*SOCX)want=1;
         /* just passed, and now in the tow of the car that did it, with the energy that car has just spent still in hand: the counter-attack on the Boost, for the rest of the straight */
         else if(on&&A&&c.lost&&c.lost.id===A.id&&t-c.lost.t<40&&tgE<0.8&&c.soc>-0.5*SOCX&&c.fbK!==nextK[i]){c.fbK=nextK[i];c.fbB=t+6;want=1}
         else if(on&&c.fbB>t&&c.soc>-0.6*SOCX)want=1;
@@ -3274,7 +3311,9 @@ function simRace(r,S,M,seed,full){
       if(c.st==='run'){const tg2=A&&!nt&&c.s>sT1?(ad-CL)/Math.max(c.v,10):9,fight=c.att!=null&&A&&c.att===A.id&&tg2<0.6&&!A.blue,
           press=!fight&&tg2<0.5&&!A.blue&&!c.blue&&A.ti!==c.ti&&A.s>c.s&&A.s-c.s<Lr/2,crn=!pw[i],pk=crn&&zone[i]>=0&&Q[zone[i]]?Q[zone[i]].pf||0:0,def=!nt&&c.uA>t&&pk>0,
           tgt=nt||!crn?0:fight?0.85*(1-tg2/1.2):Math.max(press?0.3:0,def?0.45*pk:0),tau=tgt>c.ht?16:crn?30:45;c.ht+=(tgt-c.ht)*Math.min(1,dt/tau);if(crn){c.htA+=c.ht*dt;if(tg2<1)c.daA+=dt} /* (for the graining: sliding, and dirty air, through the corners) */
-        if((fight||press)&&A.ti!==c.ti)A.uA=t+0.6; /* (a car pressing within half a second is one to defend from: not a team-mate) */if(crn&&!nt){vt*=1-0.014*c.ht-(def?0.006*pk:0);c.xw+=c.ht*dt*0.006}}
+        if((fight||press)&&A.ti!==c.ti)A.uA=t+0.6; /* (a car pressing within half a second is one to defend from: not a team-mate) */if(c.cool){const a=cars[c.cool.id],g=a.s-c.s;if(nt||c.inc||c.blue||c.pitNow||a.out||a.st!=='run'||a.pitNow||!A||A!==a&&A.s<a.s||g>3.2*c.v||t-c.cool.t>2.2*r.lap||c.ht<0.035&&c.soc>-0.15*SOCX||c.bhT>t)c.cool=null;
+          else if(g<1.7*c.v&&crn)vt*=0.985}
+        if(crn&&!nt){vt*=1-0.014*c.ht-(def?0.006*pk:0);c.xw+=c.ht*dt*0.006}}
       if(c.err){const d=c.s-c.err.sA,E=c.err,W=E.T&&Q[E.k].mw;if(W){const u=(d-W.d0)/W.h;if(u>=W.n-1)c.err=null;else if(u>0)vt*=mwAt(W,E.T,E.sev,u)}else if(d<0)vt*=c.err.fe;else if(d<c.err.Lx){const u=d/c.err.Lx;vt*=c.err.fx+(1-c.err.fx)*u*u}else c.err=null} /* (into the corner, then out of it and back up to speed: see mistake) */
       if(zone[i]>=0&&zone[i]===c.zk)vt=Math.min(vt*c.zf,lim); // no two corners driven quite alike
       if(c.dive>=0&&zone[i]===c.dive)vt=(c.mv==='out'?vt*0.982:Math.min(vt*(c.late?1.08:1.05),lim))*(1-0.22*c.ofl); // later on the brakes, but never past the grip there is (round the outside: the long way, off the line, on the dirty side)
@@ -3363,12 +3402,17 @@ function simRace(r,S,M,seed,full){
       const ia=D.i,kD=nextK[ia];if(kD<0||D.covDec===kD||!(Q[kD].pf>0))continue;const tB=(cum[brk[kD]]-cum[ia]+Lr)%Lr,tg=(c.ad-CL)/Math.max(c.v,10);
       /* the defender's one move: with a car this close behind on the run to a braking zone, it decides once whether to move to the inside, and holds
          that line into the corner. The more aggressive the driver and the bigger the threat (a car on its Boost, a move already being lined up), the likelier */
-      if(tB<330&&tB>Math.max(30,1.2*D.v)&&(tg<0.5||c.att===D.id)&&c.ad>CL+3){D.covDec=kD;const pc=clamp(0.2+0.5*(D.aggr-0.7)/0.6+(c.att===D.id?0.25:0)+(c.pm===1?0.1:0)-(tg>0.45?0.15:0),0,0.9)*(c.ti===D.ti?0.2:1); /* (against a team-mate, hardly ever a defensive line: the team wants both cars home) */
+      if(tB<330&&tB>Math.max(30,1.2*D.v)&&(tg<0.5||c.att===D.id)&&c.ad>CL+3){D.covDec=kD;
+        /* (not its race: against a car on much newer tyres, clearly quicker, with a long way to go, a defence only costs time and tyres, and it will be by
+           within a lap or two whatever it does. The line is left open) */
+        const nr=c.ti!==D.ti&&D.age-c.age>=8&&D.m>c.m*1.009&&laps-lapOf(D)>6,pc=clamp(0.2+0.5*(bold(D)-0.7)/0.6+(c.att===D.id?0.25:0)+(c.pm===1?0.1:0)-(tg>0.45?0.15:0),0,0.9)*(c.ti===D.ti||nr?0.2:1);
+        if(nr&&D.wf!==D.stint&&D.age-c.age>=10){D.wf=D.stint;log(lapOf(D),t,`${D.name} is told not to fight ${c.name}, on tyres ${D.age-c.age} laps newer: it isn't their race.`,'fight',D.id,{d:c.id})} /* (against a team-mate, hardly ever a defensive line: the team wants both cars home) */
         if(rand()<pc){D.cov=kD;if(full)rec.mv.push([t,c.id,D.id,kD,'cover',-1])}if(c.att===D.id)plan(c,D,kD)}
       /* the defender's Boost: a car coming at it on everything its MGU-K has, it decides once a straight whether to answer from its own battery (the bolder, the likelier; never with a team-mate) */
       if(c.pm===1&&D.defK!==kD&&tg<0.6&&pw[ia]&&D.pm!==1&&c.ti!==D.ti){D.defK=kD;if(D.soc>-0.5*SOCX&&rand()<clamp(0.25+0.45*(D.aggr-0.7)/0.6,0,0.8))D.defB=t+6}}
     for(const c of on){if(t<c.react||c.fin||c.duel)continue;const i=c.i,A=c.att!=null?cars[c.att]:null;
       if(A){const lp=c.s-A.s>Lr/2,dm=lp?(A.x-c.x+Lr)%Lr:0; /* (lapping: how far up the road it is, round the lap) */if(nt||c.inc||A.inc||A.duel||A.out||A.st!=='run'||(lp?dm>90&&dm<Lr-CL-3:A.s-c.s>(A.ord&&A.ord.by===c.id&&t<A.ord.until?Math.max(30,1.4*c.v):30)||c.s-A.s>CL+3)){if(A&&A.blue&&A.blueBy===c.id)A.blue=false;c.att=null}} /* (a team-mate told to let it by is let by from up to about a second back: from 30 m, the order lapsed as soon as the car behind dropped back from it a little, and was given again a third of a lap later) */
+      if(c.att==null&&c.cool)continue;
       if(c.att==null&&!c.inc&&!c.blue&&c.ob&&c.ob.id>=0&&!c.ob.duel&&!nt&&!c.yellow&&!c.hold&&c.s>sT1){const o=c.ob,gapM=c.od-CL,lapped=c.s-o.s>Lr/2;
         const k=nextK[i],toBrk=k>=0?(cum[brk[k]]-cum[i]+Lr)%Lr:1e9,L1=c.s<Lr; /* (L1: the opening lap) */
         if(lapped&&gapM<Math.max(40,1.2*c.v)){c.att=o.id;c.attT=t;if(!o.blue||o.blueBy!==c.id)o.blueT=t;o.blue=true;o.blueBy=c.id} /* (blue flags from about a second behind: the lapped car lifts and lets it by) */
@@ -3384,17 +3428,17 @@ function simRace(r,S,M,seed,full){
         else if((c.sw&&c.sw.id===o.id&&t-c.sw.t<15||c.exT>t-8&&c.exId===o.id&&c.free>(o.free||o.v)+1)&&gapM<5+0.12*c.v&&PS[i]&&toBrk>60){c.att=o.id;c.late=false;c.attT=t} // a switchback, or the better exit it set up: the run on it, out of the tow and alongside
         /* fighting straight back: just passed, and now in the tow of the car that did it, a driver has a go at the next place they can,
            as real drivers do while the other car is still on a dive's slower exit or its tyres are hot from the move */
-        else if(c.lost&&c.lost.id===o.id&&t-c.lost.t<25&&(c.lost.fb||0)<2&&PS[i]&&k>=0&&Q[k].pf>.25&&toBrk>Math.max(55,c.v)&&toBrk<230&&S.passRun[i]>toBrk+10&&(gapM<5+.17*c.v&&c.v>o.v+.3||gapM<3+.1*c.v&&c.v>o.v-.5)&&c.mvK!==k&&
-          rand()<1-Math.exp(-dt*1.2*c.aggr*Q[k].pf)){c.att=o.id;c.attT=t;c.late=false;c.lost.fb=(c.lost.fb||0)+1;c.fbT=t;if(o.covDec===k)plan(c,o,k)}
-        else if(gapM<6+0.15*c.v&&PS[i]&&c.v>35&&(c.m<o.m*(c.lost&&c.lost.id===o.id&&t-c.lost.t<120?0.994:1)||eEdge(c,o))&&c.free>Math.max(o.v,o.free||0)+2.5&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} /* (or an energy edge: on its Boost against a car that isn't, or against one recharging: the yo-yo of 2026, where the car just passed comes straight back by on the next straight) */ // close, on a straight, and quicker, both on race pace (on race pace alone, a car just passed needs a clear edge to strike straight back; the battery gives it one: see eEdge) and against what the car ahead can do this step too, not where it was: pull out of the tow
+        else if(c.lost&&c.lost.id===o.id&&t-c.lost.t<25&&(c.lost.fb||0)<2&&PS[i]&&k>=0&&Q[k].pf>.25&&toBrk>Math.max(55,c.v)&&toBrk<230&&!holdFire(c,o,k)&&S.passRun[i]>toBrk+10&&(gapM<5+.17*c.v&&c.v>o.v+.3||gapM<3+.1*c.v&&c.v>o.v-.5)&&c.mvK!==k&&
+          rand()<1-Math.exp(-dt*1.2*bold(c)*Q[k].pf)){c.att=o.id;c.attT=t;c.late=false;c.lost.fb=(c.lost.fb||0)+1;c.fbT=t;if(o.covDec===k)plan(c,o,k)}
+        else if(gapM<6+0.15*c.v&&PS[i]&&c.v>35&&(L1||!holdFire(c,o,k))&&(c.m<o.m*(c.lost&&c.lost.id===o.id&&t-c.lost.t<120?0.994:1)||eEdge(c,o))&&c.free>Math.max(o.v,o.free||0)+2.5&&toBrk>70&&rand()<1-Math.exp(-dt/0.4)){c.att=o.id;c.late=false;c.attT=t} /* (or an energy edge: on its Boost against a car that isn't, or against one recharging: the yo-yo of 2026, where the car just passed comes straight back by on the next straight) */ // close, on a straight, and quicker, both on race pace (on race pace alone, a car just passed needs a clear edge to strike straight back; the battery gives it one: see eEdge) and against what the car ahead can do this step too, not where it was: pull out of the tow
         // A driver on similar tyres can still challenge after getting a run
         // in the tow. Commit once on the approach, only with a clear lane
         // through the corner. A covered inside can turn this into an exit play.
         else if(PS[i]&&k>=0&&Q[k].pf>.25&&toBrk>Math.max(55,c.v)&&toBrk<210&&
-          S.passRun[i]>toBrk+10&&gapM<6+.19*c.v&&c.mvK!==k&&c.v>35&&
+          S.passRun[i]>toBrk+10&&gapM<6+.19*c.v&&c.mvK!==k&&c.v>35&&(L1||!holdFire(c,o,k))&&
           (!(c.lost?.id===o.id&&t-c.lost.t<12)||eEdge(c,o))&&
           (c.v>o.v+(L1?.3:.8)||c.pm===1&&c.free>o.v+.5||c.exT>t-6&&c.exId===o.id)&&
-          rand()<1-Math.exp(-dt*(L1?.8:.4)*c.aggr*Q[k].pf)){
+          rand()<1-Math.exp(-dt*(L1?.8:.4)*bold(c)*Q[k].pf)){
           c.att=o.id;c.attT=t;c.late=false;
           if(o.covDec===k)plan(c,o,k)
         }
@@ -3467,7 +3511,7 @@ function simRace(r,S,M,seed,full){
       const x=((c.s%Lr)+Lr)%Lr;let i=c.i,g=0;while(g++<N&&!(cum[i]<=x&&x<cum[i+1]))i=(i+1)%N;c.i=i;
     }
     if(scCar){scCar.px=((scCar.s%Lr)+Lr)%Lr;scCar.s+=scCar.v*dt}
-    t+=dt;
+    t+=dt;if(stew.length)decide(false);
     // what happened this step, car by car
     for(const c of cars){
       if(c.out){const I=c.inc;if(I&&I.gone==null&&I.stop!=null&&(!sc||t>I.stop+60))I.gone=t+(sc?0:25);continue}
@@ -3501,6 +3545,8 @@ function simRace(r,S,M,seed,full){
         else if(can&&sc&&wT&&pl.end-lap<=7&&lap>2&&!scEnding())why='sc';
         else if(can&&c.age>TY[c.tyre].life+6&&laps-lap>6)why='worn';
         /* a bad flat spot: the vibration costs time every lap and can shake the car apart, so the stop comes forward, or one is added */
+        /* damage: a puncture straight away, a badly broken front wing while there is race enough left to win the time back */
+        else if((c.punc||c.wing>0.0075&&laps-lap>S.pitLoss/(c.wing*r.lap)*0.8)&&laps-lap>=1){why=c.punc?'punc':'wing';if(!can){const rem=laps-lap,f=wT||(rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H');pl.end=lap;c.plan.push({c:f,end:laps})}}
         else if(c.flat*fVib>0.75&&laps-lap>4&&(can?pl.end-lap<=14:laps-lap>10)) /* (by what it costs here: at Monaco's speeds a bad one is worth keeping track position on) */{why='flat';if(!can){const rem=laps-lap,f=wT||(rem<=TY.S.life?'S':rem<=TY.M.life?'M':'H');pl.end=lap;c.plan.push({c:f,end:laps})}}
         /* the car behind has just stopped to undercut it: it covers, stopping next time by, or (on tyres with life left, now and then) stays out
            for the overcut, a few laps in clean air on its old tyres while the other's are warming up */
@@ -3531,7 +3577,7 @@ function simRace(r,S,M,seed,full){
       if(c.pitNow&&c.st==='run'&&c.px!=null&&crossed(c.px,x,cum[pe])&&!jam()){c.pitNow=false;
         // back to the moment it crossed the entry line (this step took it a little past), at the speed it had then
         const ov=((x-cum[pe])%Lr+Lr)%Lr,dd=Math.max(((x-c.px)%Lr+Lr)%Lr,ov,1e-3),vs=Math.max(0,2*dd/dt-c.v),vc=vs+(c.v-vs)*(1-ov/dd);
-        const slow=rand()<0.04*(c.sk??1)?3+rand()*6:0,pen=c.pen,stop=2.2+Math.abs(gs())*0.25+slow+pen;c.pen=0; /* (stationary 2.2 s at best, about 2.4 s typically, as a good F1 crew manages) */ /* (a time penalty is served first: the car sits in the box for it before the crew may touch it) */
+        const nose=c.wing>0.0045?5+c.wing*300:0,slow=Math.max(nose,rand()<0.04*(c.sk??1)?3+rand()*6:0),pen=c.pen,stop=2.2+Math.abs(gs())*0.25+slow+pen;c.pen=0;if(nose)c.wing=0;c.punc=0; /* (a new front wing: several seconds more) */ /* (stationary 2.2 s at best, about 2.4 s typically, as a good F1 crew manages) */ /* (a time penalty is served first: the car sits in the box for it before the crew may touch it) */
         if(c.flat){c.flat=0;if(full&&c.flats.length)c.flats[c.flats.length-1][2]=t}
         const tin=t-2*ov/Math.max(vc+c.v,1),mate=cars.find(a=>a!==c&&a.ti===c.ti&&a.st==='pit')?.w;
         const freeAt=mate?mate.tin+mate.TI+mate.stop-tin:0,P=pitPlan(S.pr[c.ti],vc,freeAt);
@@ -3542,7 +3588,7 @@ function simRace(r,S,M,seed,full){
            behind the one entered before it alone, a car coming in stopped on top of one standing in the lane, waiting outside the box before its
            own, or of the queue backed up to the entry behind the safety car) */
         pitYield(S.pr,[...cars,{st:'pit',w,ti:c.ti,pits:c.pits}],{w:{tin:tin-1e-9}},t);
-        const why=c.why||'worn',on=c.whyT!=null?cars[c.whyT]:null;c.why=null;c.whyT=null;w.why=why;w.on=on?on.name:'';
+        const why=c.why||'worn',on=c.whyT!=null?cars[c.whyT]:null;c.why=null;c.whyT=null;w.why=why;w.on=on?on.name:'';if(nose)w.nose=1;
         c.w=w;c.pw.set(w.lo,w);c.pits.set(w.lo,w.tout-w.tin);c.st='pit';c.att=null;setPm(c,0,t);c.om=0;
         const ty0=c.tyre;c.stint++;c.tyre=c.plan[c.stint].c;c.age=0;c.hotL=0;c.xw=0;c.ht=0;c.gr=0;c.grL=0;c.fl0=0;if(full)c.grs.push([t,0]);c.stops++;c.stints[c.stints.length-1].to=lap;c.stints.push({c:c.tyre,from:lap+1,to:laps});
         if(WX){const from=WXCL(ty0),to=WXCL(c.tyre);if(TY[c.tyre].wet)c.wetU=1;if(from!==to){const p=posOf(c),G=c.wxL;
@@ -3550,8 +3596,8 @@ function simRace(r,S,M,seed,full){
             if(c.sg){const d=c.sg.p-p;c.sgR.push([c.sg.lap,lap,Math.min(d,-1)]);if(lap-c.sg.lap>=2)log(lap,t,`${c.name} gives up on the slicks after ${lap-c.sg.lap} laps in the wet.`,'wx',c.id,{gam:1});c.sg=null}
             c.wxL={lap,t,from:ty0,to:c.tyre,w:wN,why,gam:why==='gamble',p};c.wxS.push(c.wxL)}c.wtR=0}
         if(why==='undercut'&&on){on.thr={by:c.id,lap};c.uc={on:on.id,lap}}
-        const tn=TY[c.tyre].name.toLowerCase()+'s',sl=(pen?`, serving a ${pen}-second penalty`:'')+(P.queue?', double stack':'')+(slow?', slow stop ('+(stop-pen).toFixed(1)+' s)':'');
-        log(lap,t,why==='gamble'?`${c.name} gambles: in for ${tn}, before the track is ready for them${sl}.`:why==='rain'?`${c.name} pits for ${tn} as the rain comes down${sl}.`:why==='dry'?`${c.name} pits for ${tn}: the line is dry enough${sl}.`:why==='wcover'&&on?`${c.name} pits for ${tn}, going with ${on.name}${sl}.`:why==='flat'?`${c.name} pits for ${tn}: the flat spot was costing too much${sl}.`:why==='undercut'&&on?`${c.name} pits for ${tn}, ${on.name} just ahead: going for the undercut${sl}.`:why==='cover'&&on?`${c.name} pits for ${tn} to cover ${on.name}'s undercut${sl}.`:`${c.name} pits for ${tn}${sc?' under the '+sc.mode:''}${sl}.`,'pit',c.id,{lo:w.lo});continue}
+        const tn=TY[c.tyre].name.toLowerCase()+'s',sl=(pen?`, serving a ${pen}-second penalty`:'')+(P.queue?', double stack':'')+(nose?', a new front wing too ('+(stop-pen).toFixed(1)+' s)':slow?', slow stop ('+(stop-pen).toFixed(1)+' s)':'');
+        log(lap,t,why==='gamble'?`${c.name} gambles: in for ${tn}, before the track is ready for them${sl}.`:why==='rain'?`${c.name} pits for ${tn} as the rain comes down${sl}.`:why==='dry'?`${c.name} pits for ${tn}: the line is dry enough${sl}.`:why==='wcover'&&on?`${c.name} pits for ${tn}, going with ${on.name}${sl}.`:why==='punc'?`${c.name} limps in with a slow puncture, for ${tn}${sl}.`:why==='wing'?`${c.name} pits with the damage, for ${tn}${sl}.`:why==='flat'?`${c.name} pits for ${tn}: the flat spot was costing too much${sl}.`:why==='undercut'&&on?`${c.name} pits for ${tn}, ${on.name} just ahead: going for the undercut${sl}.`:why==='cover'&&on?`${c.name} pits for ${tn} to cover ${on.name}'s undercut${sl}.`:`${c.name} pits for ${tn}${sc?' under the '+sc.mode:''}${sl}.`,'pit',c.id,{lo:w.lo});continue}
       if(c.st!=='run')continue;
       // a car that has lost it goes at the apex: off into the barrier, or round in a spin
       /* (too much throttle at the apex spins it; braking too late, it reaches the turn-in too fast and with the fronts locked) */
@@ -3563,6 +3609,13 @@ function simRace(r,S,M,seed,full){
          under the safety car, and from the end of the first lap (and of the restart lap): until the leader has been through the detection
          point once, no one has it */
       if(c.detLap!==lap&&(i-S.det+N)%N<Math.round(60/DS)){c.detLap=lap;const gt=c.A?(c.ad)/Math.max(c.v,10):9;c.om=lap>=restart&&!neutral()&&gt<1.0&&Tf==null?OME:0;if(c.om){c.omLap=lap;c.omT=t;if(full)c.omI.push([t,lap])}}
+      /* knowing when to leave it: stuck in the dirty air with the tyres sliding and hot, a driver who reads the race drops back a second or so for a lap,
+         lets them come back, and has another go with everything. Not with a car close behind, nor near the end. Thought
+         about once a lap, at the detection point */
+      if(c.detLap===lap&&c.coolD!==lap){c.coolD=lap;const u=rand(),A=c.A,g=A?(c.ad-CL)/Math.max(c.v,10):9;
+        if(A&&!c.cool&&lap>3&&laps-lap>5&&lap-c.coolL>5&&g<0.8&&A.ti!==c.ti&&!A.blue&&!c.blue&&c.att==null&&c.fg&&c.fg.id===A.id&&lap-c.fg.lap0>=3&&c.ht>0.1&&!neutral()&&u<c.jd*0.25&&!cars.some(o=>o!==c&&!o.out&&o.st==='run'&&c.s>o.s&&c.s-o.s<1.6*c.v)){
+          c.cool={id:A.id,t};c.coolL=lap;log(lap,t,`${c.name} drops back from ${A.name}${c.fg.n?`, ${c.fg.n} attempt${c.fg.n>1?'s':''} in,`:''} to cool the tyres before another go.`,'fight',c.id,{d:A.id})}}
+      if(c.cool)c.bhT=cars.some(o=>o!==c&&!o.out&&!o.blue&&o.st==='run'&&c.s>o.s&&c.s-o.s<0.8*c.v)?t+1:-1;
       if(full&&(c.socR.length===0||t-c.socR[c.socR.length-1][0]>=1))c.socR.push([t,Math.round(c.soc/1e3),c.om>0?1:0]);
       // Braking zone: commit to a line, set up the exit or back out.
       const zk=zone[i];if(zk!==c.zk){const prev=c.zk;c.zk=zk;
@@ -3611,14 +3664,15 @@ function simRace(r,S,M,seed,full){
               c.fbT=-1e9
             }else if(!q.twoWide&&rel<=0){if(!ordA){c.exS=zk;c.exId=A.id;c.att=null;if(full)rec.mv.push([t,c.id,A.id,zk,'exit',0])}}
             else if(rel>3){A.yieldK=zk;c.att=null}
-            else if(relL>(c.late?Math.max(-8,q.rm):q.rm)&&(plan(c,A,zk),c.mv!=='exit')){ /* from further back the longer the braking zone */const pf=Math.max(q.pf,A.err&&!A.err.small&&q.twoWide&&q.wm>=8?0.3:0),p=pf<=0?0:(1-1.3*c.ofl)*pf*clamp((q.q*1.5+(c.pm===1||c.pmL!=null&&t-c.pmL<3?0.15*q.fw:0))*(c.late?clamp((A.m/c.m-1)*40,0.15,0.8):(rel+relL)/2>-4.6?0.55+0.45*((rel+relL)/2+4.6)/7.6:Math.max(0.05,0.1+0.45*((rel+relL)/2-q.rm)/Math.max(0.1,-4.6-q.rm)))*c.aggr*(c.late||l1?1:clamp(0.45+110*(A.m/c.m-1),c.lost&&c.lost.id===A.id&&t-c.lost.t<30?0.6:0.3,1.4))*(c.seq&&c.seq.id===A.id&&c.seq.k===zk?1.5:1)*(c.fbT>t-20?2:c.sw&&c.sw.id===A.id?1.5:1)*(l1?1.6:1)*(A.err&&!A.err.small?2:1)*(A.cov===zk?(c.mv==='out'?0.55*q.ofs/0.85:0.3):1.1),0.005,0.95); /* (round the outside: harder, and only where two fit; into an inside that's been covered: rarely) */ /* none where a move can't be made: no braking zone, no run to it, or no room for two (unless the car ahead has run wide) */ // half the time the car ahead covers the inside
+            else if(relL>(c.late?Math.max(-8,q.rm):q.rm)&&(plan(c,A,zk),c.mv!=='exit')){ /* from further back the longer the braking zone */const pf=Math.max(q.pf,A.err&&!A.err.small&&q.twoWide&&q.wm>=8?0.3:0),p=pf<=0?0:(1-1.3*c.ofl)*pf*clamp((q.q*1.5+(c.pm===1||c.pmL!=null&&t-c.pmL<3?0.15*q.fw:0))*(c.late?clamp((A.m/c.m-1)*40,0.15,0.8):(rel+relL)/2>-4.6?0.55+0.45*((rel+relL)/2+4.6)/7.6:Math.max(0.05,0.1+0.45*((rel+relL)/2-q.rm)/Math.max(0.1,-4.6-q.rm)))*bold(c)*(c.late||l1?1:clamp(0.45+110*(A.m/c.m-1),c.lost&&c.lost.id===A.id&&t-c.lost.t<30?0.6:0.3,1.4))*(c.seq&&c.seq.id===A.id&&c.seq.k===zk?1.5:1)*(c.fbT>t-20?2:c.sw&&c.sw.id===A.id?1.5:1)*(l1?1.6:1)*(A.err&&!A.err.small?2:1)*(A.cov===zk?(c.mv==='out'?0.55*q.ofs/0.85:0.3):1.1),0.005,0.95); /* (round the outside: harder, and only where two fit; into an inside that's been covered: rarely) */ /* none where a move can't be made: no braking zone, no run to it, or no room for two (unless the car ahead has run wide) */ // half the time the car ahead covers the inside
               const ord=A.ord&&A.ord.by===c.id&&t<A.ord.until,won=rel>-9&&(ord||rand()<p);c.fbT=-1e9; /* (ord: its team-mate under orders to let it by doesn't shut the door) */ /* (from more than about 9 m back, a car can't get by in one corner: it can try, as a lunge, but the one ahead turns in and keeps it) */if(full)rec.mv.push([t,c.id,A.id,zk,c.mv,won?1:0]);
               /* the car passed up the inside, still on the outside line, can turn in later and cut back under on the way out (the switchback), where
                  there's a straight after to use the better exit on */
               if(won&&c.mv==='in'&&A.cov!==zk&&Q[(zk+1)%Q.length].Ls>140&&rand()<0.4+0.4*(A.aggr-0.7)/0.6){A.sw={id:c.id,k:zk,t};if(full)rec.mv.push([t,A.id,c.id,zk,'sw',-1])}
               if(won){c.mvL={id:A.id,kind:c.mv,t,k:zk};c.dive=zk;A.yieldK=zk;A.yBy=c.id;c.won={id:A.id,t:c.attT}; /* the move is won: right of way until it is clear, through the exit too */
-                if(!ord&&rand()<0.006*(l1?3:1)*(2-c.cons*0.6)){const vic=rand()<0.5?A:c;lose(vic,rand()<0.3?'crash':'spin',zk,lap,vic===A?c:A)}}
+                if(!ord&&rand()<0.006*(l1?3:1)*(2-c.cons*0.6)){const vic=rand()<0.5?A:c;lose(vic,rand()<0.3?'crash':'spin',zk,lap,vic===A?c:A);if(vic===A)noted(c,A,zk,lap,true)}else if(!ord)touch(c,A,zk,lap,0.6)}
               if(c.fg&&c.fg.id===A.id)c.fg.n++;
+              if(!won&&!ord&&rel>-CL-1)touch(c,A,zk,lap,A.cov===zk&&c.mv==='in'?2.2:1.2);
               if(!won){const k1=(zk+1)%Q.length,sameDir=Math.sign(r.C[k1].ang)===Math.sign(r.C[zk].ang),again=rel>-3&&(c.mv==='out'&&!sameDir||c.mv==='in'&&sameDir)&&Q[k1].pf>0&&Q[k1].Ls<200&&!(c.seq&&c.seq.k===zk)&&rand()<0.85;
                 /* properly alongside, into a corner that leads straight into the next, where its side of the road is the inside (round the outside
                    here and the next turns the other way, or up the inside here and the next turns the same way): it doesn't give up. It stays alongside
@@ -3650,7 +3704,7 @@ function simRace(r,S,M,seed,full){
     {for(const c of cars)c.ok=!c.out&&!c.fin&&c.st==='run'&&!c.inc&&t>c.react&&!rejoining(c)&&!(c.rjS!=null&&t-c.rjS<8);let w=0;for(let k=0;k<conf.length;k++)if(cars[conf[k]].ok)conf[w++]=conf[k];conf.length=w;
       for(const c of cars)c.inC=false;for(const id of conf)cars[id].inC=true;for(const c of cars)if(c.ok&&!c.inC){let k=0;while(k<conf.length&&cars[conf[k]].s>c.s)k++;conf.splice(k,0,c.id)}
       for(let k=0;k<conf.length-1;k++){const a=cars[conf[k]],b=cars[conf[k+1]];if(b.s-a.s>CL+1&&b.s-a.s<Lr/2){conf[k]=b.id;conf[k+1]=a.id;if(b.s<sT1x)continue; /* (off the line and side by side down to Turn 1, places swap back and forth: not passes; the start sums them up below) */
-        if(!neutral()&&!a.pitNow){const z=zone[b.i],kk=z>=0?z:nextK[b.i],lap=lapOf(b);const om=b.pm===1||b.pmL!=null&&t-b.pmL<5,yo=!!(b.lost&&b.lost.id===a.id&&t-b.lost.t<Math.max(120,1.6*r.lap));ot.push({lap,k:kk,a:b.id,d:a.id,drs:om,yo,t}) /* (drs: on its Boost or in Overtake Mode, or just off it: a pass made in the braking zone after the run still came off it. yo: straight back past the car that had just passed it) */;a.lost={id:b.id,t};
+        if(!neutral()&&!a.pitNow){const z=zone[b.i],kk=z>=0?z:nextK[b.i],lap=lapOf(b);const om=b.pm===1||b.pmL!=null&&t-b.pmL<5,yo=!!(b.lost&&b.lost.id===a.id&&t-b.lost.t<Math.max(120,1.6*r.lap));ot.push({lap,k:kk,a:b.id,d:a.id,drs:om,yo,t}) /* (drs: on its Boost or in Overtake Mode, or just off it: a pass made in the braking zone after the run still came off it. yo: straight back past the car that had just passed it) */;{const n=yo?Math.max(swaps(a,b),swaps(b,a))+1:0;a.sN={id:b.id,n,t};b.sN={id:a.id,n,t}}a.lost={id:b.id,t};
           const how=b.sw&&b.sw.id===a.id&&t-b.sw.t<20?' with a switchback':b.exT>t-10&&b.exId===a.id?' after a better exit':b.mvL&&b.mvL.id===a.id&&t-b.mvL.t<10&&(b.mvL.k==null||b.mvL.k===kk)?(b.mvL.kind==='out'?' round the outside':b.mvL.kind==='in'&&a.cov<0?' up the inside':''):'';
           /* a move made at one corner and finished at the next: the side is named with the corner it was taken at (the inside of one is often the outside of the next) */
           const how2=!how&&b.mvL&&b.mvL.id===a.id&&t-b.mvL.t<10&&b.mvL.k!=null&&b.mvL.k!==kk&&(b.mvL.kind==='out'||a.cov<0)?`, after going ${b.mvL.kind==='out'?'round the outside':'up the inside'} at Turn ${b.mvL.k+1}`:'';if(b.sw&&b.sw.id===a.id)b.sw=null;
@@ -3667,6 +3721,7 @@ function simRace(r,S,M,seed,full){
   if(full)for(const d of rec.duels)if(d.t1==null)d.t1=t;
   // A late incident can leave the field under yellows at the flag.
   if(sc)scs.push({mode:sc.mode,l0:sc.l0,l1:laps,t0:sc.t0,t1:t});
+  decide(true);
   // classification
   const fin=cars.filter(c=>!c.out);fin.forEach(c=>{if(!c.fin){c.done=Math.floor(c.K/ncp);c.ft=c.E[c.done]||t}});
   const road=[...fin].sort((a,b)=>(b.done-a.done)||(a.ft-b.ft));
@@ -3791,7 +3846,7 @@ function pickWhy(){
     const er=res.ev.filter(e=>e.type==='err'&&e.id===i&&e.sev>=0.42),sp=res.ev.filter(e=>e.type==='spin'&&e.id===i);
     if(sp.length)bits.push(`spinning on lap ${and(sp.map(e=>e.lap))}`);if(er.length)bits.push(`${er.length} big mistake${er.length>1?'s':''} (lap${new Set(er.map(e=>e.lap)).size>1?'s':''} ${and([...new Set(er.map(e=>e.lap))])})`);
     if(c.penAll)bits.push(`${c.penAll} s of penalties`);
-    {const sl=[...c.pw.values()].map(w=>w.stop-(w.pen||0)).filter(x=>x>3.2);if(sl.length)bits.push(`${sl.length>1?sl.length+' slow stops':'a slow stop'} (${and(sl.map(x=>x.toFixed(1)))} s stationary)`)}
+    {const sl=[...c.pw.values()].filter(w=>!w.nose).map(w=>w.stop-(w.pen||0)).filter(x=>x>3.2);if([...c.pw.values()].some(w=>w.nose))bits.push('a new front wing');if(sl.length)bits.push(`${sl.length>1?sl.length+' slow stops':'a slow stop'} (${and(sl.map(x=>x.toFixed(1)))} s stationary)`)}
     const f=form(c);if(f>0.04)bits.push(`an off day, ${sec(f)} a lap slower than usual`);
     const ev=sp.length?(e=>e.type==='spin'&&e.id===i):er.length?(e=>e.type==='err'&&e.id===i&&e.sev>=0.42):null;
     return`<li><b>${nm(i)}</b> (usually P${u}): finished P${c.pos}${bits.length?', after '+bits.join(', ')+'.':', beaten on the road.'}${ev?watch(ev):''}</li>`});
@@ -16844,12 +16899,16 @@ function obRadio(r,fi,v,ts){const el=$('#obradio');if(!el)return;const now=ts||p
         else if(w.why==='wcover'&&w.on)say('box'+w.tin.toFixed(0),`Box, box for ${wxT}. ${w.on} has gone for them too.`,3);
         else if(w.why==='undercut'&&w.on)say('box'+w.tin.toFixed(0),`Box, box. We're going for the undercut on ${w.on}. ${tn?tn+'s ready, ':''}push on the out lap.`,3);
         else if(w.why==='cover'&&w.on)say('box'+w.tin.toFixed(0),`Box this lap, box this lap. ${w.on} has stopped, we're covering. ${tn?tn+'s.':''}`,3);
+        else if(w.why==='punc')say('box'+w.tin.toFixed(0),`Box, box. We think it's a slow puncture. Bring it back gently.`,3);
+        else if(w.why==='wing')say('box'+w.tin.toFixed(0),`Box, box. We're changing the front wing.${tn?' '+tn+'s as well.':''}`,3);
         else if(w.why==='flat')say('box'+w.tin.toFixed(0),`Box, box. We're changing the flat-spotted tyres.${tn?' '+tn+'s ready.':''}`,3);
         else if(w.why==='sc')say('box'+w.tin.toFixed(0),`Box, box under the ${ob.flag||'safety car'}. Cheap stop.${tn?' '+tn+'s ready.':''}`,3);else
         say('box'+w.tin.toFixed(0),rv('box',[`Box, box. Box this lap${tn?' for '+tn+'s':''}.`,`Box this lap, box this lap.${tn?' Going to '+tn+'s.':''}`,`Box, box, box.${tn?' '+tn+'s ready for you.':''}`]),3)}
       // your own moment: a spin, a touch, a car that's done; the driver says it and the engineer answers
       for(const E of res.ev){if(E.id!==c.id||!/^(spin|err|out|pen|tyre)$/.test(E.type))continue;const dl=E.type==='err'||E.type==='pen'?3.5:0; /* (a lock-up is logged at the braking point: said once the car is through the corner) */
         if(E.t+dl>rp.t||rp.t-E.t-dl>4)continue;const k='inc'+E.t.toFixed(1)+E.type;if(R.said[k])continue;R.said[k]=1;
+        if(E.type==='pen'&&(E.noted||E.nfa||E.hit)){if(E.t>res.Tf)continue;const later=[...c.pw.values()].some(w=>w.tin>rp.t);
+          add(k+'r',E.noted?rv('stn',['That incident is noted. Head down, we\'ll deal with it.','The stewards are looking at that one. Keep pushing.']):E.nfa?rv('stf',['No further action from the stewards. All good.','Racing incident, no further action.']):`We've got a ${E.pen===5?'five':'ten'}-second penalty for the contact. ${later?'We\'ll serve it at the stop.':`It goes on your race time, so we need ${E.pen===5?'five':'ten'} seconds on the car behind.`}`,3,col);continue}
         if(E.type==='pen'){if(E.t>res.Tf)continue;const later=[...c.pw.values()].some(w=>w.tin>rp.t);
           add(k+'r',/Black-and-white/.test(E.txt)?rv('bw',['Black-and-white flag for track limits. One more and it\'s a penalty, keep it tidy.','That\'s the black-and-white flag, track limits. No more, or it\'s a penalty.']):`We've got a five-second penalty for track limits. ${later?'We\'ll serve it at the stop.':'It goes on your race time, so we need five seconds on the car behind.'}`,3,col);continue}
         if(E.type==='tyre'){const dn=radDrv().name,cl=/cleaned up/.test(E.txt),
@@ -17913,7 +17972,7 @@ function crewPlan(r,w,C,inv,init){
             for(const tt of[t,t+.3]){const j=jAt(tt);if(j<0||j>=nC)continue;const[e,nx,nz]=rd(j,x,z),Rj=R(j);
         if(e<Rj+.2){const vn=wx*nx+wz*nz;if(vn<0){wx-=vn*nx;wz-=vn*nz}if(e<Rj){const pu=Math.min(CRW.run,(Rj-e)*6);wx+=nx*pu;wz+=nz*pu}}}
       let ax=wx-vx,az=wz-vz;const am=Math.hypot(ax,az),lim=Math.max(ac,CRW.ra)*dt;if(am>lim){ax*=lim/am;az*=lim/am}
-      vx+=ax;vz+=az;x+=vx*dt;z+=vz*dt;const spd=Math.hypot(vx,vz);
+      vx+=ax;vz+=az;x+=vx*dt;z+=vz*dt;if(p.role==='jackR'&&ph==='work'&&t>=0&&z<p.z){z=p.z;if(vz<0)vz=0} /* (he sprints in, and stops on his mark, not a few centimetres past it under the wing) */const spd=Math.hypot(vx,vz);
       if(ph==='work'&&Math.hypot(p.x-x,p.z-z)<.15)atWork=true;
       // facing: where they're going on a longer walk or run, else the job (the wheel, the car); turning at a person's rate
       const want=spd>.5&&d>1.1?Math.atan2(vx,vz):ph==='home'&&spd>.3?Math.atan2(vx,vz):p.ry;
@@ -17963,7 +18022,8 @@ function serviceCar(C,car,w,t){
     /* (pulled out from under the car as it drops, so it's clear the moment the car goes, and held in close as the jack man steps away) */
     const out=sm((t-P.drop)/(.2*S)),engaged=sm((t-P.pen-(sign>0?.34*S:0))/(S*(sign>0?.12:.22)))*(1-out),held=1-out*sm((t-P.drop-.1*S)/(.3*S));
     const aside=sm((t-P.drop-.15*S)/(.35*S)),sx=man.x<-.05?-1:man.x>.05?1:(C.side||1); /* (then carried at their side, away from the car, as they step out of its way) */
-    jack.position.set(man.x+sx*.35*aside,0,man.z-sign*((.2+.28*held+.8*engaged)*(1-aside)));
+    const near=sign>0?sm((t+.02)/.14):1; /* (the rear jack is pushed out only once the car has stopped) */
+    jack.position.set(man.x+sx*.35*aside,0,man.z-sign*((.1+.1*near+.28*held*near+.8*engaged)*(1-aside)));
     jack.rotation.x=-sign*pitHeight(P,t,sign>0?2:1)*1.7
   }
   C.car=car;
@@ -18307,7 +18367,7 @@ function clipFor(e){ // what to show for a log entry: start time, length, whose 
     case'out':{const mech=/mechanical/.test(e.txt);return{t0:mech?e.t-2:e.t-4,dur:mech?12:10,follow:e.id,cap:mech?'Retirement':/collide/.test(e.txt)?'Collision':'Crash',e,view:'chase'}}
     case'spin':return{t0:e.t-4,dur:10,follow:e.id,cap:/touch/.test(e.txt)?'Contact':'Spin',e,view:'chase'};
     case'err':return{t0:e.t-4,dur:9,follow:e.id,cap:e.x==='wide'?'Running wide':'Lock-up',e,view:'chase'};
-    case'pen':return e.t>res.Tf?null:{t0:e.t-4,dur:9,follow:e.id,cap:'Track limits',e,view:'chase'}; /* (the breach that brought the flag or the penalty) */
+    case'pen':return e.t>res.Tf||e.noted||e.nfa||e.hit?null:{t0:e.t-4,dur:9,follow:e.id,cap:'Track limits',e,view:'chase'}; /* (the breach that brought the flag or the penalty) */
     case'pit':{if(e.lo==null)return{t0:e.t-3,dur:10,follow:e.id,cap:/undercut works/.test(e.txt)?'Strategy · undercut works':/didn't work/.test(e.txt)?'Strategy · undercut fails':/overcut/.test(e.txt)?'Strategy · overcut':'Strategy · staying out',e}; /* (a call that isn't a stop: staying out, and how an undercut turned out) */
       const w=pitWin(c,e.lo);if(!w||isNaN(w.tin))return null;
       // Even the shorter reel edits must include the stop itself and the release.

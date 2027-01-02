@@ -79,8 +79,28 @@ window.checkEnergy = async () => {
   const mc=/^mc-/.test(location.hash.slice(3)),K=5;
   const R=Array.from({length:K},(_,k)=>simRace(r,S,M,500+k*31,false)).map(q=>{const a=q.ot.filter(o=>o.lap>1);return[a.length,a.filter(o=>o.yo).length]}),med=i=>R.map(x=>x[i]).sort((a,b)=>a-b)[K>>1];
   if(mc)check(med(0)<=5,'Monaco became a passing circuit: '+med(0));
-  else{check(med(0)>=45&&med(0)<=220,'Passes out of range: '+med(0));check(med(1)>=8,'Too little yo-yo racing: '+med(1)+' of '+med(0))}
+  else{const au=/^au-/.test(location.hash.slice(3));check(med(0)>=35&&med(0)<=130,'Passes out of range: '+med(0));
+    /* (drivers now weigh up whether a pass will stick, so fewer are made only to be lost again: at least 5 straight back in a typical race at
+       Melbourne, where long straights follow one another, and 2 at Silverstone; it was 8 at both, when nobody thought about it) */
+    check(med(1)>=(au?5:2),'Too little yo-yo racing: '+med(1)+' of '+med(0))}
   return {clip:S.vc>=129?null:Math.round(S.vc*3.6),grants,passes:med(0),yoyo:med(1)}
+};
+// Racecraft: what happens after contact, and who goes for what. The stewards decide everything they note, and every second of penalty in the log is on
+// a car's total; damage is dealt with at a stop; a car that drops back to cool its tyres doesn't attack while it does; and a race runs the same
+// recorded or not, with all of it in.
+window.checkCraft = async () => {
+  function check(ok,msg){if(!ok)throw new Error(msg)}
+  const r=st.track,S=raceSetup(r),M=getMatch(),n={noted:0,pen:0,nfa:0,punc:0,wing:0,cool:0,leave:0};
+  for(let sd=900;sd<908;sd++){const res=simRace(r,S,M,sd,true),ev=res.ev;
+    if(sd<902)check(JSON.stringify(raceSum(simRace(r,S,M,sd,false)))===JSON.stringify(raceSum(res)),'Recorded race differs from the quick one, seed '+sd);
+    for(const c of res.cars){const sum=ev.filter(e=>e.id===c.id&&e.pen).reduce((a,e)=>a+e.pen,0);check(sum===c.penAll,c.code+' has '+c.penAll+' s of penalties, '+sum+' in the log');
+      const q=ev.filter(e=>e.id===c.id&&e.noted),d=ev.filter(e=>e.id===c.id&&(e.nfa||e.hit));check(d.length<=q.length&&(c.out||d.length===q.length),c.code+': '+q.length+' incidents noted, '+d.length+' decided');
+      n.noted+=q.length;n.pen+=d.filter(e=>e.hit).length;n.nfa+=d.filter(e=>e.nfa).length}
+    for(const e of ev)if(e.dmg){n[e.dmg]++;const c=res.cars[e.id];if(e.dmg==='punc'&&e.lap<res.laps-2)check(c.out||[...c.pw.values()].some(w=>w.tin>e.t&&w.tin<e.t+2.2*r.lap),c.code+' never came in with its puncture, seed '+sd)}
+    for(const e of ev)if(/drops back from/.test(e.txt)){n.cool++;check(!res.ot.some(o=>o.a===e.id&&o.d===e.d&&o.t>e.t&&o.t<e.t+4),res.cars[e.id].code+' dropped back and passed at once')}
+    n.leave+=ev.filter(e=>/told not to fight/.test(e.txt)).length}
+  if(!/^mc-/.test(location.hash.slice(3))){check(n.noted>0&&n.pen>0&&n.pen<=8*3,'Stewards: '+JSON.stringify(n));check(n.cool>0&&n.leave>0,'Nobody thought about it: '+JSON.stringify(n))}
+  return n
 };
 // Lapped cars unlap themselves behind the safety car: race control lets them by, they pass the queue and the safety car, the safety car
 // waits for the last of them, and at the restart each has a lap back. The replay draws them going by the queue without touching.
@@ -755,6 +775,7 @@ def run():
                 print("Unlapping", page.evaluate("checkUnlap()"), flush=True)
             print("Physics", page.evaluate("checkPhysics()"), flush=True)
             print("Energy", page.evaluate("checkEnergy()"), flush=True)
+            print("Racecraft", page.evaluate("checkCraft()"), flush=True)
             if track == "au-1953":
                 print("Pick the winner", page.evaluate("checkPick()"), flush=True)
 
