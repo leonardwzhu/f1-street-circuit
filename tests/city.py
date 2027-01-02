@@ -57,6 +57,11 @@ window.testCity=async()=>{
   check(deck.endNormal.every((v,k)=>Math.abs(v+ramp.endNormal[k])<1e-5),'Open joint');
   check(ramp.z.every((v,j)=>!j||Math.abs(v-ramp.z[j-1])<=.056*(ramp.s[j]-ramp.s[j-1])),
     'Abrupt ramp grade');
+  // Layers only order roads that cross: over a street on the ground one storey is enough, over another bridge it takes two.
+  {const q=(x,y)=>[p.x+x,-p.z+y],far=()=>[99,0],st0={cls:'secondary',w:12,pts:[q(0,-90),q(0,90)]},low={cls:'secondary',w:12,br:true,ly:1,pts:[q(0,-90),q(0,90)]},high={cls:'motorway',w:12,br:true,ly:2,pts:[q(-90,0),q(90,0)]};
+    const top=E=>{const P=roadDecks(E,new Set(),v=>v.join(','),r,far),a=P.get(E[0]),b=P.get(E[1]),m=a.pts.findIndex(v=>Math.abs(v[0]-p.x)<2.1),n=b.pts.findIndex(v=>Math.abs(v[1]+p.z)<4.1);return [a.z[m]-b.z[n],Math.max(...a.z)-Math.min(...a.ground)]};
+    const one=top([high,st0]),two=top([high,low]);
+    check(one[0]>5.5&&one[1]<10+Math.max(...high.pts.map(v=>tH(...v)))-Math.min(...high.pts.map(v=>tH(...v))),'One storey '+one);check(two[0]>=6.5&&two[0]<11,'Bridge over a bridge '+two)}
   const hw=[{type:'way',id:8009,tags:{highway:'motorway',bridge:'yes',layer:'1',lanes:'3',width:'12'},
     geometry:[cross(-65),cross(65)]}];
   const [building]=cityEls({elements:[{type:'way',id:7100,geometry:els[0].geometry,
@@ -82,7 +87,9 @@ window.testCity=async()=>{
   check(!before.some(m=>m.parent||ob.city.includes(m)),'Temporary meshes still present');
   check(ob.cityStats.buildings>0,'No mapped buildings');
   check(ob.pave?.size&&ob.flat.some(m=>m.name==='parked car wheels'),'Missing side streets');
-  for(const name of ['bridge girders and rails','bridge soffits','road bridge piers']){
+  // (A freeway bridge here is a concrete box with plain barriers; steel beams are for the east of North America.)
+  check(!ob.flat.some(o=>o.name==='bridge girders and rails'),'Steel beams under a concrete bridge');
+  for(const name of ['bridge deck and barriers','bridge soffits','road bridge piers','freeway surface']){
     const m=ob.flat.find(o=>o.name===name);
     check(m&&m.geometry.attributes.position.array.every(Number.isFinite),'Invalid '+name);
     if(m.instanceMatrix)check(m.instanceMatrix.array.every(Number.isFinite),'Invalid pier transform')
@@ -97,6 +104,33 @@ window.testCity=async()=>{
   }),'No underside at the mapped minimum building height');
   check(ob.city.every(m=>!m.geometry?.attributes.position||
     m.geometry.attributes.position.array.every(Number.isFinite)),'Non-finite scenery coordinates');
+  // The ground is never drawn above the height the roads on it are given, even where it twists.
+  {const e=ob.el,g=ob.terr.geometry,P=g.attributes.position,I=g.index.array;let high=0;
+    for(let k=0;k<I.length;k+=3)for(const [a,b] of [[0,1],[1,2],[2,0]]){const q=[I[k+a],I[k+b]],m=f=>(f(q[0])+f(q[1]))/2;
+      high=Math.max(high,m(j=>P.getY(j))-e.gH(m(j=>P.getX(j)),-m(j=>P.getZ(j))))}
+    check(high<.01,'Ground above its own height by '+high)}
+  // Lane lines: yellow beside the median in North America, white elsewhere.
+  check(ob.flat.some(o=>o.name==='yellow road lines')===(G.lon0<-50),'Wrong colour of road lines');
+  // Streets as wide as their lanes, parking and cycle lanes, and lines where those lanes are.
+  {const at=(t,la,lo)=>{const sx=secStr(t,la,lo);return {cls:t.highway,w:parseFloat(sx),sx,ow:oneWay(t),ln:+t.lanes||0}},
+      ny=[40.7,-73.95],ld=[51.5,-.1],kinds=(e,left)=>roadLines(e,left).L.map(l=>l[1]).join('');
+    const four=at({highway:'primary',lanes:'4'},...ny),park=at({highway:'primary',lanes:'4','parking:both':'parallel'},...ny),none=at({highway:'primary',lanes:'4','parking:both':'no'},...ny);
+    check(none.w>11.5&&none.w<15&&park.w-none.w>3.5&&park.w-none.w<6,'Four lanes '+[four.w,park.w,none.w]);
+    check(at({highway:'residential',width:'7.5'},...ny).w===7.5&&at({highway:'residential',width:'30 ft'},...ny).w===9.1,'Mapped width not used');
+    const two=roadLines(none,false),mid=two.L.filter(l=>l[1]==='c');
+    check(mid.length===1&&Math.abs(mid[0][0])<.01&&two.L.filter(l=>l[1]==='d').length===2,'Four lanes lined '+kinds(none));
+    check(two.F.every(o=>o<0)&&two.B.every(o=>o>0)&&roadLines(none,true).F.every(o=>o>0),'Driving on the wrong side');
+    const one=at({highway:'secondary',lanes:'3',oneway:'yes','parking:both':'no'},...ld);
+    check(!/c|t/.test(kinds(one,true))&&roadLines(one,true).F.length===3,'One-way street with a centre line');
+    const turn=at({highway:'primary',lanes:'5','lanes:forward':'2','lanes:backward':'2','lanes:both_ways':'1','turn:lanes:forward':'left|through;right'},...ny),T=roadLines(turn,false);
+    check(T.L.filter(l=>l[1]==='t').length===2&&T.s.tf==='left|through;right'&&arrowOf('through;right').join()==='through,right','Shared turning lane');
+    for(const e of [four,park,none,one,turn]){const q=roadLines(e,false);check(q.L.every(l=>Math.abs(l[0])<e.w/2)&&q.s.lw>2.4&&q.s.lw<4.5,'Lanes outside their street')}
+    const small=secOf(at({highway:'residential',width:'9'},...ny)),tight=secOf(at({highway:'residential',width:'6'},...ny));
+    check(small.n===1&&small.pk.every(v=>v>2)&&tight.pk[0]===0&&tight.pk[1]>2,'Small streets '+JSON.stringify([small,tight]));
+    // A circuit saved before this was kept has only its width: its lanes are fitted to that.
+    check(roadLines({cls:'primary',w:6.8,ln:2,ow:false},false).s.lw<=3.41,'Old saved street');
+    const fw=at({highway:'motorway',lanes:'3',oneway:'yes'},...ny);check(Math.abs(fwWidth(fw)-14.85)<.01,'Freeway '+fwWidth(fw));
+    check(!freeway(at({highway:'trunk',lanes:'4'},...ld)),'A high street drawn as a freeway')}
   // Two walls in one place flicker: a block hidden in a bigger one goes, one that
   // rises out of it starts from its roof, and the skyline leaves out what the city has drawn.
   const box=(x,y,w,y0,y1)=>({v:[[x,y],[x+w,y],[x+w,y+w],[x,y+w]],A:w*w,y0,y1});
