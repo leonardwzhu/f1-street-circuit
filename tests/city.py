@@ -67,6 +67,16 @@ window.testCity=async()=>{
   // A tall building mapped under the far end of that bridge.
   {const q=[[40,-5],[50,-5],[50,5],[40,5],[40,-5]].map(([d,f])=>{const [lat,lon]=G.toLL(xy(d,f));return {lat,lon}});
     els.push({type:'way',id:9999,tags:{building:'office',height:'60'},geometry:q})}
+  // Important buildings, 40 m clear of the circuit, and one of them mapped twice: a U-shaped ministry and its nameless copy from the map tiles.
+  const X1=Math.max(...r.S.map(q=>q[0]))+40,Y1=(Math.min(...r.S.map(q=>q[1]))+Math.max(...r.S.map(q=>q[1])))/2-300,Z={};
+  {const put=(id,P,tags)=>{els.push({type:'way',id,tags:{building:'yes',...tags},geometry:[...P,P[0]].map(q=>{const [lat,lon]=G.toLL([X1+q[0],Y1+q[1]]);return {lat,lon}})})},
+      rect=(x,y,w,l)=>[[x,y],[x+w,y],[x+w,y+l],[x,y+l]];
+    [['hall',{amenity:'townhall',start_date:'1890'},30,46,15],['museum',{tourism:'museum',start_date:'1905'},40,60,17],['modern museum',{tourism:'museum',start_date:'1999'},40,60,17],['theatre',{amenity:'theatre',start_date:'1912'},34,48,15],
+      ['station',{building:'train_station',start_date:'1890'},26,70,9],['hospital',{building:'hospital',start_date:'1990'},30,76,27],['court',{amenity:'courthouse',start_date:'1972'},34,60,22],['synagogue',{building:'synagogue',start_date:'1895'},24,34,13],
+      ['mosque',{building:'mosque'},26,26,11],['old bank',{historic:'building',name:'Union Bank',start_date:'1910'},26,26,16],['memorial',{historic:'monument',start_date:'1920'},9,9,14]].forEach(([n,t,w,l,h],k)=>{
+        const x=k%2*70,y=Math.floor(k/2)*95;Z[n]=[x,y,w,l];put(7200+k,rect(x,y,w,l),{name:n,height:String(h),...t})});
+    const U=[[0,-95],[60,-95],[60,-81],[14,-81],[14,-49],[60,-49],[60,-35],[0,-35]];
+    put(7300,U,{building:'government',name:'Ministry','building:levels':'5'});put(-1000000077,U,{height:'24'})}
   const [building]=cityEls({elements:[{type:'way',id:7100,geometry:els[0].geometry,
     tags:{building:'apartments',height:'50 ft',min_height:"12' 6", 'roof:shape':'gabled','roof:height':'4'}}]});
   check(Math.abs(building.h-15.24)<.001&&Math.abs(building.mh-3.81)<.001,'Building units');
@@ -89,6 +99,12 @@ window.testCity=async()=>{
   await wait(()=>ob.cityStats&&!ob.cityStats.temporary);
   check(!before.some(m=>m.parent||ob.city.includes(m)),'Temporary meshes still present');
   check(ob.cityStats.buildings>0,'No mapped buildings');
+  // None of those is a plain box: each has windows, columns, a clock, steps or a dome on it. The same buildings as plain blocks have 30 to 780
+  // corners with their parapets and roof plant; these have 840 to 2,600.
+  {const n={};for(const k in Z)n[k]=0;for(const m of ob.city){const a=m.geometry?.attributes.position;if(!a||m.isInstancedMesh)continue;for(let j=0;j<a.count;j++){const x=a.getX(j)-X1,y=-a.getZ(j)-Y1;for(const k in Z){const [u,v,w,l]=Z[k];if(x>u-7&&x<u+w+7&&y>v-7&&y<v+l+7)n[k]++}}}
+    window.pubN=n;
+    for(const [k,min] of [['hall',1500],['museum',1000],['theatre',1000],['station',1500],['hospital',650],['court',1200],['synagogue',1000],['mosque',1000],['old bank',900],['memorial',500]])check(n[k]>min,'A plain box for the '+k+': '+n[k]);
+    const built=new Set([...ob.cityData.built].map(b=>b.id));check(built.has(7300)&&!built.has(-1000000077),'A ministry drawn as its nameless copy')}
   check(ob.pave?.size&&ob.flat.some(m=>m.name==='parked car wheels'),'Missing side streets');
   // (A freeway bridge here is a concrete box with plain barriers; steel beams are for the east of North America.)
   check(!ob.flat.some(o=>o.name==='bridge girders and rails'),'Steel beams under a concrete bridge');
@@ -184,7 +200,7 @@ window.testCity=async()=>{
   ob.wideFar=wide;ob.cityFoot=city;
   const wet=standIns(r,{elements:[],temporary:true},()=>true,()=>1);
   check(!wet.avenue.length&&!wet.b.length&&!wet.t.length&&!wet.lawn.length,'Placed buildings or street furniture in water');
-  return {kind:look.kind,temporary:stats.buildings,mapped:ob.cityStats.buildings,pavements:ob.pave.size}
+  return {kind:look.kind,temporary:stats.buildings,mapped:ob.cityStats.buildings,pavements:ob.pave.size,pub:window.pubN}
 }
 """
 
