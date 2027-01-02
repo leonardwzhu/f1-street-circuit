@@ -452,10 +452,16 @@ window.checkPodium=()=>{
         'Wrong podium in personal reel');
   const tick=()=>{obFrame(ts+=1000/30);cancelAnimationFrame(ob.raf)};
   const finish=clips.at(-2);
+  // The ceremony is made ready a step at a time behind the clips before it, unseen.
+  let steps=0;for(;steps<80&&!ob.podPre?.ready;steps++){podAhead(st.track,cap);ob.podPre.n=9;ob.podPre.last=-1e9}
+  const made=ob.podPre;
+  check(made.ready&&steps>8&&made.W.D.length===cap.top.length&&!ob.podG&&!$('#onboard').classList.contains('pod'),
+        'Ceremony not made ready behind the clips '+steps);
   ob.reel={list:[finish,cap],i:0,speed:1};
   startClip(finish);ob.view='cockpit';rp.t=rp.end;ob.play=true;tick();
   const W=ob.podG;
   check(W?.cap===cap&&ob.play&&rp.t===rp.end,'Failed to enter ceremony at race end');
+  check(W===made.W&&!ob.podPre,'Ceremony built twice');
   for(const d of W.D){
     const {helmet,liv}=ob.cars[d.c.id].userData;
     check(d.torso.material.map.name==='Suit '+liv+':'+d.c.code,'Wrong suit for '+d.c.code);

@@ -342,6 +342,7 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
     - every pass they make and every place they lose, their closest battles (attacking and defending), their mistakes and incidents, and the safety car;
     - the flag: where they finished against where they started, and the stops and tyres they used, with the original plan if it changed.
     - every moment is shown once, as it happened: no onboard action replays in a driver's own reel. If they finished in the top three, it ends on the podium.
+    - the podium is made ready in small steps behind the last clips, so the reel runs into it without a long stop.
   - Over 3 simulated races each: Silverstone and the Las Vegas Strip are one-stops through the field (medium–hard, hard–medium, soft–hard or hard–soft); Albert Park is mostly one-stops, with a few two-stops on softs and mediums; Monaco's 90 laps are two stops, three for some cars when a safety car comes. A late safety car brings most of the field in for softs.
 
 ### Onboard view
@@ -419,6 +420,8 @@ It's one HTML file with no build step and no API keys. Open `index.html` in a br
 - A 3D scene built with three.js and dressed like an F1 street circuit:
   - the real road: its true corners (only lightly rounded, so a 90° junction stays a junction) and its real width, narrowing and widening with the street
   - worn city asphalt with repair patches, sealed cracks and manhole covers, and the street's own markings: centre line (double yellow in North America), lane lines from the mapped lane count, and zebra crossings at junctions. The lines are painted along each street's own centreline from the map, not along the circuit: where the lap turns from one street into another they stop short of the junction and the next street's lines start beyond it, and a street the lap follows straight on through a junction keeps one continuous run of paint
+  - the ground beside the track is paved as a town's is. Open space is laid out in plots lined up with the streets: stone flags with courses of darker stone, block pavers, old asphalt (some of it marked out as a car park) and squares with a lawn in the middle, each with a stone kerb and a drain slot round it. Pavements have kerbstones, flags of slightly different shades, iron covers and stains. All of it is painted by the ground's own material, so it adds no shapes to draw, and grass, parks and permanent circuits keep the ground they had
+  - soft shade where things meet the ground: round the foot of every building, under trees, along the back of the barriers, and under spectators and people walking. It is painted once, as a picture of the circuit from above, when the town is built
   - Street run-off starts at 1 m and can widen to 3.35 m outside a hard stop, depending on road width and braking demand. The pavement follows the back of the barrier. Open car parks can accommodate wider run-offs.
   - red and white kerbs laid along the road edge where the racing line uses them with the car's wheels riding over them
   - concrete barriers covered in advertising, a lower, see-through debris fence with posts, and energy-absorbing barriers where an overshooting car would hit: TecPro at slow corners, strapped tyre walls at faster ones, reaching further past the apex the faster the entry

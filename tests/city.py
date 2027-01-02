@@ -103,6 +103,17 @@ window.testCity=async()=>{
   const [podium,hidden,tower,apart]=[box(0,0,40,0,12),box(4,4,10,0,9),box(20,0,20,0,90),box(200,0,20,0,30)];
   bodyStack([podium,hidden,tower,apart]);
   check(hidden.drop&&!podium.drop&&tower.y0===12&&tower.on===podium&&apart.y0===0,'Blocks drawn through each other');
+  // The soft shade where things meet the ground: dark at the foot of a building near the track, clear out on the road.
+  {const F=footU().u,cv=FM.cv,b=F.fmB.value,cx=cv.getContext('2d');
+    const at=(x,y)=>cx.getImageData(Math.floor((x-b.x)/b.z*cv.width),Math.floor((1-(y-b.y)/b.w)*cv.height),1,1).data[0];
+    check(F.fmK.value===1&&F.fmT.value.image===cv,'No shade where the city meets the ground');
+    const near=ob.cityFoot.L.filter(q=>q.y0<=tH(...q.v[0])&&q.v[0][0]>b.x+30&&q.v[0][1]>b.y+30&&q.v[0][0]<b.x+b.z-30&&q.v[0][1]<b.y+b.w-30);
+    check(near.length&&near.every(q=>at(...q.v[0])<215),'Building without shade at its foot');
+    const road=[];for(let i=0;i<r.N;i+=16){const p=obPos(r,i,0);road.push(at(p.x,-p.z))}
+    check(road.filter(v=>v>235).length>road.length*.8,'Shade over the road '+road.join());
+    // Paving is for towns; its picture averages a middling grey, so it fades out evenly far off.
+    check(ob.gU.gP.value.z===1,'No paving in a town');
+    const px=paveTex().image.data;for(const c of [0,1,2]){let m=0;for(let k=c;k<px.length;k+=4)m+=px[k];check(Math.abs(m/(px.length/4)-128)<4,'Uneven paving picture '+c)}}
   const wide=ob.wideFar,city=ob.cityFoot;
   check(city?.sc===ob.scene&&city.L.length>0,'No record of the city for the skyline to give way to');
   const drawn=city.L.find(q=>q.y0===0),I=new THREE.BufferAttribute(Uint32Array.from({length:12},(_,k)=>k),1);
