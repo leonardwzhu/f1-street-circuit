@@ -1107,7 +1107,7 @@ function buildGraph(data,b){
 }
 
 /* ---------- routing ---------- */
-function dijkstra(G,cost,src,dst,banN,banE,hf){ // A*: hf = lower bound of cost per metre (0 = plain Dijkstra)
+function dijkstra(G,cost,src,dst,banN,banE,hf,lim=Infinity){ // A*: hf = lower bound of cost per metre (0 = plain Dijkstra); lim: give up on a route dearer than this
   const n=G.V.length;hf=hf||0;
   if(!G.buf)G.buf={d:new Float64Array(n),pe:new Int32Array(n),sm:new Uint32Array(n),cur:0,hk:new Float64Array(4096),hv:new Int32Array(4096)};
   const B=G.buf,cur=++B.cur,d=B.d,pe=B.pe,sm=B.sm,cs=G.cs,ce=G.ce,ct=G.ct,vx=G.vx,vy=G.vy,tx=vx[dst],ty=vy[dst];
@@ -1121,7 +1121,7 @@ function dijkstra(G,cost,src,dst,banN,banE,hf){ // A*: hf = lower bound of cost 
     const du=d[u];if(fk>du+hf*Math.hypot(vx[u]-tx,vy[u]-ty)+1e-6)continue;
     if(u===dst)break;
     for(let q=cs[u],qe=cs[u+1];q<qe;q++){const ei=ce[q];if(banE&&banE[ei])continue;const v=ct[q];if(banN&&banN[v]&&v!==dst)continue;
-      const nd=du+cost[ei];if(nd===Infinity)continue;if(sm[v]!==cur||nd<d[v]){sm[v]=cur;d[v]=nd;pe[v]=ei;push(nd+hf*Math.hypot(vx[v]-tx,vy[v]-ty),v)}}
+      const nd=du+cost[ei];if(nd===Infinity||nd>lim)continue;if(sm[v]!==cur||nd<d[v]){sm[v]=cur;d[v]=nd;pe[v]=ei;push(nd+hf*Math.hypot(vx[v]-tx,vy[v]-ty),v)}}
   }
   if(sm[dst]!==cur)return null;
   const path=[];let u=dst;while(u!==src){const ei=pe[u];path.push(ei);const e=G.E[ei];u=e.a===u?e.b:e.a}
@@ -1140,11 +1140,11 @@ function loopPoints(G,edges,startV){
    hairpins of temporary tracks: the road swings out a little and round a loop of 13 m radius laid just beyond the end of the U-turn, joining each leg
    along a tangent. Returns the lap with every such U-turn rebuilt, or null if there is none */
 function keyholes(P,E){const N=P.length,w=k=>((k%N)+N)%N,RK=13;if(N<60)return null;
-  const hd=(i,dir)=>{const a=P[w(i)],b=P[w(i+dir*2)];return Math.atan2((b[1]-a[1])*dir,(b[0]-a[0])*dir)};
+  const H=new Float64Array(N);for(let i=0;i<N;i++){const a=P[i],b=P[(i+2)%N];H[i]=Math.atan2(b[1]-a[1],b[0]-a[0])}const hd=(i,dir)=>H[w(dir>0?i:i-2)];
   const fix=[];let last=-1e9;
   for(let i=0;i<N;i++){if(i-last<20)continue;
     for(let k=2;k<=8;k++){const a=P[w(i-k)],b=P[w(i+k)];const dh=Math.abs(((hd(i+k,1)-hd(i-k,1))+3*Math.PI)%(2*Math.PI)-Math.PI);
-      if(dh<150*Math.PI/180)continue;const g=Math.hypot(b[0]-a[0],b[1]-a[1]);if(g>=20)break;
+      if(dh<150*Math.PI/180)continue;const g=hyp(b[0]-a[0],b[1]-a[1]);if(g>=20)break;
       /* the legs from where the U-turn begins: walk out while they stay straight */
       let i0=i-k,i1=i+k;for(let s=0;s<6;s++){const h0=hd(i0-1,-1),h1=hd(i0,-1);if(Math.abs(((h1-h0)+3*Math.PI)%(2*Math.PI)-Math.PI)>0.12)break;i0--}
       for(let s=0;s<6;s++){const h0=hd(i1,1),h1=hd(i1+1,1);if(Math.abs(((h1-h0)+3*Math.PI)%(2*Math.PI)-Math.PI)>0.12)break;i1++}
@@ -1152,19 +1152,19 @@ function keyholes(P,E){const N=P.length,w=k=>((k%N)+N)%N,RK=13;if(N<60)return nu
   if(!fix.length)return null;
   const out=[],oe=[],skip=new Uint8Array(N),rep=new Map();
   for(let[i0,i1,ia]of fix){let a=P[w(i0)],b=P[w(i1)];const pa=P[w(i0-2)];
-    let tx=a[0]-pa[0],ty=a[1]-pa[1],tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl; /* (heading in) */
+    let tx=a[0]-pa[0],ty=a[1]-pa[1],tl=hyp(tx,ty)||1;tx/=tl;ty/=tl; /* (heading in) */
     const M=[(a[0]+b[0])/2,(a[1]+b[1])/2],tip=P[w(ia)];let far=-1e9;for(let j=i0;j<=i1;j++){const q=P[w(j)];far=Math.max(far,(q[0]-M[0])*tx+(q[1]-M[1])*ty)}
     const C=[M[0]+tx*(far-RK+3),M[1]+ty*(far-RK+3)],sg=Math.sign(tx*(b[1]-a[1])-ty*(b[0]-a[0]))||1; /* +1: the U-turn goes round to the left */
     /* each leg joins the loop far enough back for a tangent that doesn't kink */
-    for(let s2=0;s2<16&&Math.hypot(a[0]-C[0],a[1]-C[1])<RK+6;s2++){i0--;a=P[w(i0)]}for(let s2=0;s2<16&&Math.hypot(b[0]-C[0],b[1]-C[1])<RK+6;s2++){i1++;b=P[w(i1)]}
-    if(Math.hypot(a[0]-C[0],a[1]-C[1])<RK+2||Math.hypot(b[0]-C[0],b[1]-C[1])<RK+2||rep.has(w(i0))||skip[w(i0)]||skip[w(i1)])continue;
-    const tang=(p,into)=>{const dx=p[0]-C[0],dy=p[1]-C[1],d=Math.hypot(dx,dy),base=Math.atan2(dy,dx),off=Math.acos(RK/d);let best=null;
+    for(let s2=0;s2<16&&hyp(a[0]-C[0],a[1]-C[1])<RK+6;s2++){i0--;a=P[w(i0)]}for(let s2=0;s2<16&&hyp(b[0]-C[0],b[1]-C[1])<RK+6;s2++){i1++;b=P[w(i1)]}
+    if(hyp(a[0]-C[0],a[1]-C[1])<RK+2||hyp(b[0]-C[0],b[1]-C[1])<RK+2||rep.has(w(i0))||skip[w(i0)]||skip[w(i1)])continue;
+    const tang=(p,into)=>{const dx=p[0]-C[0],dy=p[1]-C[1],d=hyp(dx,dy),base=Math.atan2(dy,dx),off=Math.acos(RK/d);let best=null;
       for(const th of[base+off,base-off]){const T=[C[0]+RK*Math.cos(th),C[1]+RK*Math.sin(th)],v=[-Math.sin(th)*sg,Math.cos(th)*sg],dd=into?(T[0]-p[0])*v[0]+(T[1]-p[1])*v[1]:(p[0]-T[0])*v[0]+(p[1]-T[1])*v[1];if(dd>0)best={T,th}}return best};
     const ta=tang(a,true),tb=tang(b,false);if(!ta||!tb)continue;
     let sw=(tb.th-ta.th)*sg;sw=((sw%(2*Math.PI))+2*Math.PI)%(2*Math.PI);if(sw<1.7||sw>5.6)continue; /* (round the loop the way the U-turn goes: more than half a turn where the legs run side by side, less where they splay apart) */
-    const pts=[a];const nA=Math.max(1,Math.ceil(Math.hypot(ta.T[0]-a[0],ta.T[1]-a[1])/3));for(let q=1;q<=nA;q++)pts.push([a[0]+(ta.T[0]-a[0])*q/nA,a[1]+(ta.T[1]-a[1])*q/nA]);
+    const pts=[a];const nA=Math.max(1,Math.ceil(hyp(ta.T[0]-a[0],ta.T[1]-a[1])/3));for(let q=1;q<=nA;q++)pts.push([a[0]+(ta.T[0]-a[0])*q/nA,a[1]+(ta.T[1]-a[1])*q/nA]);
     const nC=Math.ceil(sw*RK/2.5);for(let q=1;q<nC;q++){const th=ta.th+sg*sw*q/nC;pts.push([C[0]+RK*Math.cos(th),C[1]+RK*Math.sin(th)])}
-    const nB=Math.max(1,Math.ceil(Math.hypot(b[0]-tb.T[0],b[1]-tb.T[1])/3));for(let q=0;q<nB;q++)pts.push([tb.T[0]+(b[0]-tb.T[0])*q/nB,tb.T[1]+(b[1]-tb.T[1])*q/nB]);
+    const nB=Math.max(1,Math.ceil(hyp(b[0]-tb.T[0],b[1]-tb.T[1])/3));for(let q=0;q<nB;q++)pts.push([tb.T[0]+(b[0]-tb.T[0])*q/nB,tb.T[1]+(b[1]-tb.T[1])*q/nB]);
     for(let j=i0;j<i1;j++)skip[w(j)]=1;rep.set(w(i0),{pts,e:E[w(ia)],C})}
   if(!rep.size)return null;
   for(let i=0;i<N;i++){const r0=rep.get(i);if(r0){for(const q of r0.pts){out.push(q);oe.push(r0.e)}continue}if(skip[i])continue;out.push(P[i]);oe.push(E[i])}
@@ -1175,21 +1175,23 @@ function radAt(S,i){const n=S.length,a=S[(i-2+n)%n],b=S[i],c=S[(i+2)%n],ab=Math.
    eased round (each point drawn towards its neighbours, a little at a time, only around the bend) until it turns on at least half the width plus
    3.5 m, the way a real street corner's kerb is rounded, and never moved more than the road's width (on the inside of a sharp corner the street's own corner is further off than that). False if a
    bend can't be eased that far (a U-turn between two streets too close together: no room for a road to turn there) */
+const hyp=(x,y)=>Math.sqrt(x*x+y*y); /* (several times quicker than Math.hypot, where thousands of laps are judged) */
+function radF(S,i){const n=S.length,a=S[i<2?i-2+n:i-2],b=S[i],c=S[i+2>=n?i+2-n:i+2],x1=b[0]-a[0],y1=b[1]-a[1],x2=c[0]-b[0],y2=c[1]-b[1],x3=c[0]-a[0],y3=c[1]-a[1],cr=Math.abs(x1*y3-y1*x3);return cr>1e-9?Math.sqrt((x1*x1+y1*y1)*(x2*x2+y2*y2)*(x3*x3+y3*y3))/(2*cr):1e9}
 function unfold(S,wt){const n=S.length,O=S.map(p=>p.slice()),need=i=>wt[i]/2+3.5,must=i=>Math.min(wt[i],st.fia?12:7)/2+1.5;let moved=false;
-  for(let pass=0;pass<28;pass++){const bad=[];let hard=0;for(let i=0;i<n;i++){const q=radAt(S,i);if(q<need(i)){bad.push(i);if(q<must(i))hard++}}if(!bad.length||pass>=8&&!hard)break; /* (the full radius where it can be had; past 8 passes, only what's needed) */
+  for(let pass=0;pass<28;pass++){const bad=[];let hard=0;for(let i=0;i<n;i++){const q=radF(S,i);if(q<need(i)){bad.push(i);if(q<must(i))hard++}}if(!bad.length||pass>=8&&!hard)break; /* (the full radius where it can be had; past 8 passes, only what's needed) */
     // a weighted average over a window that widens pass by pass (a wide one rounds a sharp corner into an arc, not a point), fading out either side
     const w=1+Math.floor(pass/4),mk=new Float64Array(n);for(const i of bad)for(let d=-2*w-2;d<=2*w+2;d++){const q=(i+d+n)%n;mk[q]=Math.max(mk[q],1-Math.abs(d)/(2*w+3))}
     const T=S.map(p=>p.slice());let any=false;
     for(let i=0;i<n;i++)if(mk[i]>0){let sx=0,sy=0,sw=0;for(let d=-w;d<=w;d++){const q=S[(i+d+n)%n],g=w+1-Math.abs(d);sx+=q[0]*g;sy+=q[1]*g;sw+=g}
-      const u=mk[i],x=S[i][0]+(sx/sw-S[i][0])*u,y=S[i][1]+(sy/sw-S[i][1])*u;if(Math.hypot(x-O[i][0],y-O[i][1])<=wt[i]){T[i]=[x,y];any=true}}
+      const u=mk[i],x=S[i][0]+(sx/sw-S[i][0])*u,y=S[i][1]+(sy/sw-S[i][1])*u;if(hyp(x-O[i][0],y-O[i][1])<=wt[i]){T[i]=[x,y];any=true}}
     for(let i=0;i<n;i++)S[i]=T[i];if(!any)break;moved=true}
-  for(let i=0;i<n;i++)if(radAt(S,i)<must(i))return 0;return moved?2:1}
+  for(let i=0;i<n;i++)if(radF(S,i)<must(i))return 0;return moved?2:1}
 /* Two separate parts of the lap (far apart along it, close on the ground, and not crossing on a flyover) side by side: the roads are narrowed
    there to fit (finish), but never below 7 m (12 m when race-legal; or as mapped, if narrower), with a 2.6 m barrier line between. Closer than that, the lap can't be built */
 function selfHit(S,wt){const mw=st.fia?12:7,n=S.length,cs=30,gr=new Map();S.forEach((p,i)=>{const k=Math.floor(p[0]/cs)*100003+Math.floor(p[1]/cs);if(!gr.has(k))gr.set(k,[]);gr.get(k).push(i)});
-  const tan=i=>{const a=S[(i+n-1)%n],b=S[(i+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[(b[0]-a[0])/l,(b[1]-a[1])/l]};
+  const tan=i=>{const a=S[(i+n-1)%n],b=S[(i+1)%n],l=hyp(b[0]-a[0],b[1]-a[1])||1;return[(b[0]-a[0])/l,(b[1]-a[1])/l]};
   for(let i=0;i<n;i++){const cx=Math.floor(S[i][0]/cs),cy=Math.floor(S[i][1]/cs);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of gr.get((cx+dx)*100003+cy+dy)||[]){
-    const di=Math.abs(j-i),dd=Math.min(di,n-di)*DS,D=Math.hypot(S[j][0]-S[i][0],S[j][1]-S[i][1]);if(dd<2*D+12)continue;
+    const di=Math.abs(j-i),dd=Math.min(di,n-di)*DS,D=hyp(S[j][0]-S[i][0],S[j][1]-S[i][1]);if(dd<2*D+12)continue;
     const ti=tan(i),tj=tan(j);if(Math.abs(ti[0]*tj[0]+ti[1]*tj[1])<0.5&&D<12)continue; /* a crossing: the flyover takes it */
     if(D<(Math.min(wt[i],mw)+Math.min(wt[j],mw))/2+2.6)return true}}
   return false}
@@ -1389,6 +1391,9 @@ function analyze(G,raw,eid,full){
     const H=lo.slice(0,-1).concat(up.slice(0,-1));let ha=0;for(let k=0;k<H.length;k++){const a=H[k],b=H[(k+1)%H.length];ha+=a[0]*b[1]-b[0]*a[1]}
     const fill=Math.abs(area)/Math.max(1,Math.abs(ha/2));fl.fill=fill;sc-=Math.max(0,fill-0.6)*90}
   {const lr=fl.lefts/n;if(lr<0.2||lr>0.8)sc-=12}
+  /* the corners that count, of 35 degrees or more (not the wiggles of an old street), and how many times round they turn the car in all: a lap round a
+     block turns it once, a real circuit 2.6 (Melbourne) to 4.3 times (Madrid), left and right */
+  {const big=C.filter(c=>Math.abs(c.ang)>=35);fl.big=big.length;fl.turn=big.reduce((a,c)=>a+Math.abs(c.ang),0)/360}
   // side streets: a short technical section is good, a lap of them is not, and a single-lane alley can't be made 12 m wide
   {const segs=[];let i0=-1;for(let i=0;i<=N;i++){const nar=i<N&&W[i]<10;if(nar&&i0<0)i0=i;if(!nar&&i0>=0){segs.push([i0,i-1]);i0=-1}}
     let best=0,dead=0,nar=0,alley=0;for(let i=0;i<N;i++){if(W[i]<10)nar++;if(W[i]<5.5)alley++}
@@ -1403,7 +1408,7 @@ function analyze(G,raw,eid,full){
   const r={P,E,S,K,R,C,N,L,longest,sk,iso,cross,near,wavg,wide,W,slow,med,fast,flow:fl,score:sc,kh:KH};
   /* FIA safety, roughly, before the lap is driven: a slow corner after 150 m or more of straight is a hard stop, and needs its run straight on */
   if(!G.real&&G.E){const L2=[];C.forEach((c,k)=>{const pv=C[(k-1+C.length)%C.length];if(c.v<190/3.6&&pv.after>=150)L2.push({c,want:clamp(15+(Math.min(330,c.v*3.6+pv.after*0.35)-c.v*3.6)*0.3,20,50)})});
-    const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;
+    const ro=runOffCheck(G,r,Array.from(W,w=>streetWidth(w)),L2);r.score-=ro.bad*35;r.weak=ro.miss.map(c=>E[c.i0]); /* (streets where something is wrong: where refineLaps looks first) */
     /* a car park or a square has no excuse: there is open ground all round, so a hard stop laid in one without its run straight on is laid wrong. Such a lap seldom wins */
     for(const c of ro.miss){let t=0;for(let i=c.i0;i<=c.i1;i++){const e=G.E[E[((i%N)+N)%N]];if(e&&e.tmp===1)t=1}if(t)r.score-=60}C.forEach(c=>c.esc=null)}
   if(full)finish(G,r);
@@ -1664,26 +1669,70 @@ function secCheck(G,r){const N=r.N,wrap=k=>((k%N)+N)%N,out=[],miss=new Set(r.ro?
    that carries straight on (closed for the race, with an impact barrier at its end), or out across an open car park. The run may bend up to 20 degrees
    off the approach, and must not reach another part of the lap. Each corner keeps the run it found, for the 3D escape road */
 function runOffCheck(G,r,Wd,list){const N=r.N,S=r.S,wrap=k=>((k%N)+N)%N,onLap=new Set(r.E);
-  if(!G.escG){const g=new Map();G.E.forEach((e,k)=>{if(e.tmp||e.tu||e.br||!e.pts)return;const hw=Math.max(3,Math.min(e.w,20)/2);for(let q=1;q<e.pts.length;q++){const a=e.pts[q-1],b=e.pts[q],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));
+  if(!G.escG){const g=new Map();G.E.forEach((e,k)=>{if(e.tmp||e.tu||e.br||!e.pts)return;const hw=Math.max(3,Math.min(e.w,20)/2);for(let q=1;q<e.pts.length;q++){const a=e.pts[q-1],b=e.pts[q],n=Math.max(1,Math.ceil(hyp(b[0]-a[0],b[1]-a[1])/4));
       for(let j=0;j<=n;j++){const x=a[0]+(b[0]-a[0])*j/n,y=a[1]+(b[1]-a[1])*j/n,c=Math.floor(x/20)*100003+Math.floor(y/20);let l=g.get(c);if(!l)g.set(c,l=[]);l.push(x,y,hw,k)}}});
     G.escG=g;G.lotB=(G.lots||[]).map(L=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of L.P){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}return{P:L.P,x0,y0,x1,y1}})}
   const inP=(Pl,x,y)=>{let c=false;for(let i=0,j=Pl.length-1;i<Pl.length;j=i++){const a=Pl[i],b=Pl[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
   const lapG=new Map();S.forEach((q,i)=>{const c=Math.floor(q[0]/20)*100003+Math.floor(q[1]/20);let l=lapG.get(c);if(!l)lapG.set(c,l=[]);l.push(i)});
   const open=(x,y,from)=>{const cx=Math.floor(x/20),cy=Math.floor(y/20);
-    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of lapG.get((cx+dx)*100003+cy+dy)||[]){const d=Math.abs(j-from),dd=Math.min(d,N-d);if(dd<12)continue;if(Math.hypot(S[j][0]-x,S[j][1]-y)<Wd[j]/2+4)return 0}
-    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const l=G.escG.get((cx+dx)*100003+cy+dy);if(l)for(let k=0;k<l.length;k+=4)if(!onLap.has(l[k+3])&&Math.hypot(l[k]-x,l[k+1]-y)<l[k+2])return 1}
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const j of lapG.get((cx+dx)*100003+cy+dy)||[]){const d=Math.abs(j-from),dd=Math.min(d,N-d);if(dd<12)continue;if(hyp(S[j][0]-x,S[j][1]-y)<Wd[j]/2+4)return 0}
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const l=G.escG.get((cx+dx)*100003+cy+dy);if(l)for(let k=0;k<l.length;k+=4)if(!onLap.has(l[k+3])&&hyp(l[k]-x,l[k+1]-y)<l[k+2])return 1}
     for(const L of G.lotB)if(x>L.x0&&x<L.x1&&y>L.y0&&y<L.y1&&inP(L.P,x,y))return 2;return 0};
   let n=0,bad=0;const miss=[];
-  for(const{c,want}of list){n++;const i0=wrap(c.i0),a=S[wrap(i0-4)],q=S[i0],tl=Math.hypot(q[0]-a[0],q[1]-a[1])||1,tx=(q[0]-a[0])/tl,ty=(q[1]-a[1])/tl,so=c.ang>0?-1:1;
+  for(const{c,want}of list){n++;const i0=wrap(c.i0),a=S[wrap(i0-4)],q=S[i0],tl=hyp(q[0]-a[0],q[1]-a[1])||1,tx=(q[0]-a[0])/tl,ty=(q[1]-a[1])/tl,so=c.ang>0?-1:1;
     let found=null;
     for(const st0 of[0,-2,-4,1])for(const dg of[0,8,-8,15,-15,20,-20]){if(found)break;const i=wrap(i0+st0),o=S[i],ca=Math.cos(dg*Math.PI/180),sa=Math.sin(dg*Math.PI/180),dx=tx*ca-ty*sa,dy=tx*sa+ty*ca;
       let good=true,kind=0;for(let d=Wd[i]/2+2;d<=Wd[i]/2+want&&good;d+=4){const t=open(o[0]+dx*d,o[1]+dy*d,i);if(!t)good=false;else kind|=t}
       if(good)found={x:o[0],y:o[1],dx,dy,want,kind:kind&2?'lot':'street',i}}
     if(found)c.esc=found;else{bad++;miss.push(c)}}
   return{n,bad,miss}}
+/* The laps a first search finds are only starting points. Each is then worked on the way a track designer would: take out a stretch of it (most often
+   one with something wrong: a hard stop with nowhere to run off, a block of stop-and-go corners, a straight that is too long), find another way between
+   its two ends through the streets round it, and keep the change if the lap is better for it. The stretch goes the quickest other way, or by way of a
+   junction off to one side, or through a car-park section nearby. The laps stay apart: two that come to share most of their streets are one layout, and
+   only the better is kept */
+const lapWorth=r=>r.score+200*charOf({flow:r.flow,km:r.L/1000,nt:r.C.length,med:r.med,fast:r.fast});
+async function refineLaps(G,laps,rand,o){
+  if(!laps.length)return{n:0,won:0};
+  const{cost,fac,bend,hubs,MV,side,fmin}=o,nE=G.E.length,nV=G.V.length,banN=new Uint8Array(nV),noise=new Float64Array(nE),sh=(a,b)=>{let s=0;for(const k of a.set)if(b.set.has(k))s+=G.elen[k];return s>0.7*Math.min(a.len,b.len)};
+  const order=(es,v)=>{const vs=[];for(const k of es){vs.push(v);const e=G.E[k];v=e.a===v?e.b:e.a}return vs};
+  for(const c of laps){c.vs=order(c.es,c.v0);c.worth=lapWorth(c)}
+  const pv=new Map();for(const k of G.lotE)pv.set(k,[(G.vx[G.E[k].a]+G.vx[G.E[k].b])/2,(G.vy[G.E[k].a]+G.vy[G.E[k].b])/2]);
+  const hg=new Map();for(const h of hubs){const k=Math.floor(G.vx[h]/250)*100003+Math.floor(G.vy[h]/250);let l=hg.get(k);if(!l)hg.set(k,l=[]);l.push(h)}
+  const hubNear=(x,y,R)=>{for(let t=0;t<12;t++){const a=rand()*2*Math.PI,d=R*Math.sqrt(rand()),l=hg.get(Math.floor((x+d*Math.cos(a))/250)*100003+Math.floor((y+d*Math.sin(a))/250));if(l)return l[Math.floor(rand()*l.length)]}return-1};
+  const hf=fmin*0.55*0.7;let n=0,won=0;
+  for(;n<o.n;n++){
+    if(!await o.beat(n))break;
+    if(n%6===0){const sd=rand()<0.35;for(let i=0;i<nE;i++)noise[i]=G.elen[i]*(sd&&side[i]&&fac[i]<Infinity?Math.min(fac[i],fmin*1.15):fac[i])*(1-0.3*bend[i])*(0.55+rand())}
+    const c=laps[Math.min(Math.floor(rand()*laps.length),Math.floor(rand()*laps.length*1.5))],m=c.es.length;if(m<6)continue;
+    /* the stretch to take out: round a weak spot half the time */
+    const want=250+rand()*rand()*1900;let i=Math.floor(rand()*m),cut=0,q=0;
+    if(c.weak.length&&rand()<0.6){const w=c.es.indexOf(c.weak[Math.floor(rand()*c.weak.length)]);if(w>=0){i=w;let back=rand()*want;while(back>0&&q<m/2){i=(i-1+m)%m;back-=G.elen[c.es[i]];q++}q=0}}
+    while(cut<want&&q<m-3){cut+=G.elen[c.es[(i+q)%m]];q++}
+    const a=c.vs[i],b=c.vs[(i+q)%m],kept=[];if(a===b)continue;
+    for(let t=q;t<m;t++)kept.push(c.es[(i+t)%m]);
+    const gone=[];for(let t=0;t<q;t++)gone.push(c.es[(i+t)%m]);
+    const ban=[];for(let t=q;t<m;t++){const v=c.vs[(i+t)%m];banN[v]=1;ban.push(v)}banN[a]=1;ban.push(a);
+    const pen=1.3+rand()*2.5;for(const k of gone)noise[k]*=pen;
+    const lim=(cut*1.3+700)*fmin*2.2,way=(u,v)=>dijkstra(G,noise,u,v,banN,null,hf,lim),mx=(G.vx[a]+G.vx[b])/2,my=(G.vy[a]+G.vy[b])/2;
+    let p=null;const kind=rand(),block=(p,u)=>{for(const k of p){const e=G.E[k];u=e.a===u?e.b:e.a;banN[u]=1;ban.push(u)}};
+    if(kind<0.3)p=way(a,b);
+    else{let s=-1;
+      if(kind>0.8&&pv.size){const near=[];for(const[k,z]of pv)if(Math.hypot(z[0]-mx,z[1]-my)<cut*0.6+500)near.push(k);if(near.length)s=near[Math.floor(rand()*near.length)]}
+      if(s>=0){let[x,y]=[G.E[s].a,G.E[s].b];if(Math.hypot(G.vx[x]-G.vx[a],G.vy[x]-G.vy[a])>Math.hypot(G.vx[y]-G.vx[a],G.vy[y]-G.vy[a]))[x,y]=[y,x];
+        if(!banN[x]&&!banN[y]||x===a||y===b){const was=banN[y];banN[y]=1;const p1=x===a?[]:way(a,x);if(!was)banN[y]=0;if(p1){block(p1,a);banN[y]=1;ban.push(y);const p2=y===b?[]:way(y,b);if(p2)p=p1.concat([s],p2)}}}
+      else{const x=hubNear(mx,my,cut*0.55+120);if(x>=0&&!banN[x]){const p1=way(a,x);if(p1){block(p1,a);const p2=way(x,b);if(p2&&p2.length&&p1.length)p=p1.concat(p2)}}}}
+    for(const v of ban)banN[v]=0;for(const k of gone)noise[k]/=pen;
+    if(!p||!p.length)continue;
+    const es=p.concat(kept);let len=0;for(const k of es)len+=G.elen[k];if(len<3500||len>7100)continue;
+    const set=new Set(es);if(set.size!==es.length)continue;let same=es.length===m;if(same)for(const k of es)if(!c.set.has(k)){same=false;break}if(same)continue;
+    const vs=order(es,a);if(MV&&!vs.some(v=>MV.includes(v)))continue;
+    const{pts,eid}=loopPoints(G,es,a),r=analyze(G,pts,eid,false);o.seen&&o.seen();if(!r)continue;const worth=lapWorth(r);if(worth<=c.worth+0.01)continue;
+    Object.assign(r,{raw:pts,eid,set,len,es,vs,v0:a,worth});
+    if(laps.some(x=>x!==c&&sh(x,r)&&x.worth>=worth))continue;
+    won++;const z=laps.indexOf(c);laps[z]=r;for(let t=laps.length-1;t>=0;t--)if(laps[t]!==r&&laps.length>1&&sh(laps[t],r))laps.splice(t,1);laps.sort((x,y)=>y.worth-x.worth)}
+  return{n,won}}
 async function generate(G,seed,opt,onProg){ // laps of every length the FIA allows: each try aims at its own, anywhere from 3.5 to 7 km
-  if(typeof opt==='number')opt={min:opt,max:opt};
-  const MIN=opt.min??400,MAX=opt.max??1300,QUIET=opt.quiet??350;
     const rand=rng(seed),hubs=[];for(let i=0;i<G.V.length;i++)if(G.cs[i+1]-G.cs[i]>=3)hubs.push(i);
     if(hubs.length<10)return [];
     const nE=G.E.length,nV=G.V.length,cost=new Float64Array(nE),fac=new Float64Array(nE),banN=new Uint8Array(nV),banE=new Uint8Array(nE);
@@ -1702,11 +1751,11 @@ async function generate(G,seed,opt,onProg){ // laps of every length the FIA allo
       for(let v=0;v<nV;v++)if(deg(v)>=2)dm=Math.min(dm,Math.hypot(G.vx[v]-x,G.vy[v]-y));G.mustD=dm;
       if(dm<=600){MV=[];for(let v=0;v<nV;v++)if(deg(v)>=2&&Math.hypot(G.vx[v]-x,G.vy[v]-y)<=dm+120)MV.push(v)}}
     const lotC=[]; /* laps planned around a car-park section, kept apart so the street laps can't crowd them out */
-    const cands=[],t0=performance.now();let tries=0,last=t0,bestAvg=-1e9,lastImp=t0;
+    const cands=[],t0=performance.now();let tries=0,last=t0;
     const pick=(from,lo,hi)=>{for(let k=0;k<80;k++){const h=hubs[Math.floor(rand()*hubs.length)],d=Math.hypot(G.vx[h]-G.vx[from],G.vy[h]-G.vy[from]);if(d>=lo&&d<=hi)return h}return -1};
     for(;;){
-      const now=performance.now(),el=now-t0;
-      if(el>MAX||(el>MIN&&cands.length>=6&&now-lastImp>QUIET))break;
+      const now=performance.now();
+      if(tries>=(cands.length>=6?90:600)||now-t0>(cands.length>=3?5000:12000))break; /* (a set number of tries, not a time, so the same seed gives the same laps on any device) */
       // Yield even when every route is rejected before scoring.
       if(now-last>32){
         onProg(tries,cands.length);
@@ -1736,19 +1785,60 @@ async function generate(G,seed,opt,onProg){ // laps of every length the FIA allo
       if(fe&&ok)edges.push(foc);
       if(!ok||len<target*0.65)continue;
       const{pts,eid}=loopPoints(G,edges,A);const r=analyze(G,pts,eid,false);if(!r)continue;
-      const set=new Set(edges);r.raw=pts;r.eid=eid;r.set=set;r.len=len;
+      const set=new Set(edges);r.raw=pts;r.eid=eid;r.set=set;r.len=len;r.es=edges;r.v0=A;
       const into=fe?lotC:cands;
       let dup=-1;for(let k=0;k<into.length;k++){let sh=0;for(const ei of set)if(into[k].set.has(ei))sh+=G.elen[ei];if(sh>0.7*Math.min(len,into[k].len)){dup=k;break}}
       if(dup>=0){if(r.score>into[dup].score)into[dup]=r}else into.push(r);
-      into.sort((x,y)=>y.score-x.score);if(into.length>(fe?4:12))into.length=fe?4:12;if(fe)continue;
-      const top=cands.slice(0,5),avg=top.reduce((s,c)=>s+c.score,0)/5;if(avg>bestAvg+0.3){bestAvg=avg;lastImp=performance.now()}
+      into.sort((x,y)=>y.score-x.score);if(into.length>(fe?3:10))into.length=fe?3:10;if(fe)continue;
     }
-    /* up to 4 of the 12 places go to laps through a car park, if any were found */
-    const keep=cands.slice(0,12-lotC.length),sh=(a,b)=>{let s2=0;for(const ei of a.set)if(b.set.has(ei))s2+=G.elen[ei];return s2>0.7*Math.min(a.len,b.len)};
+    /* up to 3 of the 10 places go to laps through a car park, if any were found */
+    const keep=cands.slice(0,10-lotC.length),sh=(a,b)=>{let s2=0;for(const ei of a.set)if(b.set.has(ei))s2+=G.elen[ei];return s2>0.7*Math.min(a.len,b.len)};
     for(const c of lotC)if(!keep.some(k=>sh(c,k)))keep.push(c);
-    for(const c of cands)if(keep.length<12&&!keep.includes(c))keep.push(c);
-    return keep.sort((x,y)=>y.score-x.score);
+    for(const c of cands)if(keep.length<10&&!keep.includes(c))keep.push(c);
+    const t1=performance.now();let tl=t1;
+    await refineLaps(G,keep,rand,{cost,fac,bend,hubs,MV,side,fmin,n:1500,beat:async n=>{const t=performance.now();if(t-t1>9000)return false;
+      if(t-tl>32){onProg(tries+n,keep.length);await tick();if(opt.alive&&!opt.alive())return false;tl=performance.now()}return true}});
+    return keep.sort((x,y)=>y.worth-x.worth);
 }
+
+/* The search runs on background threads, one for each core up to four, so the page stays smooth and the laps get several times the thought. It is always
+   the same four searches, each from a seed of its own and each of a set number of steps, however many threads they are shared between: the same link
+   gives the same layouts on a phone and on a desktop (only a very slow device, past 14 s, stops early). Without threads, one of the four runs here */
+const SEARCHES=4;
+function searchSrc(){return[`const g=${g},DS=${DS},T0=${T0},MASS=${MASS},RHO=${RHO},CLA=${CLA},CLA_DRS=${CLA_DRS},RC=${RC},CLASSF=${JSON.stringify(CLASSF)},LOTFLOW=new Set(${JSON.stringify([...LOTFLOW])});let st,WXG;`,
+  `const clamp=${clamp},fz=${fz},muT=${muT},wxA=${wxA},ayMax=${ayMax},vCorner=${vCorner},hyp=${hyp},tick=${tick},lapWorth=${lapWorth};`,
+  rng,dijkstra,loopPoints,keyholes,radF,unfold,selfHit,resample,smooth,curvature,findCorners,segX,streetWidth,filletStreets,analyze,runOffCheck,charOf,refineLaps,generate,graphIn,
+  `onmessage=async e=>{const m=e.data;if(m.G){self.G=graphIn(m.G);st=m.st;WXG=m.WXG;return}const L=await generate(self.G,m.seed,{},(n,c)=>postMessage({k:m.k,n,c}));postMessage({k:m.k,done:L.map(c=>({raw:c.raw,eid:c.eid,es:c.es,len:c.len,worth:c.worth}))})}`].join('\n')}
+/* the street network as a few flat arrays, which a thread takes in a moment (tens of thousands of separate streets would hold the page up), and back */
+function graphOut(G){const n=G.E.length,names=new Map([['',0]]),cl=[],ci=new Map(),F=new Float64Array(n*3),I=new Int32Array(n*8),xt=[];let np=0;for(const e of G.E)np+=e.pts.length;
+  const P=new Float64Array(np*2);let q=0;
+  G.E.forEach((e,i)=>{if(!ci.has(e.cls)){ci.set(e.cls,cl.length);cl.push(e.cls)}const nm=e.name||'';if(!names.has(nm))names.set(nm,names.size);
+    F[i*3]=e.len;F[i*3+1]=e.w;I.set([e.a,e.b,e.pts.length,ci.get(e.cls),names.get(nm),(e.ow?1:0)|(e.br?2:0)|(e.tu?4:0),e.ly||0,G.alive[i]?1:0],i*8);if(e.tmp)xt.push([i,e.tmp,e.sty]);for(const p of e.pts){P[q++]=p[0];P[q++]=p[1]}});
+  return{F,I,P,cl,xt,nV:G.V.length,cs:G.cs,ce:G.ce,ct:G.ct,vx:G.vx,vy:G.vy,elen:G.elen,lots:(G.lots||[]).map(L=>({P:L.P})),lat0:G.lat0,lon0:G.lon0,kx:G.kx,ky:G.ky}}
+function graphIn(m){const E=[],alive=[],{F,I,P}=m;let q=0;for(let i=0;i<I.length/8;i++){const pts=[];for(let k=I[i*8+2];k>0;k--){pts.push([P[q],P[q+1]]);q+=2}const f=I[i*8+5],nm=I[i*8+4];
+    E.push({a:I[i*8],b:I[i*8+1],pts,len:F[i*3],w:F[i*3+1],cls:m.cl[I[i*8+3]],name:nm?'#'+nm:'',ow:!!(f&1),br:!!(f&2),tu:!!(f&4),ly:I[i*8+6]});alive.push(!!I[i*8+7])}
+  for(const[i,t,s]of m.xt){E[i].tmp=t;E[i].sty=s}
+  return{...m,V:{length:m.nV},E,alive}}
+async function findLaps(G,seed,alive,onProg){
+  const sd=k=>(seed+k*7919)%1e6|0,got=[],cnt=[];let ok=false;
+  if(typeof Worker!=='undefined')try{
+    const url=URL.createObjectURL(new Blob([searchSrc()],{type:'text/javascript'})),nw=Math.min(SEARCHES,Math.max(1,navigator.hardwareConcurrency||2)),ws=[],msg={G:graphOut(G),st:{turns:st.turns,fia:st.fia,must:st.must},WXG};let nx=0,tm;
+    try{await new Promise((res,rej)=>{let left=SEARCHES;tm=setInterval(()=>{if(!alive())res()},150);
+      for(let j=0;j<nw;j++){const w=new Worker(url),next=()=>{if(nx<SEARCHES){w.postMessage({k:nx,seed:sd(nx)});nx++}};ws.push(w);w.onerror=e=>{e.preventDefault();rej(new Error(e.message))};
+        w.onmessage=e=>{const m=e.data;if(m.done){got[m.k]=m.done;if(!--left)res();else next();return}cnt[m.k]=[m.n,m.c];onProg(cnt.reduce((a,x)=>a+(x?x[0]:0),0),cnt.reduce((a,x)=>a+(x?x[1]:0),0))};
+        w.postMessage(msg);next()}});ok=true}finally{clearInterval(tm);for(const w of ws)w.terminate();URL.revokeObjectURL(url)}
+  }catch(e){console.warn('Layout search threads unavailable',e)}
+  if(!alive())return[];
+  if(!ok){got.length=0;got.push(await generate(G,sd(0),{alive},onProg))}
+  /* the best of them all, each with most of its way (half) over 60 m from every other's: two that run down the two sides of one avenue are one layout; up to 4 of the 12 places are kept for laps through a car park or square */
+  const all=got.flat().filter(Boolean).sort((a,b)=>b.worth-a.worth),keep=[],lot=c=>c.es.some(k=>G.E[k].tmp===1);
+  const cells=new Map(),where=c=>{let m=cells.get(c);if(!m){m=[new Set(),[]];const Q=c.raw,n=Q.length;for(let i=0,t=0;i<n;i++){const a=Q[i],b=Q[(i+1)%n],L=hyp(b[0]-a[0],b[1]-a[1]);for(;t<L;t+=40)m[1].push([a[0]+(b[0]-a[0])*t/L,a[1]+(b[1]-a[1])*t/L]);t-=L}
+    for(const p of m[1]){const x=Math.floor(p[0]/40),y=Math.floor(p[1]/40);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)m[0].add((x+i)*100003+y+j)}cells.set(c,m)}return m};
+  for(const c of all)c.set=new Set(c.es);
+  const own=c=>!keep.some(k=>{const a=where(c)[1],b=where(k)[0];let s=0;for(const p of a)if(b.has(Math.floor(p[0]/40)*100003+Math.floor(p[1]/40)))s++;return s>0.5*a.length});
+  let lots=0;for(const c of all){if(keep.length>=12)break;if(own(c)){keep.push(c);if(lot(c))lots++}}
+  if(lots<4){const more=all.filter(c=>lot(c)&&!keep.includes(c));for(const c of more){if(lots>=4)break;if(!own(c))continue;if(keep.length>=12){let t=keep.length-1;while(t>=0&&lot(keep[t]))t--;if(t<4)break;keep.splice(t,1)}keep.push(c);lots++}}
+  return keep.map(c=>{const r=analyze(G,c.raw,c.eid,false);return r&&Object.assign(r,c)}).filter(Boolean).sort((a,b)=>b.worth-a.worth)}
 
 /* ---------- flow ---------- */
 let ranking=null;
@@ -1805,13 +1895,14 @@ function fiaOf(r){const N=r.N,longest=Math.max(...r.C.map(c=>c.after));let w12=0
   const R=[['Lap length 3.5–7 km',r.L>=3500&&r.L<=7000?1:Math.max(0,1-Math.max(3500-r.L,r.L-7000)/1500)],['Longest straight ≤ 2 km',longest<=2000?1:Math.max(0,1-(longest-2000)/1000)],
     ['Track width ≥ 12 m',w12,`${Math.round(w12*100)}% of the lap`],['Start straight ≥ 15 m wide',Math.min(1,r.startW/15),`${Math.round(r.startW)} m`],
     ['Grid fits, 250 m+ to Turn 1',Math.min(1,r.grid/160)*Math.min(1,r.run/250)],['No level crossings',r.cross?0:1],...(r.ro?[['Run-off at hard-braking corners',r.ro.n?1-r.ro.bad/r.ro.n:1,`${r.ro.bad} of ${r.ro.n} without`]]:[])];
-  const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,core:ok.filter(x=>!/wide/.test(x[0])).length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
+  const ok=R.filter(x=>x[1]>=0.999);return{pass:ok.length,ro:r.ro&&r.ro.n?r.ro.bad/r.ro.n:0,core:ok.filter(x=>!/wide/.test(x[0])).length,total:R.length,score:R.reduce((a,x)=>a+x[1],0),w12,miss:R.filter(x=>x[1]<0.999).map(x=>x[2]?`${x[0]} (${x[2]})`:x[0])}}
 // the layouts for this area, put in order: the FIA rules met, and the lap's character, and how it races
 /* character, 0 (a lap of boulevards round a block) to about 1.15 (a designed circuit): corners as often as a real circuit has them (about 3.5 a km), a good
    share of the lap spent cornering, medium and fast corners, corners that link into the next, a technical section; a lap that's mostly straights, or
    a convex loop that never folds back on itself, loses */
-function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=c.nt/c.km;
-  return Math.min(per,4)/4*0.3+Math.min(f.cornerPct||0,25)/25*0.3+Math.min((c.med||0)+(c.fast||0),6)/6*0.25+Math.min(f.linked||0,6)/6*0.2+(f.tech?0.1:0)-Math.max(0,(f.fill||0)-0.6)*0.75-Math.max(0,(f.straightPct||0)-70)/100}
+function charOf(c){const f=c.flow;if(!f||!c.km)return 0;const per=(f.big||0)/c.km;
+  return Math.min(per,3)/3*0.2+clamp(((f.turn||0)-1)/2.5,0,1)*0.35+Math.min(f.cornerPct||0,25)/25*0.25+Math.min((c.med||0)+(c.fast||0),6)/6*0.2+Math.min(f.linked||0,6)/6*0.12+(f.tech?0.06:0)
+    -Math.max(0,(f.fill||0)-0.6)*0.6-Math.max(0,(f.straightPct||0)-70)/100-Math.max(0,per-3.8)*0.2}
 /* every layout found for the area (st.candAll) is checked at the road width asked for; the ones that can't be built at it (widened to 12 m, a road
    runs into another part of the lap) are left out of the list (st.cands) until the width goes back */
 /* the street laps that come out best but have no car-park or square section of their own: where a lap passes both ends of a section (the two points
@@ -1863,13 +1954,13 @@ async function rankCands(tok=st.btok,skipRace=false){const cur=st.cands[st.idx],
     await tick();if(tok!==st.btok)return -1;
     fill(c,analyze(G,c.raw,c.eid,true))
   }
-  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp((c.ot!=null&&c.ot>=0?c.ot:c.otG)||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0); /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
+  const rk=c=>(c.fia.core??c.fia.pass)*0.7+c.fia.score*0.5+charOf(c)*1.5+Math.sqrt(clamp((c.ot!=null&&c.ot>=0?c.ot:c.otG)||0,0,80))/12+((c.secs||[]).some(x=>x.ok)?0.15:0)-((c.secs||[]).some(x=>!x.safe)?0.6:0)-(c.fia.miss.some(m=>/^Lap length|^No level/.test(m))?1:0)-(c.fia.ro||0)*0.5; /* (passes with diminishing returns: the first few a race matter most, and a lap of long straights shouldn't win on them alone. A car-park section is worth about as much as going from 15 passes a race to 20: it's the kind of place a street race is remembered for) */
   /* a dull lap that passes a car park or square: the same lap with a section through it, where one makes it better */
   if(!G.real&&!cands.some(c=>c.from)){busy('Trying car-park sections in the best layouts…');await tick();if(tok!==st.btok)return -1;for(const u of lotUpgrades(G,cands,rk,fill))cands.push(u)}
   /* racing a layout only tells how many passes it gives, worth 0.75 at most in its rank: a layout already further than that behind the best can't
      reach the top, so it isn't raced, and ranks among the others with the middle count of those that were (guessed, so not shown in the list) */
   {const base=c=>{const o=c.ot,g=c.otG;c.ot=null;c.otG=0;const v=rk(c);c.ot=o;c.otG=g;return v},ok=cands.filter(c=>c.r),top=Math.max(...ok.map(base));
-    const race=ok.filter(c=>base(c)+0.75>=top);
+    const race=ok.slice().sort((a,b)=>base(b)-base(a)).filter((c,i)=>i<4||i<7&&base(c)+0.75>=top); /* (the best four always, and never more than seven) */
     const controller=ranking=new AbortController(),skip=$('#skipRank');
     try{
       if(skipRace)controller.abort();
@@ -1893,7 +1984,7 @@ async function rankCands(tok=st.btok,skipRace=false){const cur=st.cands[st.idx],
   cands.sort((a,b)=>(rk(b)-rk(a))||(b.score-a.score)); /* the rules met, then what the lap is like to drive and watch: the width rules count only by how near the lap comes to them (wide roads are the straight ones, and no real street circuit is 12 m wide all round), the others in full. Missing the lap length or crossing itself never pays */busy(false);st.cands=cands.filter(c=>c.ok);return cur?st.cands.indexOf(cur):-1}
 async function build(noShow,tok,skipRace=false){if(tok==null)tok=nextBuild();
   busy('Testing layouts…');
-  const cands=await generate(st.G,st.seed,{alive:()=>tok===st.btok},(n,c)=>tok===st.btok&&busy(`Testing layouts… ${n} tried, ${c} good`));if(tok!==st.btok)return;
+  const cands=await findLaps(st.G,st.seed,()=>tok===st.btok,(n,c)=>tok===st.btok&&busy(`Designing layouts… ${n} tried, working on the best ${c}`));if(tok!==st.btok)return;
   busy(false);st.cands=st.candAll=cands;
   if(!cands.length){if(!noShow)status(st.must?(st.G.mustD>600?`No street within 600 m of ${st.must.name}: set Must pass to Anywhere, or drop the pin nearer a road.`:`No loop of 3.5–7 km that passes ${st.must.name} fits these streets. Try a pin on a bigger road, or set Must pass to Anywhere.`):'No loop of 3.5–7 km fits these streets. Draw a bigger box, or try a denser part of town.',true);return}
   await rankCands(tok,skipRace);if(tok!==st.btok||noShow)return;
@@ -12282,7 +12373,7 @@ function cityEls(raw){ // the parts of a city download that the 3D view uses, ke
         /* (a building or a part of one: its heights, colours, materials and roof, whether it has walls at all (a canopy or a part that is only a
            sloping roof doesn't), and, for a tower, how it's built: a lattice tower is open ironwork, not a block) */
         const bAt=o=>{o.h=mapMetres(t.height);o.l=t['building:levels'];o.c=t['building:colour'];o.rc=t['roof:colour'];o.mh=mapMetres(t.min_height);o.ml=t['building:min_level'];o.hi=t.historic;o.rs=t['roof:shape'];o.rh=mapMetres(t['roof:height']);o.ro=t['roof:orientation'];o.rd=t['roof:direction'];
-          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1;if(t._far)o.far=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
+          o.bt=t.building;o.bp=t['building:part'];o.wl=t.wall;o.m=t['building:material'];o.am=t.amenity;o.rel=t.religion;o.ls=t.leisure;o.mm=t.man_made;o.tt=t['tower:type'];o.tr=t.tourism;if(t.start_date)o.yr=t.start_date;if(t.wikidata)o.wd=1;if(t.indoor||t.room)o.ind=1;if(t._far)o.far=1; /* (a room mapped inside a building, not a part of its outside) */const BR=/^brown$/i;if(BR.test(o.c||''))o.c='#7b5b45';if(BR.test(o.rc||''))o.rc='#6e5240'; /* (CSS brown is a red) */if(/^(lattice|lattice_guyed)$/.test(t['tower:construction']||''))o.lat=1;return o};
         if(e.type==='way'&&e.geometry){const o={k:kind,id:e.id,g:R(e.geometry),h:t.height,l:t['building:levels'],c:t['building:colour'],rc:t['roof:colour']};if(kind==='lu')o.lu=t.landuse;if(kind==='water'&&t._hole)o.hole=1;
           if(kind==='b'||kind==='part'){bAt(o);if(t.name&&((t.tourism&&!/^(hotel|hostel|guest_house|apartment|motel|chalet)$/.test(t.tourism))||t.historic||t.wikidata&&!/^(hotel|apartments|residential|house|office|commercial|retail)$/.test(t.building)||t.man_made==='tower'||t.leisure==='stadium'||/^(place_of_worship|townhall|theatre|museum|university|library|arts_centre)$/.test(t.amenity||'')||/^(church|cathedral|mosque|temple|synagogue|stadium|government|train_station)$/.test(t.building)||parseFloat(t.height)>=60))o.n=t.name}
           el.push(o)}
@@ -13122,8 +13213,8 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     const key=Math.floor(cx/80)*100003+Math.floor(cy/80);
     if(!partCells.has(key))partCells.set(key,[]);
     partCells.get(key).push({e,v,cx,cy})}
-  const plainT=b=>!!b.hi||/^(church|cathedral|chapel|mosque|temple|synagogue|shrine|triumphal_arch|monument|tower|castle|palace|bell_tower|ruins)$/.test(b.bt||'');
-  let sloped=false;const prism=(v,ts,y0,y1,col,arrW,uvW,colW,plain,bottom,seed,su=3.4,sv=3.3)=>{if(night&&arrW&&!sloped)towerTop(v,y0,y1,seed,neon,glow);let u=0;const AA=arrW&&WA.get(arrW),sid=Math.abs(seed|0)%4093,kd=AA&&wkOf(arrW,Math.abs(seed|0));for(let i=0;i<v.length;i++){const a=v[i],bb=v[(i+1)%v.length],l=a.distanceTo(bb),whole=AA&&l>su*.7;if(whole)u=Math.ceil(u-1e-6);const u1=u+(whole?Math.max(1,Math.round(l/su)):l/su),sh=0.86+((i*7+seed)%5)*0.035;
+  const plainT=b=>/^(monument|memorial|ruins|archaeological_site|city_gate|citywalls|castle|fort|citadel|tomb|wayside_shrine|milestone|boundary_stone)$/.test(b.hi||'')||/^(church|cathedral|chapel|mosque|temple|shrine|triumphal_arch|monument|tower|castle|bell_tower|ruins)$/.test(b.bt||'');
+  let sloped=false,prK=0;const prism=(v,ts,y0,y1,col,arrW,uvW,colW,plain,bottom,seed,su=3.4,sv=3.3)=>{if(night&&arrW&&!sloped)towerTop(v,y0,y1,seed,neon,glow);let u=0;const AA=arrW&&WA.get(arrW),sid=Math.abs(seed|0)%4093,kd=AA&&(prK||wkOf(arrW,Math.abs(seed|0)));for(let i=0;i<v.length;i++){const a=v[i],bb=v[(i+1)%v.length],l=a.distanceTo(bb),whole=AA&&l>su*.7;if(whole)u=Math.ceil(u-1e-6);const u1=u+(whole?Math.max(1,Math.round(l/su)):l/su),sh=0.86+((i*7+seed)%5)*0.035;
       const q=[a.x,y0,-a.y,bb.x,y0,-bb.y,bb.x,y1,-bb.y,a.x,y0,-a.y,bb.x,y1,-bb.y,a.x,y1,-a.y];if(plain){ppos.push(...q);for(let k=0;k<6;k++)pcol.push(col.r*sh,col.g*sh,col.b*sh)}else{arrW.push(...q);if(AA)for(let k=0;k<6;k++)AA.push(sid,kd,l/Math.max(u1-u,1e-3),sv);uvW.push(u,0,u1,0,u1,(y1-y0)/sv,u,0,u1,(y1-y0)/sv,u,(y1-y0)/sv);for(let k=0;k<6;k++)colW.push(col.r*sh,col.g*sh,col.b*sh)}u=u1}
     for(const t of ts){for(const q of t){ppos.push(v[q].x,y1,-v[q].y);pcol.push(col.r*0.92,col.g*0.92,col.b*0.92)}if(bottom)for(const q of t.slice().reverse()){ppos.push(v[q].x,y0,-v[q].y);pcol.push(col.r*0.55,col.g*0.55,col.b*0.55)}}};
   /* a roof so tall and steep that it is the tower's outside (one that leans in all the way up is mapped as walls with a 200 m roof on them): its
@@ -13194,7 +13285,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
      shafts with a balcony round them and a pencil cap */
   const buildMosque=(b,v2,ts,gb,h,c,ht)=>{const R=oRect(v2);if(!R)return 0;const A=arP(v2),{L,W,a0,a1,b0,b1,at}=R;let cx=0,cy=0;v2.forEach(v=>{cx+=v.x;cy+=v.y});cx/=v2.length;cy/=v2.length;if(!inP(v2,cx,cy)){const m=at((a0+a1)/2,(b0+b1)/2);cx=m.x;cy=m.y}
     const hw=clamp(Math.sqrt(A)*0.3+4,5,ht?Math.min(h,18):16),Rd=clamp(Math.min(L,W)*0.3,2.5,22),domeC=okCol(b.rc)?new T.Color(b.rc).multiplyScalar(NFk):K(b.id%3===0?0xc9a246:0x7f9497),gold=K(0xd8b04a);
-    prism(v2,ts,gb-1.5,gb+hw,c,wpos,wuv,wcol,true,false,b.id);const pin=offP(v2,-0.4,A);if(pin)band(v2,pin,gb+hw,gb+hw+0.8,c,1,1,1,0);
+    gWall(v2,gb-1.5,gb+hw,gb,c,b.id);capP(v2,gb+hw,c);const pin=offP(v2,-0.4,A);if(pin)band(v2,pin,gb+hw,gb+hw+0.8,c,1,1,1,0);
     cyl(cx,cy,gb+hw,gb+hw+Rd*0.35,Rd*1.02,Rd*1.02,c,24);domeG(cx,cy,gb+hw+Rd*0.35,Rd,Rd*1.1,domeC);const dt=gb+hw+Rd*1.45;cyl(cx,cy,dt,dt+Rd*0.25,0.12,0.12,gold,6);domeG(cx,cy,dt+Rd*0.12,0.35,0.35,gold);
     const n=A>1500?4:A>350?2:1,mh=Math.min(95,Math.max(hw+Rd*2.6,24,ht&&h>hw*1.8?h:0)),cs=[[a0,b0],[a1,b1],[a1,b0],[a0,b1]].slice(0,n);
     for(const[ca,cb]of cs){let q=null;for(const f of[2.5,4,6]){const w=at(ca+(ca===a0?f:-f),cb+(cb===b0?f:-f));if(inP(v2,w.x,w.y)){q=w;break}}if(!q)continue;
@@ -13229,6 +13320,159 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
   const buildArch=(b,v2,gb,h,c)=>{const R=oRect(v2);if(!R||R.ar>arP(v2)*1.25)return 0;const{a0,a1,b0,b1,ux,uy}=R,am=(a0+a1)/2,bm=(b0+b1)/2,ow=R.L*0.3,oh=h*0.62,m=R.at(am,bm),pa=(a0+am-ow/2)/2,pb=(am+ow/2+a1)/2,hw=(b1-b0)/2;
     for(const pc of[pa,pb]){const q=R.at(pc,bm);boxD(q.x,q.y,ux,uy,(am-ow/2-a0)/2,hw,gb-1,gb+h,c)}boxD(m.x,m.y,ux,uy,ow/2+0.05,hw,gb+oh,gb+h,c);
     const po=offP([R.at(a0,b0),R.at(a1,b0),R.at(a1,b1),R.at(a0,b1)],0.4,R.ar);if(po)band(po,[R.at(a0,b0),R.at(a1,b0),R.at(a1,b1),R.at(a0,b1)],gb+h*0.8,gb+h*0.84,c,1,1,0,1);return 1};
+  /* ---- the public buildings that aren't a church, a castle or a stadium: a museum, a station, a town hall, a court, a theatre, a hospital, a library,
+     a school, a sports hall, a synagogue. Usually the map gives only the outline, what it is for and perhaps a date, so each is built as that
+     kind is, old or modern: classical fronts with a portico, a clock tower or a dome; glass halls, blank galleries over a glazed ground floor, a
+     fly tower behind a lit marquee. Its date decides which, or a listing, or what it is made of, or else its number (the same every time) ---- */
+  const pubQ=(b,k)=>(Math.imul(Math.abs(b.id|0)+k*7919+13,2654435761)>>>0)/4294967296,
+    yearOf=s=>{const m=/(1\d\d\d|20\d\d)/.exec(s||''),c=/C(\d\d)/i.exec(s||'');return m?+m[1]:c?+c[1]*100-50:0};
+  const isMon=b=>/^(monument|memorial)$/.test(b.hi||'')||b.bt==='monument';
+  const pubKind=b=>{const bt=b.bt||'',am=b.am||'',tr=b.tr||'',ls=b.ls||'',nm=/^(|yes|public|civic|government)$/.test(bt)&&!am&&!tr?b.n||'':'';if(b.lat||bt==='roof'||isMon(b))return'';
+    if(bt==='synagogue'||am==='place_of_worship'&&b.rel==='jewish')return'synagogue';
+    if(am==='townhall'||bt==='townhall'||/\b(city|town) hall\b|\brathaus\b|ayuntamiento|h[oô]tel de ville|\bmunicipio\b/i.test(nm))return'hall';
+    if(am==='courthouse'||bt==='courthouse'||/court ?house|law courts|crown court|palais de justice/i.test(nm))return'court';
+    if(am==='hospital'||bt==='hospital')return'hospital';
+    if(/^(theatre|cinema|arts_centre|concert_hall)$/.test(am)||/^(theatre|cinema)$/.test(bt)||/\b(theat(er|re)|opera|philharmoni\w*|concert hall|playhouse)\b/i.test(nm))return'stage';
+    if(/^(museum|gallery)$/.test(tr)||bt==='museum'||/\b(museum|mus[eé]e|museo)\b/i.test(nm))return'museum';
+    if(am==='library'||bt==='library'||/\blibrary\b|biblioth[eè]que/i.test(nm))return'library';
+    if(bt==='train_station')return'station';
+    if(/^(conference_centre|exhibition_centre)$/.test(am)||bt==='transportation')return'expo';
+    if(/^(school|university|college)$/.test(am)||/^(school|university|college)$/.test(bt))return'school';
+    if(/^(sports_centre|sports_hall|ice_rink|swimming_pool)$/.test(ls)||/^(sports_centre|sports_hall|arena)$/.test(bt))return'arena';
+    if(/^(palace|government|civic)$/.test(bt)||bt==='public'&&(b.n||b.wd))return'gov';
+    if(b.hi&&!plainT(b))return'old';
+    return lmkKind(b)==='civic'?'gov':''};
+  const pubOld=(b,k,h)=>{const y=yearOf(b.yr);if(k==='arena'||k==='expo')return false;if(y)return y<1940;if(b.hi||b.bt==='palace')return true;if(/glass|metal|concrete|steel/.test(b.m||''))return false;if(/brick|stone|marble|granite/.test(b.m||''))return true;
+    return pubQ(b,1)<({hall:.75,court:.6,gov:.5,library:.55,museum:.45,stage:.45,station:.65,school:.4,synagogue:.75}[k]||.1)*(h>26?.35:1)*(/^(garden|desert|strip)$/.test(look.kind)?.5:st.G.lon0>-12&&st.G.lon0<32&&st.G.lat0>35?1.25:1)};
+  /* a monument: on a small plan, a column or an obelisk on its stepped base (by its number); a bigger one is left as plain stone */
+  const buildMonument=(b,v2,gb,h,ht)=>{const R=oRect(v2),A=arP(v2);if(!R||A<4)return 0;
+    if(A>420||R.L>R.W*2){/* too big for a column: dressed stone on a stepped base, a deep cornice and an attic */const k=K([0xcdcac2,0xded5c2,0xa9a59e][b.id%3]),z=gb+h,ba=h*.13,sid=Math.abs(b.id|0)%4093;pubWall(v2,gb-1.5,z,gb,k,9,4,h,sid);for(const[o,y0,y1]of[[.9,gb-1.5,gb+.5],[.45,gb+.5,gb+ba],[.5,z-h*.1,z]]){const p=offP(v2,o,A);if(p)band(p,v2,y0,y1,k,1,1,0,1)}const a2=offP(v2,-1.2,A);capP(v2,z,k);if(a2){band(a2,a2,z,z+h*.1,k,0,1,0,0);capP(a2,z+h*.1,k)}return h*1.1}let x=0,y=0;for(const p of v2){x+=p.x/v2.length;y+=p.y/v2.length}const s=clamp(Math.sqrt(A)/2,1,8),H=ht?clamp(h,4,60):clamp(s*5,7,26),k=K([0xcdcac2,0xded5c2,0xa9a59e][b.id%3]).multiplyScalar(night?2:1),bz=K([0x5f7d6d,0x6b5a42,0x4e4a42][b.id%3]),f=i=>1-i*.13;
+    for(let i=0;i<3;i++)boxD(x,y,R.ux,R.uy,s*f(i),s*f(i),i?gb+i*.35-.35:gb-1.5,gb+(i+1)*.35,k);const p=s*.44,z0=gb+1.05,z1=z0+Math.min(H*.2,p*2.4);boxD(x,y,R.ux,R.uy,p,p,z0,z1,k);boxD(x,y,R.ux,R.uy,p*1.14,p*1.14,z1,z1+p*.22,k);const z2=z1+p*.22,top=gb+H;
+    if(pubQ(b,1)<.5){const r=Math.min(p*.72,(top-z2)*.075);cyl(x,y,z2,z2+r*.5,r*1.3,r*1.15,k,16);cyl(x,y,z2+r*.5,top-r*3.4,r,r*.84,k,16);boxD(x,y,R.ux,R.uy,r*1.3,r*1.3,top-r*3.4,top-r*2.9,k);cyl(x,y,top-r*2.9,top-r*.5,r*.5,r*.34,bz,8);domeG(x,y,top-r*.55,r*.3,r*.5,bz)}
+    else{const a=Math.min(p*.8,(top-z2)*.11),t=a*.62,C=(q,z)=>[[1,1],[-1,1],[-1,-1],[1,-1]].map(([e,g])=>[x+(R.ux*e-R.uy*g)*q,z,-(y+(R.uy*e+R.ux*g)*q)]),c0=C(a,z2),c1=C(t,top-t*1.6);for(let i=0;i<4;i++){quadD(c0[i],c0[(i+1)%4],c1[(i+1)%4],c1[i],k);triD(c1[i],c1[(i+1)%4],[x,top,-y],k)}}
+    return H};
+  /* a carousel: its striped tent on poles round the drum */
+  const buildCarousel=(v2,gb)=>{let x=0,y=0,r=0;for(const p of v2){x+=p.x/v2.length;y+=p.y/v2.length}for(const p of v2)r=Math.max(r,Math.hypot(p.x-x,p.y-y));if(r>16||r<2)return 0;const A=K(0xb5322f),B=K(0xf2ead6),G=K(0xd9a83c),n=20,z=gb+3.4,t=r*.5,at=(a,q,y1)=>[x+Math.cos(a)*q,y1,-(y+Math.sin(a)*q)];cyl(x,y,gb-1,gb+.35,r,r,K(0x8a7a66),20);cyl(x,y,gb+.35,z+.5,r*.24,r*.24,B,12);
+    for(let i=0;i<n;i++){const a=i/n*6.2832,e=(i+1)/n*6.2832,k=i%2?A:B;triD(at(a,r,z+.5),at(e,r,z+.5),[x,z+.5+t,-y],k);quadD(at(a,r,z-.1),at(e,r,z-.1),at(e,r,z+.5),at(a,r,z+.5),i%2?B:A);if(i%2){const p=at(a,r*.93,0);cyl(p[0],-p[2],gb+.35,z,.05,.05,G,5);for(const q of[.48,.74]){const h=at(a+q,r*q,0);cyl(h[0],-h[2],gb+.35,z,.035,.035,G,4);boxD(h[0],-h[2],-Math.sin(a+q),Math.cos(a+q),.62,.17,gb+1.1,gb+1.7,i%4===1?B:K(0x6f4b35))}}}cyl(x,y,z+t+.3,z+t+1.4,.08,.05,G,5);return 3.9+t};
+  /* stone and brick of many colours, not one: limestone, Portland stone, granite, sandstones, white stucco, brick */
+  const PUBC={stone:[0xded5c2,0xcdcac2,0xb4b0a9,0xcfb48c,0xe8e5dd,0xa39485,0xc3bba8],brick:[0x84483a,0x8f5a48,0x6f4238,0x8a5542],mod:[0xe7e7e4,0xb9b8b3,0x8f959a,0x5d5047,0x8b5a40,0xd9d5cb]};
+  let pubG=null;const inAny=(x,y)=>{if(!pubG)pubG=bldGrid(els.filter(e=>e.k==='b'&&e.g).map(e=>poly(e.g)).filter(P=>P.length>=3));return pubG(x,y)};
+  /* walls of any of the facade patterns (see wallMat): kd may depend on the wall, v counts floors from yb */
+  const pubWall=(V,y0,y1,yb,col,kd,su,sv,sid)=>{const[P,U,C]=WS.neo,AA=WA.get(P);let u=0;for(let i=0;i<V.length;i++){const a=V[i],e=V[(i+1)%V.length],l=a.distanceTo(e);if(l<.05)continue;const k=typeof kd==='function'?kd(i):kd,cl=typeof col==='function'?col(i):col,n=l<1.5?l/su:Math.max(1,Math.round(l/su)),sh=.97+((i*7)%3)*.015,v=y=>(y-yb)/sv;
+    P.push(a.x,y0,-a.y,e.x,y0,-e.y,e.x,y1,-e.y,a.x,y0,-a.y,e.x,y1,-e.y,a.x,y1,-a.y);U.push(u,v(y0),u+n,v(y0),u+n,v(y1),u,v(y0),u+n,v(y1),u,v(y1));
+    for(const y of[y0,y0,y1,y0,y1,y1]){AA.push(sid,k,l/n,sv);const f=sh*(.82+.18*clamp((y-yb)/10,0,1)),g=night?1.3*Math.exp(-Math.max(0,y-yb)/7):0;C.push(cl.r*f*(1+g),cl.g*f*(1+g*.86),cl.b*f*(1+g*.62))}u+=Math.ceil(n)}};
+  const colm=(x,y,r,z0,z1,k)=>{const n=8,c0=k.clone();for(let i=0;i<n;i++){const a=i/n*6.2832,e=(i+1)/n*6.2832,p=(t,q,z)=>[x+Math.cos(t)*q,z,-(y+Math.sin(t)*q)];quadD(p(a,r,z0),p(e,r,z0),p(e,r*.84,z1),p(a,r*.84,z1),c0)}boxD(x,y,1,0,r*1.25,r*1.25,z0-.02,z0+r*.5,k);boxD(x,y,1,0,r*1.2,r*1.2,z1-r*.6,z1+.02,k)};
+  /* the front: the longest wall that looks at the street, and how far out from it there is room (the track, a street and the neighbours kept clear of) */
+  const frontOf=v2=>{let cx=0,cy=0;for(const p of v2){cx+=p.x/v2.length;cy+=p.y/v2.length}const o=streetAt(cx,cy,3);let w=null;for(let i=0;i<v2.length;i++){const a=v2[i],e=v2[(i+1)%v2.length],l=a.distanceTo(e);if(l<5)continue;const tx=(e.x-a.x)/l,ty=(e.y-a.y)/l,nx=ty,ny=-tx,mx=(a.x+e.x)/2,my=(a.y+e.y)/2,dx=o?o.x-mx:0,dy=o?o.y-my:0,f=o?(nx*dx+ny*dy)/(Math.hypot(dx,dy)||1):.5;
+      if(inAny(mx+nx*1.5,my+ny*1.5))continue;const sc=l*(.25+Math.max(0,f));if(!w||sc>w.sc)w={sc,i,l,tx,ty,nx,ny,mx,my}}
+    if(!w)return null;w.P=(s,d,z)=>[w.mx+w.tx*s+w.nx*d,z,-(w.my+w.ty*s+w.ny*d)];w.at=(s,d)=>[w.mx+w.tx*s+w.nx*d,w.my+w.ty*s+w.ny*d];
+    w.room=hw=>{let m=0;for(let d=.8;d<=8;d+=.6){for(const s of[-hw,0,hw]){const[x,y]=w.at(s,d);if(!clear(x,y,1)||inAny(x,y)||ob.inPit?.(x,y))return m;const q=streetAt(x,y,1);if(q&&q.d<.6)return m}m=d}return m};return w};
+  const pubBox=(w,s0,s1,d0,d1,z0,z1,k)=>{const[x,y]=w.at((s0+s1)/2,(d0+d1)/2);boxD(x,y,w.tx,w.ty,(s1-s0)/2,(d1-d0)/2,z0,z1,k);quadD(w.P(s0,d1,z0),w.P(s1,d1,z0),w.P(s1,d0,z0),w.P(s0,d0,z0),k)};
+  /* a portico: steps, columns (an even number), entablature and pediment; where there's no room before the building, the same as half columns on the wall */
+  const portico=(w,hw,gb,zc,k,n,ped=1)=>{const rm=w.room(hw),d=rm>=3.2?Math.min(rm-1,3.6):.75,r=clamp((zc-gb)*.052,.28,.62),dk=new T.Color().copy(k).multiplyScalar(.55),fz=gb+.45;
+    const[gx,gy]=w.at(0,d+1),g0=Math.min(gb,tH(gx,gy)),m=d>1?Math.min(8,Math.max(3,Math.ceil((fz-g0)/.2))):1;for(let i=0;i<m;i++)pubBox(w,-hw-.3-i*.3,hw+.3+i*.3,0,Math.min(d+.25+i*.32,rm),g0-.5,fz-i*(fz-g0)/m,k);
+    for(let i=0;i<n;i++){const s=-hw+r*1.3+(2*hw-r*2.6)*i/(n-1),[x,y]=w.at(s,d-r*1.3);colm(x,y,r,fz,zc,k)}
+    /* in its shade, the tall doors */
+    if(d>1)quadD(w.P(-hw,.05,fz),w.P(hw,.05,fz),w.P(hw,.05,zc),w.P(-hw,.05,zc),dorm.copy(k).multiplyScalar(.72));
+    for(let i=0;i<n-1;i++){const s=-hw+r*1.3+(2*hw-r*2.6)*(i+.5)/(n-1),q=Math.min(.95,(hw/(n-1))*.5),t=fz+(zc-fz)*(i===(n-2)/2?.62:.5);quadD(w.P(s-q-.18,.07,fz),w.P(s+q+.18,.07,fz),w.P(s+q+.18,.07,t+.25),w.P(s-q-.18,.07,t+.25),k);quadD(w.P(s-q,.09,fz),w.P(s+q,.09,fz),w.P(s+q,.09,t),w.P(s-q,.09,t),i===(n-2)/2?doorD:glassD)}
+    const e=Math.max(.9,(zc-gb)*.13);pubBox(w,-hw-.1,hw+.1,0,d,zc,zc+e*.72,k);pubBox(w,-hw-.45,hw+.45,0,d+.35,zc+e*.72,zc+e,k);
+    if(!ped)return zc+e;const z=zc+e,pk=z+hw*.36,o=d+.35;triD(w.P(-hw-.45,o-.45,z),w.P(hw+.45,o-.45,z),w.P(0,o-.45,pk),dk.copy(k).multiplyScalar(.86));
+    for(const s of[-1,1]){const A=s*(hw+.45);quadD(w.P(A,o,z),w.P(A,-.3,z),w.P(0,-.3,pk+.3),w.P(0,o,pk+.3),k);quadD(w.P(A,o,z),w.P(0,o,pk+.3),w.P(0,o,pk-.25),w.P(A*.9,o,z),k);quadD(w.P(A*.9,o,z),w.P(0,o,pk-.25),w.P(0,o-.45,pk-.25),w.P(A*.9,o-.45,z),dk)}
+    return pk};
+  const doorD=new T.Color(0x3b2a1f).multiplyScalar(NF),clockW=night?new T.Color(1.5,1.35,1.02):new T.Color(0xf1eee2),clockK=new T.Color(0x1d1d1f);
+  const clockOn=(P,s,z,r,d)=>{for(const[q,k,o]of[[r*1.13,clockK,0],[r,clockW,.04]])for(let i=0;i<16;i++){const a=i/16*6.2832,e=(i+1)/16*6.2832;triD(P(s,d+o,z),P(s+Math.cos(a)*q,d+o,z+Math.sin(a)*q),P(s+Math.cos(e)*q,d+o,z+Math.sin(e)*q),k)}
+    for(let i=0;i<12;i++){const a=i/12*6.2832,c0=Math.cos(a),s0=Math.sin(a),t=r*.045;quadD(P(s+c0*r*.76-s0*t,d+.07,z+s0*r*.76+c0*t),P(s+c0*r*.76+s0*t,d+.07,z+s0*r*.76-c0*t),P(s+c0*r*.93+s0*t,d+.07,z+s0*r*.93-c0*t),P(s+c0*r*.93-s0*t,d+.07,z+s0*r*.93+c0*t),clockK)}
+    for(const[a,l,t]of[[2.3,.52,.07],[.75,.78,.05]]){const c0=Math.cos(a),s0=Math.sin(a);quadD(P(s-s0*t*r,d+.09,z+c0*t*r),P(s+s0*t*r,d+.09,z-c0*t*r),P(s+c0*l*r+s0*t*r,d+.09,z+s0*l*r-c0*t*r),P(s+c0*l*r-s0*t*r,d+.09,z+s0*l*r+c0*t*r),clockK)}};
+  /* a square clock tower, its belfry stage and a cap: a dome, a spire or a pyramid */
+  const clockTower=(x,y,ux,uy,s,z0,z1,k,cap,ck,sid)=>{const q=[[1,1],[-1,1],[-1,-1],[1,-1]].map(([a,e])=>new T.Vector2(x+(ux*a-uy*e)*s,y+(uy*a+ux*e)*s)),H=z1-z0,zs=z1-s*3.4,pin=offP(q,.3,4*s*s),f=new T.Color().copy(k).multiplyScalar(1.04);pubWall(q,z0,zs,z0,k,11,s*2,Math.max(4,(zs-z0)/Math.max(1,Math.round((zs-z0)/6))),sid);
+    band(pin,q,zs-.5,zs,f,1,1,0,1);band(q,q,zs,z1,k,0,1,0,0);band(pin,q,z1-.6,z1,f,1,1,0,1);capP(q,z1,k);
+    for(let i=0;i<4;i++){const a=q[i],e=q[(i+1)%4],l=a.distanceTo(e),tx=(e.x-a.x)/l,ty=(e.y-a.y)/l,P=(u,d,z)=>[(a.x+e.x)/2+tx*u+ty*d,z,-((a.y+e.y)/2+ty*u-tx*d)];clockOn(P,0,zs+s*1.75,s*.72,.05)}
+    if(cap===0){cyl(x,y,z1,z1+s*.7,s*.8,s*.8,k,12);domeG(x,y,z1+s*.7,s*.86,s*1.05,ck);cyl(x,y,z1+s*1.7,z1+s*2.5,s*.18,s*.14,k,8);cone(x,y,z1+s*2.5,s*.9,s*.16,ck,6)}
+    else{const rot=Math.PI/4+Math.atan2(uy,ux),n=cap===1?4:8;cone(x,y,z1,s*(cap===1?2.1:4.2),s*(cap===1?1.36:1.02),ck,n,cap===1?rot:rot+Math.PI/8);cyl(x,y,z1+s*(cap===1?2.05:4.1),z1+s*(cap===1?2.9:4.9),.09,.05,metal,5)}};
+  /* a dome on its drum, with a lantern; a shallow glass or metal vault; a roof that swells up like an upturned boat */
+  const bigDome=(x,y,z,r,k,ck)=>{boxD(x,y,1,0,r*1.25,r*1.25,z-.5,z+r*.18,k);cyl(x,y,z+r*.18,z+r*.8,r*.84,r*.84,k,20);for(let i=0;i<12;i++){const a=i/12*6.2832;colm(x+Math.cos(a)*r*.97,y+Math.sin(a)*r*.97,r*.07,z+r*.18,z+r*.74,k)}cyl(x,y,z+r*.74,z+r*.88,r*1.1,r*1.1,k,20);domeG(x,y,z+r*.88,r*.92,r*.98,ck);cyl(x,y,z+r*1.82,z+r*2.14,r*.15,r*.13,k,8);domeG(x,y,z+r*2.14,r*.16,r*.24,ck);cyl(x,y,z+r*2.3,z+r*2.75,.07,.04,metal,5)};
+  const vaultOn=(R,a0,a1,b0,b1,z,rise,k,rib,end)=>{const n=10,m=Math.max(2,Math.round((a1-a0)/7)),bm=(b0+b1)/2,w=(b1-b0)/2,p=(a,t,o)=>{const q=R.at(a,bm-Math.cos(t)*(w+o));return[q.x,z+Math.sin(t)*(rise+o),-q.y]};
+    for(let i=0;i<n;i++){const t=Math.PI*i/n,e=Math.PI*(i+1)/n;quadD(p(a0,t,0),p(a1,t,0),p(a1,e,0),p(a0,e,0),i===4||i===5?rib:k);for(let j=0;j<=m;j++){const a=a0+(a1-a0)*j/m,g=.22;quadD(p(a-g,t,.16),p(a+g,t,.16),p(a+g,e,.16),p(a-g,e,.16),rib)}
+      for(const a of[a0,a1]){const c0=R.at(a,bm);triD(p(a,t,-.02),p(a,e,-.02),[c0.x,z,-c0.y],end)}}
+    for(const a of[a0,a1])for(let i=1;i<6;i++){const t=Math.PI*i/6,q=R.at(a,bm-Math.cos(t)*w),s=(a===a0?-1:1)*.06,g=R.at(a+s,bm-Math.cos(t)*w-.07),h1=R.at(a+s,bm-Math.cos(t)*w+.07);quadD([g.x,z,-g.y],[h1.x,z,-h1.y],[h1.x,z+Math.sin(t)*rise,-h1.y],[g.x,z+Math.sin(t)*rise,-g.y],rib)}};
+  const shellRoof=(V,z,rise,D,k)=>{let Rg=V,y=z;const n=7,A=arP(V);for(let i=1;i<=n;i++){const N=offP(V,-D*i/n*.93,A);if(!N)break;const ny=z+rise*Math.sqrt(1-(1-i/n)**2);for(let j=0;j<V.length;j++){const p=Rg[j],q=Rg[(j+1)%V.length],p2=N[j],q2=N[(j+1)%V.length];quadD([p.x,y,-p.y],[q.x,y,-q.y],[q2.x,ny,-q2.y],[p2.x,ny,-p2.y],k)}Rg=N;y=ny}capP(Rg,y,k);return y};
+  const signH=(P,z,s,d)=>{const q=(u0,u1,v0,v1,k,o)=>quadD(P(u0*s,d+o,z+v0*s),P(u1*s,d+o,z+v0*s),P(u1*s,d+o,z+v1*s),P(u0*s,d+o,z+v1*s),k),bu=night?new T.Color(.12,.34,1.1):new T.Color(0x1c5fb0),wh=night?new T.Color(1.6,1.6,1.6):new T.Color(0xffffff);q(-.5,.5,0,1,bu,0);q(-.28,-.12,.2,.8,wh,.04);q(.12,.28,.2,.8,wh,.04);q(-.12,.12,.42,.58,wh,.04)};
+  const buildPub=(b,v2,ts,gb,h,k,old,rc,ht)=>{const A=arP(v2),R=oRect(v2),w=frontOf(v2);if(!R||!w||A<140||h>(old?48:40)||h<3.4||dpos.length>240000)return 0;
+    const q=i=>pubQ(b,i),sid=Math.abs(b.id|0)%4093,C=(L,i)=>L[Math.floor(q(i)*L.length)],brick=old&&(b.m==='brick'||!b.m&&q(2)<({school:.75,station:.5,library:.4,stage:.5,synagogue:.4,hall:.25}[k]||.08)),
+      mat={brick:C(PUBC.brick,3),stone:C(PUBC.stone,3),sandstone:0xcfb48c,limestone:0xded5c2,marble:0xeceae4,granite:0xb4b0a9,concrete:0xb9b8b3,metal:0x9aa1a7,wood:0xa07a52,plaster:0xe8e5dd}[b.m],
+      wc=K(okCol(b.c)?b.c:mat||C(old?brick?PUBC.brick:PUBC.stone:PUBC.mod,3)),lit=(k,f=1)=>night?k.multiply(new T.Color(2.5*f,2.1*f,1.55*f)):k,wl=lit(wc.clone()),trim=lit(brick?K(0xded6c6):new T.Color().copy(wc).multiplyScalar(1.07)),copper=lit(K(q(4)<.4?0x6f9485:q(4)<.75?0x59626b:0x7d6f58),.75),slate=okCol(b.rc)?rc:K(q(4)<.6?0x5b6269:0x6b5148),flat=new T.Color().copy(okCol(b.rc)?rc:K(0xa9a7a0)),gls=night?new T.Color(.62,.5,.33):K(0x8fa6b2),white=lit(K(0xe9e9e6),.75),
+      cx=(R.a0+R.a1)/2,bm=(R.b0+R.b1)/2,mid=R.at(cx,bm),inside=inP(v2,mid.x,mid.y),shape=b.rs&&b.rs!=='flat',rise=shape?roofRise(b,h):0,Hw=h-rise,zt=gb+Hw,small=Math.min(R.L,R.W),rect=A>.84*R.ar,hw=clamp(w.l*.5-.8,2.4,9);
+    let top=h;const mapRoof=()=>roofOf({...b,rh:rise||b.rh,gable:'#'+wl.getHexString()},v2,zt,Hw,slate,extra),
+      cornice=(z,o,t,kk)=>{const p=offP(v2,o,A);if(p)band(p,v2,z-t,z,kk,1,1,0,1)},parapet=(z,hh,kk)=>{const p=offP(v2,-.4,A);if(p)band(v2,p,z,z+hh,kk,1,1,1,0)},
+      flag=(x,y,z)=>{const kf=new T.Color(look.accent[sid%3]).multiplyScalar(NF);cyl(x,y,z,z+7,.08,.05,white,5);quadD([x,z+5,-y],[x+2.4,z+4.8,-y-.5],[x+2.4,z+6.5,-y-.5],[x,z+6.8,-y],kf)};
+    if(old){
+      /* ---- old: a base course, tall classical windows or brick with stone dressings, and what its kind has on top ---- */
+      const nf=Math.max(1,Math.min(parseFloat(b.l)>0?Math.round(parseFloat(b.l)):99,Math.round(Hw/(brick?4.4:5.8)))),FH=Hw/nf;pubWall(v2,gb-1.5,zt,gb,wc,brick?2:11,brick?3.4:4.2,FH,sid);cornice(gb+.9,.14,2.4,trim);
+      if(k==='station'){const big=small>14&&!shape;cornice(zt,.5,.8,trim);if(shape)mapRoof();else{capP(v2,zt,flat);if(big&&rect){const g=R.W*.06;vaultOn(R,R.a0+1,R.a1-1,R.b0+g,R.b1-g,zt,Math.min(R.W*.32,11),gls,K(0x4d5961),K(0x54707f));top=Hw+Math.min(R.W*.32,11)}else footRoof(v2,zt,.7,Math.min(6,small*.3),slate,.3)}
+        /* the great arched window over the entrance, in its own gabled front */
+        const aw=Math.min(w.l*.36,9),s=aw*.72,zs=gb+Math.max(3.6,Hw*.42),zg=Math.max(zt+1,zs+s+1.6);pubBox(w,-aw,aw,-1,.5,gb-1.5,zg,wl);pubBox(w,-aw-.25,aw+.25,-1,.8,zg,zg+.6,trim);triD(w.P(-aw,.5,zg+.6),w.P(aw,.5,zg+.6),w.P(0,.5,zg+.6+aw*.42),wl);for(const e of[-1,1])quadD(w.P(e*(aw+.3),.8,zg+.6),w.P(e*(aw+.3),-1.2,zg+.6),w.P(0,-1.2,zg+.9+aw*.42),w.P(0,.8,zg+.9+aw*.42),trim);
+        const arc=(r,d,kk)=>{for(let i=0;i<12;i++){const t=Math.PI*i/12,e=Math.PI*(i+1)/12;triD(w.P(0,d,zs),w.P(Math.cos(t)*r,d,zs+Math.sin(t)*r),w.P(Math.cos(e)*r,d,zs+Math.sin(e)*r),kk)}quadD(w.P(-r,d,gb),w.P(r,d,gb),w.P(r,d,zs),w.P(-r,d,zs),kk)};arc(s+.45,.54,trim);arc(s,.58,night?new T.Color(.85,.66,.36):glassD);
+        for(let i=-3;i<=3;i++){const u=i*s/3.5,t=Math.sqrt(s*s-u*u);quadD(w.P(u-.07,.62,gb),w.P(u+.07,.62,gb),w.P(u+.07,.62,zs+t),w.P(u-.07,.62,zs+t),trim)}for(const z of[gb+3,zs])quadD(w.P(-s,.63,z-.12),w.P(s,.63,z-.12),w.P(s,.63,z+.12),w.P(-s,.63,z+.12),trim);
+        clockOn(w.P,0,zg+.6+aw*.13,Math.min(1.1,aw*.16),.54);const rm=w.room(aw*.9),dp=Math.min(rm-.6,3.4);if(dp>1.4){pubBox(w,-aw*1.05,aw*1.05,.5,dp,gb+3.1,gb+3.45,K(0x3f4a50));for(const e of[-1,-.34,.34,1]){const[x,y]=w.at(e*aw,dp-.25);boxD(x,y,w.tx,w.ty,.09,.09,gb-1,gb+3.1,K(0x3f4a50))}}
+        if(A>700&&q(5)<.7){const s2=clamp(small*.11,2,3.4),[x,y]=w.at((q(6)<.5?-1:1)*(w.l/2-s2-.3),-s2-.3);if(inP(v2,x,y)){clockTower(x,y,w.tx,w.ty,s2,gb-1,gb+Math.max(Hw*1.9,Hw+s2*5),wl,q(7)<.4?2:1,slate,sid);top=Math.max(top,Hw+s2*7)}}}
+      else if(k==='school'||k==='library'&&brick){/* collegiate: steep slate roof, a cupola, a gabled entrance */
+        cornice(zt,.35,.5,trim);let zr=zt;if(shape)mapRoof();else if(small<34)zr=footRoof(v2,zt,.85,Math.min(8,small*.38),slate,.35);else{capP(v2,zt,flat);parapet(zt,1,trim)}
+        if(inside&&!shape){const s=clamp(small*.1,1.1,2.2);boxD(mid.x,mid.y,R.ux,R.uy,s,s,zr-1,zr+s*1.1,white);cyl(mid.x,mid.y,zr+s*1.1,zr+s*2.6,s*.78,s*.78,white,8);domeG(mid.x,mid.y,zr+s*2.6,s*.95,s*1.1,copper);cyl(mid.x,mid.y,zr+s*3.6,zr+s*4.6,.06,.03,metal,5);top=zr-gb+s*4}
+        const g=Math.min(w.l*.17,5),zg=Math.min(zt+.6,gb+11);pubBox(w,-g,g,-1,.7,gb-1.5,zg,wl);triD(w.P(-g,.7,zg),w.P(g,.7,zg),w.P(0,.7,zg+g*1.05),wl);for(const e of[-1,1]){quadD(w.P(e*(g+.25),.95,zg-.2),w.P(e*(g+.25),-3,zg-.2),w.P(0,-3,zg+g*1.05+.25),w.P(0,.95,zg+g*1.05+.25),slate);pubBox(w,e*g-.35,e*g+.35,.3,1.05,gb-1.5,zg-.8,trim)}
+        quadD(w.P(-1.5,.74,gb),w.P(1.5,.74,gb),w.P(1.5,.74,gb+3.3),w.P(-1.5,.74,gb+3.3),trim);quadD(w.P(-1.1,.78,gb),w.P(1.1,.78,gb),w.P(1.1,.78,gb+2.8),w.P(-1.1,.78,gb+2.8),doorD);if(zg>gb+7){quadD(w.P(-g*.55,.74,gb+4.3),w.P(g*.55,.74,gb+4.3),w.P(g*.55,.74,zg-1),w.P(-g*.55,.74,zg-1),trim);for(const e of[-.48,-.14,.2])quadD(w.P(g*e,.78,gb+4.6),w.P(g*(e+.28),.78,gb+4.6),w.P(g*(e+.28),.78,zg-1.3),w.P(g*e,.78,zg-1.3),glassD)}}
+      else if(k==='synagogue'){cornice(zt,.45,.7,trim);if(shape)mapRoof();else{capP(v2,zt,flat);parapet(zt,.9,trim);if(inside&&small>9){const r=clamp(small*.27,2.4,9);cyl(mid.x,mid.y,zt-.3,zt+r*.55,r*1.03,r*1.03,wl,16);for(let i=0;i<8;i++){const a=i/8*6.2832+.2,x=mid.x+Math.cos(a)*r*1.05,y=mid.y+Math.sin(a)*r*1.05;boxD(x,y,-Math.sin(a),Math.cos(a),r*.13,.06,zt+r*.1,zt+r*.42,glassD)}domeG(mid.x,mid.y,zt+r*.55,r*1.05,r*1.02,copper);cyl(mid.x,mid.y,zt+r*1.55,zt+r*1.95,.09,.05,K(0xd8b04a),6);top=Hw+r*1.8}}
+        const g=Math.min(hw,6);pubBox(w,-g,g,-.5,.5,gb-1.5,zt+1.4,wl);pubBox(w,-g-.2,g+.2,-.6,.75,zt+1.4,zt+1.9,trim);const rr=Math.min(g*.5,2.3),zr=gb+Math.max(5.2,Hw*.62);for(const[r,d,kk]of[[rr+.35,.54,trim],[rr,.58,glassD]])for(let i=0;i<16;i++){const a=i/16*6.2832,e=(i+1)/16*6.2832;triD(w.P(0,d,zr),w.P(Math.cos(a)*r,d,zr+Math.sin(a)*r),w.P(Math.cos(e)*r,d,zr+Math.sin(e)*r),kk)}for(let i=0;i<6;i++){const a=i/6*Math.PI,c0=Math.cos(a),s0=Math.sin(a);quadD(w.P(-c0*rr-s0*.06,.62,zr-s0*rr+c0*.06),w.P(-c0*rr+s0*.06,.62,zr-s0*rr-c0*.06),w.P(c0*rr+s0*.06,.62,zr+s0*rr-c0*.06),w.P(c0*rr-s0*.06,.62,zr+s0*rr+c0*.06),trim)}
+        for(const e of[-1,0,1]){quadD(w.P(e*g*.62-1,.55,gb),w.P(e*g*.62+1,.55,gb),w.P(e*g*.62+1,.55,gb+3.1),w.P(e*g*.62-1,.55,gb+3.1),trim);quadD(w.P(e*g*.62-.72,.59,gb),w.P(e*g*.62+.72,.59,gb),w.P(e*g*.62+.72,.59,gb+2.8),w.P(e*g*.62-.72,.59,gb+2.8),doorD)}for(const e of[-1,1]){const[x,y]=w.at(e*(g-.9),-.2);cyl(x,y,zt+1.9,zt+3.6,.9,.9,wl,8);domeG(x,y,zt+3.6,1.05,1.3,copper)}}
+      else if(k==='stage'){/* a playhouse: a loggia over the entrance, the marquee, and the fly tower at the back */
+        cornice(zt,.55,.8,trim);if(shape)mapRoof();else{capP(v2,zt,flat);parapet(zt,1.1,trim)}const g=Math.min(hw,8),z1=gb+4.6,z2=Math.min(zt-1,z1+6.5);if(z2-z1>2.6){quadD(w.P(-g,.05,z1),w.P(g,.05,z1),w.P(g,.05,z2),w.P(-g,.05,z2),dorm.copy(wl).multiplyScalar(.6));const n=Math.max(3,Math.round(g/1.5));for(let i=0;i<=n;i++){const[x,y]=w.at(-g+2*g*i/n,.35);colm(x,y,.3,z1,z2,trim);if(i<n){const s=-g+2*g*(i+.5)/n,r=g/n*.62;quadD(w.P(s-r,.09,z1+.2),w.P(s+r,.09,z1+.2),w.P(s+r,.09,z2-.9),w.P(s-r,.09,z2-.9),night?new T.Color(1,.74,.38):glassD)}}pubBox(w,-g-.4,g+.4,0,.9,z2,z2+.7,trim);if(!shape){triD(w.P(-g*.6,.5,zt+1.1),w.P(g*.6,.5,zt+1.1),w.P(0,.5,zt+1.1+g*.3),trim);triD(w.P(-g*.6,-.2,zt+1.1),w.P(g*.6,-.2,zt+1.1),w.P(0,-.2,zt+1.1+g*.3),trim);for(const e of[-1,1])quadD(w.P(e*g*.6,.5,zt+1.1),w.P(e*g*.6,-.2,zt+1.1),w.P(0,-.2,zt+1.1+g*.3),w.P(0,.5,zt+1.1+g*.3),trim)}}
+        stageTower(b,v2,R,w,zt,wl,A,small);marquee(w,Math.min(g,6),gb)}
+      else{/* a museum, a town hall, a court, a library, a ministry: the classical front */
+        cornice(zt,.6,.9,trim);const dome=inside&&!shape&&small>21&&A>900&&(k==='court'?q(5)<.45:k==='library'?q(5)<.25:k!=='hall'&&q(5)<.3),tow=(k==='hall'||k==='gov'&&q(5)>.86)&&!shape;
+        if(shape)mapRoof();else if(k==='museum'||dome||small>36){capP(v2,zt,flat);parapet(zt,1.1,trim);/* an attic set back, with its roof of glass */const at=offP(v2,-Math.min(small*.2,7),A);if(at&&!dome&&small>14){band(at,at,zt,zt+2.4,wl,0,1,0,0);footRoof(at,zt+2.4,.42,Math.min(3.4,small*.12),gls,.3);top=Hw+5}}
+        else{const zr=footRoof(v2,zt,q(6)<.5?.62:.95,Math.min(9,small*.3),slate,.1);top=zr-gb}
+        if(dome){const r=clamp(small*.2,3.4,11);bigDome(mid.x,mid.y,zt+.6,r,trim,copper);top=Hw+r*2.8}
+        const zc=gb+Math.min(Hw-2.4,clamp(Hw*.72,4.6,12.5)),pw=Math.min(hw,zc-gb+1,k==='hall'?6.5:10),n=2*Math.max(2,Math.round(pw/ (1.25+(zc-gb)*.06)/2));if(w.l>9&&zc-gb>=4){const pk=portico(w,pw,gb,zc,trim,n,k!=='gov'||q(7)<.6);top=Math.max(top,pk-gb);}
+        if(tow){const s=clamp(small*.13,1.9,4),[x,y]=w.at(0,-s-.6);if(inP(v2,x,y)){clockTower(x,y,w.tx,w.ty,s,zt-.5,zt+s*(5.4+2*q(8)),wl,Math.floor(q(9)*3),copper,sid);top=Hw+s*9}}
+        else if(/^(gov|court)$/.test(k)&&!dome){const[x,y]=w.at(0,-2);flag(x,y,gb+top)}}
+      return top}
+    /* ---- modern ---- */
+    if(shape&&k!=='hospital')return 0;
+    if(k==='museum'||k==='library'||k==='synagogue'){/* a closed volume held up over a glazed ground floor that steps in under it, one great window, roof lights */
+      const gz=clamp(Hw*.34,3.4,5.2),inn=offP(v2,-Math.min(1.8,small*.07),A)||v2,metalW=q(5)<.4;pubWall(inn,gb-1.5,gb+gz,gb,K(0x7e8c94),6,2.6,gz,sid);if(inn!==v2)band(v2,inn,gb+gz-.02,gb+gz,wl,0,0,0,1);pubWall(v2,gb+gz,zt,gb+gz,wc,metalW?8:9,metalW?3.4:4.8,Hw-gz+.01,sid);capP(v2,zt,flat);parapet(zt,.7,wl);
+      if(!metalW)for(const f of[.33,.67]){const z=gb+gz+(Hw-gz)*f,p=offP(v2,.03,A);if(p)band(p,p,z-.05,z+.05,dorm.copy(wl).multiplyScalar(.5),0,1,0,0)}
+      const s0=(q(6)-.5)*w.l*.3,bw=Math.min(w.l*(.2+.14*q(7)),9),z0=gb+gz+(Hw-gz)*.16,z1=zt-(Hw-gz)*.14;if(z1-z0>1.8){pubBox(w,s0-bw-.3,s0+bw+.3,-.1,.45,z0-.3,z1+.3,K(0x2e3236));const m=Math.round(bw/1.1);for(let i=0;i<m*2;i++)quadD(w.P(s0-bw+i*bw/m+.05,.48,z0),w.P(s0-bw+(i+1)*bw/m-.05,.48,z0),w.P(s0-bw+(i+1)*bw/m-.05,.48,z1),w.P(s0-bw+i*bw/m+.05,.48,z1),night?new T.Color(1.05,.88,.58):K(0x6d8796))}
+      if(small>13){const L=R.L*.62,n=Math.min(9,Math.max(3,Math.round(L/4.6))),w2=R.W*.29;for(let i=0;i<n;i++){const a=cx-L/2+L*(i+.5)/n,t=L/n*.42,c4=[[a-t,bm-w2],[a+t,bm-w2],[a+t,bm+w2],[a-t,bm+w2]].map(([x,y])=>R.at(x,y));if(!c4.every(p=>inP(v2,p.x,p.y)))continue;const P=(j,z)=>[c4[j].x,zt+z,-c4[j].y];quadD(P(0,.3),P(3,.3),P(3,2.1),P(0,2.1),gls);quadD(P(0,2.1),P(3,2.1),P(2,.3),P(1,.3),white);triD(P(0,.3),P(1,.3),P(0,2.1),white);triD(P(3,.3),P(2,.3),P(3,2.1),white)}top=Hw+2}
+      canopy(w,Math.min(w.l*.16,4),gb,wl);return top}
+    if(k==='court'||k==='gov'||k==='hall'){/* a colonnade of tall fins before a glass wall, under a deep flat roof */
+      const nf=parseFloat(b.l)>0?clamp(Math.round(parseFloat(b.l)),1,12):Math.max(1,Math.round(Hw/4)),pale=okCol(b.c)?wl:lit(K(q(3)<.5?0xe2dfd6:0xc9c6be),.7);pubWall(v2,gb-1.5,zt,gb,K(0x7c8790),6,3.2,Hw/nf,sid);const o=Math.min(.95,Math.max(.5,w.room(3)*.3));let m=0;
+      v2.forEach((a,i)=>{const e=v2[(i+1)%v2.length],l=a.distanceTo(e);if(l<2)return;const tx=(e.x-a.x)/l,ty=(e.y-a.y)/l,n=Math.max(1,Math.round(l/(A>3000?4.6:3.2)));for(let j=0;j<=n&&m<170;j++,m++){const s=clamp(l*j/n,.25,l-.25);boxD(a.x+tx*s+ty*o*.5,a.y+ty*s-tx*o*.5,tx,ty,.2,o*.5,gb-1.5,zt-.9,pale)}});
+      const p=offP(v2,o+.35,A);if(p){band(p,p,zt-.95,zt+.5,pale,0,1,0,0);band(p,v2,zt-.95,zt-.95,pale,0,0,0,1);capP(p,zt+.5,flat)}else capP(v2,zt,flat);cornice(gb+.5,o+.1,2,pale);
+      const g=clamp(w.l*.13,2.6,6);pubBox(w,-g,g,-.4,o+.5,gb-1.5,zt+(k==='hall'?3:1.4),wl);quadD(w.P(-g*.62,o+.55,gb),w.P(g*.62,o+.55,gb),w.P(g*.62,o+.55,gb+Math.min(Hw*.6,9)),w.P(-g*.62,o+.55,gb+Math.min(Hw*.6,9)),glassD);if(k==='hall')clockOn(w.P,0,zt+.9,1.15,o+.55);const[x,y]=w.at(-g-3,-2);flag(x,y,zt+.5);return Hw+2}
+    if(k==='stage'){/* a glass foyer across the front, solid walls behind it, the fly tower, and a canopy of lights */
+      const z1=gb+Math.min(Hw*.8,12);const fg=K(0xa4b6bd);pubWall(v2,gb-1.5,zt,gb,i=>i===w.i?fg:wc,i=>i===w.i?6:9,i2su,Hw/Math.max(1,Math.round(Hw/4.2)),sid);capP(v2,zt,flat);parapet(zt,.6,wl);const rm=w.room(w.l*.42),d=Math.min(rm-.6,3.4);if(d>1.2){pubBox(w,-w.l*.47,w.l*.47,-.3,d,z1,z1+.7,white);for(let i=0;i<=6;i++){const[x,y]=w.at(-w.l*.44+w.l*.88*i/6,d-.5);boxD(x,y,w.tx,w.ty,.12,.12,gb-1,z1,white)}}
+      stageTower(b,v2,R,w,zt,wl,A,small);marquee(w,Math.min(w.l*.25,6),gb);return top+(small>16?5:0)}
+    if(k==='hospital'){const nf=parseFloat(b.l)>0?clamp(Math.round(parseFloat(b.l)),1,11):Math.max(1,Math.round(Hw/3.9)),pale=okCol(b.c)?wl:K([0xeceeed,0xdfe3e2,0xe6dfd2][sid%3]),ac=K([0x2d7f8f,0x3c76ad,0x5b9a86,0xc0694a][Math.floor(q(5)*4)]);pubWall(v2,gb-1.5,zt,gb,pale,4,3.4,Hw/nf,sid);if(shape)mapRoof();else{capP(v2,zt,flat);parapet(zt,1,pale)}cornice(gb+Hw/nf,.2,.35,ac);
+      /* the lift tower in the hospital's colour, with the sign on it, and the canopy the ambulances stop under */
+      const g=clamp(w.l*.07,2,3.6),s=-w.l/2+g+Math.min(3,w.l*.1);pubBox(w,s-g,s+g,-1.5,.6,gb-1.5,zt+3.4,ac);signH((u,d,z)=>w.P(s+u,d,z),zt+3-g*1.5,g*1.5,.65);const rm=w.room(4),d=Math.min(rm-.6,5);if(d>1.4){pubBox(w,s+g+1,s+g+9,0,d,gb+3.5,gb+4,white);quadD(w.P(s+g+1,d+.03,gb+3.5),w.P(s+g+9,d+.03,gb+3.5),w.P(s+g+9,d+.03,gb+4),w.P(s+g+1,d+.03,gb+4),K(0xc8352c));for(const u of[s+g+1.4,s+g+8.6]){const[x,y]=w.at(u,d-.4);boxD(x,y,w.tx,w.ty,.16,.16,gb-1,gb+3.5,white)}}
+      if(!shape&&inside&&small>17&&Hw>11){/* the helipad, on legs above the plant */const r=Math.min(small*.3,10),z=zt+4,at=(a,q2)=>[mid.x+Math.cos(a)*q2,mid.y+Math.sin(a)*q2];boxD(mid.x,mid.y,R.ux,R.uy,r*.5,r*.4,zt,zt+2.6,metal);for(let i=0;i<6;i++){const[x,y]=at(i*1.0472,r*.8);cyl(x,y,zt,z-.4,.22,.22,metal,6)}cyl(mid.x,mid.y,z-.4,z,r,r,K(0x5d6a66),16);for(let i=0;i<20;i++){const a=i/20*6.2832,e=(i+1)/20*6.2832,p=(t,o)=>{const[x,y]=at(t,o);return[x,z+.04,-y]};quadD(p(a,r*.8),p(e,r*.8),p(e,r*.88),p(a,r*.88),white)}
+        const P=(u,v)=>[mid.x+R.ux*u-R.uy*v,z+.05,-(mid.y+R.uy*u+R.ux*v)],t=r*.1,y2=r*.45;for(const e of[-1,1])quadD(P(e*r*.3-t,-y2),P(e*r*.3+t,-y2),P(e*r*.3+t,y2),P(e*r*.3-t,y2),white);quadD(P(-r*.3,-t),P(r*.3,-t),P(r*.3,t),P(-r*.3,t),white);top=Hw+4}return top}
+    if(k==='school'){/* long ribbons of window in the school's colours, a hall standing higher, the entrance under its canopy */
+      const nf=parseFloat(b.l)>0?clamp(Math.round(parseFloat(b.l)),1,9):Math.max(1,Math.round(Hw/3.7)),sc=okCol(b.c)||mat?wc:K([0xa9654a,0xe4e1d8,0xb9b4a8,0xc79a5e][sid%4]),ac=K([0x2f6f9f,0xd08a2c,0x4c8a5a,0xa8443a][Math.floor(q(5)*4)]);pubWall(v2,gb-1.5,zt,gb,sc,q(6)<.55?4:5,3.5,Hw/nf,sid);capP(v2,zt,flat);parapet(zt,.9,white);cornice(zt,.25,.45,white);
+      const g=clamp(w.l*.09,2.2,4.5),s=(q(7)-.5)*w.l*.4;pubBox(w,s-g,s+g,-g*1.4,.45,gb-1.5,zt+2.2,ac);quadD(w.P(s-g*.7,.5,gb),w.P(s+g*.7,.5,gb),w.P(s+g*.7,.5,zt+.9),w.P(s-g*.7,.5,zt+.9),night?new T.Color(1,.82,.5):glassD);const m=Math.max(2,Math.round(Hw/2.2));for(let i=1;i<m;i++)quadD(w.P(s-g*.7,.54,gb+Hw*i/m-.06),w.P(s+g*.7,.54,gb+Hw*i/m-.06),w.P(s+g*.7,.54,gb+Hw*i/m+.06),w.P(s-g*.7,.54,gb+Hw*i/m+.06),white);
+      for(const e of[-.35,0,.35])quadD(w.P(s+g*e*2-.05,.55,gb),w.P(s+g*e*2+.05,.55,gb),w.P(s+g*e*2+.05,.55,zt+.9),w.P(s+g*e*2-.05,.55,zt+.9),white);const d=Math.min(w.room(4)-.5,2.6);if(d>1)pubBox(w,s-g*1.3,s+g*1.3,.4,d,gb+3.1,gb+3.4,white);return Hw+2.2}
+    if(k==='arena'){const gz=clamp(Hw*.35,3.2,5),pan=okCol(b.c)?wl:K([0xdfe2e4,0xaeb6bc,0xe9e9e6,0x7d868d][sid%4]),eav=Math.max(gz+2,Hw*.72);pubWall(v2,gb-1.5,gb+gz,gb,K(0x7e8c94),6,2.8,gz,sid);pubWall(v2,gb+gz,gb+eav,gb+gz,pan,8,3.4,eav-gz+.01,sid);cornice(gb+eav,.5,.9,white);const ac=new T.Color(look.accent[sid%3]).multiplyScalar(NF);cornice(gb+gz+.25,.16,.5,ac);const z=shellRoof(v2,gb+eav,Math.max(Hw-eav,small*.11),small*.5,K(0xd5d8da));canopy(w,Math.min(w.l*.2,6),gb,ac);return z-gb}
+    if(k==='expo'||k==='station'){const ov=v2.every(p=>{const s=streetAt(p.x,p.y,1);return clear(p.x,p.y,2.6)&&!(s&&s.d<2.4)})?1.9:.35,nf=Math.max(1,Math.round(Hw/5)),p=offP(v2,ov,A)||v2;pubWall(v2,gb-1.5,zt-.7,gb,K(0x93a3ab),6,3,(Hw-.7)/nf,sid);band(p,p,zt-.8,zt,white,0,1,0,0);if(p!==v2)band(p,v2,zt-.8,zt-.8,white,0,0,0,1);const z=shellRoof(p,zt,clamp(small*.1,1,5),small*.5,white);
+      if(ov>1){let m=0;v2.forEach((a,i)=>{const e=v2[(i+1)%v2.length],l=a.distanceTo(e);if(l<6)return;const tx=(e.x-a.x)/l,ty=(e.y-a.y)/l,n=Math.round(l/9);for(let j=0;j<n&&m<60;j++,m++){const s=l*(j+.5)/n;cyl(a.x+tx*s+ty*1.3,a.y+ty*s-tx*1.3,gb-1.5,zt-.8,.2,.2,white,6)}})}canopy(w,Math.min(w.l*.18,6),gb,K(0x454d52));if(k==='station')clockOn(w.P,0,gb+Math.min(Hw-2,6.4),1,.12);return z-gb}
+    return 0};
+  const i2su=3.2,canopy=(w,hw,gb,k)=>{const d=Math.min(w.room(hw)-.5,2.8);if(d<1)return;pubBox(w,-hw,hw,0,d,gb+3.2,gb+3.55,k);quadD(w.P(-hw*.8,.07,gb),w.P(hw*.8,.07,gb),w.P(hw*.8,.07,gb+3),w.P(-hw*.8,.07,gb+3),glassD)},
+    /* the tower over a stage that the scenery is flown up into: a tall blank box at the far end from the front */
+    stageTower=(b,v2,R,w,zt,c,A,small)=>{if(small<15||A<420)return;const f=small*.2,g=Math.min(R.L*.16,f*1.2);let bx=null;for(const t of[.78,.7,.62,.54]){const P=[w.mx-w.nx*t*R.L,w.my-w.ny*t*R.L],Q=[w.mx-w.nx*t*R.W,w.my-w.ny*t*R.W],L=[P,Q].filter(p=>[[g,f],[-g,f],[-g,-f],[g,-f]].every(([s,u])=>inP(v2,p[0]+w.tx*f*Math.sign(s)+w.nx*g*Math.sign(u),p[1]+w.ty*f*Math.sign(s)+w.ny*g*Math.sign(u))));if(L.length){bx=L[0];break}}if(!bx)return;
+      boxD(bx[0],bx[1],w.tx,w.ty,f,g,zt-.5,zt+Math.min(9,small*.3+2),new T.Color().copy(c).multiplyScalar(.9));boxD(bx[0],bx[1],w.tx,w.ty,f+.2,g+.2,zt+Math.min(9,small*.3+2),zt+Math.min(9,small*.3+2)+.4,metal)},
+    /* the marquee: a canopy edged with lamps, white panels for the letters, and the upright sign above */
+    marquee=(w,hw,gb)=>{const d=Math.min(w.room(hw)-.4,3);if(d<1.1)return;const red=K(0xa3262b),z=gb+3.5,wh=night?new T.Color(1.5,1.4,1.15):new T.Color(0xf6f3e8),am=night?new T.Color(1.7,1.15,.4):new T.Color(0xf0c35a);pubBox(w,-hw,hw,0,d,z,z+1.3,red);quadD(w.P(-hw+.3,d+.04,z+.25),w.P(hw-.3,d+.04,z+.25),w.P(hw-.3,d+.04,z+1.05),w.P(-hw+.3,d+.04,z+1.05),wh);for(let i=0;i<3;i++)quadD(w.P(-hw*.8+i*hw*.55,d+.06,z+.52),w.P(-hw*.8+i*hw*.55+hw*.42,d+.06,z+.52),w.P(-hw*.8+i*hw*.55+hw*.42,d+.06,z+.76),w.P(-hw*.8+i*hw*.55,d+.06,z+.76),clockK);
+      const n=Math.round(hw*2.2);for(let i=0;i<n;i++)for(const v of[z+.08,z+1.15]){const s=-hw+2*hw*(i+.5)/n;quadD(w.P(s-.09,d+.05,v),w.P(s+.09,d+.05,v),w.P(s+.09,d+.05,v+.13),w.P(s-.09,d+.05,v+.13),am)}
+      pubBox(w,-.28,.28,0,Math.min(d,1.5),z+1.3,z+6.4,red);for(const e of[-1,1])for(let i=0;i<5;i++)quadD(w.P(e*.31,.35,z+1.7+i*.92),w.P(e*.31,Math.min(d,1.5)-.25,z+1.7+i*.92),w.P(e*.31,Math.min(d,1.5)-.25,z+2.3+i*.92),w.P(e*.31,.35,z+2.3+i*.92),wh);
+      if(night)lightBand(w.P(-hw,d+.1,z-.2),w.P(hw,d+.1,z-.2),w.P(hw,d+.1,z+1.5),w.P(-hw,d+.1,z+1.5),new T.Color(.5,.33,.12))};
   /* buildings mapped over each other: the same building twice, a whole block outlined as one building with its houses also mapped inside it,
      a tower inside its podium. Drawn as they are, two walls lie in the same plane and the two facades fight over it, flickering between two
      textures. So: of a pair the same, the taller is kept; a block outline mostly filled by the buildings mapped inside it gives way to them;
@@ -13265,7 +13509,9 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
   const built=new Set(),rgbS=r.landW?wideRGB(r.landW):null,bDrop=new Set(),bSet=new Map(),bRise=new Map(),bBlock=new Set(),offRoad=P=>P.every((p,k)=>{const q=P[(k+1)%P.length],n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let t=0;t<n;t++)if(!clear(p[0]+(q[0]-p[0])*t/n,p[1]+(q[1]-p[1])*t/n,2.0))return false;return true}), /* (every wall, not just its corners, stays off the track) */
     hasPart=v=>partCells.size&&[...partCells.values()].some(L=>L.some(q=>inP(v,q.cx,q.cy))),wholeB=q=>!q.b.rs&&!q.b.lat&&q.b.bt!=='roof'&&!lmkKind(q.b)&&!plainT(q.b)&&!hasPart(q.v);{const Q=[];for(const b of els){if(b.k!=='b')continue;const P=poly(b.g);if(P.length<3)continue;const v=P.map(p=>new T.Vector2(p[0],p[1]));
       let A=0,cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;v.forEach((p,i)=>{const q=v[(i+1)%v.length];A+=p.x*q.y-q.x*p.y;cx+=p.x;cy+=p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)});
-      const h=buildingHeight(b);Q.push({b,v,A:Math.abs(A)/2,cx:cx/v.length,cy:cy/v.length,bb:[x0,y0,x1,y1],h})}
+      const h=buildingHeight(b);cx/=v.length;cy/=v.length;
+      if(!inP(v,cx,cy)){let w=0;for(const f of[.5,.27,.73]){const y=y0+(y1-y0)*f+.013,X=[];v.forEach((p,i)=>{const q=v[(i+1)%v.length];if((p.y>y)!==(q.y>y))X.push(p.x+(q.x-p.x)*(y-p.y)/(q.y-p.y))});X.sort((a,e)=>a-e);for(let i=0;i+1<X.length;i+=2)if(X[i+1]-X[i]>w){w=X[i+1]-X[i];cx=(X[i]+X[i+1])/2;cy=y}}} /* (an L, a U or a ring has its middle outside itself: a point well inside it instead) */
+      Q.push({b,v,A:Math.abs(A)/2,cx,cy,bb:[x0,y0,x1,y1],h})}
     const cell=new Map(),CS=60;Q.forEach((q,k)=>{for(let x=Math.floor(q.bb[0]/CS);x<=Math.floor(q.bb[2]/CS);x++)for(let y=Math.floor(q.bb[1]/CS);y<=Math.floor(q.bb[3]/CS);y++){const kk=x*100003+y;let a=cell.get(kk);if(!a)cell.set(kk,a=[]);a.push(k)}});
     const inside=Q.map(()=>[]);Q.forEach((q,k)=>{const seen=new Set();for(const j of cell.get(Math.floor(q.cx/CS)*100003+Math.floor(q.cy/CS))||[]){if(j===k||seen.has(j))continue;seen.add(j);const o=Q[j];
       if(Math.abs(buildingBase(o.b)-buildingBase(q.b))<.5&&o.A>=q.A*0.85&&q.cx>o.bb[0]&&q.cx<o.bb[2]&&q.cy>o.bb[1]&&q.cy<o.bb[3]&&inP(o.v,q.cx,q.cy))inside[j].push(k)}}); /* (inside[j]: those whose middle is inside j, and no bigger than it) */
@@ -13273,7 +13519,9 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
        too little to tell apart from a few hundred metres away, and the two flickered) */
     const rise=(q,o)=>{bSet.set(q.b,Math.max(bSet.get(q.b)||0,.35));if(o.h<9||q.h<o.h+3||!wholeB(o)||!wholeB(q)||!offRoad(poly(o.b.g)))return;bBlock.add(o.b);bRise.set(q.b,Math.max(bRise.get(q.b)||0,o.h-4))};
     Q.forEach((o,j)=>{const ins=inside[j].filter(k=>!bDrop.has(Q[k].b));if(!ins.length||bDrop.has(o.b))return;
-      const same=ins.filter(k=>Q[k].A>o.A*0.85);for(const k of same){const q=Q[k];if(q.h>o.h+0.5||(Math.abs(q.h-o.h)<=0.5&&q.b.id<o.b.id)){bDrop.add(o.b);return}bDrop.add(q.b)}
+      const same=ins.filter(k=>Q[k].A>o.A*0.85);for(const k of same){const q=Q[k],rO=o.b.id>0,rQ=q.b.id>0; /* (the map's own building, which knows its name and what it is, is kept over the copy from the map tiles, which knows only its height) */
+        if(rO!==rQ){const[keep,t]=rO?[o,q]:[q,o];if(!(keep.b.h>0)&&!(parseFloat(keep.b.l)>0)&&t.b.h>0&&!keep.b.rs){keep.b.h=t.b.h;keep.h=t.h}bDrop.add(t.b);if(t===o)return;continue}
+        if(q.h>o.h+0.5||(Math.abs(q.h-o.h)<=0.5&&q.b.id<o.b.id)){bDrop.add(o.b);return}bDrop.add(q.b)}
       const rest=ins.filter(k=>!bDrop.has(Q[k].b));if(!rest.length)return;
       let cov=0,n=0;const[x0,y0,x1,y1]=o.bb,st=Math.max(1,Math.sqrt((x1-x0)*(y1-y0)/300));for(let x=x0+st/2;x<x1;x+=st)for(let y=y0+st/2;y<y1;y+=st){if(!inP(o.v,x,y))continue;n++;if(rest.some(k=>inP(Q[k].v,x,y)))cov++}
       if(rest.length>=2&&cov>0.5*n){bDrop.add(o.b);return} /* (a block outline: its own buildings drawn instead) */
@@ -13372,9 +13620,9 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     const block=Math.floor(P[0][0]/280)*100003+Math.floor(P[0][1]/280);
     if(!detailBlocks.has(block))detailBlocks.set(block,[[],[]]);
     [dpos,dcol]=detailBlocks.get(block);
-    const mon=lmkKind(b)==='civic',mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,marble:0xeeebe4,granite:0xb9b3aa,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:mon?0xe9e4d8:0); /* (a capitol, a palace, a ministry: pale stone unless the map says) */
-    const lmk=plainT(b)||mon,tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
-    if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else{facade(c,b,h,mc,pal);if(HC&&HSE.test(b.bt||'')&&h<=11.5&&!okCol(b.c)&&!mc){const hb=HK==='siding'&&(b.bt==='terrace'||b.m==='brick'||((b.id*2654435761)>>>0)%3===0),P=hb?HCB:HC;c.set(P[((b.id*40503)>>>0)%P.length])}} /* (a house in the colours of its siding or its brick) */c.multiplyScalar(tone);if(night)c.multiplyScalar(0.62); /* (the share of its daytime colour a facade keeps at night, in the city's light) */
+    const mon=lmkKind(b)==='civic',mc={brick:0xa65a42,stone:0xd6c7a6,sandstone:0xd9c08e,limestone:0xe2d8bf,marble:0xeeebe4,granite:0xb9b3aa,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6,wood:0xa07a52,plaster:0xe6dccb}[b.m]||(plainT(b)?0xd8ccb0:0); /* (a capitol, a palace, a ministry: pale stone unless the map says) */
+    const pk0=mc?'':pubKind(b),lmk=plainT(b)||mon,tone=0.93+(((b.id*2654435761)>>>0)%1000)/1000*0.09;
+    if(pk0&&!okCol(b.c)&&!plainT(b)){const o=pubOld(b,pk0,h),L=o?pubQ(b,2)<.35&&h<32?PUBC.brick:PUBC.stone:PUBC.mod;c.set(L[Math.floor(pubQ(b,3)*L.length)])}else if(lmk){try{c.set(okCol(b.c)?b.c:mc||0xd9c9a3)}catch(e){c.set(0xd9c9a3)}}else{facade(c,b,h,mc,pal);if(HC&&HSE.test(b.bt||'')&&h<=11.5&&!okCol(b.c)&&!mc){const hb=HK==='siding'&&(b.bt==='terrace'||b.m==='brick'||((b.id*2654435761)>>>0)%3===0),P=hb?HCB:HC;c.set(P[((b.id*40503)>>>0)%P.length])}} /* (a house in the colours of its siding or its brick) */c.multiplyScalar(tone);if(night)c.multiplyScalar(0.62); /* (the share of its daytime colour a facade keeps at night, in the city's light) */
     rc.set(pal.roof);if(rgbS){let mx=0,my=0;for(const q of P){mx+=q[0];my+=q[1]}const q=rgbS(mx/P.length,my/P.length);rc.lerp(pc.setRGB(Math.min(1,q[0]/255*1.3),Math.min(1,q[1]/255*1.25),Math.min(1,q[2]/255*1.2)),.45).multiplyScalar(.9+.18*((b.id>>>4)%16)/16)}if(night)rc.multiplyScalar(0.7);if(okCol(b.rc))try{rc.set(b.rc);if(night)rc.multiplyScalar(0.45)}catch(e){}
     let v2=P.map(p=>new T.Vector2(p[0],p[1]));if(T.ShapeUtils.isClockWise(v2))v2.reverse();
     if(bSet.has(b)){let a=0;v2.forEach((p,i)=>{const q=v2[(i+1)%v2.length];a+=p.x*q.y-q.x*p.y});const sv=offP(v2,-bSet.get(b),Math.abs(a)/2);if(sv)v2=sv}
@@ -13411,7 +13659,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
     }
     if(bCap.has(b)){for(const q of mine)q.used=1;mine.length=0}
     if(b.lat&&h>=30){for(const q of mine)q.used=1;const top=latticeTower(b,v2,gb,h,mine.map(q=>q.e),c.clone(),night);if(top){if(b.n)marks.push({n:b.n,v2,top:gb+top,ic:100});bl.push({id:b.id,v2,gb,h:top});n++;continue}}
-    if(mine.length){const plain=plainT(b),steepG=[];let top=0;
+    if(mine.length){const plain=plainT(b),pkM=mon?pubKind(b):'',monK=pkM&&!pubOld(b,pkM,h)?/^(museum|stage)$/.test(pkM)?9:6:0,steepG=[];let top=0;
       /* parts over each other (a tower on its base, mapped from the ground): a lower one inside a bigger one is hidden by it and left out, a
          taller one is set back 20 cm so its walls don't lie on the other's */
       const pH=q=>{const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;return ph},pA=q=>{let a=0;q.v.forEach((p,i)=>{const w=q.v[(i+1)%q.v.length];a+=p.x*w.y-w.x*p.y});return Math.abs(a)/2};
@@ -13423,7 +13671,7 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
         const same=(q,o)=>{for(let i=0;i<q.v.length;i++){const a=q.v[i],b=q.v[(i+1)%q.v.length],l=a.distanceTo(b);if(l<1)continue;const ux=(b.x-a.x)/l,uy=(b.y-a.y)/l;for(let j=0;j<o.v.length;j++){const c=o.v[j],d=o.v[(j+1)%o.v.length],s0=(c.x-a.x)*ux+(c.y-a.y)*uy,s1=(d.x-a.x)*ux+(d.y-a.y)*uy;if(Math.min(l,s1)-Math.max(0,s0)>1&&Math.abs((c.y-a.y)*ux-(c.x-a.x)*uy)<.15&&Math.abs((d.y-a.y)*ux-(d.x-a.x)*uy)<.15)return true}}return false};
         for(let i=1;i<S.length;i++){const q=S[i];if(q.set)continue;for(let j=0;j<i;j++){const o=S[j];if(o.bb[0]>q.bb[2]||o.bb[2]<q.bb[0]||o.bb[1]>q.bb[3]||o.bb[3]<q.bb[1]||Math.min(q.H,o.H)<Math.max(buildingBase(q.e),buildingBase(o.e))+.5||!same(q,o))continue;const sv=offP(q.v,-.35,q.A);if(sv){q.v=sv;q.set=1}break}}}
       for(const q of mine){if(q.skip)continue;const e=q.e;let ph=parseFloat(e.h);if(!(ph>0.5))ph=parseFloat(e.l)>0?parseFloat(e.l)*3.3:h;const pm=Math.max(buildingBase(e),q.up||0);if(pm>=ph)continue;top=Math.max(top,ph);
-        if(plain||mon){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,marble:0xeeebe4,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}if(night&&okCol(e.c))pc.multiplyScalar(0.62)}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
+        if(plain||mon||b.hi){try{pc.set((okCol(e.c)&&e.c)||({brick:0xa65a42,stone:0xd6c7a6,marble:0xeeebe4,glass:0x8ea6bd,concrete:0xbfbfba,metal:0xa9afb6}[e.m])||c)}catch(er){pc.copy(c)}if(night&&okCol(e.c))pc.multiplyScalar(0.62)}else pc.copy(c);let pts;try{pts=T.ShapeUtils.triangulateShape(q.v,[])}catch(er){continue}
         const rs=e.rs||'',rh=!rs||rs==='flat'?0:parseFloat(e.rh)>0?Math.min(parseFloat(e.rh),ph-pm):/^(gabled|hipped|skillion)$/.test(rs)&&e.bp!=='roof'?Math.min(5,(ph-pm)*.25):(ph-pm<15?ph-pm:(ph-pm)*0.3),wallTop=ph-rh,wl=e.wl==='no'||e.bp==='roof'?'no':e.wl,wh=wallTop-pm,steep=!mon&&!plain&&!e.hi&&wl!=='no'&&rh>20&&rh>1.5*Math.sqrt(q.A)&&/^(skillion|gabled|hipped|pyramidal)$/.test(rs),SW=steep&&e.m==='glass'?WS.glass:[wpos,wuv,wcol];sloped=steep;
         /* a monument's part: round and small (a drum under a dome, a rotunda) it is a colonnade, columns round a plain core under an entablature,
            or a plain band if it is too low for columns; otherwise its walls are the classical facade, a tall window to a bay and a floor (the floors
@@ -13435,9 +13683,10 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
             for(let k=0;k<nC;k++){const a=k/nC*Math.PI*2,g=new T.CylinderGeometry(cr*0.86,cr,chh,10);g.translate(ccx+Rc*Math.cos(a),gb+pm+chh/2,-(ccy+Rc*Math.sin(a)));extra.push({g,c:hx})}}
           else prism(q.v,pts,gb+pm,gb+wallTop,pc,null,null,null,true,pm>0.5,e.id)}
         else if(wl!=='no'&&mon){const nf=parseFloat(e.l)>0?Math.round(parseFloat(e.l)):Math.max(1,Math.round(wh/6));const[NP,NU,NC]=WS.neo;
-          if(wh>=3)prism(q.v,pts,gb+pm,gb+wallTop,pc,NP,NU,NC,false,pm>0.5,e.id,4.2,clamp(wh/nf,3.6,9));else prism(q.v,pts,gb+pm,gb+wallTop,pc,null,null,null,true,pm>0.5,e.id);
-          if((!rs||rs==='flat')&&wh>=4){const po=offP(q.v,0.5,q.A);if(po)band(po,q.v,gb+wallTop-0.9,gb+wallTop,coping.copy(pc).multiplyScalar(1.04),1,1,0,1);const pin=offP(q.v,-0.35,q.A);if(pin)band(q.v,pin,gb+wallTop,gb+wallTop+1.0,coping.copy(pc).multiplyScalar(0.97),1,1,1,0)}}
-        else if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,...SW,plain||!!e.hi,pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
+          if(wh>=3){prK=monK;prism(q.v,pts,gb+pm,gb+wallTop,pc,NP,NU,NC,false,pm>0.5,e.id,monK?3.2:4.2,clamp(wh/nf,3.6,9));prK=0}else prism(q.v,pts,gb+pm,gb+wallTop,pc,null,null,null,true,pm>0.5,e.id);
+          if((!rs||rs==='flat')&&wh>=4&&!monK){const po=offP(q.v,0.5,q.A);if(po)band(po,q.v,gb+wallTop-0.9,gb+wallTop,coping.copy(pc).multiplyScalar(1.04),1,1,0,1);const pin=offP(q.v,-0.35,q.A);if(pin)band(q.v,pin,gb+wallTop,gb+wallTop+1.0,coping.copy(pc).multiplyScalar(0.97),1,1,1,0)}}
+        else if(wl!=='no'&&wh>5&&q.A>45&&q.v.length<220&&lmkKind(b)==='church'){gWall(q.v,gb+pm,gb+wallTop,gb+pm,pc,e.id);capP(q.v,gb+wallTop,pc);if(pm>.5)capP(q.v,gb+pm,pc)}
+        else if(wl!=='no')prism(q.v,pts,gb+pm,gb+wallTop,pc,...SW,plain||plainT(e),pm>0.5,e.id);else if(!rs||rs==='flat')prism(q.v,pts,gb+ph-0.4,gb+ph,pc,wpos,wuv,wcol,true,true,e.id); /* (only a roof: no walls under it) */
         if(rs&&rs!=='flat'){try{rc.set(okCol(e.rc)?e.rc:mon?(/^(dome|onion)$/.test(rs)?pc.getHex():0x9ea4a8):rc)}catch(er){}if(night&&mon&&!okCol(e.rc))rc.multiplyScalar(0.62);if(rh>0.2)roofOf({rs,rh,bt:b.bt,rd:e.rd,ro:e.ro,wl,gable:'#'+pc.getHexString()},q.v,gb+wallTop,ph,rc,steep?steepG:extra);if(steep){slopeWalls(steepG,gb+pm,pc,SW,e.id);steepG.length=0}}sloped=false}
       /* parts that cover only a little of the building's footprint at the ground (some of it mapped in 3D, the rest not, or the parts not all
          downloaded) leave the building standing as a whole, at its own height, with the parts on it */
@@ -13453,15 +13702,19 @@ async function paintCity(r,data,{refreshCity,key,stale,pts}){
       for(let i=0;i<v2.length;i+=st){const p=v2[i];prism([new T.Vector2(p.x-0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y-0.15),new T.Vector2(p.x+0.15,p.y+0.15),new T.Vector2(p.x-0.15,p.y+0.15)],[[0,1,2],[0,2,3]],gb-0.5,y1-0.45,c,wpos,wuv,wcol,true,false,b.id)}
       bl.push({id:b.id,v2,gb,h:hh});n++;continue}
     const lk=lmkKind(b),ht=parseFloat(b.h)>2;
-    if(lk&&lk!=='civic'&&!b.rs){let top=h,ok=0;try{const cg=c.clone();if(night)fl(cg.multiplyScalar(1.6));if(lk==='church'||lk==='mosque'||lk==='temple'||lk==='castle'||lk==='arch'||lk==='belfry'){if(!okCol(b.c)&&!mc)fl(cg.set(lk==='mosque'?0xe8e2d4:lk==='temple'&&!/^(hindu|jain)$/.test(b.rel||'')?0xb8483a:0xd8ccb0).multiplyScalar(tone*(night?0.62*1.6:1)))} /* (stone, white plaster, or a temple's red, unless the map says) */
+    if(lk&&lk!=='civic'&&(!b.rs||b.rs==='flat'||lk==='church'&&/^(gabled|hipped|half-hipped|cross_gabled|gambrel|skillion|many)$/.test(b.rs))){let top=h,ok=0;try{const cg=c.clone();if(night)fl(cg.multiplyScalar(1.6));if(lk==='church'||lk==='mosque'||lk==='temple'||lk==='castle'||lk==='arch'||lk==='belfry'){if(!okCol(b.c)&&!mc)fl(cg.set(lk==='mosque'?0xe8e2d4:lk==='temple'&&!/^(hindu|jain)$/.test(b.rel||'')?0xb8483a:lk==='church'?[0xd8ccb0,0xbfb9ae,0xaca597,0xe2ded4,0x9d5f4b,0xc8b08a][Math.floor(pubQ(b,3)*6)]:0xd8ccb0).multiplyScalar(tone*(night?0.62*1.6:1)))} /* (stone, white plaster, or a temple's red, unless the map says) */
         ok=lk==='church'?buildChurch(b,v2,gb,h,cg,rc,ht):lk==='mosque'?buildMosque(b,v2,ts,gb,h,cg,ht):lk==='temple'?buildTemple(b,v2,ts,gb,h,cg,rc,ht):lk==='stadium'?buildStadium(b,v2,gb,h,cg,ht):lk==='tower'?buildTower(b,v2,gb,h,cg,ht):lk==='belfry'?buildBelfry(b,v2,ts,gb,h,cg,rc):lk==='castle'?buildCastle(b,v2,ts,gb,h,cg):buildArch(b,v2,gb,h,cg)}catch(e){console.warn(e);ok=0}
       if(ok){if(b.n)marks.push({n:b.n,v2,top:gb+Math.max(top,8),ic:/^(tower|arch|stadium|castle)$/.test(lk)?40:25});bl.push({id:b.id,v2,gb,h:top});n++;continue}}
-    if(plainT(b)&&lk!=='civic'){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h,ic:20});bl.push({id:b.id,v2,gb,h});n++;continue}
+    const pk=up||b.lo||bCap.has(b)?'':pubKind(b),pOld=pk?pubOld(b,pk,h):false;
+    if(pk&&pk!=='old'||pk==='old'&&h<24&&b.n&&(/\bbank\b/i.test(b.n)||pubQ(b,8)<.35)){let t=0;try{t=buildPub(b,v2,ts,gb,h,pk==='old'?'gov':pk,pOld,rc,ht)}catch(e){console.warn('public building',e)}
+      if(t){if(b.n)marks.push({n:b.n,v2,top:gb+t,ic:b.tr==='attraction'?12:lk==='civic'?8:b.wd?4:0});bl.push({id:b.id,v2,gb,h:t});n++;continue}}
+    if((isMon(b)&&!b.rs||b.bt==='carousel')&&!up){const t=b.bt==='carousel'?buildCarousel(v2,gb):buildMonument(b,v2,gb,h,ht);if(t){if(b.n)marks.push({n:b.n,v2,top:gb+t,ic:20});bl.push({id:b.id,v2,gb,h:t});n++;continue}}
+    if(plainT(b)&&(lk!=='civic'||isMon(b))){prism(v2,ts,gb-1.5,gb+h,c,wpos,wuv,wcol,true,false,b.id);roofOf(b,v2,gb+h,h,rc,extra);if(b.n)marks.push({n:b.n,v2,top:gb+h,ic:20});bl.push({id:b.id,v2,gb,h});n++;continue}
     /* its style: glass towers; offices, shops, sheds and concrete in ribbon windows (and some of the rest, more in American and Asian cities than
        European ones); everything else the classic punched windows. Houses keep their gabled roofs; the rest get a cornice, a parapet and plant */
     const hr=((b.id*2654435761)>>>0)/4294967296,house=/^(house|detached|semidetached_house|terrace|bungalow|cabin|farm|garage|garages|shed|hut)$/.test(b.bt||''),
       modBT=/^(office|commercial|retail|industrial|warehouse|supermarket|civic|government|hospital|school|university|college|train_station|transportation|parking|hotel|public|sports_centre|stadium)$/.test(b.bt||''),
-      civ=lk==='civic'&&!b.rs&&h<34,sty=civ?'neo':HSE.test(b.bt||'')&&h<=11.5&&b.m!=='glass'?(HK==='siding'&&(b.bt==='terrace'||b.m==='brick'||((b.id*2654435761)>>>0)%3===0)?'houseB':'house'):b.m==='glass'||((h>45||b.bt==='office'&&h>=18&&hr<.45)&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
+      civ=lk==='civic'&&!b.rs&&h<34&&(!pk||pOld),sty=civ?'neo':pk==='old'&&pOld&&b.m!=='glass'&&b.m!=='concrete'?'classic':HSE.test(b.bt||'')&&h<=11.5&&b.m!=='glass'?(HK==='siding'&&(b.bt==='terrace'||b.m==='brick'||((b.id*2654435761)>>>0)%3===0)?'houseB':'house'):b.m==='glass'||((h>45||b.bt==='office'&&h>=18&&hr<.45)&&!okCol(b.c)&&!mc)?'glass':!house&&(modBT||b.m==='concrete'||b.m==='metal'||(h>30&&hr<0.5)||hr<pal.mod)?'modern':'classic';
     if(sty==='glass'&&!okCol(b.c))c.lerp(nightW.setScalar(night?0.5:1),0.55);
     let A2=0;for(let k=0;k<v2.length;k++){const p=v2[k],q=v2[(k+1)%v2.length];A2+=p.x*q.y-q.x*p.y}A2=Math.abs(A2)/2;
     /* a Paris roof: in France a block of 4 to 9 floors with no mapped roof gets the zinc mansard, its dormers and chimney stacks */
