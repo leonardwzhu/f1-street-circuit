@@ -552,15 +552,18 @@ window.checkRace = async () => {
   const ix=rear.input.indexOf(Math.min(...rear.input));
   slAt(samples,ix*rear.dt/4,catching);
   check(Math.abs(catching.correction+rear.input[ix])<1e-6,'Wrong opposite lock on right turn');
-  // A lane change winds on lock and then reverses it on a straight.
-  const lane={},straight={routeK:0},path={k:0,o:0,i:0};
-  const flat={N,rl:{kr:new Float32Array(N),off:new Float32Array(N),ds:r.rl.ds}};
+  // A lane change winds on lock and then reverses it on a straight. The hands follow the path the car really drives, so it drives one.
+  const lane={},straight={routeK:0},path={k:0,o:0,i:0,x:0,z:0};
+  const flat={N,rl:{kr:new Float32Array(N),off:new Float32Array(N),ds:new Float32Array(N).fill(DS),X:Float32Array.from({length:N},(_,i)=>i*DS),Y:new Float32Array(N)}};
+  let along=20*DS;
   for(let j=0;j<90;j++){
     lane.yaw=.05*Math.sin(Math.PI*j/90);
-    steerCar(lane,flat,path,0,40,1/60,'');
+    along+=40/60*Math.cos(lane.yaw);path.o+=40/60*Math.sin(lane.yaw);
+    path.x=along;path.z=-path.o;path.i=Math.floor(along/DS);
+    steerCar(lane,flat,path,along/DS,40,1/60,'');
     if(j===24||j===80)check(lane.sa*(j===24?1:-1)>.002,'Missing lane change steering')
   }
-  steerCar(lane,flat,straight,0,0,1/60,'grid');
+  steerCar(lane,flat,straight,20,0,1/60,'grid');
   check(lane.sa===0&&lane.handwheel===0,'Grid steering was not centred');
 
   // Run the real qualifying clock and traffic integrator together. Only
